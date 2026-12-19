@@ -63,7 +63,7 @@ with its marks as designed.
   Name (and its `fsType` is 0), so the subset keeps its name.
 
 `common::load_files` fetches the file for the canvas; the page's HTML
-overlays (the name sheet, the chat box, the sign-in sheet) use the same file
+overlays (the page's sheets, the chat box, the sign-in sheet) use the same file
 through an `@font-face` in `web/index.html`, never a font CDN. When the
 fetch fails, the canvas keeps macroquad's built-in font and the overlays the
 system font.

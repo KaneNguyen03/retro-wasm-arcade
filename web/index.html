@@ -66,6 +66,130 @@
       color: #06242a;
       font: inherit;
     }
+    #arcade-sheet {
+      --hi: #eceef6;
+      --line: #343b5a;
+      --accent: #4ec5d4;
+      position: fixed;
+      inset: 0 auto auto 0;
+      z-index: 40;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      max-height: none;
+      margin: 0;
+      padding: 16px;
+      border: 0;
+      box-sizing: border-box;
+      background: transparent;
+      color: var(--hi);
+      font: 600 16px/1.45 "Be Vietnam Pro", system-ui, sans-serif;
+    }
+    #arcade-sheet[open] {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #arcade-sheet::backdrop {
+      background: rgba(7, 9, 20, 0.55);
+    }
+    #arcade-sheet > div {
+      width: 100%;
+      max-width: 440px;
+      max-height: 100%;
+      overflow-y: auto;
+      box-sizing: border-box;
+      padding: 20px;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: #1a1f35;
+    }
+    #arcade-sheet h2 {
+      margin: 0 0 8px;
+      font: inherit;
+      font-size: 20px;
+      line-height: 1.3;
+    }
+    #arcade-sheet p {
+      margin: 0 0 8px;
+      color: #a9afc8;
+      overflow-wrap: anywhere;
+    }
+    #arcade-sheet input {
+      display: block;
+      width: 100%;
+      height: 52px;
+      box-sizing: border-box;
+      margin: 12px 0 0;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #121628;
+      color: var(--hi);
+      font: inherit;
+      font-size: 18px;
+    }
+    #arcade-sheet [role=alert] {
+      min-height: 20px;
+      margin: 8px 0 0;
+      color: #f59e4c;
+      font-size: 14px;
+    }
+    #arcade-sheet > div > div {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 12px;
+      margin-top: 20px;
+    }
+    #arcade-sheet button {
+      min-width: 112px;
+      min-height: 48px;
+      padding: 0 20px;
+      border: 0;
+      border-radius: 14px;
+      background: #232946;
+      color: var(--hi);
+      font: inherit;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    #arcade-sheet .main {
+      background: var(--accent);
+      color: #06242a;
+      box-shadow: 0 2px 0 #2a8796;
+    }
+    #arcade-sheet .main:active {
+      background: #3aaaba;
+    }
+    #arcade-sheet .danger {
+      color: #f07a72;
+    }
+    #arcade-sheet [aria-disabled=true] {
+      opacity: 0.6;
+    }
+    #arcade-sheet #arcade-sheet-extra {
+      flex-basis: 100%;
+    }
+    #arcade-sheet :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    @media (orientation: portrait) and (max-width: 599px) {
+      #arcade-sheet[open] {
+        align-items: flex-end;
+        padding: 0;
+      }
+      #arcade-sheet > div {
+        max-width: none;
+        border-width: 1px 0 0;
+        border-radius: 24px 24px 0 0;
+        padding-bottom: max(20px, env(safe-area-inset-bottom));
+      }
+      #arcade-sheet button {
+        flex: 1 1 0;
+      }
+    }
   </style>
   <!-- macroquad does not use wasm-bindgen, so there is no rel="rust" link here.
        Trunk.toml builds the wasm with a pre_build hook; these links copy the
@@ -75,6 +199,7 @@
   <link data-trunk rel="copy-file" href="arcade_proto.js">
   <link data-trunk rel="copy-file" href="arcade_storage.js">
   <link data-trunk rel="copy-file" href="arcade_hooks.js">
+  <link data-trunk rel="copy-file" href="arcade_sheet.js">
   <link data-trunk rel="copy-file" href="arcade_audio.js">
   <link data-trunk rel="copy-file" href="arcade_device.js">
   <link data-trunk rel="copy-file" href="arcade_net.js">
@@ -91,6 +216,7 @@
   <script src="arcade_proto.js"></script>
   <script src="arcade_storage.js"></script>
   <script src="arcade_hooks.js"></script>
+  <script src="arcade_sheet.js"></script>
   <script src="arcade_audio.js"></script>
   <script src="arcade_device.js"></script>
   <script src="arcade_net.js"></script>

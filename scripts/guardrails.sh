@@ -18,6 +18,9 @@
 #      no deploy script (scripts/deploy*.sh) names a variable meant for
 #      `wrangler dev` and the tests only (ALLOW_LOCALHOST, RANK_BUDGET_TEST),
 #      so no deploy can turn one on.
+#   4. No browser dialogs: nothing in web/ but the vendored loader (gl.js)
+#      calls alert, confirm or prompt, bare or on window; the page asks
+#      through its own sheet (web/arcade_sheet.js).
 #
 # Scans every file git would commit: tracked files, plus new files that are
 # not ignored. Paths are read NUL-separated and unquoted, so names with
@@ -217,5 +220,15 @@ for f in "${FILES[@]}"; do
 done
 report "development-only variables in a deploy config or script (they belong to wrangler dev and the tests only):" ${dev[@]+"${dev[@]}"}
 
-[[ $bad -eq 0 ]] && echo "guardrails: no images, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy"
+# --- 4. Browser dialogs -------------------------------------------------------
+dialogs=()
+for f in "${FILES[@]}"; do
+  [[ "$f" == web/* && "$f" != web/gl.js && -f "$f" ]] || continue
+  while IFS= read -r line; do
+    dialogs+=("$f:$line")
+  done < <(grep -nEI '(^|[^A-Za-z0-9_$.]|window\.)(alert|confirm|prompt)[[:space:]]*\(' -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)
+done
+report "the browser's alert, confirm or prompt in web/ (use window.arcadeSheet, web/arcade_sheet.js):" ${dialogs[@]+"${dialogs[@]}"}
+
+[[ $bad -eq 0 ]] && echo "guardrails: no images, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy, no browser dialogs in web/"
 exit $bad

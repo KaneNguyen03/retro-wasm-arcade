@@ -99,10 +99,12 @@ impl Asked {
     /// opened. `age`: seconds since asking. A page older than bridge 2
     /// reports no prompts; after the settle time this answers `Joined`, so
     /// the game reads the connection's status again, as before bridge 2.
+    /// Since bridge 3 the page asks in a sheet that does not stop the game,
+    /// and reports 3 in the low bits while it is open: no settle time then.
     pub fn answer(&self, conn: &dyn Conn, age: f32) -> Option<Answer> {
         let now = conn.prompt();
         if now >> 2 == self.0 >> 2 {
-            return (age > SETTLE).then_some(Answer::Joined);
+            return (age > SETTLE && now & 3 != 3).then_some(Answer::Joined);
         }
         Some(match now & 3 {
             1 => Answer::Joined,
@@ -138,7 +140,7 @@ pub trait Conn {
     /// Asks for a room code, then joins it (a room of Poker when `poker`).
     fn enter_code(&mut self, poker: bool);
     /// Code prompts closed so far, times 4, plus how the last ended (0
-    /// cancelled, 1 a join began, 2 not a room code).
+    /// cancelled, 1 a join began, 2 not a room code), or 3 while one is open.
     fn prompt(&self) -> u32;
     /// Whether the page's one socket is still this connection's: no other
     /// has joined a table since, nor begun one from the code prompt.
@@ -151,7 +153,7 @@ mod js {
     /// `web/arcade_tables.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_tables_crate_version() -> u32 {
-        2
+        3
     }
 
     #[link(wasm_import_module = "env")]
@@ -941,6 +943,9 @@ mod tests {
         let waiting = Asked(conn.borrow().prompts);
         assert_eq!(waiting.answer(c.as_ref(), 0.0), None, "no prompt closed yet");
         assert_eq!(waiting.answer(c.as_ref(), SETTLE + 0.1), Some(Answer::Joined), "an older page: back to the connection's status");
+        conn.borrow_mut().prompts |= 3;
+        assert_eq!(waiting.answer(c.as_ref(), SETTLE + 600.0), None, "the page's code sheet is still open: no settle time");
+        conn.borrow_mut().prompts &= !3;
         conn.borrow_mut().status = Some(Status::Connected);
         assert_eq!(waiting.answer(c.as_ref(), 0.0), None, "another table's progress is no answer");
         let cancelled = Asked::new(c.as_mut(), true);
