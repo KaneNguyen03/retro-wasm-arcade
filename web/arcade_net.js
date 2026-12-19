@@ -287,7 +287,10 @@
         : say(lang, "It is signed in with Google: sign in again to come back.", "Tài khoản này đăng nhập bằng Google: đăng nhập lại để quay lại.");
       sheet.confirm(
         say(lang, "This device's account (" + lastTotal + " points) will be replaced.", "Tài khoản trên máy này (" + lastTotal + " điểm) sẽ được thay thế."),
-        own + say(lang, " Continue?", " Tiếp tục?")
+        own + say(lang, " Continue?", " Tiếp tục?"),
+        say(lang, "Replace", "Thay tài khoản"),
+        null,
+        { danger: true }
       ).then(function (keep) {
         if (keep) recover(code, lang);
       });

@@ -171,8 +171,8 @@ pub fn nickname() -> String {
     crate::common::clean_nickname(&raw)
 }
 
-/// Opens the browser's prompt for a new nickname. The answer arrives later:
-/// watch [`nickname_changes`].
+/// Opens the page's nickname sheet (`web/arcade_sheet.js`). The answer
+/// arrives later: watch [`nickname_changes`].
 pub fn edit_nickname() {
     #[cfg(target_arch = "wasm32")]
     // SAFETY: no arguments.

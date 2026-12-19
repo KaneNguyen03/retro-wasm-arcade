@@ -218,7 +218,6 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   const query = (extra) => ({ ...extra, ...(viewport.query || {}), seed: opts.seed, step: STEP_MS, api: "none" });
   const audio = () => page.evaluate(() => JSON.parse(JSON.stringify(window.arcadeAudio || null)));
   const stored = (key) => page.evaluate((k) => window.localStorage.getItem("retro-wasm-arcade:" + k), key);
-  // The page asks in its own sheet (web/arcade_sheet.js), never the browser's.
   page.on("dialog", (dialog) => {
     issue("browser dialog", dialog.message());
     dialog.dismiss().catch(() => {});
@@ -498,9 +497,6 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.frames(8);
     await shot("", "lobby in Vietnamese, after a reload");
     await sectionShot("profile", check, shot, "profile in Vietnamese", "profile");
-    // EDIT: the nickname sheet, a modal dialog named by its title, the focus
-    // inside, its buttons 48 px or more; Huỷ (Escape with a keyboard) keeps
-    // the name and gives the focus back to the canvas.
     await d.press("nickname", 2);
     await page.getByRole("dialog", { name: "Biệt danh" }).waitFor({ timeout: 60000 });
     await shot("nickname", "the nickname sheet in Vietnamese");

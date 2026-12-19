@@ -247,7 +247,6 @@
     return (vi ? animal + " " + colour : colour + " " + animal) + " " + (10 + (r[2] % 90));
   }
 
-  // Answers whether the player has a name: false when they cancelled.
   function askName() {
     var dev = window.arcadeDevice;
     if (!dev || dev.nickname()) {
@@ -279,7 +278,7 @@
     };
     var opts = {
       body: t("Others at the table see it. You can change it later in Profile.", "Người cùng bàn sẽ thấy tên này. Bạn có thể đổi sau trong Hồ sơ."),
-      max: 16,
+      max: ARCADE_PROTO.NICKNAME_MAX,
       extra: [t("Another name", "Tên khác"), function () {
         return suggestion(vi);
       }],
@@ -506,7 +505,7 @@
   function leave() {
     leaving = true;
     attempt += 1;
-    window.arcadeSheet.cancel();
+    if (window.arcadeSheet) window.arcadeSheet.cancel();
     window.clearTimeout(retryTimer);
     retryTimer = 0;
     if (ws && ws.readyState === 1) {
@@ -550,8 +549,9 @@
   function enterCode(flags) {
     var lang = flags & 1;
     var requested = flags & 4 ? "lantern_quays" : flags & 2 ? "poker" : "tien_len";
+    var asked = window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), "");
     prompted |= 3;
-    window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), "").then(function (raw) {
+    asked.then(function (raw) {
       var closed = ((prompted >> 2) + 1) * 4;
       prompted = closed;
       if (raw === null) {

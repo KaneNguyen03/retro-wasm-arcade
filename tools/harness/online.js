@@ -250,7 +250,6 @@ async function runViewport(browser, site, api, viewport, opts) {
   const issue = (kind, text) => {
     if (rec && !(expectedFailures && expectedFailures.test(text))) rec.issues.push({ kind, text });
   };
-  // The page asks in its own sheet (web/arcade_sheet.js), never the browser's.
   page.on("dialog", (dialog) => {
     issue("browser dialog", dialog.message());
     dialog.dismiss().catch(() => {});
@@ -337,8 +336,6 @@ async function runViewport(browser, site, api, viewport, opts) {
     const shut = await d.until((a) => !a.targets.pick_tien_len, 20);
     check("Esc closes the pick sheet", Boolean(shut), "still open");
     if (viewport.name === "phone-portrait") {
-      // A room code with the phone's keyboard up: the visual viewport (what
-      // iOS reports) made 336 px shorter; the sheet must stay above it.
       const keyboard = 336;
       await d.reveal("card_code", 6);
       await d.press("card_code", 2);
@@ -520,9 +517,6 @@ async function runViewport(browser, site, api, viewport, opts) {
     await d.frames(4);
     await shot("", "profile with the online account card");
     if (google) {
-      // Linked with Google (the server's answer says so here: linking needs
-      // Google itself): SIGN OUT asks first, the focus on Cancel, and Cancel
-      // signs nothing out.
       await page.route(`${base}/v1/me`, async (route) => {
         const r = await route.fetch();
         const body = await r.json().catch(() => null);
@@ -564,8 +558,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     const row = board.data.top.find((r) => r.me);
     check("the board shows it", row && row.nickname === "Tiến Lê", JSON.stringify(row));
 
-    // SHOW CODE: the page shows the stored recovery code, and once the sheet
-    // is closed no field, text or address on the page holds it.
+    // SHOW CODE: the page shows the stored recovery code.
     await d.reveal("copy_code", 10);
     await d.press("copy_code", 2);
     const field = page.locator("#arcade-sheet input");
@@ -587,7 +580,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     const warning = await d.sheet(true, /points/);
     const recovered = await waitCall((c) => c.path === "/v1/recover");
     check("the code is accepted", recovered && recovered.status === 200, recovered ? `HTTP ${recovered.status}` : "no request");
-    check("the player is warned first that this device's points stay on the old account", /points/.test(warning), warning);
+    check("the player is warned first that this device's points stay on the old account", /points/.test(warning), "no mention of points");
     for (let i = 0; i < 60 && (await account()).id !== other.id; i++) await d.frames(1);
     check("this device now plays as the other account", (await account()).id === other.id, "account id unchanged");
     const me2 = await waitCall((c) => c.path === "/v1/me" && c.body && c.body.id === other.id);

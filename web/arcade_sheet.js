@@ -1,10 +1,12 @@
 // The page's own dialogs, in place of the browser's alert, confirm and
 // prompt, which scripts/guardrails.sh keeps out of web/. Each is a modal
 // <dialog>, styled as #arcade-sheet in index.html: the canvas behind it gets
-// no keys and no taps, Escape (and Android's Back) cancels, Enter takes OK,
-// and the focus goes back where it was. One at a time: a new one cancels the
-// one open. Text goes in as text, never as HTML. On a touch screen the field
-// takes the focus (and the keyboard comes up) only when it is empty.
+// no keys and no taps, Escape (and Android's Back) cancels, Enter in the
+// field takes OK, and the focus goes back where it was. One at a time: a new
+// question cancels the one open, a notice waits for it to close. Text goes in
+// as text, never as HTML. On a touch screen the field takes the focus (and
+// the keyboard comes up) only when it is empty. The browser's own menu (to
+// paste) works in the field.
 //
 //   arcadeSheet.ask(title, value, opts) -> the text, or null when cancelled
 //       opts: body, max (characters), filter (a test of one character),
@@ -19,7 +21,6 @@
 //   arcadeSheet.cancel()   closes the open sheet as cancelled
 (function () {
   "use strict";
-  // web/gl.js (miniquad's loader) takes paste, copy and cut on the window.
   var STOPPED = ["keydown", "keyup", "keypress", "pointerdown", "paste", "copy", "cut"];
   var open = null;
 
@@ -77,6 +78,14 @@
     if (open) finish(open, open.none);
   }
 
+  function later(make) {
+    return open
+      ? open.done.then(function () {
+          return later(make);
+        })
+      : make();
+  }
+
   function sheet(title, body, none) {
     cancel();
     var s = { none: none, back: document.activeElement, dlg: document.createElement("dialog") };
@@ -96,6 +105,9 @@
       s.dlg.addEventListener(type, function (e) {
         e.stopPropagation();
       });
+    });
+    s.dlg.addEventListener("contextmenu", function (e) {
+      if (e.target === s.field) e.stopPropagation();
     });
     s.dlg.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && !e.isComposing) {
@@ -224,13 +236,15 @@
       return show(s, danger ? stay : go);
     },
     notice: function (title, body) {
-      var s = sheet(title, body);
-      return show(
-        s,
-        button(s, "ok", "OK", "main", function () {
-          finish(s);
-        })
-      );
+      return later(function () {
+        var s = sheet(title, body);
+        return show(
+          s,
+          button(s, "ok", "OK", "main", function () {
+            finish(s);
+          })
+        );
+      });
     },
     copy: function (title, text, body) {
       var s = sheet(title, body);

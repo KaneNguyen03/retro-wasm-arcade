@@ -140,7 +140,7 @@ pub trait Conn {
     /// Asks for a room code, then joins it (a room of Poker when `poker`).
     fn enter_code(&mut self, poker: bool);
     /// Code prompts closed so far, times 4, plus how the last ended (0
-    /// cancelled, 1 a join began, 2 not a room code).
+    /// cancelled, 1 a join began, 2 not a room code), or 3 while one is open.
     fn prompt(&self) -> u32;
     /// Whether the page's one socket is still this connection's: no other
     /// has joined a table since, nor begun one from the code prompt.

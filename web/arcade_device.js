@@ -40,7 +40,8 @@
 // https://chromium.googlesource.com/chromium/src/+/main/docs/history_manipulation_intervention.md
 // When none are wanted (the player went back to the lobby by tapping)
 // history.go(-depth) removes them and the popstate that follows is not
-// counted.
+// counted. Any other popstate (a Back) also cancels the page's open sheet
+// (web/arcade_sheet.js).
 //
 // Every storage access is wrapped because localStorage throws in some
 // private modes. The nickname lives under the same prefix as the scores.
@@ -63,7 +64,10 @@
   window.addEventListener("popstate", function () {
     if (pending > 0) {
       pending -= 1;
-    } else if (depth > 0) {
+      return;
+    }
+    if (window.arcadeSheet) window.arcadeSheet.cancel();
+    if (depth > 0) {
       depth = (window.history.state && Number(window.history.state[GUARD])) || 0;
       backs += 1;
     }
