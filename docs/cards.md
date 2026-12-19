@@ -701,7 +701,11 @@ first of its draws the hints win; a stuck table stays stuck.
 `src/games/solitaire.rs`, unlisted (`ArcadeGame::listed`): in no lobby
 list, no ticket, no run, opened only by a test link,
 `?game=solitaire&seed=...` (and `&deal=N` for the deal of seed N as it
-is, in test runs only). The hub's start deals it, from `?seed=` or the
+is). A link with `?seed=` is a test run: its probe shows the next hint, so
+such a run is never ranked (`ranked` is false there, as for Bomb
+Factory's bots). Its title follows the language, "Xếp bài" in Vietnamese
+and "Solitaire" in English, in the lobby as in the app bar: it is a common
+name, not a brand. The hub's start deals it, from `?seed=` or the
 clock through `Table::winnable`. The deal's seed is the client's own, also
 once the game is listed: the server does not replay a run, and any client
 can win its own deal by machine, so a seed from the run's ticket would buy
@@ -722,7 +726,10 @@ and backs) laid out in the window (`layout_fluid`):
   stacked at the right. The card is the largest at which the longest
   column still shows its ranks (at most 80 px): 50 px on a phone on its
   side. On a short window the gaps grow so that each pile's target stays
-  44 px wide.
+  44 px wide. The left part takes up to 200 px of the spare width, so that
+  Undo and Hint keep their cost on the label; a test fits every label,
+  cost included, at the harness
+  sizes and 667 x 375, 360 x 640 and 320 x 568, in both languages.
 - **Play:** a tap on a column, the stock or the waste plays its best move:
   a card home, else a run that turns a card or empties its column, else
   the rest, each in column order. For a move the hints make, that is the
@@ -748,11 +755,16 @@ and backs) laid out in the window (`layout_fluid`):
   so it never passes 1,044. A game won on the hints alone (a hint before
   every move) scores 1,120 less 11 a move, never below 0: 53 for the hints'
   shortest win (97 moves), 0 from 102 moves on, their average win (125)
-  included, where the same game played without them scores its tally.
+  included, where the same game played without them scores its tally. In
+  points that is 16 to 18 for a hint-only win of 97 to 101 moves (the win's
+  15 and 1 to 3 for the score) and none from 102 moves on.
 - **Endings:** a win; out of moves at the 1,000-move cap; stuck. When
   `hint` is `None` and the run goes on, a calm banner says "No useful move
-  left" and New deal turns to the accent; one tap deals. Otherwise, past 10
-  moves, New deal asks for a second tap within 3 s ("Tap again to deal").
+  left", taps on it reach no pile, and New deal turns to the accent; one
+  tap on New deal ends the run. Otherwise, past 10 moves, New deal asks
+  for a second tap within 3 s ("Tap again to deal", "Tap again" where that
+  does not fit). A hint forgets the quick second tap of the move before
+  it, so the move tapped next is the one paid for.
   New deal ends the run with the cards home so far; one deal is one run,
   and the results card's Play again deals the next.
 - **Results:** the results card shows the score (`ArcadeGame::shows_score`)
@@ -785,8 +797,9 @@ and backs) laid out in the window (`layout_fluid`):
   shows a hint, wins the deal by tapping the hints' piles with one undo on
   the way, checks the score paid for both and the results card, then plays
   a deal the hints lose in Vietnamese to its banner. Pictures: `solitaire`
-  (a fresh deal with its buttons), `solitaire-hint`, `solitaire-won` and
-  `solitaire-nomove` (in Vietnamese).
+  (a fresh deal with its buttons), `solitaire-hint`, `solitaire-confirm`
+  (New deal asking again), `solitaire-won` and `solitaire-nomove` (in
+  Vietnamese).
 
 ## How cards look (`src/cards_art.rs`)
 

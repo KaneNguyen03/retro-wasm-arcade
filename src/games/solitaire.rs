@@ -24,6 +24,7 @@ use std::fmt::Write;
 const AGAIN_SECONDS: f32 = 1.0;
 const DRAG: f32 = 8.0;
 const BUTTON_W: f32 = 132.0;
+const LABELS_W: f32 = 200.0;
 const HINT_COST: u32 = 10;
 const UNDO_COST: u32 = 5;
 const SLIDE_SECONDS: f32 = 0.12;
@@ -103,7 +104,8 @@ impl Lay {
         let pair = 2.0 * 44.0 + 6.0;
         let cw = ((area.w - pair - 8.0 * gap) / 8.0).min(tall);
         let ch = cw * CARD_RATIO;
-        let left = pair.max(cw) + (area.w - pair.max(cw) - 8.0 * cw - 8.0 * gap).max(0.0) / 2.0;
+        let (base, slack) = (pair.max(cw), (area.w - pair.max(cw) - 8.0 * cw - 8.0 * gap).max(0.0));
+        let left = (base + slack / 2.0).max(LABELS_W.min(base + slack - gap));
         let x0 = area.x + left + gap;
         let at = |slot: u8, y: f32| Rect::new(x0 + f32::from(slot) * (cw + gap), y, cw, ch);
         let stock = Rect::new(area.x + left - cw, area.y, cw, ch);
@@ -182,6 +184,7 @@ pub struct Solitaire {
     nudge: f32,
     best: u32,
     took: f32,
+    test_run: bool,
 }
 
 fn place(mv: Move, card: Card) -> Pile {
@@ -213,6 +216,7 @@ impl Solitaire {
             nudge: -1.0,
             best: 0,
             took: 0.0,
+            test_run: crate::harness::testing(),
         };
         game.deal(Table::deal(SURE_SEED));
         game
@@ -383,7 +387,7 @@ impl Solitaire {
 
     fn show_hint(&mut self) {
         if let (Some(mv), None) = (self.next, self.shown) {
-            (self.shown, self.hints) = (Some(mv), self.hints + 1);
+            (self.shown, self.hints, self.again) = (Some(mv), self.hints + 1, None);
             sound::play(Sfx::Pick(0));
         }
     }
@@ -427,7 +431,8 @@ impl Solitaire {
     }
 
     fn pile_at(&self, p: Vec2) -> Option<Pile> {
-        PILES.into_iter().find(|&pile| self.hit(pile).contains(p))
+        let banner = self.end.is_none() && self.next.is_none() && self.lay.banner.contains(p);
+        PILES.into_iter().filter(|_| !banner).find(|&pile| self.hit(pile).contains(p))
     }
 
     fn dragging(&self) -> Option<(Pile, Vec2, usize, Vec<Card>)> {
@@ -509,7 +514,7 @@ impl ArcadeGame for Solitaire {
     }
 
     fn title(&self) -> &'static str {
-        "Solitaire"
+        tr(S::SolName)
     }
 
     fn name(&self) -> &'static str {
@@ -534,6 +539,10 @@ impl ArcadeGame for Solitaire {
 
     fn listed(&self) -> bool {
         false
+    }
+
+    fn ranked(&self) -> bool {
+        self.listed() && !self.test_run
     }
 
     fn layout(&mut self, portrait: bool) -> Vec2 {
@@ -752,14 +761,15 @@ impl ArcadeGame for Solitaire {
         let hint = self.next.map_or_else(|| "null".to_string(), |mv| format!("\"{}\"", NAMES[source(mv)]));
         let _ = write!(
             out,
-            "{{\"moves\":{},\"home\":{},\"hint\":{hint},\"shown\":{},\"hints\":{},\"undos\":{},\"tally\":{},\"banner\":{}}}",
+            "{{\"moves\":{},\"home\":{},\"hint\":{hint},\"shown\":{},\"hints\":{},\"undos\":{},\"tally\":{},\"banner\":{},\"asking\":{}}}",
             self.table.bytes().len(),
             self.cards_home(),
             self.shown.is_some(),
             self.hints,
             self.undos,
             self.table.tally().score,
-            self.end.is_none() && self.next.is_none()
+            self.end.is_none() && self.next.is_none(),
+            self.clock < self.confirm
         );
     }
 }
@@ -1109,6 +1119,87 @@ mod tests {
         assert!(!slide.cards.is_empty() && k < 1.0);
         g.clock += SLIDE_SECONDS;
         assert!(g.sliding().is_none());
+    }
+
+    #[test]
+    fn the_buttons_keep_their_cost_and_the_confirm_fits_at_every_harness_size_in_both_languages() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, Lang};
+        let sizes = [(390.0, 844.0), (844.0, 390.0), (768.0, 1024.0), (1100.0, 700.0), (667.0, 375.0), (360.0, 640.0), (320.0, 568.0)];
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            for (w, h) in sizes {
+                let lay = Lay::new(vec2(w, h), Insets::default());
+                let labels = [
+                    (lay.undo, filled(S::SolUndo, &[UNDO_COST]), Some(UNDO_COST)),
+                    (lay.hint, filled(S::SolHint, &[HINT_COST]), Some(HINT_COST)),
+                    (lay.deal, tr(S::SolNewDeal).to_string(), None),
+                    (lay.deal, tr(S::SolDealAgain).to_string(), None),
+                ];
+                for (r, label, cost) in labels {
+                    let room = r.w - 12.0;
+                    let shown = kit::pick(&label, room, kit::FLOOR, font_width);
+                    assert!(font_width(shown, kit::FLOOR) <= room + 0.5, "{lang:?} {w}x{h}: {shown:?} is cut in {room}");
+                    assert!(cost.is_none_or(|c| shown.contains(&format!("−{c}"))), "{lang:?} {w}x{h}: {shown:?} lost its cost");
+                }
+            }
+        }
+        set_lang(Lang::En);
+    }
+
+    #[test]
+    fn a_test_run_is_never_ranked_and_the_title_follows_the_language() {
+        use crate::i18n::{set_lang, Lang};
+        let mut g = Solitaire::new();
+        assert_eq!(g.ranked(), g.listed());
+        g.test_run = true;
+        assert!(!g.ranked(), "a ?seed= link shows the next hint in the probe: it is never ranked");
+        set_lang(Lang::Vi);
+        assert_eq!((g.title(), g.name()), ("Xếp bài", "Xếp bài"));
+        set_lang(Lang::En);
+        assert_eq!((g.title(), g.name()), ("Solitaire", "Solitaire"));
+    }
+
+    #[test]
+    fn a_hint_cancels_the_quick_second_tap_so_the_paid_move_is_the_one_played() {
+        let mut found = 0;
+        for seed in 0..60 {
+            let mut g = game(seed, vec2(390.0, 844.0));
+            while let (Some(mv), None) = (g.next, g.end) {
+                g.clock += AGAIN_SECONDS;
+                let at = g.hit(source(mv)).center();
+                tap(&mut g, at);
+                let Some(on) = g.again.as_ref().map(|a| a.on) else { continue };
+                let Some(hint) = g.next.filter(|&h| source(h) == on && g.end.is_none()) else { continue };
+                let hint_at = g.lay.hint.center();
+                tap(&mut g, hint_at);
+                assert_eq!(g.shown, Some(hint));
+                let mut want = g.table.clone();
+                want.apply(0, hint).unwrap();
+                let at = g.hit(on).center();
+                tap(&mut g, at);
+                assert_eq!(g.table, want, "seed {seed}: a quick tap after a hint plays the hint");
+                found += 1;
+            }
+        }
+        assert!(found >= 20, "{found}");
+    }
+
+    #[test]
+    fn a_tap_on_the_banner_moves_nothing() {
+        let mut g = game(0, vec2(844.0, 390.0));
+        g.deal(Table::deal(STALLS));
+        while let Some(mv) = g.next {
+            g.play(mv);
+        }
+        let banner = g.lay.banner;
+        let under = PILES.into_iter().find(|&p| g.hit(p).overlaps(&banner)).expect("the banner lies over a column here");
+        assert!(matches!(under, Pile::Column(_)));
+        let r = g.hit(under);
+        let at = vec2((r.x.max(banner.x) + r.right().min(banner.right())) / 2.0, (r.y.max(banner.y) + r.bottom().min(banner.bottom())) / 2.0);
+        let before = g.table.clone();
+        tap(&mut g, at);
+        assert_eq!((g.table == before, g.end, g.nudge < 0.0), (true, None, true), "a tap on the banner reaches no pile");
     }
 
     #[test]

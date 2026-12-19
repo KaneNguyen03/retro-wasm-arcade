@@ -1239,7 +1239,16 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check("a hint shows a move, plays nothing and costs once", p.shown && p.hints === 1 && p.moves === 0, st.probe);
       await shot("hint", "a hint showing");
       let taps;
-      [st, taps] = await playHints(st, 400, async (i) => i === 20 && d.press("undo", 1));
+      let asked = null;
+      [st, taps] = await playHints(st, 400, async (i) => {
+        if (i === 15) {
+          await d.press("deal", 1);
+          asked = JSON.parse((await d.state()).probe);
+          await shot("confirm", "past 10 moves, New deal asks again");
+        }
+        if (i === 20) await d.press("undo", 1);
+      });
+      check("past 10 moves, one tap on New deal only asks", asked && asked.asking && asked.moves > 10, JSON.stringify(asked));
       p = JSON.parse(st.probe);
       check("tapping the hints' piles wins the deal, with one hint and one undo on the way", st.status === "won" && p.hints === 1 && p.undos === 1, `${st.status} after ${taps} taps: ${st.probe}`);
       check("the score paid 10 for the hint and 5 for the undo", st.score === p.tally - 15, `score ${st.score}, ${st.probe}`);

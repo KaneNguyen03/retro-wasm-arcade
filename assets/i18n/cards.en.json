@@ -261,7 +261,7 @@
   "SolWhyDealt": "Dealt again · {} cards home",
   "SolHint": "Hint −{}",
   "SolUndo": "Undo −{}",
-  "SolDealAgain": "Tap again to deal",
+  "SolDealAgain": "Tap again to deal\nTap again",
   "SolNoMove": "No useful move left",
   "SolSessionBest": "Best this session {}"
 }
