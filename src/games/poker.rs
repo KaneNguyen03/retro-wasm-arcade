@@ -1313,6 +1313,10 @@ fn raise_label(raise: u32) -> String {
 use crate::table_ui::{self, SEAT_COLORS};
 
 impl Poker {
+    fn seat_accent(seat: usize) -> Color {
+        SEAT_COLORS[seat % 6]
+    }
+
     fn seat_name(&self, seat: usize) -> &str {
         self.net.as_ref().and_then(|n| n.names.get(seat)).map_or(NAMES[seat % 6], String::as_str)
     }
@@ -1334,10 +1338,8 @@ impl Poker {
             let v = self.view.as_ref();
             let folded = v.is_some_and(|v| v.folded[seat]);
             let turn = v.is_some_and(|v| !v.over && v.turn as usize == seat);
+            let col = Self::seat_accent(seat);
             let name = self.seat_name(seat);
-            let kind = self.net.as_ref().and_then(|n| n.levels.get(seat).copied());
-            let bot = matches!(kind, Some(level) if level >= 0) || (kind.is_none() && !online);
-            let col = if bot { SEAT_COLORS[usize::from(table_ui::robot_of(name))] } else { SEAT_COLORS[seat % 6] };
             // Under the name: after the hand what the seat won or lost,
             // folded, or the stack; waiting, the host and who is ready.
             let delta = v.filter(|v| v.over && self.settled()).map(|v| v.stacks[seat] as i64 - self.start_stacks[seat] as i64);
@@ -1360,6 +1362,7 @@ impl Poker {
                 None => None,
             };
             // Online the server says who sits where: a bot, a person, nobody.
+            let kind = self.net.as_ref().and_then(|n| n.levels.get(seat).copied());
             let robot = table_ui::Face::Bot(table_ui::robot_of(name));
             let face = match kind {
                 Some(-2) => table_ui::Face::Empty,
@@ -2276,6 +2279,19 @@ mod tests {
         assert!(g.peek > 0.2 && g.peek < 0.6, "half squeezed: {}", g.peek);
         g.update(0.0, &press(c - vec2(0.0, w * 0.6), false, false));
         assert_eq!(g.peek, 1.0, "letting go leaves them open");
+    }
+
+    #[test]
+    fn at_the_harness_table_no_two_seats_share_an_accent_and_a_bot_keeps_its_face() {
+        let mut g = Poker::new();
+        let mut net = Net::new();
+        net.names = ["Lan", "Bảo", "", "ECHO", "", ""].map(String::from).to_vec();
+        net.levels = vec![-1, -1, -2, 1, -2, -2];
+        g.net = Some(net);
+        let seated: Vec<usize> = (0..6).filter(|&s| g.net.as_ref().is_some_and(|n| n.levels[s] != -2)).collect();
+        let accents: Vec<Color> = seated.iter().map(|&s| Poker::seat_accent(s)).collect();
+        assert!(accents.iter().enumerate().all(|(i, a)| !accents[..i].contains(a)), "seats {seated:?}: each seat keeps its own colour, bots too");
+        assert_eq!(table_ui::robot_of(g.seat_name(3)), 1, "ECHO at seat 3 still has ECHO's face");
     }
 
     #[test]

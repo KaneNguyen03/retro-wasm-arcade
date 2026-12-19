@@ -1360,10 +1360,6 @@ impl TienLen {
             _ if seat.host => Some((tr(S::TlHostTag), GOLD)),
             _ => None,
         };
-        let accent = match seat.kind {
-            SeatKind::Bot => table_ui::SEAT_COLORS[usize::from(table_ui::robot_of(&seat.name))],
-            _ => BOT_COLORS[local as usize],
-        };
         let face = match seat.kind {
             SeatKind::Empty => table_ui::Face::Empty,
             SeatKind::Bot => table_ui::Face::Bot(table_ui::robot_of(&seat.name)),
@@ -1371,7 +1367,7 @@ impl TienLen {
         };
         let shown = self.seat_caption(v, local);
         let tag = tag.filter(|_| pod.is_none_or(|p| p.tag));
-        table_ui::seat(&table_ui::Seat { pos: av, r: pod.map_or(26.0, |p| p.r / 1.15), accent, face, name: &shown, tag, turn, field_w: self.lay.size.x, plate: pod.map(|p| p.plate), ..Default::default() }, t);
+        table_ui::seat(&table_ui::Seat { pos: av, r: pod.map_or(26.0, |p| p.r / 1.15), accent: BOT_COLORS[local as usize], face, name: &shown, tag, turn, field_w: self.lay.size.x, plate: pod.map(|p| p.plate), ..Default::default() }, t);
         let Some(pod) = pod else { return };
         if turn {
             // The turn timer: a bar under the seat (shared with every table).
