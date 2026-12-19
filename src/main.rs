@@ -900,22 +900,31 @@ mod tests {
     }
 
     #[test]
-    fn an_unlisted_game_is_in_no_list_takes_no_ticket_and_reports_no_run() {
+    fn every_game_is_listed_and_its_runs_take_a_ticket_and_are_reported() {
         let mut games = games::all();
-        let listed = games::listed(&games);
-        assert!(listed < games.len() && games[listed..].iter().all(|g| !g.listed()), "the unlisted games come last, so the lobby's slice has none");
-        assert!(games[..listed].iter().any(|g| g.id() == "bomb_factory") && !games::CARD_GAMES.contains(&"bomb_factory"));
-        assert!(games[listed..].iter().any(|g| g.id() == "solitaire") && !games::CARD_GAMES.contains(&"solitaire"));
+        assert_eq!(games::listed(&games), games.len(), "every game is listed today; one that is not must come last, where the lobby's slice leaves it out");
+        assert!(["bomb_factory", "solitaire"].iter().all(|id| !games::CARD_GAMES.contains(id)), "the card hub holds the games with online rooms");
         let mut ledger = Counting::default();
         for game in &mut games {
             let (id, is_listed) = (game.id(), game.listed());
-            assert_eq!(game.ranked(), is_listed, "{id}: outside a test's bot, a run counts when its game is listed");
+            assert!(is_listed && game.ranked(), "{id}: outside a test run, a listed game's run counts");
             let mut best = HighScore::load("test.unlisted");
             start_run(game.as_ref(), &mut ledger);
             bank_hands(game.as_mut(), &mut ledger, &mut best, &mut HandRuns::default());
             let (_, run) = bank_end(game.as_ref(), &mut ledger, &mut best, &HandRuns::default());
             assert_eq!((ledger.started.contains(&id), ledger.submitted.contains(&id), run.is_some()), (is_listed, is_listed, is_listed), "{id}");
         }
+    }
+
+    #[test]
+    fn a_solitaire_test_run_takes_no_ticket_and_reports_no_run() {
+        let mut game = games::solitaire::Solitaire::in_a_test_run();
+        assert!(game.listed() && !game.ranked(), "its probe shows the next hint");
+        let (mut ledger, mut best) = (Counting::default(), HighScore::load("test.solitaire"));
+        start_run(&game, &mut ledger);
+        bank_hands(&mut game, &mut ledger, &mut best, &mut HandRuns::default());
+        let (_, run) = bank_end(&game, &mut ledger, &mut best, &HandRuns::default());
+        assert!(ledger.started.is_empty() && ledger.submitted.is_empty() && run.is_none());
     }
 
     #[test]
