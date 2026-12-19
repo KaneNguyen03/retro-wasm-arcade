@@ -6,14 +6,19 @@
 //! `chip`, `canister`, `beam`, `robot`, `tag`, `chevron`, `rim`), so one can
 //! be replaced alone. On tiles under `SMALL_TILE` CSS pixels the field shows
 //! no name tags: a chevron marks the player, and the status panel lists the
-//! rivals. Once the player's robot is knocked out, the bots' round is played
-//! out fast, a bounded number of ticks an update: the run ends at the
-//! round's end, with every place known.
+//! rivals. A round starts from a chooser (one to three rivals, Easy or
+//! Normal) and a three-second countdown, and ends with the places across the
+//! top of the field; the chooser keeps the session's wins. Once the player's
+//! robot is knocked out, the bots' round is played out fast, a bounded number
+//! of ticks an update: the run ends at the round's end, with every place
+//! known.
 
 use super::{ArcadeGame, Input, Stat, Status, TouchControls};
 use crate::art::{self, hash2, mix, tint, Frame};
 use crate::common::{self, alpha, Fx};
+use crate::common::label;
 use crate::i18n::{fill, tr, S};
+use crate::kit;
 use crate::sound::{self, Sfx};
 use crate::table_ui::{self, SEAT_COLORS};
 use crate::theme::{self, Palette};
@@ -32,13 +37,33 @@ const LEAVE_SECONDS: f32 = 0.6;
 const BANNER_SECONDS: f32 = 3.5;
 const TAG_MOST: f32 = 2.0 * CELL;
 const SMALL_TILE: f32 = 36.0;
+const COUNT_SECONDS: f32 = 3.0;
+const SETUP: [&str; 6] = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
+const PLACES: [S; 4] = [S::BombPlace1, S::BombPlace2, S::BombPlace3, S::BombPlace4];
 const PAL: &Palette = theme::CHROME;
 const FLOOR: Color = PAL.s3;
 const STEEL: Color = PAL.text_low;
 const TAPE: Color = PAL.face_edge;
 const DARK: Color = theme::BUMPER_EDGE;
+const STRIP: f32 = 0.88;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Choose,
+    Count,
+    Play,
+}
 
 pub struct BombFactory {
+    phase: Phase,
+    wait: f32,
+    taps: kit::Press,
+    rounds: u32,
+    wins: [u32; SEATS],
+    ranks: [u8; SEATS],
+    portrait: bool,
+    px: std::cell::Cell<f32>,
+    golden: std::cell::OnceCell<u64>,
     arena: Arena,
     bots: Vec<Bot>,
     auto: Option<Bot>,
@@ -206,15 +231,32 @@ fn beam(f: &Frame, color: Color, left: f32, across: bool, along: bool) {
     }
 }
 
-fn robot(c: Vec2, seat: u8, size: f32, t: f32) {
+fn step_of(dir: u8) -> Vec2 {
+    match dir {
+        UP => vec2(0.0, -1.0),
+        DOWN => vec2(0.0, 1.0),
+        LEFT => vec2(-1.0, 0.0),
+        RIGHT => vec2(1.0, 0.0),
+        _ => Vec2::ZERO,
+    }
+}
+
+fn robot(c: Vec2, seat: u8, size: f32, t: f32, lean: Vec2) {
     art::disc(c, 24.0 * size, hue(seat));
     art::disc(c, 20.5 * size, PAL.s1);
-    let head = c - vec2(0.0, 4.0 * size);
+    let head = c - vec2(0.0, 4.0 * size) + lean;
     if seat == 0 {
         ui::buddy_in(head, 19.0 * size, hue(0), t);
     } else {
         table_ui::robot(head, 17.5 * size, seat, t);
     }
+}
+
+fn badge(c: Vec2, seat: u8, lines: [&str; 2], u: f32, t: f32, scale: f32, room: f32) {
+    robot(c, seat, scale * u, t, Vec2::ZERO);
+    let (size, x) = (ui::size::LABEL * u, c.x + (24.0 * scale + 4.0) * u);
+    kit::label(lines[0], x, c.y - 2.0 * u, size, room, size, PAL.text_hi, 0.0);
+    kit::label(lines[1], x, c.y + 14.0 * u, size, room, size, PAL.text_mid, 0.0);
 }
 
 fn rim() {
@@ -252,6 +294,15 @@ fn tag(r: Rect, size: f32, name: &str) {
 impl BombFactory {
     pub fn new() -> Self {
         let mut game = Self {
+            phase: Phase::Choose,
+            wait: 0.0,
+            taps: kit::Press::default(),
+            rounds: 0,
+            wins: [0; SEATS],
+            ranks: [0; SEATS],
+            portrait: false,
+            px: std::cell::Cell::new(1.0),
+            golden: std::cell::OnceCell::new(),
             arena: Arena::new(&ASSEMBLY_HALL, 1),
             bots: Vec::new(),
             auto: None,
@@ -281,6 +332,11 @@ impl BombFactory {
         game
     }
 
+    #[cfg(test)]
+    pub(crate) fn played_by_a_bot() -> Self {
+        Self { auto: Some(Bot::new(NORMAL)), ..Self::new() }
+    }
+
     fn steer(&mut self, input: &Input) {
         let axis = (input.dx, input.dy);
         let turned_x = axis.0 != 0 && axis.0 != self.axis.0;
@@ -300,12 +356,161 @@ impl BombFactory {
         self.plant |= input.action_pressed;
     }
 
+    fn heading(&self) -> u8 {
+        let (x, y) = self.axis;
+        if x == 0 || y == 0 || self.arena.moves(0, self.dir) {
+            return self.dir;
+        }
+        let held = match self.dir {
+            LEFT | RIGHT if y < 0 => UP,
+            LEFT | RIGHT => DOWN,
+            _ if x < 0 => LEFT,
+            _ => RIGHT,
+        };
+        if self.arena.moves(0, held) {
+            held
+        } else {
+            self.dir
+        }
+    }
+
+    fn name_of(&self, seat: u8) -> &str {
+        if seat == 0 {
+            &self.name
+        } else {
+            table_ui::ROBOT_NAMES[usize::from(seat)]
+        }
+    }
+
+    fn prepare(&mut self) {
+        self.arena = Arena::new(&ASSEMBLY_HALL, 1 + self.rivals);
+        self.bots = vec![Bot::new(LEVELS[self.level]); usize::from(self.rivals)];
+        (self.clock, self.stepped) = (0.0, 0);
+        (self.axis, self.dir, self.plant) = ((0, 0), 0, false);
+        (self.score, self.status) = (0, Status::Running);
+        self.events.clear();
+        self.fuses.clear();
+        self.starts = self.arena.seats.map(|p| (p.x / TILE, p.y / TILE));
+        (self.left_at, self.fell, self.broke, self.ranks) = ([f32::NEG_INFINITY; SEATS], None, 0, [0; SEATS]);
+        self.banner.0 = BANNER_SECONDS;
+    }
+
+    fn begin(&mut self) {
+        (self.phase, self.clock, self.stepped) = (Phase::Play, 0.0, 0);
+        (self.axis, self.dir, self.plant) = ((0, 0), 0, false);
+        self.banner = (1.5, S::LineBombFactory, LEVEL_NAMES[self.level]);
+    }
+
+    fn setup_extra(&self) -> f32 {
+        if self.rounds > 0 {
+            44.0
+        } else if self.portrait {
+            22.0
+        } else {
+            0.0
+        }
+    }
+
+    fn board(&self, start: Rect, y: f32, u: f32) -> impl Iterator<Item = (u8, Vec2, f32)> {
+        let w = (start.w + 8.0 * u) / f32::from(1 + self.rivals);
+        let room = (w - 29.0 * u).min(62.0 * u);
+        (0..=self.rivals).map(move |seat| (seat, vec2(start.x - 4.0 * u + w * f32::from(seat) + 12.0 * u, y + 28.0 * u), room))
+    }
+
+    fn setup_unit(&self) -> f32 {
+        self.px.get().max(1.0).min(FIELD.y / (198.0 + self.setup_extra()))
+    }
+
+    fn setup_rects(&self) -> [Rect; 6] {
+        let u = self.setup_unit();
+        let (chip, gap, name_w) = (52.0 * u, 9.0 * u, 96.0 * u);
+        let row_w = name_w + 3.0 * chip + 2.0 * gap;
+        let (x, y) = ((FIELD.x - row_w) / 2.0 + name_w, (FIELD.y - 3.0 * chip - 2.0 * gap - self.setup_extra() * u) / 2.0);
+        let rivals = |i: f32| Rect::new(x + i * (chip + gap), y, chip, chip);
+        let half = (3.0 * chip + gap) / 2.0;
+        let level = |i: f32| Rect::new(x + i * (half + gap), y + chip + gap, half, chip);
+        [rivals(0.0), rivals(1.0), rivals(2.0), level(0.0), level(1.0), Rect::new(x - name_w, y + 2.0 * (chip + gap), row_w, chip)]
+    }
+
+    fn setup(&mut self, dt: f32, input: &Input) {
+        self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
+        let tapped = self.setup_rects().iter().position(|r| self.taps.tapped(*r));
+        let (mut rivals, mut level) = (self.rivals, self.level);
+        if input.dx != 0 && input.dx != self.axis.0 {
+            rivals = (i32::from(rivals) + input.dx).clamp(1, proto::BOMB_BOTS as i32) as u8;
+        }
+        if input.dy != 0 && input.dy != self.axis.1 {
+            level = usize::from(input.dy > 0);
+        }
+        match tapped {
+            Some(i @ 0..=2) => rivals = i as u8 + 1,
+            Some(i @ 3..=4) => level = i - 3,
+            _ => {}
+        }
+        if (rivals, level) != (self.rivals, self.level) {
+            (self.rivals, self.level) = (rivals, level);
+            self.prepare();
+            sound::play(Sfx::Select);
+        }
+        self.axis = (input.dx, input.dy);
+        if tapped == Some(5) || input.action_pressed {
+            (self.phase, self.wait) = (Phase::Count, 0.0);
+        }
+    }
+
+    fn draw_setup(&self, t: f32) {
+        art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(DARK, 0.6));
+        let u = self.setup_unit();
+        let [one, two, three, easy, normal, start] = self.setup_rects();
+        let bottom = start.bottom() + self.setup_extra() * u;
+        kit::surface(Rect::new(start.x - 12.0 * u, one.y - 12.0 * u, start.w + 24.0 * u, bottom - one.y + 24.0 * u), 14.0 * u, PAL.s1, PAL.line);
+        let size = ui::size::LABEL * u;
+        for (word, row) in [(S::BombRivals, one), (S::BombLevel, easy)] {
+            kit::label(tr(word), start.x, row.center().y + size * 0.36, size, row.x - start.x - 8.0 * u, size, PAL.text_mid, 0.0);
+        }
+        for (i, (r, on)) in [(one, 1), (two, 2), (three, 3)].into_iter().enumerate() {
+            if self.rivals == on {
+                kit::armed(r, u);
+            }
+            label(format_args!("{}", i + 1), |s| kit::button(r, s, kit::Kind::Secondary, true, self.taps.depth(r), u));
+        }
+        for (i, (r, word)) in [(easy, S::TlEasy), (normal, S::TlNormal)].into_iter().enumerate() {
+            if self.level == i {
+                kit::armed(r, u);
+            }
+            kit::button(r, tr(word), kit::Kind::Secondary, true, self.taps.depth(r), u);
+        }
+        kit::button(start, tr(S::TlStart), kit::Kind::Primary, true, self.taps.depth(start), u);
+        let y = start.bottom() + 6.0 * u;
+        if self.rounds > 0 {
+            kit::label(tr(S::BombSession), start.x, y + size, size, start.w, size, PAL.text_mid, 0.0);
+            for (seat, c, room) in self.board(start, y, u) {
+                label(format_args!("{}", self.wins[usize::from(seat)]), |s| badge(c, seat, [self.name_of(seat), s], u, t, 0.5, room));
+            }
+        } else if self.portrait {
+            kit::label(tr(S::BombRotate), FIELD.x / 2.0, y + size, size, start.w + 20.0 * u, 12.0 * u, PAL.text_mid, 0.5);
+        }
+    }
+
+    fn draw_places(&self, u: f32, t: f32) {
+        let players = self.arena.players;
+        art::rect(0.0, 0.0, FIELD.x, 58.0 * u, alpha(DARK, STRIP));
+        let w = FIELD.x / f32::from(players.max(1));
+        let room = (w - 40.0 * u).min(62.0 * u);
+        let order = (1..=SEATS as u8).flat_map(|place| (0..players).filter(move |&s| self.ranks[usize::from(s)] == place));
+        for (k, seat) in order.enumerate() {
+            let place = PLACES[usize::from(self.ranks[usize::from(seat)].clamp(1, 4) - 1)];
+            badge(vec2(w * k as f32 + 22.0 * u, 29.0 * u), seat, [tr(place), self.name_of(seat)], u, t, 0.7, room);
+        }
+    }
+
     fn tick(&mut self, quiet: bool) {
         let random = self.rng.next_u64() as u32;
         let mut inputs = [arena::Input::default(); SEATS];
+        let dir = self.heading();
         inputs[0] = match &mut self.auto {
             Some(bot) => bot.input(&self.arena, 0, random),
-            None => arena::Input { dir: self.dir, plant: self.plant },
+            None => arena::Input { dir, plant: self.plant },
         };
         self.plant = false;
         for ((bot, input), seat) in self.bots.iter_mut().zip(&mut inputs[1..]).zip(1u8..) {
@@ -334,6 +539,10 @@ impl BombFactory {
                 }
                 Event::End { ranks } => {
                     self.score += take_part;
+                    (self.ranks, self.rounds) = (ranks, self.rounds + 1);
+                    for (wins, _) in self.wins.iter_mut().zip(ranks).filter(|(_, r)| *r == 1) {
+                        *wins += 1;
+                    }
                     let alone_on_top = ranks[0] == 1 && ranks[1..].iter().all(|r| *r != 1);
                     self.status = if alone_on_top { Status::Won } else { Status::Lost };
                 }
@@ -426,40 +635,48 @@ impl ArcadeGame for BombFactory {
     }
 
     fn touch_controls(&self) -> TouchControls {
-        TouchControls::Pointer
+        TouchControls::Pad
     }
 
-    fn listed(&self) -> bool {
-        false
+    fn action_label(&self) -> &'static str {
+        tr(if self.phase == Phase::Choose { S::TlStart } else { S::BombCanister })
+    }
+
+    fn action_icon(&self, c: Vec2, r: f32) -> bool {
+        if self.phase == Phase::Choose {
+            return false;
+        }
+        canister(&Frame::new(c + vec2(0.0, r * 0.08), 0.0, r / 42.0), hue(0), 1.0, true);
+        true
+    }
+
+    fn added(&self) -> u32 {
+        super::day(2026, 12, 19)
     }
 
     fn ranked(&self) -> bool {
         self.listed() && self.auto.is_none()
     }
 
-    fn layout(&mut self, _portrait: bool) -> Vec2 {
+    fn layout(&mut self, portrait: bool) -> Vec2 {
+        self.portrait = portrait;
         FIELD
     }
 
     fn reset(&mut self) {
-        self.arena = Arena::new(&ASSEMBLY_HALL, 1 + self.rivals);
-        self.bots = vec![Bot::new(LEVELS[self.level]); usize::from(self.rivals)];
         let auto = crate::harness::param("auto").filter(|_| crate::harness::testing());
         let seed = auto.or(crate::harness::param("seed"));
         self.rng = Rng::new(seed.map_or_else(|| u64::from(macroquad::rand::rand()) << 32 | u64::from(macroquad::rand::rand()), u64::from));
         self.auto = auto.map(|_| Bot::new(NORMAL));
-        (self.clock, self.stepped) = (0.0, 0);
-        (self.axis, self.dir, self.plant) = ((0, 0), 0, false);
-        (self.score, self.status) = (0, Status::Running);
-        self.events.clear();
-        self.fuses.clear();
-        self.starts = self.arena.seats.map(|p| (p.x / TILE, p.y / TILE));
-        (self.left_at, self.fell, self.broke) = ([f32::NEG_INFINITY; SEATS], None, 0);
-        self.banner = (1.5, S::LineBombFactory, LEVEL_NAMES[self.level]);
+        self.prepare();
+        (self.phase, self.wait, self.taps) = (Phase::Choose, 0.0, kit::Press::default());
         self.fx.clear();
         self.name = crate::device::nickname().chars().take(10).collect();
         if self.name.is_empty() {
             self.name.push_str(tr(S::You));
+        }
+        if self.auto.is_some() {
+            self.begin();
         }
     }
 
@@ -469,6 +686,22 @@ impl ArcadeGame for BombFactory {
         self.fx.update(dt);
         if self.status != Status::Running {
             return;
+        }
+        match self.phase {
+            Phase::Choose => return self.setup(dt, input),
+            Phase::Count => {
+                let before = self.wait;
+                self.wait += dt;
+                if before == 0.0 || before.floor() != self.wait.floor() {
+                    sound::play(Sfx::TimerTick);
+                }
+                if self.wait < COUNT_SECONDS {
+                    return;
+                }
+                self.begin();
+                self.clock = f64::from(self.wait - COUNT_SECONDS);
+            }
+            Phase::Play => {}
         }
         self.steer(input);
         let due = (self.clock * f64::from(TICKS_PER_SECOND) + 1e-4) as u32;
@@ -517,6 +750,7 @@ impl ArcadeGame for BombFactory {
         }
         rim();
         let px = 1.0 / common::view_scale();
+        self.px.set(px);
         let small = CELL < SMALL_TILE * px;
         self.small.set(small);
         let size = (ui::size::LABEL * px).max(12.0);
@@ -524,8 +758,7 @@ impl ArcadeGame for BombFactory {
         let mut pills = 0;
         for ((at, seat, _), n) in self.spots().filter(|s| s.2 == 0.0 && !small).zip(0..) {
             pills += 1;
-            let name = if seat == 0 { &self.name } else { table_ui::ROBOT_NAMES[usize::from(seat)] };
-            let name = ui::ellipsize(name, size, TAG_MOST - size);
+            let name = ui::ellipsize(self.name_of(seat), size, TAG_MOST - size);
             let w = common::text_width(&name, size) + size;
             placed[n] = place_tag(&placed[..n], at, w, size * 1.3);
             tag(placed[n], size, &name);
@@ -543,18 +776,35 @@ impl ArcadeGame for BombFactory {
         for spot in self.spots() {
             (spots[n], n) = (spot, n + 1);
         }
+        let lean = step_of(self.dir) * 4.0;
         for &(at, seat, gone) in spots[..n].iter().rev() {
-            robot(at - vec2(0.0, 24.0 * gone), seat, 1.0 - gone, t);
+            robot(at - vec2(0.0, 24.0 * gone), seat, 1.0 - gone, t, if seat == 0 { lean } else { Vec2::ZERO });
             if small && seat == 0 && gone == 0.0 {
                 chevron(at, px);
             }
         }
         self.pills.set(pills);
         self.fx.draw();
+        let u = px.max(1.0);
+        match self.phase {
+            Phase::Choose => self.draw_setup(t),
+            Phase::Count => {
+                let n = (COUNT_SECONDS - self.wait).ceil().max(1.0) as u32;
+                label(format_args!("{n}"), |s| common::banner(s, Some(tr(LEVEL_NAMES[self.level])), FIELD.x / 2.0, FIELD.y / 2.0, FIELD.x, 96.0, PAL.text_hi, 1.0));
+            }
+            Phase::Play if self.status != Status::Running => self.draw_places(u, t),
+            Phase::Play => {}
+        }
         let (shown, title, sub) = self.banner;
         if shown < BANNER_SECONDS {
             let y = 190.0 + 60.0 * common::drop_in(shown / 0.35);
             common::banner(tr(title), Some(tr(sub)), FIELD.x / 2.0, y, FIELD.x, 56.0, PAL.text_hi, (BANNER_SECONDS - shown).min(1.0));
+        }
+    }
+
+    fn draw_over_results(&self) {
+        if self.phase == Phase::Play && self.status != Status::Running {
+            self.draw_places(self.px.get().max(1.0), if common::calm() { 0.0 } else { self.clock as f32 });
         }
     }
 
@@ -579,7 +829,7 @@ impl ArcadeGame for BombFactory {
                 _ => {}
             }
         }
-        robot(at((t * 0.25).fract() * 6.0, 0.0), 0, k, t);
+        robot(at((t * 0.25).fract() * 6.0, 0.0), 0, k, t, Vec2::ZERO);
     }
 
     fn score(&self) -> u32 {
@@ -599,6 +849,22 @@ impl ArcadeGame for BombFactory {
             out.push(Stat::Robots { name: S::BombRivals, count: self.rivals, out: out_mask });
         } else {
             out.push(Stat::Count(S::BombRivals, standing));
+        }
+    }
+
+    fn end_word(&self) -> S {
+        match (self.status, self.ranks[0]) {
+            (Status::Won, _) => S::Won,
+            (_, 1) => S::BombShared,
+            (_, 2) => S::BombSecond,
+            (_, 3) => S::BombThird,
+            _ => S::BombFourth,
+        }
+    }
+
+    fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
+        if self.phase == Phase::Choose && self.status == Status::Running {
+            out.extend(SETUP.into_iter().zip(self.setup_rects()));
         }
     }
 
@@ -623,15 +889,23 @@ impl ArcadeGame for BombFactory {
         let broke = if self.broke == 0 { 9999 } else { self.arena.tick - self.broke };
         let _ = write!(
             out,
-            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{}}}",
+            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{},\"phase\":\"{:?}\",\"rivals\":{},\"level\":{}",
             self.arena.tick,
             standing.len(),
             self.arena.canisters.len(),
             self.arena.seats[0].alive,
             apart as u32,
             self.pills.get(),
-            self.small.get()
+            self.small.get(),
+            self.phase,
+            self.rivals,
+            self.level
         );
+        if crate::harness::param("replay").is_some() {
+            let replay = *self.golden.get_or_init(|| arena::bot::golden_round().hash());
+            let _ = write!(out, ",\"replay\":\"{replay:016x}\",\"golden\":\"{:016x}\"", arena::bot::GOLDEN_HASH);
+        }
+        out.push('}');
     }
 }
 
@@ -644,7 +918,14 @@ mod tests {
         let mut game = BombFactory::new();
         (game.rivals, game.level) = (rivals, level);
         game.reset();
+        game.begin();
         game
+    }
+
+    fn tap(game: &mut BombFactory, i: usize) {
+        let at = game.setup_rects()[i].center();
+        game.update(0.02, &Input { pointer: at, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        game.update(0.02, &Input { pointer: at, ..Input::default() });
     }
 
     fn step(game: &mut BombFactory, input: Input) {
@@ -905,9 +1186,128 @@ mod tests {
     }
 
     #[test]
+    fn a_round_starts_from_the_chooser_after_a_three_second_countdown() {
+        let mut game = BombFactory::new();
+        assert_eq!((game.phase, game.status), (Phase::Choose, Status::Running));
+        tap(&mut game, 0);
+        tap(&mut game, 3);
+        assert_eq!((game.rivals, game.level, game.arena.players), (1, 0, 2), "one Easy rival, tapped");
+        for _ in 0..3 {
+            game.update(0.02, &Input { dx: 1, ..Input::default() });
+        }
+        game.update(0.02, &Input::default());
+        game.update(0.02, &Input { dy: 1, ..Input::default() });
+        assert_eq!((game.rivals, game.level, game.arena.players), (2, 1, 3), "a held key steps once; down picks Normal");
+        let mut targets = Vec::new();
+        game.targets(&mut targets);
+        assert_eq!(targets.iter().map(|t| t.0).collect::<Vec<_>>(), SETUP);
+        assert!(targets.iter().all(|(_, r)| r.w >= 48.0 && r.h >= 48.0 && Rect::new(0.0, 0.0, FIELD.x, FIELD.y).contains(r.point()) && r.right() <= FIELD.x && r.bottom() <= FIELD.y));
+        assert!(targets.iter().enumerate().all(|(i, a)| targets[..i].iter().all(|b| !a.1.overlaps(&Rect::new(b.1.x - 7.5, b.1.y - 7.5, b.1.w + 15.0, b.1.h + 15.0)))), "48 px or more, 8 px apart");
+        game.portrait = true;
+        assert_eq!(game.action_label(), tr(S::TlStart), "the pad's button starts the round from the chooser");
+        for rounds in [0, 1] {
+            game.rounds = rounds;
+            for px in [1.0, 1.6, 2.1, 2.3, 2.6] {
+                game.px.set(px);
+                let (u, rects) = (game.setup_unit(), game.setup_rects());
+                let (top, bottom) = (rects[0].y - 12.0 * u, rects[5].bottom() + game.setup_extra() * u + 12.0 * u);
+                assert!(top >= -0.01 && bottom <= FIELD.y + 0.01, "{px} units a CSS px, {rounds} rounds: the chooser with the hint or the session fits the field ({top} to {bottom})");
+                assert!(rects.iter().all(|r| r.w / px >= 48.0 && r.h / px >= 48.0) && 9.0 * u / px >= 8.0 || px > 2.4, "{px} units a CSS px, {rounds} rounds: 48 px buttons, 8 px apart");
+            }
+        }
+        assert_eq!(game.setup_extra(), 44.0, "after a round the session board takes the hint's place");
+        tap(&mut game, 5);
+        assert_eq!(game.phase, Phase::Count);
+        for _ in 0..59 {
+            game.update(0.05, &Input { dx: 1, action_pressed: true, ..Input::default() });
+        }
+        assert_eq!((game.phase, game.arena.tick, game.arena.canisters.len()), (Phase::Count, 0, 0), "nothing moves in the countdown");
+        for _ in 0..3 {
+            game.update(0.05, &Input::default());
+        }
+        assert_eq!((game.phase, game.arena.tick), (Phase::Play, 2), "then the round runs at twenty ticks a second from the countdown's end");
+        assert_eq!(game.action_label(), tr(S::BombCanister));
+    }
+
+    #[test]
+    fn every_name_on_the_session_board_stops_before_the_next_robot() {
+        use crate::common::tests::font_width;
+        for rivals in 1..=proto::BOMB_BOTS as u8 {
+            let mut game = game(rivals, 1);
+            game.rounds = 1;
+            for px in [1.0, 1.6, 2.3] {
+                game.px.set(px);
+                let (u, start) = (game.setup_unit(), game.setup_rects()[5]);
+                let spots: Vec<_> = game.board(start, 0.0, u).collect();
+                for (i, &(seat, c, room)) in spots.iter().enumerate() {
+                    let next = spots.get(i + 1).map_or(start.right() + 12.0 * u, |n| n.1.x - 12.0 * u);
+                    assert!(c.x + 16.0 * u + room <= next, "{rivals} rivals at {px}: seat {seat}'s lines run into what comes next");
+                    let name = game.name_of(seat);
+                    assert!(font_width(name, ui::size::LABEL * u) <= room + 0.5, "{rivals} rivals at {px}: {name} is cut to {room}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_blocked_newest_direction_falls_back_to_the_one_still_held() {
+        let mut game = game(1, 0);
+        game.bots.clear();
+        let hold = |dx, dy| Input { dx, dy, ..Input::default() };
+        step(&mut game, hold(1, 0));
+        let x = game.arena.seats[0].x;
+        step(&mut game, hold(1, -1));
+        assert_eq!((game.dir, game.heading()), (UP, RIGHT), "up, the newest, is the floor's edge: right, still held, steers");
+        assert!(game.arena.seats[0].x > x, "and the robot goes on moving");
+        step(&mut game, hold(0, -1));
+        assert_eq!(game.heading(), UP, "up alone stays up, blocked or not");
+    }
+
+    #[test]
+    fn every_choice_of_rivals_and_level_scores_within_the_servers_limit() {
+        for rivals in 1..=proto::BOMB_BOTS as u8 {
+            for level in 0..LEVELS.len() {
+                let mut game = game(rivals, level);
+                for seat in 1..=usize::from(rivals) {
+                    let at = tile_of(&game, seat);
+                    game.arena.canisters.push(Canister { at, owner: 0, range: 0, due: 0 });
+                }
+                step(&mut game, Input::default());
+                let most = proto::BOMB_TAKE_PART + 2 * u32::from(rivals) * proto::BOMB_BOT_SCORE[level];
+                assert_eq!((game.score, game.status), (most, Status::Won), "{rivals} rivals at level {level}: every rival knocked out by the player");
+                assert!(most <= proto::BOMB_MAX_SCORE, "{rivals} rivals at level {level}: {most} over the server's {}", proto::BOMB_MAX_SCORE);
+            }
+        }
+        assert_eq!(proto::BOMB_TAKE_PART + 2 * proto::BOMB_BOTS * proto::BOMB_BOT_SCORE[1], proto::BOMB_MAX_SCORE, "three Normal rivals reach the server's most");
+    }
+
+    #[test]
+    fn a_round_puts_the_places_on_the_results_and_its_winners_on_the_session_board() {
+        let mut game = game(2, 1);
+        game.rng = Rng::new(1);
+        let me = tile_of(&game, 0);
+        game.arena.canisters.push(Canister { at: me, owner: 1, range: 0, due: 0 });
+        while game.status == Status::Running {
+            step(&mut game, Input::default());
+        }
+        let first = game.ranks[1..3].iter().position(|&r| r == 1).map(|i| i + 1);
+        assert_eq!((game.ranks[0], game.end_word(), game.rounds), (3, S::BombThird, 1), "out first of three: 3rd place");
+        assert!(first.is_some_and(|s| game.wins[s] == 1) && game.wins[0] == 0, "the round's winner gets a win on the board: {:?}", game.wins);
+        game.reset();
+        assert_eq!((game.phase, game.rounds, game.wins.iter().sum::<u32>()), (Phase::Choose, 1, 1), "a new round starts from the chooser, the session kept");
+        game.begin();
+        let at = tile_of(&game, 1);
+        game.arena.canisters.push(Canister { at, owner: 0, range: 0, due: 0 });
+        let at = tile_of(&game, 2);
+        game.arena.canisters.push(Canister { at, owner: 0, range: 0, due: 0 });
+        step(&mut game, Input::default());
+        assert_eq!((game.status, game.end_word(), game.rounds, game.wins[0]), (Status::Won, S::Won, 2, 1));
+    }
+
+    #[test]
     fn a_round_a_bot_plays_is_never_ranked() {
         let mut game = game(1, 1);
-        assert_eq!(game.ranked(), game.listed());
+        assert!(game.listed() && game.ranked(), "a round the player plays takes a ticket and reports its run");
         game.auto = Some(Bot::new(NORMAL));
         assert!(!game.ranked(), "no ticket and no run, listed or not");
     }
@@ -965,7 +1365,10 @@ mod tests {
             ("a rival's name in the status panel", PAL.text_hi, PAL.s1, 4.5),
             ("a knocked-out rival's name, struck through", PAL.text_low, PAL.s1, 4.5),
             ("the player's chevron on the floor", theme::ACCENT, FLOOR, 3.0),
+            ("a place in the standings over the results, white under the strip", PAL.text_hi, mix(WHITE, DARK, STRIP), 4.5),
+            ("a name in the standings over the results, white under the strip", PAL.text_mid, mix(WHITE, DARK, STRIP), 4.5),
         ];
+        let fixed = pairs.len();
         for (seat, name) in table_ui::ROBOT_NAMES.iter().take(SEATS).enumerate() {
             let name: &'static str = if seat == 0 { "the player" } else { name };
             let hue = hue(seat as u8);
@@ -975,7 +1378,7 @@ mod tests {
             pairs.push((name, hue, DARK, 3.0));
         }
         for (i, (what, a, b, least)) in pairs.iter().enumerate() {
-            let what = match (i.checked_sub(13).map(|k| k % 4), *what) {
+            let what = match (i.checked_sub(fixed).map(|k| k % 4), *what) {
                 (Some(0), robot) => format!("{robot}'s ring on the floor"),
                 (Some(1), robot) => format!("{robot}'s ring around its dark disc"),
                 (Some(2), robot) => format!("{robot}'s beam core on the floor"),

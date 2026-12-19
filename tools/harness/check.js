@@ -36,7 +36,7 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 // Game time per frame, in ms. The hub never advances more than 1/30 s in a
 // frame, so this is what a slow machine plays at anyway.
 const STEP_MS = 33;
-const UNLISTED = "bomb_factory";
+const BOMB = "bomb_factory";
 const AUTO_ROUNDS = { first: 66, tries: 12 };
 const ROUND_STILLS = [
   { name: "early", from: 100, to: 300, broke: true, label: "early: crates, and one just broken" },
@@ -45,6 +45,7 @@ const ROUND_STILLS = [
   { name: "shutdown", from: 1958, to: 2040, label: "the shutdown: the outer ring dark, the next ring warned" },
 ];
 const ROBOTS_APART = 60;
+const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
 const SMALL_TILE = 36;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
@@ -690,7 +691,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   }
   const wanted = opts.games ? games.filter((g) => opts.games.includes(g.id)) : games;
   for (const id of opts.games || []) {
-    if (games.length > 0 && !games.some((g) => g.id === id) && id !== UNLISTED && id !== "solitaire") {
+    if (games.length > 0 && !games.some((g) => g.id === id) && id !== "solitaire") {
       await record(id, async ({ check }) => check("game exists", false, `no game with id ${id}; the wasm lists ${games.map((g) => g.id).join(", ")}`));
     }
   }
@@ -1089,9 +1090,17 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     return st;
   };
 
-  if (!opts.games || opts.games.includes(UNLISTED)) {
-    await record(UNLISTED, async ({ check, shot }) => {
-      let st = await openUnlisted(UNLISTED, check);
+  if (!opts.games || opts.games.includes(BOMB)) {
+    await record(BOMB, async ({ check, shot, note }) => {
+      await d.open(baseUrl, query({}));
+      await d.frames(4);
+      let st = await d.state();
+      check("it is in the game list", st.games.some((g) => g.id === BOMB), st.games.map((g) => g.id).join(", "));
+      check("its card shows in the lobby", await d.reveal(cardOf(BOMB)), "never in view");
+      const { seed, ...unseeded } = query({ game: BOMB });
+      await d.open(baseUrl, unseeded);
+      st = await d.state();
+      check("without ?seed= the link opens it", st.screen === "game" && st.game === BOMB && st.status === "running", `seed ${seed} left out: screen ${st.screen}, game ${st.game}, ${st.status}`);
       const round = (s) => (s.probe ? JSON.parse(s.probe) : { tick: 0, me: false, apart: 0, broke: 9999 });
       const reach = async (tick) => {
         for (const [speed, short] of [[64, 64], [4, 8], [1, 0]]) {
@@ -1102,7 +1111,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         }
       };
       const walk = async (auto, shoot) => {
-        await d.open(baseUrl, query({ game: UNLISTED, auto }));
+        await d.open(baseUrl, query({ game: BOMB, auto }));
         for (const w of ROUND_STILLS) {
           const fits = (p) => p.me && p.apart >= ROBOTS_APART && (!w.broke || p.broke <= 2);
           await reach(w.from);
@@ -1149,6 +1158,50 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("the round ends on the results card with its reason", ended && Boolean(st.targets.reason && st.targets.again && st.targets.lobby), `${st.status}, targets ${Object.keys(st.targets).join(", ")}`);
       await shot("results", `the results: ${st.status}, score ${st.score}`);
+
+      await d.open(baseUrl, query({ game: BOMB, replay: 1 }));
+      const replay = round(await d.state());
+      check("the golden round of bots gives the same state hash in this build as natively", Boolean(replay.replay) && replay.replay === replay.golden, `here ${replay.replay}, native ${replay.golden}`);
+      note(`golden round of bots: ${replay.replay} here, ${replay.golden} natively`);
+
+      await d.open(baseUrl, query({ game: BOMB }));
+      st = await d.state();
+      check("a round starts from the rival chooser", round(st).phase === "Choose" && CHOOSER.every((n) => st.targets[n]), `${st.probe}; targets ${Object.keys(st.targets).join(", ")}`);
+      await d.press("rivals_1");
+      await d.press("level_easy");
+      st = await d.state();
+      check("tapping chooses one Easy rival", round(st).rivals === 1 && round(st).level === 0, st.probe);
+      await shot("chooser", "the rival chooser: one to three rivals, Easy or Normal, then Start");
+      await d.press("start");
+      await d.speed(4);
+      const playing = await d.until((a) => a.probe && JSON.parse(a.probe).phase === "Play", 200);
+      await d.speed(1);
+      check("after the 3-second countdown the round runs", playing, (await d.state()).probe);
+      await d.pad(1, 0, 6);
+      await d.speed(2);
+      await d.frames(36);
+      await d.speed(1);
+      await d.pad(-1, 0, 4);
+      await shot("controls", viewport.touch ? "a round under way, steered with the stick; the canister button on the right" : "a round under way, steered with the keys");
+      await d.pad(0, 0, 2, true);
+      await d.speed(8);
+      const over = await d.until((a) => a.status !== "running", 400);
+      await d.frames(10);
+      await d.speed(1);
+      await d.frames(3);
+      st = await d.state();
+      check("the round played with the controls ends on the results card", over && Boolean(st.targets.reason && st.targets.again && st.targets.lobby), `${st.status}, ${st.probe}`);
+      await shot("ended", `the results of a round played with the controls: ${st.status}, score ${st.score}, the places across the top`);
+      bests[BOMB] = await saved(BOMB);
+      await d.press("again");
+      const back = await d.until((a) => a.status === "running" && a.probe && JSON.parse(a.probe).phase === "Choose", 60);
+      check("PLAY AGAIN goes back to the chooser, not straight into a round", back, (await d.state()).probe);
+      await d.frames(3);
+      await shot("rematch", "the chooser after a round: the session's wins under Start");
+      await d.press("rivals_3");
+      st = await d.state();
+      check("three rivals chosen after a round", round(st).rivals === 3 && round(st).phase === "Choose", st.probe);
+      await shot("rematch3", "the chooser after a round with three rivals chosen: four robots on the session board");
     });
   }
 

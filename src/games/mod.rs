@@ -107,6 +107,12 @@ pub trait ArcadeGame {
     /// shows on a desktop's wide featured card.
     fn controls_hint(&self) -> [&'static str; 2];
     fn touch_controls(&self) -> TouchControls;
+    /// Draws an icon on the pad's action button, centred at `c` with radius
+    /// `r`, in place of `action_label`; returns false to show the label.
+    fn action_icon(&self, _c: Vec2, _r: f32) -> bool {
+        false
+    }
+
     /// Caption of the on-screen action button, for games that use the pad,
     /// in the current language.
     fn action_label(&self) -> &'static str {
@@ -132,6 +138,10 @@ pub trait ArcadeGame {
     /// Draws the field; the hub has already applied the field's view and
     /// clips to the field.
     fn draw(&self);
+    /// Once the game is over: draws, in field units like `draw`, what the
+    /// player must still read on the field, over the results card's scrim
+    /// and under the card.
+    fn draw_over_results(&self) {}
     /// Current screen-shake displacement, in field units.
     fn shake(&self) -> Vec2;
 

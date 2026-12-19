@@ -109,11 +109,14 @@ struct Session {
     /// Seconds since the pause sheet opened.
     pause_age: f32,
     outcome: Option<Outcome>,
-    /// Whether the touch action button was held last frame (for edge detection).
+    /// Whether the touch action button was held last frame (for edge
+    /// detection); true when the session starts, so a touch already on it is
+    /// no press.
     action_held: bool,
     fresh_press: bool,
     online: bool,
     hands: HandRuns,
+    heading: hud::Heading,
 }
 
 enum Screen {
@@ -203,10 +206,11 @@ impl Hub {
             leave_sheet: false,
             pause_age: 0.0,
             outcome: None,
-            action_held: false,
+            action_held: true,
             fresh_press: false,
             online: false,
             hands: HandRuns::default(),
+            heading: hud::Heading::default(),
         });
     }
 
@@ -428,6 +432,7 @@ impl Hub {
         let mut pad_state = ((0, 0), false);
         if let (Some(pad), false) = (pad, busy) {
             pad_state = pad.read(&self.contacts);
+            pad_state.0 = session.heading.settle(pad_state.0, dt);
             if pad_state.0 != (0, 0) {
                 (dx, dy) = pad_state.0;
             }
@@ -614,7 +619,7 @@ impl Hub {
         }
 
         if let Some(pad) = pad {
-            pad.draw(pad_state.0, pad_state.1, game.action_label());
+            pad.draw(pad_state.0, pad_state.1, game.action_label(), |c, r| game.action_icon(c, r));
         }
 
         // Pause sheet, or the results card.
@@ -656,7 +661,13 @@ impl Hub {
                 touch: self.touch_seen,
                 table,
             };
-            let (again, lobby) = card.draw(&card_taps, w, h, ui.scale, reduced);
+            let (again, lobby) = card.draw(&card_taps, w, h, ui.scale, reduced, || {
+                clip(Some(field));
+                shaken.apply();
+                game.draw_over_results();
+                clip(None);
+                ui.apply();
+            });
             if again || confirm {
                 sound::play(Sfx::Select);
                 restart = true;
@@ -755,10 +766,11 @@ impl ResultCard<'_> {
         (again, Rect::new(again.right() + 12.0, again.y, half, 52.0))
     }
 
-    fn draw(&self, taps: &Taps, w: f32, h: f32, scale: f32, reduced: bool) -> (bool, bool) {
+    fn draw(&self, taps: &Taps, w: f32, h: f32, scale: f32, reduced: bool, over_scrim: impl FnOnce()) -> (bool, bool) {
         let p = CHROME;
         let rise = if reduced { 1.0 } else { ui::opening(self.shown, theme::motion::SHEET_IN) };
         art::rect(0.0, 0.0, w, h, Color { a: RESULTS_SCRIM * rise, ..p.scrim });
+        over_scrim();
         let hint = Self::hint(self.touch, h);
         let mut r = Self::rect(w, h, hint, self.table);
         r.y += (1.0 - rise) * 16.0;
@@ -884,8 +896,7 @@ mod tests {
         let mut games = games::all();
         let listed = games::listed(&games);
         assert!(listed < games.len() && games[listed..].iter().all(|g| !g.listed()), "the unlisted games come last, so the lobby's slice has none");
-        assert!(games[..listed].iter().all(|g| g.id() != "bomb_factory") && games[listed..].iter().any(|g| g.id() == "bomb_factory"));
-        assert!(!games::CARD_GAMES.contains(&"bomb_factory"));
+        assert!(games[..listed].iter().any(|g| g.id() == "bomb_factory") && !games::CARD_GAMES.contains(&"bomb_factory"));
         assert!(games[listed..].iter().any(|g| g.id() == "solitaire") && !games::CARD_GAMES.contains(&"solitaire"));
         let mut ledger = Counting::default();
         for game in &mut games {
@@ -897,6 +908,17 @@ mod tests {
             let (_, run) = bank_end(game.as_ref(), &mut ledger, &mut best, &HandRuns::default());
             assert_eq!((ledger.started.contains(&id), ledger.submitted.contains(&id), run.is_some()), (is_listed, is_listed, is_listed), "{id}");
         }
+    }
+
+    #[test]
+    fn a_round_a_tests_bot_plays_in_a_listed_game_takes_no_ticket_and_reports_no_run() {
+        let mut game = games::bomb_factory::BombFactory::played_by_a_bot();
+        assert!(game.listed() && !game.ranked());
+        let (mut ledger, mut best) = (Counting::default(), HighScore::load("test.bot"));
+        start_run(&game, &mut ledger);
+        bank_hands(&mut game, &mut ledger, &mut best, &mut HandRuns::default());
+        let (_, run) = bank_end(&game, &mut ledger, &mut best, &HandRuns::default());
+        assert!(ledger.started.is_empty() && ledger.submitted.is_empty() && run.is_none());
     }
 
     const SHAPES: [(f32, f32); 6] = [(390.0, 844.0), (844.0, 390.0), (768.0, 1024.0), (1100.0, 700.0), (667.0, 375.0), (320.0, 568.0)];

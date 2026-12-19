@@ -50,7 +50,7 @@ check all read it, and the order in it is the menu order.
 The lobby lays the cards out for any number of games (`lobby::grid`). Two
 places name a count: the `keys` array in `Lobby::frame` (keys `1` to
 `7`; an eighth game is opened by click or tap unless you add a key) and the
-hint `S::HintKeys` in `src/i18n.rs` ("1-6" for the six games of today).
+hint `S::HintKeys` in `src/i18n.rs` ("1-7" for the seven games of today).
 Update both, and the table in `README.md`. Add the game's two controls
 lines in Vietnamese to `game_hint_vi` in `src/i18n.rs`; without them the
 desktop's featured card shows the English lines in both languages. Add its one line for the featured card
@@ -83,6 +83,7 @@ Defined in `src/games/mod.rs`.
 | `update(dt, input)` | Advance by `dt` seconds (at most 1/30). `Input` already merges keyboard, mouse and touch: `dx`/`dy`, `action_pressed`, and `pointer` in field units with `pointer_pressed`/`pointer_down`. The hub keeps calling `update` with an empty `Input` after the game ends, so effects can finish. |
 | `draw()` | Draw the field into `(0,0)..layout`. The view is set and clipped to the field. Takes `&self`: no state changes. |
 | `shake()` | Screen-shake offset in field units; normally `self.fx.offset()`. |
+| `draw_over_results()` | Default nothing. Once the game is over, draws in field units over the results card's scrim and under the card: what the player must still read on the field (Bomb Factory's places). |
 | `preview_height()`, `preview(t, w)` | A small looping scene for the menu card, drawn into `(0,0)..(w, preview_height)`. A pure function of the clock `t`: it must not read or change game state. |
 | `score()`, `status()` | `Running`, `Won` or `Lost`. When the status leaves `Running` the hub banks the score and drops the end panel. |
 | `hud_stats(out)` | One to four `Stat`s, most important first: `Lives(n)` (drawn as hearts), `Time { secs, down }` (a countdown turns red in its last 10 s), `Goal { score, target }` (a bar), `Stage(S::Flock, n)`, `Count(S::PairsLeft, n)`. The hub draws them large in the status panel beside or under the field, or as one line in the HUD bar when there is no room (`games::write_line`, at most 48 characters). Names are `S::` keys from `src/i18n.rs`. |
