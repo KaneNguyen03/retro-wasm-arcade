@@ -117,17 +117,17 @@ function modal(pr) {
 
 /**
  * One try at a table's ⋯ sheet over a hand in play, on a page driven
- * through `t`: `state()` gives `{ paused, probe }`, `settle()` waits a tap
- * guard (0.35 s), `toggle()` presses ⋯ (a second press closes the sheet),
- * `shown()` runs once the sheet is up over the hand, `wait()` lets the table
- * move on.
+ * through `t`: `state()` gives `{ paused, probe }`, `settle()` waits until a
+ * turn that just began shows as the page's own (the card's flight to the
+ * pile, at most 0.55 s, then the 0.35 s tap guard), `toggle()` presses ⋯ (a
+ * second press closes the sheet), `shown()` runs once the sheet is up over
+ * the hand, `wait()` lets the table move on.
  *
  * `null` when there is no hand to open it over now: the deal still runs, the
- * page shows its own turn, a move came in between two probes a guard apart
- * (a turn shows as the page's own only once it is that old), or the hand
- * ended first, also between the probe and the press (the sheet is then
- * closed again). The caller tries again, on the next hand when this one is
- * over. Otherwise what was seen: whether the sheet opened, the hand and ply
+ * page shows its own turn at either of two probes a `settle()` apart, a move
+ * came in between them, or the hand ended first, also between the probe and
+ * the press (the sheet is then closed again). The caller tries again, on the
+ * next hand when this one is over. Otherwise what was seen: whether the sheet opened, the hand and ply
  * under it, the first move or the results that came in under it
  * (`[screen, ply]`; `null` if none in `waitMs`, or if the page left the
  * table), whether the sheet was still up then, and whether it is closed at
@@ -161,4 +161,36 @@ async function sheetOverHand(t, waitMs = 45000) {
   return under;
 }
 
-module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand };
+/**
+ * When a table at its results deals by itself (ms, on the clock of `times`),
+ * from the last results state among a page's WebSocket messages `frames`,
+ * each received at `times[i]`: that time plus the state's `startsIn`. `null`
+ * without such a state.
+ */
+function resultsDue(frames, times) {
+  for (let i = frames.length - 1; i >= 0; i--) {
+    const m = statesOf([frames[i]])[0];
+    if (m && m.phase === "results" && typeof m.startsIn === "number") return times[i] + m.startsIn;
+  }
+  return null;
+}
+
+/**
+ * What two PLAY AGAIN taps at a private room's results showed. `screens` is
+ * what each page showed at its own tap, `tapLeft` the ms the results still
+ * had to run at the last tap (by `resultsDue`), `dealLeft` the same when the
+ * next hand was in play on both pages (`null`: it never was).
+ *
+ * "timer": a page no longer showed the results, or the room's own deal was
+ * under 5 s away, too close to tell who dealt. The caller takes the next
+ * hand's results. "dealt": the next hand was in play while the results had
+ * over a second left to run, so the taps dealt it. "nothing": tapped in
+ * time, and the next hand came only when the room's own deal was due, or
+ * never.
+ */
+function playAgain(screens, tapLeft, dealLeft) {
+  if (!screens.every((x) => x === "results") || tapLeft === null || tapLeft <= 5000) return "timer";
+  return dealLeft !== null && dealLeft > 1000 ? "dealt" : "nothing";
+}
+
+module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, playAgain };

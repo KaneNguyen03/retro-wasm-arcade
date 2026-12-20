@@ -30,7 +30,7 @@ const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const runQuays = require("./quays-online");
 const wire = require("./lib/wire");
-const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand } = require("./lib/table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, playAgain } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -983,9 +983,15 @@ async function runTable(browser, site, api, opts) {
     });
     const cdp = await context.newCDPSession(page);
     const frames = [];
-    page.on("websocket", (ws) => ws.on("framereceived", (f) => frames.push(String(f.payload))));
+    const times = [];
+    page.on("websocket", (ws) =>
+      ws.on("framereceived", (f) => {
+        times.push(Date.now());
+        frames.push(String(f.payload));
+      }),
+    );
     page.on("pageerror", (e) => rec.issues.push({ kind: "page error", text: String(e) }));
-    const p = { viewport, context, page, d: new Driver(page, cdp, viewport), frames, expect422: false, seen422: 0 };
+    const p = { viewport, context, page, d: new Driver(page, cdp, viewport), frames, times, expect422: false, seen422: 0 };
     page.on("console", (m) => {
       if (m.type() !== "error") return;
       // The refused-name step expects the server's 422 (the browser logs it).
@@ -998,7 +1004,7 @@ async function runTable(browser, site, api, opts) {
   const shot = async (p, name, label, as = p.viewport.name) => {
     const file = `${as}--online-table-${name}.png`;
     await p.page.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
-    rec.shots.push({ file, label: `${as}: ${label}` });
+    rec.shots = rec.shots.filter((x) => x.file !== file).concat({ file, label: `${as}: ${label}` });
   };
   const until = async (p, test, maxFrames = 600) => {
     for (let i = 0; i < maxFrames; i++) {
@@ -1144,16 +1150,23 @@ async function runTable(browser, site, api, opts) {
     check("a person's own card reaches the table: a state shows it from that page's seat, not a stand-in's", tookFrom.length > 0, JSON.stringify(probeOf(await a.d.state()), ["screen", "hand", "ply", "you", "ready", "error"]));
     rec.notes.push(`own card first taken from: ${tookFrom.join(", ") || "none"}`);
     // Play the hand out.
-    const deadline = Date.now() + 8 * 60 * 1000;
-    for (;;) {
-      const sa = probeOf(await a.d.state());
-      const sb = probeOf(await b.d.state());
-      if (sa && sb && sa.screen === "results" && sb.screen === "results") break;
-      if (Date.now() > deadline) throw new Error(`the hand did not end: ${sa && sa.screen} / ${sb && sb.screen}`);
-      const moved = (await tableMove(a.d)) | (await tableMove(b.d));
-      if (!moved) await Promise.all([a.d.frames(2), b.d.frames(2)]);
-    }
-    const ended = Date.now();
+    let inHand = first;
+    const playOut = async (after = 0) => {
+      let dealt = after === 0;
+      for (const deadline = Date.now() + 8 * 60 * 1000; ; ) {
+        const sa = probeOf(await a.d.state());
+        const sb = probeOf(await b.d.state());
+        if (sa && sa.screen === "playing" && sa.hand > after) {
+          dealt = true;
+          inHand = sa.hand;
+        }
+        if (dealt && sa && sb && sa.screen === "results" && sb.screen === "results") return Date.now();
+        if (Date.now() > deadline) throw new Error(`the hand did not end: ${sa && sa.screen} / ${sb && sb.screen}`);
+        const moved = (await tableMove(a.d)) | (await tableMove(b.d));
+        if (!moved) await Promise.all([a.d.frames(2), b.d.frames(2)]);
+      }
+    };
+    let ended = await playOut();
     pa = probeOf(await a.d.state());
     pb = probeOf(await b.d.state());
     check("the three-player hand plays to its end on both pages, each with a place", pa.place >= 1 && pb.place >= 1 && pa.place <= 3 && pb.place <= 3 && pa.place !== pb.place, `places ${pa.place} and ${pb.place}`);
@@ -1186,41 +1199,61 @@ async function runTable(browser, site, api, opts) {
     // A private room's results stay 60 s (real time) unless everyone presses
     // PLAY AGAIN; the sheet waits while the last play lands on the pile.
     const sheets = async () => `desktop ${(probeOf(await a.d.state()) || {}).sheet}, phone ${(probeOf(await b.d.state()) || {}).sheet}`;
-    await Promise.all([a.d.frames(15), b.d.frames(15)]);
-    await Promise.all([
-      shot(b, "landing", "end of the hand on the phone: the last play lands on the pile, each seat's last play and cards left"),
-      shot(a, "landing", "end of the hand: the last play on the pile with its name, before the settlement"),
-    ]);
-    rec.notes.push(`sheet once the landing shots were taken: ${await sheets()}`);
-    await Promise.all([a.d.frames(70), b.d.frames(70)]);
-    rec.notes.push(`sheet at the results: ${await sheets()}`);
-    await Promise.all([
-      shot(b, "results", "end of the hand on the phone: every hand face up, the settlement, the session"),
-      shot(a, "results", "end of the hand: every hand face up at the seats, the settlement (places, chops, left-overs, cóng), the session"),
-    ]);
-    const atTap = [];
-    for (const [p, pr] of [[b, pb], [a, pa]]) {
-      const now = probeOf(await p.d.state());
-      atTap.push(`${p.viewport.name} ${now && now.screen}`);
-      if (now && now.screen === "results") await p.d.point(pr.again[0], pr.again[1], 1);
+    let shots = false;
+    const toAgain = async () => {
+      if (!shots) {
+        await Promise.all([a.d.frames(15), b.d.frames(15)]);
+        await Promise.all([
+          shot(b, "landing", "end of the hand on the phone: the last play lands on the pile, each seat's last play and cards left"),
+          shot(a, "landing", "end of the hand: the last play on the pile with its name, before the settlement"),
+        ]);
+        rec.notes.push(`sheet once the landing shots were taken: ${await sheets()}`);
+        await Promise.all([a.d.frames(70), b.d.frames(70)]);
+        rec.notes.push(`sheet at the results: ${await sheets()}`);
+        await Promise.all([
+          shot(b, "results", "end of the hand on the phone: every hand face up, the settlement, the session"),
+          shot(a, "results", "end of the hand: every hand face up at the seats, the settlement (places, chops, left-overs, cóng), the session"),
+        ]);
+        shots = (probeOf(await a.d.state()) || {}).screen === "results" && (probeOf(await b.d.state()) || {}).screen === "results";
+      } else {
+        await Promise.all([a.d.frames(85), b.d.frames(85)]);
+      }
+      const screens = [];
+      for (const p of [b, a]) {
+        const now = probeOf(await p.d.state());
+        screens.push(now && now.screen);
+        if (now && now.screen === "results" && now.again) await p.d.point(now.again[0], now.again[1], 1);
+      }
+      const due = resultsDue(a.frames, a.times);
+      const left = due === null ? null : due - Date.now();
+      rec.notes.push(`from the hand's end to the PLAY AGAIN taps: ${Math.round((Date.now() - ended) / 1000)} s of the results' 60 s (hand ${inHand}; at the taps: phone ${screens[0]}, desktop ${screens[1]}; the room's own deal ${left === null ? "not told" : `due in ${(left / 1000).toFixed(1)} s`})`);
+      return { screens, due, left };
+    };
+    let again = await toAgain();
+    for (let n = 2; n <= 3 && playAgain(again.screens, again.left, null) === "timer"; n++) {
+      rec.notes.push(`the room's own deal came first, or was under 5 s away, at those taps: PLAY AGAIN${shots ? "" : " and the landing and results shots"} taken again at the end of the hand that follows`);
+      ended = await playOut(inHand);
+      again = await toAgain();
     }
-    const tapped = atTap.every((t) => t.endsWith(" results"));
-    rec.notes.push(`from the hand's end to the PLAY AGAIN taps: ${Math.round((Date.now() - ended) / 1000)} s of the results' 60 s (at the taps: ${atTap.join(", ")})`);
     const trace = { a: [], b: [] };
     const traced = (p, key) => async (x) => {
       const t = `${x.screen}:${x.hand}`;
       if (trace[key][trace[key].length - 1] !== t) trace[key].push(t);
-      return x.screen === "playing" && x.hand >= 2;
+      return x.screen === "playing" && x.hand > inHand;
     };
     const againAt = Date.now();
     let aDone = null;
+    let dealtAt = null;
     for (let i = 0; i < 600; i++) {
       pa = probeOf(await a.d.state());
       pb = probeOf(await b.d.state());
       const da = pa && (await traced(a, "a")(pa));
       const db = pb && (await traced(b, "b")(pb));
       if (da && aDone === null) aDone = Date.now() - againAt;
-      if (da && db && pa.hand === pb.hand) break;
+      if (da && db && pa.hand === pb.hand) {
+        dealtAt = Date.now();
+        break;
+      }
       for (const [p, pr] of [[a, pa], [b, pb]]) {
         if (pr && pr.screen === "results" && pr.hand === 0 && trace[p === a ? "a" : "b"].some((t) => t.startsWith("playing:"))) {
           if (pr.again) await p.d.point(pr.again[0], pr.again[1], 1);
@@ -1234,14 +1267,19 @@ async function runTable(browser, site, api, opts) {
       } catch (e) {
         return null;
       }
-    }).filter((m) => m && m.t === "state" && ((m.hand && m.hand.n === 2) || (m.result && m.result.n === 2)));
-    rec.notes.push(`hand 2 on the desktop: ${handTwo.length} states, phases ${[...new Set(handTwo.map((m) => m.phase))].join("/")}, last ply ${Math.max(0, ...handTwo.map((m) => (m.hand ? m.hand.ply : 0)))}, result ${JSON.stringify((handTwo.find((m) => m.result) || {}).result || null)}`);
+    }).filter((m) => m && m.t === "state" && ((m.hand && m.hand.n === inHand + 1) || (m.result && m.result.n === inHand + 1)));
+    rec.notes.push(`hand ${inHand + 1} on the desktop: ${handTwo.length} states, phases ${[...new Set(handTwo.map((m) => m.phase))].join("/")}, last ply ${Math.max(0, ...handTwo.map((m) => (m.hand ? m.hand.ply : 0)))}, result ${JSON.stringify((handTwo.find((m) => m.result) || {}).result || null)}`);
     rec.notes.push(`after PLAY AGAIN: desktop ${trace.a.join(" > ")} (${aDone} ms), phone ${trace.b.join(" > ")} (${Date.now() - againAt} ms)`);
     check("a player who has a name is not asked again", (await a.page.$("#arcade-sheet")) === null && (await b.page.$("#arcade-sheet")) === null, "a name sheet is open");
+    const proof = playAgain(again.screens, again.left, dealtAt === null ? null : again.due - dealtAt);
     check(
       "PLAY AGAIN on both deals the next hand at the same table",
-      tapped && pa.hand >= 2 && pb.hand === pa.hand && pa.code === code,
-      tapped ? `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}, errors ${pa.error} / ${pb.error}` : `the room's 60 s results ran out before PLAY AGAIN was pressed, so the room dealt by itself: at the taps ${atTap.join(", ")}`,
+      proof === "dealt" && pb.hand === pa.hand && pa.code === code,
+      {
+        dealt: `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}, errors ${pa.error} / ${pb.error}`,
+        timer: `at the results of three hands the room's own deal came first, or was under 5 s away, when PLAY AGAIN was tapped: last, phone ${again.screens[0]}, desktop ${again.screens[1]}, ${again.left} ms left`,
+        nothing: `PLAY AGAIN on both pages dealt nothing: tapped with ${again.left} ms of the results left, and the next hand ${dealtAt === null ? "never came" : `came ${dealtAt - again.due} ms after the room's own deal was due`}`,
+      }[proof],
     );
     if (pb.screen === "error" || pa.screen === "error") {
       for (const p of [a, b]) {
@@ -1276,7 +1314,7 @@ async function runTable(browser, site, api, opts) {
         const st = await b.d.state();
         return { paused: st.paused, probe: probeOf(st) };
       },
-      settle: () => b.d.frames(12),
+      settle: () => b.d.frames(30),
       toggle: () => b.d.press("pause", 2),
       shown: async () => {
         await b.d.frames(10);

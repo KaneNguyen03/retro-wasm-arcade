@@ -475,34 +475,55 @@ it.
 
 The first hand at the Tiến lên table is only played to its end, with nothing
 slow inside it. Its results stay up 60 s, or until both players press PLAY
-AGAIN, and the checks, the landing and results screenshots and the two taps all
-have to fit in that minute. They took about 32 s, and about 50 s on a slow
-runner, before the two results screenshots were taken together; a note gives the
-time of each run. Each PLAY AGAIN tap is made only on a page that still shows
-the results, and the PLAY AGAIN check fails, saying so, when the room dealt by
-itself first.
+AGAIN, and the landing and results screenshots and the two taps have to fit in
+that minute. They took about 32 s, and 44 to 50 s on the slowest runner seen,
+before the two results screenshots were taken together. A note gives each run's
+time: "from the hand's end to the PLAY AGAIN taps: N s of
+the results' 60 s", with what each page showed at its tap and how long the
+room's own deal was still away. That last number comes from the server
+(`startsIn` in the results state, and when the state arrived: `resultsDue` in
+`lib/table.js`).
+
+A slow runner does not fail this. `playAgain` in `lib/table.js` gives one of
+three answers after the taps:
+
+- **timer**: a page no longer showed the results, or the room's own deal was
+  under 5 s away, too close to tell who dealt. The script plays the hand that
+  follows to its end and taps there, at most three hands in all, with a note.
+  When the screenshots were already of a results screen, that try is the two
+  taps alone, about 3 s after the hand's end.
+- **dealt**: the next hand was in play on both pages while the results still had
+  over a second to run. The taps dealt it, and the PLAY AGAIN check passes.
+- **nothing**: tapped in time, and the next hand came only when the room's own
+  deal was due, or never. The check fails.
+
+The check also fails when all three hands answered "timer".
 
 The slow looks at a table in play come on the next hand, in this order: the ⋯
 sheet on the phone, the "playing" screenshots, the small-phone check, the
 reactions. Each first waits, up to 150 s, for a hand in play, which reaches the
 room's next hand when this one has ended. A hand can end fast: the script plays
-the hint, the server passes within 0.8 s for a person who cannot beat the table
-and plays a sure finish for them, and a seat that goes out while the others have
-played no card ends the hand at once (cóng). So the ⋯ sheet step normally runs
-at the hand's start, but does not count on the hand lasting. `sheetOverHand` in
-`lib/table.js` makes one try. It reads the probe twice, a tap guard (0.35 s)
-apart, and does not press during the deal, when the phone shows its own turn or
-when a move came in between (a turn shows as the phone's own only once it is a
-guard old). When the hand ended first, also between the probe and the press, it
-closes the sheet again and returns nothing, and the script tries again. Once the
-sheet is up over a hand in play, a move or the results come in under it within
-one turn clock (20 s; the step waits 45 s). Another screen under the sheet, such
-as an error, fails the step.
+the hint, and a seat that goes out while the others have played no card ends
+the hand at once (cóng). The server also moves for people. It passes within
+0.8 s for a person when nothing can beat the play on the table, or when they
+hold too few cards for any play that could, and it plays a sure finish. So the
+⋯ sheet step normally runs at the hand's start, but does not count on the hand
+lasting. `sheetOverHand` in `lib/table.js` makes one try. It reads the probe
+twice, 30 frames apart, and does not press during the deal, when the phone shows
+its own turn at either probe, or when a move came in between. The 30 frames cover
+what a turn that just began needs to show as the phone's own: the card's flight
+to the pile (up to 0.55 s), then the 0.35 s tap guard. When the hand ended
+first, also between the probe and the press, it closes the sheet again and
+returns nothing, and the script tries again. Once the sheet is up over a hand in
+play, a move or the results come in under it within one turn clock (20 s; the
+step waits 45 s). Another screen under the sheet, such as an error, fails the
+step.
 
 Not covered: a first hand that ends at the deal (an outright win) or before a
 person plays a card still fails the START or own-card check. A hand that ends
 in the second between the wait and the small-phone check fails that check ("pass
-is missing").
+is missing"). A PLAY AGAIN tap that lands in the second after the room dealt by
+itself is pressed on the new hand's table; the answer is then "timer".
 
 The online run and the offline run each note where Hook Miner's scripted player
 spent its frames: whether play began paused or under the shutter, then for each
