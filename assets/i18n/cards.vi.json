@@ -283,5 +283,6 @@
   "XdWhy": "Thắng {}/{} ván",
   "XdWhyBroke": "Hết chip sau {} ván",
   "XdIntro": "10 ván · 1.000 chip tập · mỗi ván cược 100\n10 ván · 1.000 chip · cược 100",
-  "XdAceOne": "A = 1"
+  "XdAceOne": "A = 1",
+  "XdHands": "{} ván"
 }

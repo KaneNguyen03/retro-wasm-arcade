@@ -5,7 +5,7 @@ had to solve, how it is put together and how it is tested.
 
 ## What the arcade offers
 
-One page holds a lobby and eight games. You switch between them without a page reload.
+One page holds a lobby and nine games. You switch between them without a page reload.
 The README's table lists the games.
 
 - **Lantern Quays.** Two to four seats (people or bots) play on one device, or friends
@@ -27,7 +27,7 @@ The README's table lists the games.
 - **English and Vietnamese,** with layouts for phone portrait, phone landscape, tablet
   and desktop, and keyboard, mouse and touch input.
 - **Keyboard shortcuts:** in a game, Esc goes back to the lobby and P pauses (play
-  again is on the pause sheet); in the lobby, 1-8 start a game; anywhere, M cycles the sound.
+  again is on the pause sheet); in the lobby, 1-9 start a game; anywhere, M cycles the sound.
 
 The games are original designs that use familiar mechanics, with one exception: Lantern
 Quays is being reworked after a review found its design too close to existing commercial
@@ -52,7 +52,7 @@ The architecture and the engineering highlights below are the answers.
 ```mermaid
 flowchart LR
   subgraph Browser
-    client["Rust + macroquad client<br/>(wasm32, built with Trunk)<br/>lobby, 8 games, UI"]
+    client["Rust + macroquad client<br/>(wasm32, built with Trunk)<br/>lobby, 9 games, UI"]
     plugins["JS plugins<br/>storage, audio, net, WebSocket"]
     client <--> plugins
   end
@@ -180,6 +180,5 @@ How a change is written, reviewed and merged is in the README,
 ## Roadmap
 
 - More card games on the shared rules crate `crates/cards`: Phỏm and Mậu binh
-  ([plan](cards.md)); Solitaire (Xếp bài) is in the lobby, and Xì dách's rules and a
-  client played by tapping are in, unlisted.
+  ([plan](cards.md)); Solitaire (Xếp bài) and Xì dách are in the lobby.
 - A new lobby.
