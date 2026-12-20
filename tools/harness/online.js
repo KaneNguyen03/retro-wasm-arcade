@@ -30,7 +30,7 @@ const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const runQuays = require("./quays-online");
 const wire = require("./lib/wire");
-const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal } = require("./lib/table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -1146,46 +1146,26 @@ async function runTable(browser, site, api, opts) {
     // Play the hand out; a reaction on the way.
     let reacted = false;
     let shotPlaying = false;
-    let sheetLive = false;
+    const playingShots = async () => {
+      shotPlaying = true;
+      await shot(a, "playing", "the hand: seats with names, whose turn and its timer");
+      await shot(b, "playing", "the same hand on the phone");
+      await b.page.setViewportSize({ width: 740, height: 300 });
+      await b.d.frames(4);
+      const targets = (await b.d.state()).targets;
+      const small = targetProblems(targets, { width: 740, height: 300 }).concat(["pass", "hint", "sort", "play"].filter((n) => !targets[n]).map((n) => `${n} is missing`));
+      check(`on a small phone on its side the table's buttons are there, at least ${MIN_TARGET} px and inside the window`, small.length === 0, small.join("; "));
+      await shot(b, "playing", "the same hand on a small phone on its side: the stake line at the foot of the action column, under the turn's timer bar", "phone-landscape-short");
+      await b.page.setViewportSize({ width: 390, height: 844 });
+      await b.d.frames(4);
+    };
     const deadline = Date.now() + 8 * 60 * 1000;
     for (;;) {
       const sa = probeOf(await a.d.state());
       const sb = probeOf(await b.d.state());
       if (sa && sb && sa.screen === "results" && sb.screen === "results") break;
       if (Date.now() > deadline) throw new Error(`the hand did not end: ${sa && sa.screen} / ${sb && sb.screen}`);
-      if (!shotPlaying && sa && sa.phase === "play" && sa.ply >= 3) {
-        await shot(a, "playing", "the hand: seats with names, whose turn and its timer");
-        await shot(b, "playing", "the same hand on the phone");
-        await b.page.setViewportSize({ width: 740, height: 300 });
-        await b.d.frames(4);
-        const targets = (await b.d.state()).targets;
-        const small = targetProblems(targets, { width: 740, height: 300 }).concat(["pass", "hint", "sort", "play"].filter((n) => !targets[n]).map((n) => `${n} is missing`));
-        check(`on a small phone on its side the table's buttons are there, at least ${MIN_TARGET} px and inside the window`, small.length === 0, small.join("; "));
-        await shot(b, "playing", "the same hand on a small phone on its side: the stake line at the foot of the action column, under the turn's timer bar", "phone-landscape-short");
-        await b.page.setViewportSize({ width: 390, height: 844 });
-        await b.d.frames(4);
-        shotPlaying = true;
-      }
-      if (shotPlaying && !sheetLive && sb && sb.screen === "playing" && sb.phase === "play" && !sb.ready) {
-        sheetLive = true;
-        await b.d.press("pause", 2);
-        const opened = await b.d.state();
-        check("⋯ in the app bar opens the table's sheet", opened.paused, "not paused");
-        const base = probeOf(opened);
-        const from = base && base.screen === "playing" ? base.ply : null;
-        await b.d.frames(10);
-        await shot(b, "more-sheet", "the ⋯ sheet over a live table on the phone: it says the table plays on");
-        let seen = null;
-        for (const end = Date.now() + 45000; from !== null && Date.now() < end && !seen; ) {
-          const q = probeOf(await b.d.state());
-          if (q && (q.ply > from || q.screen !== "playing")) seen = q;
-          else if (!(await tableMove(a.d))) await Promise.all([a.d.frames(2), b.d.frames(2)]);
-        }
-        const paused = (await b.d.state()).paused;
-        check("the phone keeps reading its table while the ⋯ sheet is up: a move or the hand's end comes in", from !== null && Boolean(seen) && paused, from === null ? `nothing to observe: the sheet opened over ${base ? base.screen : "no table"}, not a hand in play` : JSON.stringify({ from, now: seen && [seen.screen, seen.ply], paused }));
-        await b.d.press("pause", 2);
-        check("a tap off the sheet closes it", !(await b.d.state()).paused, "still paused");
-      }
+      if (!shotPlaying && sa && sa.phase === "play" && sa.ply >= 3) await playingShots();
       if (!reacted && sb && sb.screen === "playing" && sb.phase === "play") {
         await b.d.point(sb.fun_open[0], sb.fun_open[1], 1);
         await b.d.frames(2);
@@ -1226,7 +1206,6 @@ async function runTable(browser, site, api, opts) {
       const moved = (await tableMove(a.d)) | (await tableMove(b.d));
       if (!moved) await Promise.all([a.d.frames(2), b.d.frames(2)]);
     }
-    check("the ⋯ sheet was opened over the live hand", sheetLive, "the hand ended before the check could run");
     pa = probeOf(await a.d.state());
     pb = probeOf(await b.d.state());
     check("the three-player hand plays to its end on both pages, each with a place", pa.place >= 1 && pb.place >= 1 && pa.place <= 3 && pb.place <= 3 && pa.place !== pb.place, `places ${pa.place} and ${pb.place}`);
@@ -1304,6 +1283,36 @@ async function runTable(browser, site, api, opts) {
     rec.notes.push(`after PLAY AGAIN: desktop ${trace.a.join(" > ")} (${aDone} ms), phone ${trace.b.join(" > ")} (${Date.now() - againAt} ms)`);
     check("a player who has a name is not asked again", (await a.page.$("#arcade-sheet")) === null && (await b.page.$("#arcade-sheet")) === null, "a name sheet is open");
     check("PLAY AGAIN on both deals the next hand at the same table", pa.hand >= 2 && pb.hand === pa.hand && pa.code === code, `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}, errors ${pa.error} / ${pb.error}`);
+    const phone = {
+      state: async () => {
+        const st = await b.d.state();
+        return { paused: st.paused, probe: probeOf(st) };
+      },
+      toggle: () => b.d.press("pause", 2),
+      shown: async () => {
+        await b.d.frames(10);
+        await shot(b, "more-sheet", "the ⋯ sheet over a live table on the phone: it says the table plays on");
+      },
+      wait: async () => {
+        if (!(await tableMove(a.d))) await Promise.all([a.d.frames(2), b.d.frames(2)]);
+      },
+    };
+    let sheet = null;
+    for (const end = Date.now() + 150000; !sheet && Date.now() < end && pa.screen !== "error" && pb.screen !== "error"; ) {
+      sheet = await sheetOverHand(phone);
+      if (!sheet && !(await tableMove(b.d))) await Promise.all([a.d.frames(2), b.d.frames(2)]);
+    }
+    check("the ⋯ sheet was opened over the live hand", sheet, `no hand in play, off the phone's turn, in 150 s: ${JSON.stringify(probeOf(await b.d.state()), ["screen", "phase", "hand", "ply", "ready"])}`);
+    if (sheet) {
+      rec.notes.push(`the ⋯ sheet: over hand ${sheet.hand} at ply ${sheet.from}; under it came ${JSON.stringify(sheet.seen)}`);
+      check("⋯ in the app bar opens the table's sheet", sheet.opened, "not paused");
+      check("the phone keeps reading its table while the ⋯ sheet is up: a move or the hand's end comes in", sheet.seen && sheet.still, JSON.stringify(sheet));
+      check("a tap off the sheet closes it", sheet.closed, "still paused");
+    }
+    if (sheet && !shotPlaying) {
+      rec.notes.push("the first hand ended before its playing shots: they and the small-phone check are of the next hand");
+      await playingShots();
+    }
     if (pb.screen === "error" || pa.screen === "error") {
       for (const p of [a, b]) {
         const sockets = await p.page.evaluate(() => window.__sockets || []);

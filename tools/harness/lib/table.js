@@ -115,4 +115,40 @@ function modal(pr) {
   return Boolean(pr && pr.chat && (pr.chat.open || pr.chat.menu >= 0 || (pr.fun && pr.fun.sheet)));
 }
 
-module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal };
+/**
+ * One try at a table's ⋯ sheet over a hand in play, on a page driven
+ * through `t`: `state()` gives `{ paused, probe }`, `toggle()` presses ⋯ (a
+ * second press closes the sheet), `shown()` runs once the sheet is up over
+ * the hand, `wait()` lets the table move on.
+ *
+ * `null` when there is no hand to open it over now: the deal still runs, it
+ * is the page's own turn, or the hand ended first, also between the probe
+ * and the press (the sheet is then closed again). The caller tries again, on
+ * the next hand when this one is over. Otherwise what was seen: whether the
+ * sheet opened, the hand and ply under it, the first move or end of the hand
+ * that came in under it (`[screen, ply]`, `null` if none in `waitMs`),
+ * whether the sheet was still up then, and whether the last press closed it.
+ */
+async function sheetOverHand(t, waitMs = 45000) {
+  const live = (pr) => Boolean(pr && pr.screen === "playing" && pr.phase === "play");
+  const before = (await t.state()).probe;
+  if (!live(before) || before.ready) return null;
+  await t.toggle();
+  const up = await t.state();
+  if (!live(up.probe)) {
+    if (up.paused) await t.toggle();
+    return null;
+  }
+  await t.shown();
+  let seen = null;
+  for (const end = Date.now() + waitMs; !seen && Date.now() < end; ) {
+    const q = (await t.state()).probe;
+    if (q && (q.ply > up.probe.ply || q.screen !== "playing")) seen = [q.screen, q.ply];
+    else await t.wait();
+  }
+  const still = (await t.state()).paused;
+  if (still) await t.toggle();
+  return { opened: up.paused, hand: up.probe.hand, from: up.probe.ply, seen, still, closed: !(await t.state()).paused };
+}
+
+module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand };

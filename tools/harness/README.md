@@ -473,6 +473,25 @@ and the step fails, saying so. Throws, MUTE and `chat_close` never need it: the
 seat's sheet does not move, and a close that lands outside the panel still closes
 it.
 
+The Tiến lên table's ⋯ sheet is opened on the phone at the start of the hand
+that PLAY AGAIN deals, not during the first hand. The first hand can be over in
+four plies: the script plays the hint, and a seat that goes out in two plays
+while the others have played no card ends the hand at once (cóng). At a hand's
+start that cannot happen before the sheet is up. A seat needs two plays to go
+out, and every way there has at least two actions by people's seats after the
+deal. A person's seat acts only when the script moves it or the server's 20 s
+turn clock runs out, and before the sheet is up the script moves at most the
+phone, once (when the phone is first on turn). `sheetOverHand` in
+`lib/table.js` makes one try. It does not press during the deal or on the phone's
+own turn. When the hand ended first, also between the probe and the press, it
+closes the sheet again and returns nothing, and the script tries again for up to
+150 s, which reaches the room's next hand (dealt 60 s after the results). Once
+the sheet is up over a hand in play, a move comes in under it within one turn
+clock. When the first hand ended before its third ply, its "playing" screenshots
+and the small-phone check are taken from that next hand too, with a note. Not
+covered: a first hand that ends at the deal (an outright win) or before a person
+plays a card still fails the START or own-card check.
+
 The online run and the offline run each note where Hook Miner's scripted player
 spent its frames: whether play began paused or under the shutter, then for each
 phase (scoring, then the time-up) the frames used of its budget, its steps and how
