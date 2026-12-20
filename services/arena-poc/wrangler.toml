@@ -1,0 +1,21 @@
+# The Arena PoC Worker (docs/arena-poc.md): a measurement room, not the game.
+# A game service as docs/adr/0013 shapes it: one Durable Object class, no D1,
+# no secret, no cron and no public address. Only the PoC platform reaches it,
+# through the bindings scripts/deploy-arena-poc.sh gives that deploy.
+name = "neon-arcade-arena-poc"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "ArenaRoom"
+
+[[migrations]]
+tag = "arena-poc-v1"
+new_sqlite_classes = ["ArenaRoom"]
+
+[[services]]
+binding = "PLATFORM"
+service = "neon-arcade-api-poc"

@@ -1,0 +1,11 @@
+
+# Added by scripts/deploy-arena-poc.sh to its own copy of server/wrangler.toml,
+# for the PoC environment only (docs/arena-poc.md).
+[[env.poc.durable_objects.bindings]]
+name = "ARENA_ROOMS"
+class_name = "ArenaRoom"
+script_name = "neon-arcade-arena-poc"
+
+[[env.poc.services]]
+binding = "ARENA"
+service = "neon-arcade-arena-poc"

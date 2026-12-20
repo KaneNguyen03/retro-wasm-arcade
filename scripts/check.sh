@@ -216,7 +216,8 @@ step_test() {
   # deploy.sh and deploy-api.sh against a fake wrangler: no network,
   # nothing is deployed.
   scripts/test-deploy.sh || return 1
-  scripts/test-deploy-api.sh
+  scripts/test-deploy-api.sh || return 1
+  scripts/test-deploy-arena-poc.sh
 }
 
 step_server() {
