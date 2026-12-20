@@ -185,8 +185,45 @@ function resultsDue(frames, times, n) {
  * state is its results. `null` when there is none.
  */
 function nextHandAt(frames, times, after) {
-  const i = frames.findIndex((f) => statesOf([f]).some((m) => ((m.hand && m.hand.n) || (m.result && m.result.n) || 0) > after));
+  const i = frames.findIndex((f) => statesOf([f]).some((m) => handOf(m) > after));
   return i < 0 ? null : times[i];
+}
+
+/**
+ * The first hand after hand `after` that a page heard of, from its WebSocket
+ * messages `frames`: its number, and the kind of outright win at the deal
+ * when its results name one (`null` otherwise). A hand won outright never
+ * shows as in play: its first state is its results. `null` when there is no
+ * such hand yet.
+ */
+function handAfter(frames, after) {
+  const all = statesOf(frames);
+  const n = all.map(handOf).find((k) => k > after);
+  if (!n) return null;
+  const won = all.find((m) => m.result && m.result.n === n && m.result.instant);
+  return { n, outright: won ? won.result.instant.kind : null };
+}
+
+const handOf = (m) => (m.hand && m.hand.n) || (m.result && m.result.n) || 0;
+
+/** The last hand a page heard of, from its WebSocket messages `frames`: 0 when none. */
+function lastHand(frames) {
+  return Math.max(0, ...statesOf(frames).map(handOf));
+}
+
+/**
+ * Whether START dealt a hand on both pages, from each page's probe `screen`
+ * and WebSocket `frames`, `before` being the last hand the room had dealt:
+ * `{ ok, n, outright }`. Both pages must have heard of the same hand after
+ * `before`, and both show it in play, or both be at its results with each
+ * page's results naming an outright win at the deal (`outright`: its kind).
+ */
+function startDealt(pages, before) {
+  const heard = pages.map((p) => handAfter(p.frames, before));
+  const same = heard.every((h) => h && h.n === heard[0].n);
+  const outright = same && heard.every((h) => h.outright) ? heard[0].outright : null;
+  const ok = same && pages.every((p) => p.screen === "playing" || (outright !== null && p.screen === "results"));
+  return { ok, n: same ? heard[0].n : null, outright };
 }
 
 /**
@@ -207,4 +244,4 @@ function playAgain(screens, tapLeft, dealLeft) {
   return dealLeft !== null && dealLeft > 1000 ? "dealt" : "nothing";
 }
 
-module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, playAgain };
+module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, handAfter, lastHand, startDealt, playAgain };
