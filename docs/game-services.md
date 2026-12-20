@@ -273,7 +273,7 @@ measurement room that is not the game.
 | A round's awake time | **Settled: 15.4 GB-s for 120 s.** The billed time was the time the room's clock ran (120.3 s at 128 MB), and nothing after it | The plan's 15 GB-s a round holds. A room whose timer has stopped costs nothing |
 | What a call from the platform to a room costs | **Settled.** Through the object binding it is one Durable Object request and no Worker request: 200 calls showed as 200 object requests and no row for the game service's Worker | The platform's side of the contract costs no Worker request |
 | Whether the free plan's daily count takes 20 incoming socket messages as one Durable Object request | **Open.** The analytics showed every message, as Cloudflare's [pricing page](https://developers.cloudflare.com/durable-objects/platform/pricing/) says they do, so they cannot tell ("What settles the count", below) | Budgets are set from the 1 to 1 count |
-| Whether a room's call to the platform, through a service binding, counts toward the 100,000 Worker requests a day | **Open, and small.** Each call showed as an invocation of the Worker called, in both directions. Cloudflare's pricing page says such calls "do not incur additional request fees", under "Only available on Workers Standard pricing" | Budgeted as counted: about 10 a round (an `open`, a `result`, about four seat reports and a `revoked` for each of four sockets) |
+| Whether a room's call to the platform, through a service binding, counts toward the 100,000 Worker requests a day | **Open, and small.** Each call showed as an invocation of the Worker called, in both directions. The [Workers pricing page](https://developers.cloudflare.com/workers/platform/pricing/#service-bindings) says such calls "do not incur additional request fees", under "Only available on Workers Standard pricing" | Budgeted as counted: about 10 a round (an `open`, a `result`, about four seat reports and a `revoked` for each of four sockets) |
 
 Also not checked, with their fallbacks:
 
@@ -320,8 +320,8 @@ GB-s a day (the plan's numbers, not yet a constant):
 `table_writes.requests`**, as this page said before the measurement.
 Cloudflare's pricing page says the 20:1 ratio "does not affect Durable
 Object metrics and analytics, which reflect actual usage", and the run
-showed it: 2,001 messages read as 2,009 requests. The chart shows every
-message whichever way the limit counts.
+showed it: 2,003 messages read as 2,009 requests, not as about 100. The
+chart shows every message whichever way the limit counts.
 
 What does settle it:
 
@@ -340,8 +340,10 @@ takes 20 messages as one request (`TABLE_LIMITS.messagesPerRequest`).
 From Cloudflare's docs, read on 2026-12-20; not measured.
 
 - **50 subrequests a request** on the free plan, and a call through a
-  service binding is one of them
+  service binding is a subrequest
   ([Workers limits](https://developers.cloudflare.com/workers/platform/limits/#subrequests)).
+  The same table allows 1,000 to Cloudflare's own services and does not
+  say which a binding call is: plan on 50.
 - **32 Worker invocations a request:** "A single request has a maximum of
   32 Worker invocations, and each call to a Service binding counts towards
   this limit"
@@ -369,7 +371,7 @@ platform was put back and that Worker deleted.
 | Sent | Read from Cloudflare's analytics |
 | --- | --- |
 | One socket by each route, one message each | Each got the room's answer |
-| A match: 4 sockets, 2,001 incoming messages (500 each and one to start the clock) in 120 s; the room sent each socket 2,400 ticks from a timer in memory | The room counted 2,001. Duration 15.398 GB-s, active time 120.30 s, CPU time 0.43 s, 9,612 outgoing messages. 2,009 requests of type `hibernation`, which fits one for each message and one for each socket's close, and 6 of type `http`: the upgrades |
+| A match: 4 sockets, 2,001 incoming messages (500 each and one to start the clock) in 120 s; the room sent each socket 2,400 ticks from a timer in memory | The room counted 2,001. Duration 15.398 GB-s, active time 120.30 s, CPU time 0.43 s, 9,612 outgoing messages. In the whole run 2,009 requests of type `hibernation`, which fits one for each of 2,003 messages (the two checks' among them) and one for each of the six sockets closing, and 6 of type `http`: the upgrades |
 | 200 calls from the platform to the Worker, service binding (10 requests of 20) | The platform: 10 requests and 200 subrequests. The Worker called: 200 invocations |
 | 200 calls from the platform to the room, object binding | 200 Durable Object requests of type `http`; no row for the Worker |
 | 200 calls from the room to the platform, service binding | 10 Durable Object requests; the platform: 210 requests |
