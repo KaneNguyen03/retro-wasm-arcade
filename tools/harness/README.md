@@ -481,23 +481,29 @@ before the two results screenshots were taken together. A note gives each run's
 time: "from the hand's end to the PLAY AGAIN taps: N s of
 the results' 60 s", with what each page showed at its tap and how long the
 room's own deal was still away. That last number comes from the server
-(`startsIn` in the results state, and when the state arrived: `resultsDue` in
-`lib/table.js`).
+(`startsIn` in the played hand's results state, and when the state arrived:
+`resultsDue` in `lib/table.js`).
 
-A slow runner does not fail this. `playAgain` in `lib/table.js` gives one of
-three answers after the taps:
+Taps that come too late do not fail the PLAY AGAIN check at once. `playAgain`
+in `lib/table.js` gives one of three answers after the taps:
 
 - **timer**: a page no longer showed the results, or the room's own deal was
   under 5 s away, too close to tell who dealt. The script plays the hand that
   follows to its end and taps there, at most three hands in all, with a note.
-  When the screenshots were already of a results screen, that try is the two
-  taps alone, about 3 s after the hand's end.
-- **dealt**: the next hand was in play on both pages while the results still had
-  over a second to run. The taps dealt it, and the PLAY AGAIN check passes.
+- **dealt**: both pages heard of the next hand while the results still had over
+  a second to run. The taps dealt it, and the PLAY AGAIN check passes. The next
+  hand is timed by its first message on each page (`nextHandAt`), not by a hand
+  in play: about one deal in 37 at this table is won outright at the deal, and
+  such a hand goes from results to results.
 - **nothing**: tapped in time, and the next hand came only when the room's own
   deal was due, or never. The check fails.
 
-The check also fails when all three hands answered "timer".
+The check also fails when all three hands answered "timer". How much a later
+try has to fit in the minute depends on the first one. When its screenshots
+were of a results screen, a later try is 85 frames and the two taps: 25 to 35 s
+on CI, where a frame takes 0.3 to 0.4 s. When they were not, each later try takes
+all four screenshots again, 44 to 50 s on the slowest runner seen, and has to
+fit in 55 s. A runner a fifth slower than that loses all three tries.
 
 The slow looks at a table in play come on the next hand, in this order: the ⋯
 sheet on the phone, the "playing" screenshots, the small-phone check, the
@@ -509,12 +515,16 @@ the hand at once (cóng). The server also moves for people. It passes within
 hold too few cards for any play that could, and it plays a sure finish. So the
 ⋯ sheet step normally runs at the hand's start, but does not count on the hand
 lasting. `sheetOverHand` in `lib/table.js` makes one try. It reads the probe
-twice, 30 frames apart, and does not press during the deal, when the phone shows
-its own turn at either probe, or when a move came in between. The 30 frames cover
-what a turn that just began needs to show as the phone's own: the card's flight
-to the pile (up to 0.55 s), then the 0.35 s tap guard. When the hand ended
-first, also between the probe and the press, it closes the sheet again and
-returns nothing, and the script tries again. Once the sheet is up over a hand in
+twice, 12 frames apart (the 0.35 s tap guard), and does not press during the
+deal, when the phone shows its own turn at either probe, or when a move came in
+between. That makes a press on the phone's own turn rare, not impossible: a turn
+shows as the phone's own only after the card's flight to the pile (up to
+0.85 s) and the guard. Such a press still passes, but costs up to 20 s, until
+the turn clock moves the phone's seat. A longer wait between the probes would
+cost more than it saves: on CI 30 frames are 9 to 12 s, and the only stretches
+that long with no move, off the phone's turn, are the desktop's 20 s turns. When
+the hand ended first, also between the probe and the press, it closes the sheet
+again and returns nothing, and the script tries again. Once the sheet is up over a hand in
 play, a move or the results come in under it within one turn clock (20 s; the
 step waits 45 s). Another screen under the sheet, such as an error, fails the
 step.

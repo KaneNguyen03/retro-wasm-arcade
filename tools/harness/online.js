@@ -30,7 +30,7 @@ const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const runQuays = require("./quays-online");
 const wire = require("./lib/wire");
-const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, playAgain } = require("./lib/table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, playAgain } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -1224,7 +1224,7 @@ async function runTable(browser, site, api, opts) {
         screens.push(now && now.screen);
         if (now && now.screen === "results" && now.again) await p.d.point(now.again[0], now.again[1], 1);
       }
-      const due = resultsDue(a.frames, a.times);
+      const due = resultsDue(a.frames, a.times, inHand);
       const left = due === null ? null : due - Date.now();
       rec.notes.push(`from the hand's end to the PLAY AGAIN taps: ${Math.round((Date.now() - ended) / 1000)} s of the results' 60 s (hand ${inHand}; at the taps: phone ${screens[0]}, desktop ${screens[1]}; the room's own deal ${left === null ? "not told" : `due in ${(left / 1000).toFixed(1)} s`})`);
       return { screens, due, left };
@@ -1243,17 +1243,13 @@ async function runTable(browser, site, api, opts) {
     };
     const againAt = Date.now();
     let aDone = null;
-    let dealtAt = null;
     for (let i = 0; i < 600; i++) {
       pa = probeOf(await a.d.state());
       pb = probeOf(await b.d.state());
       const da = pa && (await traced(a, "a")(pa));
       const db = pb && (await traced(b, "b")(pb));
       if (da && aDone === null) aDone = Date.now() - againAt;
-      if (da && db && pa.hand === pb.hand) {
-        dealtAt = Date.now();
-        break;
-      }
+      if (da && db && pa.hand === pb.hand) break;
       for (const [p, pr] of [[a, pa], [b, pb]]) {
         if (pr && pr.screen === "results" && pr.hand === 0 && trace[p === a ? "a" : "b"].some((t) => t.startsWith("playing:"))) {
           if (pr.again) await p.d.point(pr.again[0], pr.again[1], 1);
@@ -1271,6 +1267,8 @@ async function runTable(browser, site, api, opts) {
     rec.notes.push(`hand ${inHand + 1} on the desktop: ${handTwo.length} states, phases ${[...new Set(handTwo.map((m) => m.phase))].join("/")}, last ply ${Math.max(0, ...handTwo.map((m) => (m.hand ? m.hand.ply : 0)))}, result ${JSON.stringify((handTwo.find((m) => m.result) || {}).result || null)}`);
     rec.notes.push(`after PLAY AGAIN: desktop ${trace.a.join(" > ")} (${aDone} ms), phone ${trace.b.join(" > ")} (${Date.now() - againAt} ms)`);
     check("a player who has a name is not asked again", (await a.page.$("#arcade-sheet")) === null && (await b.page.$("#arcade-sheet")) === null, "a name sheet is open");
+    const heard = [a, b].map((p) => nextHandAt(p.frames, p.times, inHand));
+    const dealtAt = heard.includes(null) ? null : Math.max(...heard);
     const proof = playAgain(again.screens, again.left, dealtAt === null ? null : again.due - dealtAt);
     check(
       "PLAY AGAIN on both deals the next hand at the same table",
@@ -1314,7 +1312,7 @@ async function runTable(browser, site, api, opts) {
         const st = await b.d.state();
         return { paused: st.paused, probe: probeOf(st) };
       },
-      settle: () => b.d.frames(30),
+      settle: () => b.d.frames(12),
       toggle: () => b.d.press("pause", 2),
       shown: async () => {
         await b.d.frames(10);
