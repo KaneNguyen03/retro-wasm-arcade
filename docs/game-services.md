@@ -298,7 +298,8 @@ counted.
 That is 4.2 changes a second for each seat still in play. A round also
 has about 100 hash reports (four clients, one every 5 s) and about 20
 other requests. With a share for the arena of 30,000 requests and 3,500
-GB-s a day (the plan's numbers, not yet a constant):
+GB-s a day (the plan's first numbers; the owner has since set 60,000
+requests, "The registered round" below):
 
 | | Requests a round | Rounds a day in 30,000 requests | Rounds a day in 3,500 GB-s |
 | --- | --- | --- | --- |
@@ -315,6 +316,44 @@ GB-s a day (the plan's numbers, not yet a constant):
 - **`open` counts a round at its registered most, not at these means**, so
   the day holds fewer rounds than the table says. The most is whatever cap
   on a seat's messages the room itself enforces.
+
+### The registered round
+
+The owner's decision of 2026-12-20: build the rooms now, count every
+socket message as one request, and give the arena **60,000 Durable Object
+requests a day**. `open` refuses at 80 %, 48,000, and the day is to hold
+40 rounds of four, so a round counts as 1,200 requests or fewer.
+
+What a seat's client sends when it holds its inputs for a window and
+sends them together, hash reports included, over 3,000 rounds of the bots:
+
+| Window | A seat's most | A seat's cap | A round counts | Rounds in 48,000 |
+| --- | --- | --- | --- | --- |
+| 4 ticks (200 ms) | 462 | 470 | 1,910 | 25 |
+| 5 ticks (250 ms) | 405 | 410 | 1,670 | 28 |
+| 6 ticks (300 ms) | 345 | 350 | 1,430 | 33 |
+| **8 ticks (400 ms)** | **260** | **290** | **1,190** | **40** |
+
+The first three rows are from a count with another stream of tick
+numbers, which gave 270 at 8 ticks. Registered, in `crates/proto` and
+generated into `server/src/gen/proto.ts`:
+
+- **the send window, 8 ticks** (`ARENA_SEND_WINDOW`): the only window at
+  which no seat at the bots' rate is refused an input and 40 rounds fit.
+  An input waits up to 350 ms before it is sent;
+- **a seat's cap, 290 messages a round** (`ARENA_SEAT_MESSAGES`). A cap
+  for the room below four seats' caps would let three seats use up the
+  fourth's, so there is none;
+- **a round's most, 1,190 requests** (`ARENA_ROUND_REQUESTS`: four caps
+  and 30 for the sockets, the starts and the last hashes) and **130 s
+  awake** (`ARENA_ROUND_AWAKE_MS`, 16.6 GB-s);
+- **the points from places** (`arcade_core::hand_points::arena`): a seat
+  scores by the seats it finished ahead of, 23 points at most and 32 a
+  round; the last place and a round all drew earn nothing.
+
+A round of two or three has fewer sockets: counted by its seats it would
+be 610 or 900 requests. `open` has the seats, so that is the platform's
+choice when the meter is built.
 
 ### What settles the count
 

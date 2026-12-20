@@ -7,7 +7,8 @@
 //! and the Vietnam day and week of `proto` are exported too (`run_points`,
 //! `vn_day`, `vn_week`, `vn_week_start`), the judge of a run's result of
 //! `arcade_core` (`run_judge`), and the weekly points of a finished hand
-//! (`tl_points`, `arcade_core::hand_points`).
+//! (`tl_points`, `arcade_core::hand_points`). The judge of a bomb arena
+//! round and its points are in `arena` (`ar_judge`, `ar_points`).
 //!
 //! Numbers only cross the boundary: a set of cards is its 52-bit mask as an
 //! `f64` (exact: below 2^53), a seed is two `u32` halves, and the larger
@@ -25,6 +26,7 @@
 //! beat, 7 cannot pass the lead, 8 no going out on 2s (a host option), 9
 //! no such table, 10 bad input.
 
+pub mod arena;
 pub mod market;
 pub mod poker;
 
@@ -36,7 +38,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `server/src/core.ts` checks it.
-pub const ABI_VERSION: u32 = 14;
+pub const ABI_VERSION: u32 = 15;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;

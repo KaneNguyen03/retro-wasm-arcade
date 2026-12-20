@@ -1,6 +1,6 @@
 # 0011. The bomb arena runs in lockstep, with the server as the clock
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-20 (the wire, the judge and the send window, below)
 - Date: 2026-12-17
 - Source: the PRs that add `crates/arena` (Bomb Factory, the simulation); the room and the client that carry this out are later PRs
 
@@ -90,3 +90,29 @@ is awake, below, is the same.
   remembers starts at that tick, so the judge's replay gets the same moves.
 - We revisit this if the delay is too much on real phones, or if clients
   fall out of step in play for reasons the tests do not show.
+
+Amended 2026-12-20 (the first pull request of the online rooms): the wire,
+the judge and the round's registered values exist, and nothing calls them
+yet.
+
+- **A client sends at most one message every 8 ticks**, not one for each
+  change: it holds its inputs for a window of 8 ticks and sends them
+  together, one code a tick, only when one differs from the last it sent
+  (`proto::ArenaSender`). The room plays them one a tick and then holds the
+  last. So an input waits up to 350 ms longer than "a round trip plus a
+  tick". The reason is the free plan: socket messages are budgeted one
+  request each (`docs/game-services.md`), and a round must count as 1,200
+  requests or fewer.
+- **A room takes 290 messages from a seat in a round**
+  (`proto::ARENA_SEAT_MESSAGES`), so a round counts as 1,190 requests
+  (`ARENA_ROUND_REQUESTS`). Over 3,000 rounds of the bots a seat sends 130
+  on average and 260 at most (`crates/core/tests/arena.rs`).
+- **The hash report rides with the inputs**: every 100 ticks, in the next
+  message the client sends, or in one of its own when it has no input to
+  send.
+- **The log** is `proto::ArenaLog`: the seats that play, then each tick's
+  four inputs and its number, 6 bytes a tick, with the hash of the state
+  the round ended in. **The judge** is `arcade_core::arena::judge`, in the
+  server's wasm as `ar_judge`: it plays the log again with `crates/arena`,
+  and refuses one that is malformed, too long, not finished, or that does
+  not end in the state it names.

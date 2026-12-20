@@ -72,8 +72,48 @@ fn constants() -> Vec<(&'static str, String)> {
     .into()
 }
 
+fn server_constants() -> Vec<(&'static str, String)> {
+    constants![
+        number(ARENA_SEATS),
+        number(ARENA_TICK_MS),
+        number(ARENA_ROUND_TICKS),
+        number(ARENA_SEND_WINDOW),
+        number(ARENA_HASH_EVERY),
+        number(ARENA_SEAT_MESSAGES),
+        number(ARENA_ROUND_OTHER_REQUESTS),
+        number(ARENA_ROUND_REQUESTS),
+        number(ARENA_ROUND_AWAKE_MS),
+        number(ARENA_LOG_MAX),
+    ]
+    .into()
+}
+
 fn ts() -> String {
-    constants().iter().map(|(name, value)| format!("export const {name} = {value};\n")).collect()
+    constants().iter().chain(&server_constants()).map(|(name, value)| format!("export const {name} = {value};\n")).collect()
+}
+
+fn arena_wire() -> String {
+    let input = |codes: &[u8], hash| {
+        let mut window = [0; ARENA_SEND_WINDOW];
+        window[..codes.len()].copy_from_slice(codes);
+        let mut json = String::new();
+        ArenaInput { codes: window, len: codes.len(), hash }.write_json(&mut json);
+        json
+    };
+    let tick = |tick, codes, random| {
+        let mut json = String::new();
+        ArenaTick { tick, codes, random }.write_json(&mut json);
+        json
+    };
+    let lines = [
+        input(&[0, 4, 4, 4, 9, 9, 0, 0], None),
+        input(&[1, 6], Some((100, 0x0123_4567_89ab_cdef))),
+        input(&[], Some((2_400, u64::MAX))),
+        tick(0, [0, 0, 0, 0], 0),
+        tick(17, [0, 4, 0, 9], 7),
+        tick(ARENA_ROUND_TICKS - 1, [9, 9, 3, 5], u32::MAX),
+    ];
+    format!("[\n{}\n]\n", lines.join(",\n"))
 }
 
 fn js() -> String {
@@ -134,7 +174,7 @@ fn time_grid() -> String {
 fn main() {
     let check = std::env::args().any(|a| a == "--check");
     let mut stale = false;
-    for (path, fresh) in [("server/src/gen/proto.ts", ts()), ("web/arcade_proto.js", js()), ("server/test/fixtures/points.json", grid()), ("server/test/fixtures/time.json", time_grid())] {
+    for (path, fresh) in [("server/src/gen/proto.ts", ts()), ("web/arcade_proto.js", js()), ("server/test/fixtures/points.json", grid()), ("server/test/fixtures/time.json", time_grid()), ("server/test/fixtures/arena-wire.json", arena_wire())] {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(path);
         if !check {
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();

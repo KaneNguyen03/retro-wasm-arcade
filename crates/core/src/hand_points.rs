@@ -3,7 +3,7 @@
 //! account's day as it is then). The rule is the offline one, so a hand
 //! counts the same wherever it is played.
 
-use proto::{points_for, tien_len_score, TIEN_LEN_ROOM_MULTS};
+use proto::{points_for, tien_len_score, ARENA_BEAT_SCORE, TIEN_LEN_ROOM_MULTS};
 
 /// One seat of a finished online Tiến lên hand, as the table saw it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -38,6 +38,25 @@ pub fn tien_len(seats: &[Seat; 4], plies: u32) -> [u32; 4] {
             return 0;
         }
         points_for(tien_len_score(s.place, s.rounds, s.chops, TIEN_LEN_ROOM_MULTS[0]), s.place == 1, false)
+    })
+}
+
+/// The bomb arena: the points each seat earns from a round that ended in
+/// `ranks` (`arena::Event::End`: 1 the best, shared when even, 0 for an
+/// empty seat). A seat scores by how many seats it finished ahead of
+/// (`proto::ARENA_BEAT_SCORE`), with the win bonus for a first place nobody
+/// shares and no new-best bonus; 0 for a seat whose `own` is false, the
+/// contract's own-move rule (`docs/game-services.md`). So the last place
+/// and a round all drew earn nothing.
+pub fn arena(ranks: &[u8; 4], own: &[bool; 4]) -> [u32; 4] {
+    core::array::from_fn(|i| {
+        let (place, earns) = (ranks[i], own[i]);
+        let beaten = ranks.iter().filter(|r| **r > place).count();
+        let shared = ranks.iter().filter(|r| **r == place).count() > 1;
+        match ARENA_BEAT_SCORE.get(beaten) {
+            Some(score) if earns && place > 0 => points_for(*score, place == 1 && !shared, false),
+            _ => 0,
+        }
     })
 }
 

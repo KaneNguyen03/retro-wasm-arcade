@@ -9,4 +9,7 @@ fn main() {
     let poker = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/test/fixtures/poker-parity.json");
     std::fs::write(poker, core_wasm::poker::parity::fixture(core_wasm::poker::parity::HANDS)).unwrap();
     println!("wrote {poker}");
+    let arena = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/test/fixtures/arena-parity.json");
+    std::fs::write(arena, core_wasm::arena::parity::fixture()).unwrap();
+    println!("wrote {arena}");
 }

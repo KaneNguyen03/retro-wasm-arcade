@@ -1,7 +1,7 @@
 import coreWasm from "./core.wasm";
 
 /** The interface version this file speaks; crates/core-wasm ABI_VERSION. */
-export const ABI = 14;
+export const ABI = 15;
 
 /** What the server's one WebAssembly module (crates/core-wasm) exports. */
 export interface Exports {
@@ -38,6 +38,9 @@ export interface Exports {
   pk_view(h: number, seat: number): number;
   st_in_ptr(): number;
   st_payouts(seats: number, staked: number, unit: number): number;
+  ar_in_ptr(len: number): number;
+  ar_judge(sealed: number): number;
+  ar_points(ranks: number, own: number): number;
 }
 
 let module: WebAssembly.Module = coreWasm;

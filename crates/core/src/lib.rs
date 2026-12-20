@@ -1,8 +1,9 @@
 //! The server's decisions in Rust, run in the server's wasm
 //! (`crates/core-wasm`, loaded by `server/src/core.ts`): which results each
 //! game's runs can produce ([`GAME_RULES`], [`judge`]), the coins each
-//! staked player gets back from a hand ([`settle::payouts`]), and the weekly
-//! points each seat of a finished online hand earns ([`hand_points`]).
+//! staked player gets back from a hand ([`settle::payouts`]), the weekly
+//! points each seat of a finished online hand earns ([`hand_points`]), and
+//! the places a bomb arena round ended in, from its log ([`arena::judge`]).
 //!
 //! Single-player games run in the browser, so the server cannot know what
 //! happened in a run: it can only refuse results that no real run could
@@ -11,6 +12,9 @@
 //! good player is never refused. `docs/backend.md` explains each number.
 #![no_std]
 
+extern crate alloc;
+
+pub mod arena;
 pub mod hand_points;
 pub mod settle;
 
