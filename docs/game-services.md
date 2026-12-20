@@ -7,8 +7,10 @@ How the platform and a game service speak to each other
 platform has none of these calls yet. The first service, the bomb arena, is
 written against this page. The platform facts it rests on were measured on
 the PoC on 2026-12-20 ("Measured, and still open", below): the socket's
-route and a round's awake time are settled; how the daily limit counts
-socket messages is not.
+route and a round's awake time are settled. Two questions are not: how the
+daily limit counts socket messages, and whether a room's calls to the
+platform through a service binding count toward the Workers' daily
+requests.
 
 ## Who is who
 
@@ -270,10 +272,10 @@ measurement room that is not the game.
 | Fact | State | So |
 | --- | --- | --- |
 | A socket opened on the platform can end in another Worker's object | **Settled: yes, by both routes.** Through a Durable Object binding with `script_name`, and through a service binding that passes the upgrade on. The game service had no address at all | The room lives in its own Worker, as decided. The route is the object binding ("The path of a player") |
-| A round's awake time | **Settled: 15.4 GB-s for 120 s.** The billed time was the time the room's clock ran (120.3 s at 128 MB), and nothing after it | The plan's 15 GB-s a round holds. A room whose timer has stopped costs nothing |
-| What a call from the platform to a room costs | **Settled.** Through the object binding it is one Durable Object request and no Worker request: 200 calls showed as 200 object requests and no row for the game service's Worker | The platform's side of the contract costs no Worker request |
+| A round's awake time | **Settled: 15.4 GB-s for 120 s.** The match's object showed 15.36 GB-s and 120.02 s active at 128 MB, for a clock that ran 120.00 s: nothing measurable after it | The plan's 15 GB-s a round holds. A room whose timer stopped and whose sockets closed added no awake time; a room that keeps its sockets open between rounds was not measured |
+| What the platform's calls to a room cost, through the object binding | **Settled in the analytics:** 200 calls showed as 200 Durable Object requests and no invocation of the game service's Worker; not read against the daily limit | The platform's calls to a room should cost no Worker request |
 | Whether the free plan's daily count takes 20 incoming socket messages as one Durable Object request | **Open.** The analytics showed every message, as Cloudflare's [pricing page](https://developers.cloudflare.com/durable-objects/platform/pricing/) says they do, so they cannot tell ("What settles the count", below) | Budgets are set from the 1 to 1 count |
-| Whether a room's call to the platform, through a service binding, counts toward the 100,000 Worker requests a day | **Open, and small.** Each call showed as an invocation of the Worker called, in both directions. The [Workers pricing page](https://developers.cloudflare.com/workers/platform/pricing/#service-bindings) says such calls "do not incur additional request fees", under "Only available on Workers Standard pricing" | Budgeted as counted: about 10 a round (an `open`, a `result`, about four seat reports and a `revoked` for each of four sockets) |
+| Whether a room's call to the platform, through a service binding, counts toward the 100,000 Worker requests a day | **Open, and small.** Each call showed as an invocation of the Worker called, in both directions. The [Workers pricing page](https://developers.cloudflare.com/workers/platform/pricing/#service-bindings) says such calls "do not incur additional request fees", and a box after it reads "Only available on Workers Standard pricing" | Budgeted as counted: about 10 a round (an `open`, a `result`, about four seat reports and a `revoked` for each of four sockets) |
 
 Also not checked, with their fallbacks:
 
@@ -303,7 +305,7 @@ GB-s a day (the plan's numbers, not yet a constant):
 | 1 to 1, a message a tick | about 1,450 (2,100 at most) | **about 20** | about 225 |
 | 1 to 1, at most every 2 ticks | about 1,175 (1,690) | **about 25** | about 225 |
 | 1 to 1, at most every 4 ticks | about 935 (1,345) | **about 32** | about 225 |
-| 20 to 1, a message a tick | about 95 (125) | about 315 | **about 225** |
+| 20 to 1, a message a tick | about 90 (125) | about 330 | **about 225** |
 
 - **At 1 to 1 requests bind first, not duration.** ADR 0011 names
   duration as the meter that binds first; that holds only at 20 to 1. 20
@@ -320,8 +322,8 @@ GB-s a day (the plan's numbers, not yet a constant):
 `table_writes.requests`**, as this page said before the measurement.
 Cloudflare's pricing page says the 20:1 ratio "does not affect Durable
 Object metrics and analytics, which reflect actual usage", and the run
-showed it: 2,003 messages read as 2,009 requests, not as about 100. The
-chart shows every message whichever way the limit counts.
+showed it: 2,003 messages and 6 closes read as 2,009 requests, not about
+106. The analytics show every message whichever way the limit counts.
 
 What does settle it:
 
@@ -333,7 +335,10 @@ What does settle it:
 
 Never by running the account towards the limit: a spent day stops every
 live table. The answer bears on the card tables too: their own count
-takes 20 messages as one request (`TABLE_LIMITS.messagesPerRequest`).
+takes 20 messages as one request (`TABLE_LIMITS.messagesPerRequest`), and
+`docs/online-tables.md` (lines 41 and 1671) and `docs/backend.md` (lines
+67 and 1185) state 20:1 as the free plan's count. That is this open
+question, not changed here.
 
 ### Limits a room is written within
 
@@ -356,8 +361,9 @@ From Cloudflare's docs, read on 2026-12-20; not measured.
   So a room's call to the platform is short, and a retry waits on an
   alarm, never on a promise.
 - **A Worker's entry module exports only handlers, functions and
-  classes.** A plain constant stops the script when it starts; `wrangler
-  deploy --dry-run` does not catch it, a local run does.
+  classes** (found in a local run, not in the docs). A plain constant
+  stops the script when it starts; `wrangler deploy --dry-run` does not
+  catch it, a local run does.
 
 ### The PoC measurement
 
@@ -371,21 +377,25 @@ platform was put back and that Worker deleted.
 | Sent | Read from Cloudflare's analytics |
 | --- | --- |
 | One socket by each route, one message each | Each got the room's answer |
-| A match: 4 sockets, 2,001 incoming messages (500 each and one to start the clock) in 120 s; the room sent each socket 2,400 ticks from a timer in memory | The room counted 2,001. Duration 15.398 GB-s, active time 120.30 s, CPU time 0.43 s, 9,612 outgoing messages. In the whole run 2,009 requests of type `hibernation`, which fits one for each of 2,003 messages (the two checks' among them) and one for each of the six sockets closing, and 6 of type `http`: the upgrades |
+| A match: 4 sockets, 2,001 incoming messages (500 each and one to start the clock) in 120 s; the room sent each socket 2,400 ticks from a timer in memory | The room counted 2,001. The match's object: duration 15.363 GB-s, active time 120.02 s, CPU time 0.39 s, 9,612 outgoing messages (the call steps added 0.035 GB-s, 0.27 s and 0.04 s). In the whole run 2,009 requests of type `hibernation`, which fits one for each of 2,003 messages (the two checks' among them) and one for each of the six sockets closing, and 6 of type `http`: the upgrades |
 | 200 calls from the platform to the Worker, service binding (10 requests of 20) | The platform: 10 requests and 200 subrequests. The Worker called: 200 invocations |
 | 200 calls from the platform to the room, object binding | 200 Durable Object requests of type `http`; no row for the Worker |
 | 200 calls from the room to the platform, service binding | 10 Durable Object requests; the platform: 210 requests |
 
-- **Its whole cost:** 2,225 Durable Object requests, 435 Worker
-  invocations and 15.4 GB-s.
+- **Its whole cost, as read:** 2,225 Durable Object requests, 435 Worker
+  invocations and 15.4 GB-s. In the object step the analytics showed 8 of
+  the platform's 10 requests and 160 of its 200 subrequests, still short
+  at the end, so at least 437 invocations were made.
 - **Not read:** any number against a daily limit. So the run does not say
-  how the limit counts socket messages, nor whether the 200 invocations
-  made through a service binding count toward the Workers' 100,000.
-- **Reading the analytics:** a Durable Object's rows took 15 to 25
-  minutes to appear. Rows of a Worker without an address carry
-  `scriptName=__unknown__`. Incoming messages of hibernating sockets are
-  in `durableObjectsInvocationsAdaptiveGroups`, not in
-  `durableObjectsPeriodicGroups`, whose incoming count stayed 0.
+  how the limit counts socket messages, nor whether the 400 calls made
+  through a service binding (200 each way) count toward the Workers'
+  100,000.
+- **Reading the analytics:** rows took up to 25 minutes to appear: the
+  match's rows were missing at 14 minutes and present at 24; the call
+  steps' rows were present at 10. The measurement Worker's rows (it had no
+  address) carry `scriptName=__unknown__`. Incoming messages of sockets on
+  the hibernation API are in `durableObjectsInvocationsAdaptiveGroups`,
+  not in `durableObjectsPeriodicGroups`, whose incoming count stayed 0.
 
 ## Open points before implementation
 

@@ -139,27 +139,33 @@ not before, and the hub's file keeps its name.
 
 Amended 2026-12-20 (the PoC measurement:
 [`docs/game-services.md`](../game-services.md), "Measured, and still
-open"). Nothing above is rewritten; two things are now known.
+open"). Nothing above is rewritten; two things are new.
 
 - **The facts.** A socket opened on the platform ends in another Worker's
   object, through a Durable Object binding with `script_name` and through
   a service binding, so the arena's room lives in its own Worker. A call
-  from the platform to a room through the object binding is a Durable
-  Object request and not a Worker request. How the free plan's daily count
-  takes socket messages is still open, and so is whether a room's call to
-  the platform counts as a Worker request: budgets take both as counted.
-- **A deploy may no longer void the rounds in play.** Cloudflare's docs
-  now say: "By default, Durable Objects defer code updates for up to 300
-  seconds (5 minutes) to give in-flight requests time to finish. An active
-  object can keep running its current code until it hibernates or reaches
-  this delay. Deferral is best effort and does not guarantee that every
-  operation finishes."
+  from the platform to a room through the object binding showed in the
+  analytics as a Durable Object request and no Worker invocation. How the
+  free plan's daily count takes socket messages is still open, and so is
+  whether a room's call to the platform counts as a Worker request:
+  budgets take both as counted.
+- **A deploy may not void the rounds in play.** Cloudflare's docs say, on
+  a page dated 2026-10-30 that this record missed: "By default, Durable
+  Objects defer code updates for up to 300 seconds (5 minutes) to give
+  in-flight requests time to finish. An active object can keep running its
+  current code until it hibernates or reaches this delay. Deferral is best
+  effort and does not guarantee that every operation finishes."
   ([Durable Objects code updates](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/),
   read 2026-12-20.) A round is 120 s, and the delay can be set longer for
   a Worker. **This is read, not tried**: nothing here has deployed over a
   round in play, on the free plan or at all, and the same page would bear
   on a card table's sockets. If it holds, the Context's "a deploy or an
   eviction voids the rounds in play" is true of an eviction and of a
-  fault, and no longer of every deploy. The decision does not rest on it
-  alone: a fault in a game service still cannot reach the platform's
-  money, and each still deploys on its own.
+  fault, and no longer of every deploy; ADR 0011's "An eviction ends the
+  round" (a deploy, a fault) is the same claim. Even then a round in play
+  when a deploy lands can still be reset when the delay runs out, or
+  earlier: "Deferral is best effort: it does not guarantee that every
+  operation finishes, and the object can reset earlier"
+  ([lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)).
+  The decision does not rest on it alone: a fault in a game service still
+  cannot reach the platform's money, and each still deploys on its own.
