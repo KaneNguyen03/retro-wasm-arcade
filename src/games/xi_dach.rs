@@ -49,7 +49,8 @@ impl Lay {
             (Rect { w: area.w - w - 12.0, ..area }, button(mid - 54.0), button(mid + 6.0), button(mid - 24.0))
         };
         let card = (cards.w / (1.0 + 4.0 * SPREAD)).min((cards.h - 98.0) / ((1.0 + DEALER) * CARD_RATIO)).min(96.0);
-        Lay { size, top, cards, card, dealer_y: cards.y + 28.0, player_y: cards.bottom() - card * CARD_RATIO, hit, stand, next }
+        let spare = (cards.h - 98.0 - (1.0 + DEALER) * card * CARD_RATIO).max(0.0);
+        Lay { size, top, cards, card, dealer_y: cards.y + 28.0 + 0.35 * spare, player_y: cards.bottom() - card * CARD_RATIO, hit, stand, next }
     }
 
     fn middle(&self) -> f32 {

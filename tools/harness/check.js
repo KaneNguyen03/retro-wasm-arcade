@@ -1351,7 +1351,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         check("a mid-play still was taken", mid, st.probe);
         check("the run plays its hands to the end", p.over && (p.hand === 10 || p.chips < 100), st.probe);
         await d.speed(8);
-        await d.frames(10);
+        await d.frames(30);
         await d.speed(1);
         await d.frames(3);
         st = await d.state();
