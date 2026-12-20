@@ -190,6 +190,21 @@ function nextHandAt(frames, times, after) {
 }
 
 /**
+ * The first hand after hand `after` that a page heard of, from its WebSocket
+ * messages `frames`: its number, and the kind of outright win at the deal
+ * when its results name one (`null` otherwise). A hand won outright never
+ * shows as in play: its first state is its results. `null` when there is no
+ * such hand yet.
+ */
+function handAfter(frames, after) {
+  const all = statesOf(frames);
+  const n = all.map((m) => (m.hand && m.hand.n) || (m.result && m.result.n) || 0).find((k) => k > after);
+  if (!n) return null;
+  const won = all.find((m) => m.result && m.result.n === n && m.result.instant);
+  return { n, outright: won ? won.result.instant.kind : null };
+}
+
+/**
  * What two PLAY AGAIN taps at a private room's results showed. `screens` is
  * what each page showed at its own tap, `tapLeft` the ms the results still
  * had to run at the last tap (by `resultsDue`), `dealLeft` the same when
@@ -207,4 +222,4 @@ function playAgain(screens, tapLeft, dealLeft) {
   return dealLeft !== null && dealLeft > 1000 ? "dealt" : "nothing";
 }
 
-module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, playAgain };
+module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, handAfter, playAgain };

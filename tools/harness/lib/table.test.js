@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
-const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, playAgain } = require("./table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, handAfter, playAgain } = require("./table");
 
 const state = (o) => JSON.stringify({ t: "state", you: 1, ...o });
 const playing = (last) => state({ phase: "playing", hand: { n: 1 }, last });
@@ -167,4 +167,14 @@ test("a next hand won outright at the deal still proves PLAY AGAIN: it goes from
   assert.strictEqual(nextHandAt(frames, times, 1), 28400, "the outright hand's results are its first state");
   assert.strictEqual(playAgain(["results", "results"], due - 28100, due - nextHandAt(frames, times, 1)), "dealt");
   assert.strictEqual(playAgain(["results", "results"], due - 28100, due - 88400), "nothing", "what waiting for a hand in play would have said");
+});
+
+test("a first hand won outright at the deal is told apart from one dealt into play", () => {
+  const won = (n, kind) => state({ phase: "results", result: { n, instant: kind ? { seat: 2, kind } : null } });
+  const frames = [state({ phase: "waiting" }), "not json", won(1, "dragon"), state({ phase: "playing", hand: { n: 2 } }), won(2, null)];
+  assert.deepStrictEqual(handAfter(frames, 0), { n: 1, outright: "dragon" }, "straight from the waiting room to results that name the win");
+  assert.deepStrictEqual(handAfter(frames, 1), { n: 2, outright: null }, "dealt into play and played to its results");
+  assert.strictEqual(handAfter(frames, 2), null, "no hand after hand 2 yet");
+  assert.strictEqual(handAfter([state({ phase: "waiting" })], 0), null, "START has dealt nothing yet");
+  assert.deepStrictEqual(handAfter([won(3, "six_pairs"), won(1, "dragon")], 2), { n: 3, outright: "six_pairs" }, "an earlier hand's win is not this one's");
 });

@@ -30,7 +30,7 @@ const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const runQuays = require("./quays-online");
 const wire = require("./lib/wire");
-const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, playAgain } = require("./lib/table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, handAfter, playAgain } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -1136,10 +1136,29 @@ async function runTable(browser, site, api, opts) {
     // A starts: exactly that setup, three players.
     pa = await until(a, (x) => !x.rules_open, 60);
     await a.d.point(pa.start[0], pa.start[1], 1);
+    const off = (x) => x.screen === "playing" || x.screen === "results";
+    pa = await until(a, off, 600);
+    pb = await until(b, off, 600);
+    let atStart = [a, b].map((p) => handAfter(p.frames, 0));
+    let outright = atStart.find((h) => h && h.outright);
+    check(
+      "START deals a hand on both pages",
+      atStart.every((h) => h && h.n === atStart[0].n) && [pa, pb].every((x) => x.screen === "playing" || (outright && x.screen === "results")),
+      `${pa.screen} / ${pb.screen}${outright ? `, hand ${outright.n} won outright at the deal (${outright.outright})` : ""}`,
+    );
+    check("the hand is dealt to the three at the table; the empty seat stays empty", pa.players === 3 && pa.setup.filter((x) => x.kind === "empty").length === 1, JSON.stringify(pa.setup.map((x) => x.kind)));
+    for (let hands = 1; outright && hands < 3; hands++) {
+      rec.notes.push(`hand ${outright.n} was won outright at the deal (${outright.outright}): PLAY AGAIN on both pages, for a hand to play`);
+      for (const p of [a, b]) {
+        const pr = probeOf(await p.d.state());
+        if (pr && pr.screen === "results" && pr.again) await p.d.point(pr.again[0], pr.again[1], 1);
+      }
+      for (const end = Date.now() + 90000; Date.now() < end && [a, b].some((p) => !handAfter(p.frames, outright.n)); ) await Promise.all([a.d.frames(2), b.d.frames(2)]);
+      atStart = [a, b].map((p) => handAfter(p.frames, outright.n));
+      outright = atStart.find((h) => h && h.outright);
+    }
     pa = await until(a, (x) => x.screen === "playing", 600);
     pb = await until(b, (x) => x.screen === "playing", 600);
-    check("START deals a hand on both pages", pa.screen === "playing" && pb.screen === "playing", `${pa.screen} / ${pb.screen}`);
-    check("the hand is dealt to the three at the table; the empty seat stays empty", pa.players === 3 && pa.setup.filter((x) => x.kind === "empty").length === 1, JSON.stringify(pa.setup.map((x) => x.kind)));
     const first = pa.hand;
     const ownCards = () => [a, b].filter((p) => ownCard(p.frames, first)).map((p) => p.viewport.name);
     for (const end = Date.now() + 4 * 60 * 1000; ownCards().length === 0 && Date.now() < end; ) {

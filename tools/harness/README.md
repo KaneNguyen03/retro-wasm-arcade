@@ -529,8 +529,16 @@ play, a move or the results come in under it within one turn clock (20 s; the
 step waits 45 s). Another screen under the sheet, such as an error, fails the
 step.
 
-Not covered: a first hand that ends at the deal (an outright win) or before a
-person plays a card still fails the START or own-card check. A hand that ends
+A first hand won outright at the deal (about one deal in 37 at this table) goes
+from the waiting room straight to its results and is never in play. START then
+passes when both pages heard of the same hand and its results name the win
+(`result.instant`; `handAfter` in `lib/table.js`), and a note says so. The script
+presses PLAY AGAIN on both pages and plays the next hand instead, at most three
+hands in all. If a tap does not take, the room's own deal comes 60 s after the
+results.
+
+Not covered: a first hand that a bot wins before a person plays a card still
+fails the own-card check. A hand that ends
 in the second between the wait and the small-phone check fails that check ("pass
 is missing"). A PLAY AGAIN tap that lands in the second after the room dealt by
 itself is pressed on the new hand's table; the answer is then "timer".
