@@ -281,6 +281,14 @@ const RETRY_OFFLINE: f64 = 60.0;
 const REFRESH_BOARD: f64 = 60.0;
 const TICKET_HOLD: f64 = proto::MIN_RUN_SECONDS as f64 + 0.5;
 
+fn ticket_hold(run: &Run) -> f64 {
+    if run.won && run.game == "xi_dach" {
+        proto::XI_DACH_MIN_WIN_SECONDS as f64 + 0.5
+    } else {
+        TICKET_HOLD
+    }
+}
+
 /// Points on the arcade server, with a [`LocalLedger`] as the fallback. See
 /// the module comment.
 pub struct OnlineLedger {
@@ -426,7 +434,7 @@ impl OnlineLedger {
                                 self.slots[i].here = true;
                                 Step::Done(Earned::Done(self.local.bank(self.slots[i].run)))
                             }
-                            TicketState::Ready { arrived, .. } if self.slots[i].run.score > 0 && (*arrived..arrived + TICKET_HOLD).contains(&self.now) => Step::Queued(Some(t)),
+                            TicketState::Ready { arrived, .. } if self.slots[i].run.score > 0 && (*arrived..arrived + ticket_hold(&self.slots[i].run)).contains(&self.now) => Step::Queued(Some(t)),
                             TicketState::Ready { id, .. } => {
                                 let slot = &self.slots[i];
                                 let body = format!(r#"{{"ticket":{},"score":{},"won":{},"seconds":{}}}"#, proto::json_string(id), slot.run.score, slot.run.won, fixed(slot.seconds.max(0.0), 1));
@@ -1274,6 +1282,30 @@ mod tests {
         w.borrow_mut().answer("/v1/runs/T5/finish", 200, "points=10\ntotal=110\nweek=20\nruns=4");
         l.poll(arrived + TICKET_HOLD + 1.0);
         assert_eq!(l.earned(id), Earned::Done(10));
+    }
+
+    #[test]
+    fn a_xi_dach_win_waits_until_its_ticket_is_older_than_the_servers_shortest_win_and_nothing_else_waits_longer() {
+        let hold = proto::XI_DACH_MIN_WIN_SECONDS as f64 + 0.5;
+        assert!(hold > TICKET_HOLD);
+        let cases = [("xi_dach", true, hold), ("xi_dach", false, TICKET_HOLD), ("online_test", true, TICKET_HOLD)];
+        for (n, (game, won, wait)) in cases.into_iter().enumerate() {
+            let (mut l, w) = ledger(flag::SERVER);
+            online(&w, &mut l);
+            l.start(game);
+            l.poll(NOW + 4.0);
+            let path = format!("/v1/runs/T{n}/finish");
+            w.borrow_mut().answer("/v1/runs", 201, &format!("ticket=T{n}"));
+            let arrived = NOW + 4.6;
+            l.poll(arrived);
+            l.submit(Run { game, score: 520, won, new_best: false });
+            l.poll(arrived + wait - 0.1);
+            assert_eq!(w.borrow().count(&path), 0, "{game}, won {won}: held until the ticket is {wait} s old");
+            l.poll(arrived + wait);
+            assert_eq!(w.borrow().count(&path), 1, "{game}, won {won}: sent once the ticket is {wait} s old");
+            l.poll(arrived + wait + 5.0);
+            assert_eq!(w.borrow().count(&path), 1, "{game}, won {won}: sent once");
+        }
     }
 
     #[test]

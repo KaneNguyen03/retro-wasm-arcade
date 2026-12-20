@@ -189,7 +189,9 @@ buttons are `ready` (a tap that deals or settles a hand greys them for
 0.5 s). The run must end won exactly when it has more chips than it started
 with, its score must be 10 a hand won plus the profit (at most 500) of a
 won run, and the results card must give its reason, play again and the
-lobby. `xi_dach-natural`, in Vietnamese, opens `&deal=` a run whose first
+lobby. The scene first puts a best of 600 in the browser's storage, which
+no run beats unless it wins all ten hands, so its card shows "Best this
+session" in place of a new record; it puts the stored best back after. `xi_dach-natural`, in Vietnamese, opens `&deal=` a run whose first
 hand is a xì dách (`XI_DACH_NATURAL`, a deal `src/games/xi_dach.rs`
 tests), which must be settled and won at the deal; `xi_dach-five` opens
 one where Hit under 17 makes ngũ linh (`XI_DACH_FIVE`). Each of the three
@@ -199,8 +201,9 @@ saved for the reload check is the one read. Pictures: its lobby card
 (`xi_dach`), in English; then, in Vietnamese, a hand under 16 with Stand
 greyed and its reason (`xi_dach-run-low`), a hand in play
 (`xi_dach-run-mid`), a settled hand with its result and Next
-(`xi_dach-run-settled`) and the results card with the last hand's result
-above it (`xi_dach-run-results`); xì dách at the deal (`xi_dach-natural`,
+(`xi_dach-run-settled`) and the results card ("Chung cuộc: thắng", the
+session's best) with the last hand's result above it
+(`xi_dach-run-results`); xì dách at the deal (`xi_dach-natural`,
 Vietnamese) and ngũ linh (`xi_dach-five`, English). The generic per-game
 loop plays it too (`plays/xi_dach.js`), with the music faded at the table.
 

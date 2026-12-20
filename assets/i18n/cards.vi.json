@@ -284,5 +284,12 @@
   "XdWhyBroke": "Hết chip sau {} ván",
   "XdIntro": "10 ván · 1.000 chip tập · mỗi ván cược 100\n10 ván · 1.000 chip · cược 100",
   "XdAceOne": "A = 1",
-  "XdHands": "{} ván"
+  "XdHands": "{} ván",
+  "XdDealerBust": "Nhà cái quắc",
+  "XdDealerAceTen": "Nhà cái xì dách",
+  "XdDealerTwoAces": "Nhà cái xì bàng",
+  "XdDealerFive": "Nhà cái ngũ linh {}",
+  "XdRunWon": "Thắng chung cuộc",
+  "XdRunLost": "Thua chung cuộc",
+  "XdRunEven": "Hòa vốn"
 }

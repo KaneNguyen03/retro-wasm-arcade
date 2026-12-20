@@ -62,6 +62,24 @@ fn panel_shown(status: Status, age: f32) -> f32 {
     age - if status == Status::Won { WIN_DELAY } else { LOSS_DELAY }
 }
 
+fn outcome_age(game: &dyn ArcadeGame, status: Status) -> f32 {
+    game.results_wait().map_or(0.0, |wait| -panel_shown(status, wait))
+}
+
+fn score_sfx(game: &dyn ArcadeGame, gained: u32) -> Option<Sfx> {
+    match gained {
+        0 => None,
+        _ if !game.score_sound() => None,
+        250.. => Some(Sfx::Bonus),
+        _ => Some(Sfx::Score),
+    }
+}
+
+fn leave_run(game: &mut dyn ArcadeGame, best: &mut HighScore) {
+    game.interrupted();
+    best.submit(game.score());
+}
+
 /// Whether the pause sheet or results card answers Space, Enter and its
 /// buttons.
 fn panel_listens(paused: bool, shown: f32) -> bool {
@@ -485,11 +503,8 @@ impl Hub {
                 }
             }
             bank_hands(game.as_mut(), self.ledger.as_mut(), best, &mut session.hands);
-            let gained = game.score().saturating_sub(score_before);
-            if gained >= 250 {
-                sound::play(Sfx::Bonus);
-            } else if gained > 0 {
-                sound::play(Sfx::Score);
+            if let Some(sfx) = score_sfx(game.as_ref(), game.score().saturating_sub(score_before)) {
+                sound::play(sfx);
             }
             let status = game.status();
             if status != Status::Running {
@@ -502,7 +517,7 @@ impl Hub {
                     status,
                     new_best,
                     run,
-                    age: 0.0,
+                    age: outcome_age(game.as_ref(), status),
                 });
             }
         }
@@ -711,7 +726,7 @@ impl Hub {
         }
 
         if restart || leave {
-            best.submit(game.score());
+            leave_run(game.as_mut(), best);
         }
         let kept = leave && game.leave_asks();
         if leave {
@@ -908,11 +923,11 @@ mod tests {
         for game in &mut games {
             let (id, is_listed) = (game.id(), game.listed());
             assert!(is_listed && game.ranked(), "{id}: outside a test run, a listed game's run counts");
-            let mut best = HighScore::load("test.unlisted");
+            let mut best = HighScore::load("test.listed");
             start_run(game.as_ref(), &mut ledger);
             bank_hands(game.as_mut(), &mut ledger, &mut best, &mut HandRuns::default());
             let (_, run) = bank_end(game.as_ref(), &mut ledger, &mut best, &HandRuns::default());
-            assert_eq!((ledger.started.contains(&id), ledger.submitted.contains(&id), run.is_some()), (is_listed, is_listed, is_listed), "{id}");
+            assert!(ledger.started.contains(&id) && ledger.submitted.contains(&id) && run.is_some(), "{id}");
         }
     }
 
@@ -925,6 +940,52 @@ mod tests {
                 assert!(!card.overlaps(&spot), "{w}x{h}, touch {touch}: the card {card:?} covers {spot:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_xi_dach_run_is_reported_as_its_last_hand_settles_and_its_card_comes_later() {
+        let game = games::xi_dach::XiDach::finished(3);
+        let status = game.status();
+        assert_ne!(status, Status::Running, "over with its last hand");
+        let (mut ledger, mut best) = (Counting::default(), HighScore::load("test.xi_dach.end"));
+        let (_, run) = bank_end(&game, &mut ledger, &mut best, &HandRuns::default());
+        assert!(run.is_some() && ledger.submitted == ["xi_dach"], "reported at once");
+        let age = outcome_age(&game, status);
+        assert!(panel_shown(status, age + 2.4) < 0.0 && panel_shown(status, age + 2.6) > 0.0, "the card comes 2.5 s later: {age}");
+        for other in games::all().iter().filter(|g| g.id() != "xi_dach") {
+            assert_eq!((outcome_age(other.as_ref(), Status::Won), outcome_age(other.as_ref(), Status::Lost)), (0.0, 0.0), "{}: the hub's own wait", other.id());
+        }
+    }
+
+    #[test]
+    fn the_hub_sounds_a_rising_score_unless_the_game_sounds_its_own() {
+        let games = games::all();
+        let of = |id: &str| games.iter().find(|g| g.id() == id).unwrap().as_ref();
+        assert_eq!([score_sfx(of("hook_miner"), 0), score_sfx(of("hook_miner"), 10), score_sfx(of("hook_miner"), 250)], [None, Some(Sfx::Score), Some(Sfx::Bonus)]);
+        assert_eq!([score_sfx(of("xi_dach"), 10), score_sfx(of("xi_dach"), 510)], [None, None]);
+        assert!(games.iter().filter(|g| !g.score_sound()).map(|g| g.id()).eq(["xi_dach"]), "every other game keeps the hub's sound");
+    }
+
+    #[test]
+    fn leaving_drops_a_press_held_on_the_table_so_it_cannot_act_as_the_game_goes() {
+        let press = |leave: bool| {
+            let mut game = games::xi_dach::XiDach::in_a_test_run();
+            game.layout(true);
+            game.reset();
+            let mut targets = Vec::new();
+            game.targets(&mut targets);
+            let deal = targets.iter().find(|t| t.0 == "next").expect("Deal").1.center();
+            game.update(1.0 / 60.0, &Input { pointer: deal, pointer_pressed: true, pointer_down: true, ..Input::default() });
+            if leave {
+                leave_run(&mut game, &mut HighScore::load("test.xi_dach.leave"));
+            }
+            game.update(1.0 / 60.0, &Input { pointer: deal, ..Input::default() });
+            let mut probe = String::new();
+            game.probe(&mut probe);
+            probe.contains("\"hand\":1")
+        };
+        assert!(press(false), "let go on Deal, the press deals");
+        assert!(!press(true), "held through a leave, it deals nothing");
     }
 
     #[test]
@@ -975,6 +1036,9 @@ mod tests {
             let xi_dach = [format!("{} · {} {}", fill(S::XdWhy, &[10, 10]), crate::i18n::num(10_000, false), tr(S::PkStartChips)), fill(S::XdWhyBroke, &[9])];
             for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), left].into_iter().chain(solitaire).chain(xi_dach) {
                 assert!(font_width(&s, ty::META) <= room, "{lang:?}: {s:?} is cut in {room}");
+            }
+            for word in [S::XdRunWon, S::XdRunEven, S::XdRunLost] {
+                assert!(font_width(tr(word), ty::TITLE) <= room, "{lang:?}: {:?} is cut in {room}", tr(word));
             }
         }
         set_lang(Lang::En);

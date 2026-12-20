@@ -928,9 +928,11 @@ window (`layout_fluid`):
   note shows only while the ace counts 1: two cards (11 or 10) and three
   cards making 21 or less with the ace as 10 never show it, and a special
   hand or quắc never does. Between the hands, on a dark plate, the hand's
-  result with what decided it: "Xì dách · Thắng +200", "Ngũ linh 19 · Thắng
-  +200", "Nhà cái quắc · Thắng +100", "Quắc · Thua −100", "Hòa" (a shorter
-  form without the name where it does not fit), the chips it actually
+  result with what decided it, the dealer's hands named as the dealer's:
+  "Xì dách · Thắng +200", "Ngũ linh 19 · Thắng +200", "Nhà cái quắc · Thắng
+  +100", "Quắc · Thua −100", "Nhà cái xì dách · Thua −200", "Nhà cái ngũ
+  linh 18 · Thua −200", "Hòa" (a shorter form without the name where it
+  does not fit), the chips it actually
   moved; or "Đủ 16 điểm mới được dằn" while the hand is under 16; before the
   first Deal, what a run is ("10 ván · 1.000 chip tập · mỗi ván cược 100"). Hit and Stand sit side by side at the bottom; between
   hands Next (Deal before the first) takes their place. Cards are as wide
@@ -948,24 +950,43 @@ window (`layout_fluid`):
   face-down cards turn in 0.18 s (`cards_art::flip`), its drawn cards
   sliding in face up; the chips a hand won or lost move as a stack
   (`table_ui::chip`) from the dealer to the player or back in 0.18 s.
-- **Sounds** (`src/sound.rs`, as at the other tables): a card dealt or
-  drawn, `CardDeal`; the reveal, `Flip`; a hand won, `Score`, or `Bonus`
-  when the player's xì dách or xì bàng won it; a hand lost, `Fold`; a tie,
-  `Knock`; and `Chips` for the chips that move. The run's end plays the
-  hub's Win or Lose. No sound file.
+- **Sounds** (`src/sound.rs`, as at the other tables), one a moment: a
+  card dealt or drawn that leaves the hand in play, `CardDeal`; a move that
+  settles a hand, `Flip` as the cards turn (`CardDeal` for a hand settled at
+  the deal, where none turns) and, 0.18 s later (at once under reduced
+  motion), the hand's own sound: `Score` for a win, `Bonus` when the
+  player's xì dách or xì bàng won it, `Fold` for a loss, `Knock` for a tie.
+  The move that ends the run makes neither: that moment is the hub's Win
+  or Lose. The hub adds no
+  sound of its own as the score rises (`ArcadeGame::score_sound` is false
+  here), or a lost last hand would sound `Fold` with `Score` as the run's
+  profit lands. No sound file.
 - The music fades at the table, as at Tiến lên, Poker and Solitaire.
 - **Pacing:** a tap that deals or settles a hand greys the buttons for
   0.5 s (`card_ui::LEAVE_GUARD`), and a Hit that does not settle it for
   0.25 s, so a bounced double tap draws one card. Next comes where Stand
   was, so a quick second tap cannot skip a hand's result. A press that went
   down on a grey button is dropped if the button turns on under it
-  (`Press::track`, as at Poker and Tiến lên). After the last hand its
-  result stays up 2 s, then the results card gives the hands won and the
-  chips ("Thắng 6/10 ván · 1.400 chip", or "Hết chip sau 7 ván") and the
-  score; the last hand's result stays in view above it (`draw_over_results`,
-  at the top of the felt, or under the buttons' column on a wide window).
-  The card shows the score and, when the run set no new record, "Best this
-  session" (`ArcadeGame::best_line`); Play again deals a fresh run.
+  (`Press::track`, as at Poker and Tiến lên).
+- **The end:** the run is over, and reported, on the frame its last hand
+  settles; a run left before that reports nothing, as in every game. (Until
+  2026-12-20 the table itself held the last result 2 s before it ended, and
+  a back tap in that hold lost the run.) The table then stays in clear view
+  for 2.5 s before the results card (`ArcadeGame::results_wait`; the hub's
+  own wait, 1 s lost and 1.7 s won, is every other game's). A press still
+  held when the player leaves is dropped (`leave_run` calls
+  `interrupted`), so it cannot settle a hand as the game goes. The card's
+  title names the run, not the hand, by the chips against the 1,000 it
+  started with: "Thắng chung cuộc", "Hòa vốn" on exactly 1,000, or "Thua
+  chung cuộc" ("Overall win", "Broke even", "Overall loss"). It gives the
+  hands won and the chips ("Thắng 6/10 ván · 1.400 chip", or "Hết chip sau
+  7 ván"), the score and, when the run set no new record, "Best this
+  session" (`ArcadeGame::best_line`); Play again deals a fresh run. The
+  last hand's result is drawn once, where the card leaves it in view, from
+  the moment that hand settles (`draw_over_results` keeps it over the
+  card's scrim): at the top of the felt, or on a wide window in the
+  buttons' column, where the name sits on a line of its own over the
+  result.
 
 Tests (`src/games/xi_dach.rs`): the server's limits are the engine's
 constants; 60 runs played by taps score the engine's tally, and after every
@@ -977,9 +998,15 @@ the harness's deals open on a xì dách and on a ngũ linh; the app bar says
 what a run is before the first Deal; Play again starts a fresh run and the
 card keeps the session's best; a run that runs out of
 chips ends early, lost, and says after how many hands; the quickest
-possible taps never win faster than the pacing allows (6.5 s), which is at
-least the server's shortest win and 2 s more (over 1,500 runs the quickest
-win took 10.2 s); a Hit in the guard after Deal draws nothing, Stand waits
+possible taps never win faster than the pacing allows (4.5 s: every deal
+of every run is checked to come a guard after the one before), which is at
+least the server's shortest win (over 1,500 runs the quickest win took
+8.6 s; the 10.2 s measured for #198 predates the 0.25 s Hit guard and
+counted the 2 s hold); a run is over on the frame its last hand settles
+and running on every frame before, some of the forty ending early for lack
+of chips; the cards turn, then the hand sounds once, and the run's last
+hand leaves the moment to the hub; the card is titled ahead, level or
+behind; a Hit in the guard after Deal draws nothing, Stand waits
 for 16, a bounced second Hit draws no card, a second tap where Stand was
 does not deal, and a press held through the guard does not fire; a listed
 run would be ranked except in a test run; a hand says when its ace counts
@@ -988,8 +1015,12 @@ reads at 4.5:1 on its plate over both felts; every button label, line and
 target fits, 44 px or more, at the harness's sizes and the hub's test
 windows with and without notch margins, in both languages. The hub's own
 tests hold that every game is listed and its runs take a ticket, that a
-Xì dách test run takes none and reports none, and that the last hand's
-result stays clear of the results card.
+Xì dách test run takes none and reports none, that a finished run is
+reported at once and its card comes 2.5 s later while every other game
+keeps the hub's wait, that the hub sounds a rising score for every game
+but this one, that a press held through a leave deals nothing, and that
+the last hand's result stays clear of the results card. `src/online.rs`
+tests the hold of a won finish.
 
 ## How cards look (`src/cards_art.rs`)
 
