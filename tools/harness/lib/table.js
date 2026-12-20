@@ -117,38 +117,48 @@ function modal(pr) {
 
 /**
  * One try at a table's ⋯ sheet over a hand in play, on a page driven
- * through `t`: `state()` gives `{ paused, probe }`, `toggle()` presses ⋯ (a
- * second press closes the sheet), `shown()` runs once the sheet is up over
- * the hand, `wait()` lets the table move on.
+ * through `t`: `state()` gives `{ paused, probe }`, `settle()` waits a tap
+ * guard (0.35 s), `toggle()` presses ⋯ (a second press closes the sheet),
+ * `shown()` runs once the sheet is up over the hand, `wait()` lets the table
+ * move on.
  *
- * `null` when there is no hand to open it over now: the deal still runs, it
- * is the page's own turn, or the hand ended first, also between the probe
- * and the press (the sheet is then closed again). The caller tries again, on
- * the next hand when this one is over. Otherwise what was seen: whether the
- * sheet opened, the hand and ply under it, the first move or end of the hand
- * that came in under it (`[screen, ply]`, `null` if none in `waitMs`),
- * whether the sheet was still up then, and whether the last press closed it.
+ * `null` when there is no hand to open it over now: the deal still runs, the
+ * page shows its own turn, a move came in between two probes a guard apart
+ * (a turn shows as the page's own only once it is that old), or the hand
+ * ended first, also between the probe and the press (the sheet is then
+ * closed again). The caller tries again, on the next hand when this one is
+ * over. Otherwise what was seen: whether the sheet opened, the hand and ply
+ * under it, the first move or the results that came in under it
+ * (`[screen, ply]`; `null` if none in `waitMs`, or if the page left the
+ * table), whether the sheet was still up then, and whether it is closed at
+ * the end.
  */
 async function sheetOverHand(t, waitMs = 45000) {
   const live = (pr) => Boolean(pr && pr.screen === "playing" && pr.phase === "play");
   const before = (await t.state()).probe;
   if (!live(before) || before.ready) return null;
+  await t.settle();
+  const now = (await t.state()).probe;
+  if (!live(now) || now.ready || now.ply !== before.ply) return null;
   await t.toggle();
   const up = await t.state();
   if (!live(up.probe)) {
     if (up.paused) await t.toggle();
     return null;
   }
+  const under = { opened: up.paused, hand: up.probe.hand, from: up.probe.ply, seen: null, still: false, closed: !up.paused };
+  if (!up.paused) return under;
   await t.shown();
-  let seen = null;
-  for (const end = Date.now() + waitMs; !seen && Date.now() < end; ) {
+  for (const end = Date.now() + waitMs; !under.seen && Date.now() < end; ) {
     const q = (await t.state()).probe;
-    if (q && (q.ply > up.probe.ply || q.screen !== "playing")) seen = [q.screen, q.ply];
+    if (!q || (q.screen !== "playing" && q.screen !== "results")) break;
+    if (q.screen === "results" || q.ply > under.from) under.seen = [q.screen, q.ply];
     else await t.wait();
   }
-  const still = (await t.state()).paused;
-  if (still) await t.toggle();
-  return { opened: up.paused, hand: up.probe.hand, from: up.probe.ply, seen, still, closed: !(await t.state()).paused };
+  under.still = (await t.state()).paused;
+  if (under.still) await t.toggle();
+  under.closed = !(await t.state()).paused;
+  return under;
 }
 
 module.exports = { probeOf, tableMove, nameFirst, ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand };

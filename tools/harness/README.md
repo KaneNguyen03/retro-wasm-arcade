@@ -473,24 +473,36 @@ and the step fails, saying so. Throws, MUTE and `chat_close` never need it: the
 seat's sheet does not move, and a close that lands outside the panel still closes
 it.
 
-The Tiến lên table's ⋯ sheet is opened on the phone at the start of the hand
-that PLAY AGAIN deals, not during the first hand. The first hand can be over in
-four plies: the script plays the hint, and a seat that goes out in two plays
-while the others have played no card ends the hand at once (cóng). At a hand's
-start that cannot happen before the sheet is up. A seat needs two plays to go
-out, and every way there has at least two actions by people's seats after the
-deal. A person's seat acts only when the script moves it or the server's 20 s
-turn clock runs out, and before the sheet is up the script moves at most the
-phone, once (when the phone is first on turn). `sheetOverHand` in
-`lib/table.js` makes one try. It does not press during the deal or on the phone's
-own turn. When the hand ended first, also between the probe and the press, it
-closes the sheet again and returns nothing, and the script tries again for up to
-150 s, which reaches the room's next hand (dealt 60 s after the results). Once
-the sheet is up over a hand in play, a move comes in under it within one turn
-clock. When the first hand ended before its third ply, its "playing" screenshots
-and the small-phone check are taken from that next hand too, with a note. Not
-covered: a first hand that ends at the deal (an outright win) or before a person
-plays a card still fails the START or own-card check.
+The first hand at the Tiến lên table is only played to its end, with nothing
+slow inside it. Its results stay up 60 s, or until both players press PLAY
+AGAIN, and the checks, the landing and results screenshots and the two taps all
+have to fit in that minute. They took about 32 s, and about 50 s on a slow
+runner, before the two results screenshots were taken together; a note gives the
+time of each run. Each PLAY AGAIN tap is made only on a page that still shows
+the results, and the PLAY AGAIN check fails, saying so, when the room dealt by
+itself first.
+
+The slow looks at a table in play come on the next hand, in this order: the ⋯
+sheet on the phone, the "playing" screenshots, the small-phone check, the
+reactions. Each first waits, up to 150 s, for a hand in play, which reaches the
+room's next hand when this one has ended. A hand can end fast: the script plays
+the hint, the server passes within 0.8 s for a person who cannot beat the table
+and plays a sure finish for them, and a seat that goes out while the others have
+played no card ends the hand at once (cóng). So the ⋯ sheet step normally runs
+at the hand's start, but does not count on the hand lasting. `sheetOverHand` in
+`lib/table.js` makes one try. It reads the probe twice, a tap guard (0.35 s)
+apart, and does not press during the deal, when the phone shows its own turn or
+when a move came in between (a turn shows as the phone's own only once it is a
+guard old). When the hand ended first, also between the probe and the press, it
+closes the sheet again and returns nothing, and the script tries again. Once the
+sheet is up over a hand in play, a move or the results come in under it within
+one turn clock (20 s; the step waits 45 s). Another screen under the sheet, such
+as an error, fails the step.
+
+Not covered: a first hand that ends at the deal (an outright win) or before a
+person plays a card still fails the START or own-card check. A hand that ends
+in the second between the wait and the small-phone check fails that check ("pass
+is missing").
 
 The online run and the offline run each note where Hook Miner's scripted player
 spent its frames: whether play began paused or under the shutter, then for each
