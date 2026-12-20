@@ -268,7 +268,7 @@ strings! {
     QEnded => "Waiting for others", "Đang chờ bạn chơi";
     QSending => "Sending…", "Đang gửi…";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
-    HintKeys => "Click a card or press 1-8", "Nhấn vào thẻ hoặc phím 1-8";
+    HintKeys => "Click a card or press 1-9", "Nhấn vào thẻ hoặc phím 1-9";
 
     // Ranking (no backend yet)
     RankTitle => "Weekly ranking", "Bảng xếp hạng tuần";
@@ -420,7 +420,7 @@ strings! {
     TlTurnPassed TlTurnOut TlMustBeat TlCantBeat TlPlayCombo TlPlace1 TlPlace2 TlPlace3 TlPlace4 TlHintOf
     DragMode DragArrange DragSelect SolName SolLine SolNewDeal SolWhyWon SolWhyStuck SolWhyCap SolWhyDealt SolHint SolUndo
     SolDealAgain SolNoMove SolSessionBest XdName XdDeal XdHit XdStand XdNext XdLine
-    XdDealer XdPoints XdBust XdFive XdAceTen XdTwoAces XdWon XdTie XdLost XdNeed XdWhy XdWhyBroke XdIntro XdAceOne
+    XdDealer XdPoints XdBust XdFive XdAceTen XdTwoAces XdWon XdTie XdLost XdNeed XdWhy XdWhyBroke XdIntro XdAceOne XdHands
 }
 
 /// An amount as the card screens write it: thousands grouped the current

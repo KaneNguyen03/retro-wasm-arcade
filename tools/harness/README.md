@@ -178,23 +178,31 @@ hints to the banner, and one tap on New deal must end the run. Pictures: a
 fresh deal with its buttons, a hint (`-hint`), New deal asking again
 (`-confirm`), the win (`-won`) and the banner (`solitaire-nomove`).
 
-**Xì dách** (`xi_dach`, unlisted). It must not be in the game list, its
-link without `?seed=` must show the lobby, a test run must open it and the
-page's game list must leave it out (`UNLISTED` in `check.js` names the
-unlisted games). The run starts on Deal, with no score (photographed:
-`-deal`); Deal deals the first hand, and every button shown is a target of
-44 px or more inside the window. Then `xi_dach-run`, in Vietnamese (`ui.lang`, put
-back after), plays a run to its end: Hit under 17 points, else Stand, then
-Next, each tap once the probe says the buttons are `ready` (a tap that
-deals or settles a hand greys them for 0.5 s). The run must end won exactly
-when it has more chips than it started with, its score must be 10 a hand
-won plus the profit (at most 500) of a won run, and the results card must
-give its reason, play again and the lobby. Pictures: before the first
-Deal (`xi_dach-deal`) and a fresh hand (`xi_dach`), in English; then, in
-Vietnamese, a hand under 16 with Stand greyed and its reason
-(`xi_dach-run-low`), a hand in play (`xi_dach-run-mid`), a settled hand
-with its result and Next (`xi_dach-run-settled`), and the results card
-with the last hand's result above it (`xi_dach-run-results`).
+**Xì dách** (`xi_dach`). It must be in `window.arcade.games`, its card
+must show in the lobby (photographed: `-lobby`), and its link without
+`?seed=` must open it. Then, in a test run, the run starts on Deal, with no
+score (photographed: `-deal`); Deal deals the first hand, and every button
+shown is a target of 44 px or more inside the window. Then `xi_dach-run`,
+in Vietnamese (`ui.lang`, put back after), plays a run to its end: Hit
+under 17 points, else Stand, then Next, each tap once the probe says the
+buttons are `ready` (a tap that deals or settles a hand greys them for
+0.5 s). The run must end won exactly when it has more chips than it started
+with, its score must be 10 a hand won plus the profit (at most 500) of a
+won run, and the results card must give its reason, play again and the
+lobby. `xi_dach-natural`, in Vietnamese, opens `&deal=` a run whose first
+hand is a xì dách (`XI_DACH_NATURAL`, a deal `src/games/xi_dach.rs`
+tests), which must be settled and won at the deal; `xi_dach-five` opens
+one where Hit under 17 makes ngũ linh (`XI_DACH_FIVE`). Each of the three
+scenes that leave a run mid-way goes back to the lobby first, so the best
+saved for the reload check is the one read. Pictures: its lobby card
+(`xi_dach-lobby`), before the first Deal (`xi_dach-deal`) and a fresh hand
+(`xi_dach`), in English; then, in Vietnamese, a hand under 16 with Stand
+greyed and its reason (`xi_dach-run-low`), a hand in play
+(`xi_dach-run-mid`), a settled hand with its result and Next
+(`xi_dach-run-settled`) and the results card with the last hand's result
+above it (`xi_dach-run-results`); xì dách at the deal (`xi_dach-natural`,
+Vietnamese) and ngũ linh (`xi_dach-five`, English). The generic per-game
+loop plays it too (`plays/xi_dach.js`), with the music faded at the table.
 
 **Frame time.** The median wall-clock time per frame of the menu and of each
 game is measured over eight frames and shown in the terminal and the contact
@@ -354,6 +362,7 @@ What the players reach, all asserted through `window.arcade`:
 | Star Flock | sliding under the flock | worn down when parked (fast-forwarded) | the game has no win |
 | Tiến lên | tapping the cards the HINT button would pick (from the probed hand), then PLAY or PASS, until it wins a round | playing the whole `?seed=1` hand that way in the beginner room: 3rd place (unit test `the_browser_script_plays_the_seed_one_deal_to_a_loss`) | **not played**: a win depends on the deal; unit tests `going_out_first_wins_and_last_loses`, `a_full_hand_ends_with_a_ranking_and_the_place_scores` |
 | Lantern Quays | starting with one bot, rolling and buying the first city | two humans, the second invests while the first passes, sells or takes the second's lots over | reverse the two strategies and finish all 12 rounds |
+| Xì dách | Deal, then Hit under 17 points, else Stand, then Next, each tap once the probed `ready` is true, until a hand is won | **not in this loop**: the `xi_dach-run` scene plays a run to its results (a test run is never ranked, so the loop's points check cannot apply) | as Lost |
 | Xếp bài (Solitaire) | tapping the pile the hint moves from (the probed `hint`) until a card is home | **not in this loop**: the `solitaire-nomove` scene plays a stalled deal to New deal (a test run is never ranked, so the loop's points check cannot apply) | **not in this loop**: the `solitaire` scene wins a deal by the hints' piles, with one hint and one undo |
 
 For Lantern Quays the JSON in `state.probe` reports the screen, people, bots,

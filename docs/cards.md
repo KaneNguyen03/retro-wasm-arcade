@@ -3,8 +3,8 @@
 The card games share one rules engine, the crate `crates/cards` (no
 drawing, no dependencies, `no_std` with `alloc`), so that the browser game
 and the server behind the online tables run exactly the same rules.
-On it: **Tiến lên**, **Poker** and **Xếp bài** (Solitaire) (done), then planned
-**Phỏm**, **Mậu binh** and **Xì dách**.
+On it: **Tiến lên**, **Poker**, **Xếp bài** (Solitaire) and **Xì dách** (done),
+then planned **Phỏm** and **Mậu binh**.
 
 Card games here are for fun. Offline, against bots, they are practice:
 the arcade score is the only reward and no coins are won or lost. At
@@ -910,23 +910,29 @@ position of a run with its own hash.
 
 ### Xì dách in the arcade
 
-`src/games/xi_dach.rs`, in the build but unlisted (`ArcadeGame::listed` is
-false): it is in no lobby list, takes no run ticket and reports no run, and
-a test run opens it with `?game=xi_dach` (never ranked). The server knows
-`xi_dach` (`proto::GAME_IDS`, its row in `docs/backend.md`'s limits table)
-once a Worker with it is deployed. It is a card table in the Bàn Êm look
+`src/games/xi_dach.rs`, in the lobby's grid of games after Solitaire (key
+9) and tagged New from 2026-12-20; its card shows the felt with an ace and
+a king, the game's own preview. A run takes a ticket and is reported like
+any game's (`proto::GAME_IDS`, its row in `docs/backend.md`'s limits
+table). `?game=xi_dach` opens it; a link with `?seed=` is a test run, never
+ranked, and `&deal=N` there deals the run of seed N. It is a card table in the Bàn Êm look
 (`Chrome::Table`, the felt, `cards_art` faces and backs), laid out in the
 window (`layout_fluid`):
 
 - **Upright:** the dealer's hand towards the top, face down until the
   hand is settled, and the player's at the bottom, each under its line
-  ("Nhà cái · 19 điểm"; "17 điểm", "Ngũ linh 18", "Quắc"). A hand whose ace
-  counts 1 says so ("11 điểm · A = 1"): A 5 2 is 17 and stands, then a
-  fourth card counts the ace as 1 and Stand greys again. Between the hands,
-  on a dark plate, the hand's result ("Thắng +200", "Hòa", "Thua −100", the
-  chips it actually moved), or "Đủ 16 điểm mới được dằn" while the hand is
-  under 16; before the first Deal, what a run is ("10 ván · 1.000 chip tập ·
-  mỗi ván cược 100"). Hit and Stand sit side by side at the bottom; between
+  ("Nhà cái · 19 điểm", its total shown at the reveal; "17 điểm", "Ngũ
+  linh 18", "Xì dách", "Quắc"). A hand of points whose ace counts 1 says so
+  ("11 điểm · A = 1"), for the player and the dealer: A 5 2 is 17 and
+  stands, then a fourth card counts the ace as 1 and Stand greys again. The
+  note shows only while the ace counts 1: two cards (11 or 10) and three
+  cards making 21 or less with the ace as 10 never show it, and a special
+  hand or quắc never does. Between the hands, on a dark plate, the hand's
+  result with what decided it: "Xì dách · Thắng +200", "Ngũ linh 19 · Thắng
+  +200", "Nhà cái quắc · Thắng +100", "Quắc · Thua −100", "Hòa" (a shorter
+  form without the name where it does not fit), the chips it actually
+  moved; or "Đủ 16 điểm mới được dằn" while the hand is under 16; before the
+  first Deal, what a run is ("10 ván · 1.000 chip tập · mỗi ván cược 100"). Hit and Stand sit side by side at the bottom; between
   hands Next (Deal before the first) takes their place. Cards are as wide
   as five fit across at a step of 72% of a card, at most 96 px (88 px on a
   360 px phone), and the dealer's are 80% of that.
@@ -935,7 +941,19 @@ window (`layout_fluid`):
   the coral was about 2.9:1.
 - **Wide:** the same table on the left and the buttons in a column on the
   right, 220 px wide at most.
-- The app bar says where the run stands: "Ván 3/10 · 1.200 chip".
+- The app bar says where the run stands: "Ván 3/10 · 1.200 chip", and
+  before the first Deal what it is: "10 ván · 1.000 chip".
+- **Motion,** none under reduced motion: a dealt or drawn card slides in
+  from the top of the felt in 0.15 s; at the reveal the dealer's two
+  face-down cards turn in 0.18 s (`cards_art::flip`), its drawn cards
+  sliding in face up; the chips a hand won or lost move as a stack
+  (`table_ui::chip`) from the dealer to the player or back in 0.18 s.
+- **Sounds** (`src/sound.rs`, as at the other tables): a card dealt or
+  drawn, `CardDeal`; the reveal, `Flip`; a hand won, `Score`, or `Bonus`
+  when the player's xì dách or xì bàng won it; a hand lost, `Fold`; a tie,
+  `Knock`; and `Chips` for the chips that move. The run's end plays the
+  hub's Win or Lose. No sound file.
+- The music fades at the table, as at Tiến lên, Poker and Solitaire.
 - **Pacing:** a tap that deals or settles a hand greys the buttons for
   0.5 s (`card_ui::LEAVE_GUARD`), and a Hit that does not settle it for
   0.25 s, so a bounced double tap draws one card. Next comes where Stand
@@ -946,12 +964,18 @@ window (`layout_fluid`):
   chips ("Thắng 6/10 ván · 1.400 chip", or "Hết chip sau 7 ván") and the
   score; the last hand's result stays in view above it (`draw_over_results`,
   at the top of the felt, or under the buttons' column on a wide window).
-- No animations or sounds yet.
+  The card shows the score and, when the run set no new record, "Best this
+  session" (`ArcadeGame::best_line`); Play again deals a fresh run.
 
 Tests (`src/games/xi_dach.rs`): the server's limits are the engine's
 constants; 60 runs played by taps score the engine's tally, and after every
 frame the client's table is the replay of its own moves (it changes only
-through `apply`), and their end reason is whole; a run that runs out of
+through `apply`), and their end reason is whole; cards slide, the
+dealer's turn and the chips move, each under 0.2 s and not at all under
+reduced motion; a settled hand names what decided it and plays its sound;
+the harness's deals open on a xì dách and on a ngũ linh; the app bar says
+what a run is before the first Deal; Play again starts a fresh run and the
+card keeps the session's best; a run that runs out of
 chips ends early, lost, and says after how many hands; the quickest
 possible taps never win faster than the pacing allows (6.5 s), which is at
 least the server's shortest win and 2 s more (over 1,500 runs the quickest
@@ -963,9 +987,9 @@ run would be ranked except in a test run; a hand says when its ace counts
 reads at 4.5:1 on its plate over both felts; every button label, line and
 target fits, 44 px or more, at the harness's sizes and the hub's test
 windows with and without notch margins, in both languages. The hub's own
-tests hold that the unlisted games are exactly `xi_dach`, in no list,
-taking no ticket and reporting no run, and that the last hand's result
-stays clear of the results card.
+tests hold that every game is listed and its runs take a ticket, that a
+Xì dách test run takes none and reports none, and that the last hand's
+result stays clear of the results card.
 
 ## How cards look (`src/cards_art.rs`)
 

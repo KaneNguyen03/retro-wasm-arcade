@@ -38,7 +38,8 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 const STEP_MS = 33;
 const BOMB = "bomb_factory";
 const XI_DACH = "xi_dach";
-const UNLISTED = [XI_DACH];
+const XI_DACH_NATURAL = 4;
+const XI_DACH_FIVE = 100;
 const SOLITAIRE_STALLS = 0;
 const AUTO_ROUNDS = { first: 66, tries: 12 };
 const ROUND_STILLS = [
@@ -711,7 +712,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   }
   const wanted = opts.games ? games.filter((g) => opts.games.includes(g.id)) : games;
   for (const id of opts.games || []) {
-    if (games.length > 0 && !games.some((g) => g.id === id) && !UNLISTED.includes(id)) {
+    if (games.length > 0 && !games.some((g) => g.id === id)) {
       await record(id, async ({ check }) => check("game exists", false, `no game with id ${id}; the wasm lists ${games.map((g) => g.id).join(", ")}`));
     }
   }
@@ -956,7 +957,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check("audio unlocked by the first input and playing effects", heard && heard.state === "running" && heard.played > 0, JSON.stringify(heard));
       // The music loop is built a bar a frame after the unlock, then plays.
       check("the music loop is built after the unlock and plays", heard && heard.playing, JSON.stringify(heard));
-      const hushed = ["tien_len", "poker", "solitaire"].includes(game.id);
+      const hushed = ["tien_len", "poker", "solitaire", XI_DACH].includes(game.id);
       check(hushed ? "the music is faded down at the card table" : "the music is not faded down", heard && heard.hushed === hushed, JSON.stringify(heard));
       const timing = [`${played.used} frames to ${st.score > 0 ? "score" : "stop"}`];
 
@@ -1303,19 +1304,6 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     });
   }
 
-  const openUnlisted = async (id, check) => {
-    check("it is not in the game list", !games.some((g) => g.id === id), games.map((g) => g.id).join(", "));
-    const { seed, ...unseeded } = query({ game: id });
-    await d.open(baseUrl, unseeded);
-    let st = await d.state();
-    check("without ?seed= the link shows the lobby", st.screen === "menu" && st.game === null, `seed ${seed} left out: screen ${st.screen}, game ${st.game}`);
-    await d.open(baseUrl, query({ game: id }));
-    st = await d.state();
-    check("opens from ?game= in a test run", st.screen === "game" && st.game === id && st.status === "running", `screen ${st.screen}, game ${st.game}, ${st.status}`);
-    check("the page's game list leaves it out", !st.games.some((g) => g.id === id), st.games.map((g) => g.id).join(", "));
-    return st;
-  };
-
   if (!opts.games || opts.games.includes(XI_DACH)) {
     const xi = async (check, buttons) => {
       await d.until((a) => a.probe && JSON.parse(a.probe).ready, 40);
@@ -1326,8 +1314,28 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       if (!p.over && (small.length > 0 || shown.length === 0)) check("its buttons are 44 px or more and inside the window", false, `${shown.join(", ")}: ${small.join("; ")}`);
       return [st, p];
     };
+    const leave = async () => {
+      await d.press("menu", 2);
+      await d.until((a) => a.screen === "menu" && !a.moving, 60);
+      bests[XI_DACH] = await saved(XI_DACH);
+    };
     await record(XI_DACH, async ({ check, shot }) => {
-      let st = await openUnlisted(XI_DACH, check);
+      await d.open(baseUrl, query({}));
+      await d.frames(4);
+      let st = await d.state();
+      check("it is in the game list", st.games.some((g) => g.id === XI_DACH), st.games.map((g) => g.id).join(", "));
+      const shown = await d.reveal(cardOf(XI_DACH));
+      check("its card shows in the lobby", shown, "never in view");
+      if (shown) {
+        await d.scrollBy(viewport.height * 0.5);
+        await shot("lobby", "its card in the lobby, tagged New");
+      }
+      const { seed, ...unseeded } = query({ game: XI_DACH });
+      await d.open(baseUrl, unseeded);
+      st = await d.state();
+      check("without ?seed= the link opens it", st.screen === "game" && st.game === XI_DACH && st.status === "running", `seed ${seed} left out: screen ${st.screen}, game ${st.game}, ${st.status}`);
+      await d.open(baseUrl, query({ game: XI_DACH }));
+      st = await d.state();
       check("the run starts on Deal, with no score", Boolean(st.targets.next) && st.score === 0 && JSON.parse(st.probe).hand === 0, `${Object.keys(st.targets).join(", ")}; ${st.probe}`);
       await shot("deal", "before the first Deal: what a run is");
       await d.press("next", 1);
@@ -1335,6 +1343,34 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       [st, p] = await xi(check, ["hit", "stand", "next"]);
       check("Deal deals the first hand", p.hand === 1 && p.cards === 2, st.probe);
       await shot("", "a fresh hand");
+      await leave();
+    });
+    await record(`${XI_DACH}-natural`, async ({ check, shot }) => {
+      await page.evaluate(() => window.localStorage.setItem("retro-wasm-arcade:ui.lang", "2"));
+      try {
+        await d.open(baseUrl, query({ game: XI_DACH, deal: XI_DACH_NATURAL }));
+        await xi(check, ["next"]);
+        await d.press("next", 1);
+        const [st, p] = await xi(check, ["next"]);
+        check("the first hand is a xì dách, settled and won at the deal", p.hand === 1 && p.settled && p.cards === 2 && p.wins === 1, st.probe);
+        await shot("", "xì dách at the deal: named, the dealer turned, the chips won (Tiếng Việt)");
+        await leave();
+      } finally {
+        await page.evaluate(() => window.localStorage.removeItem("retro-wasm-arcade:ui.lang"));
+      }
+    });
+    await record(`${XI_DACH}-five`, async ({ check, shot }) => {
+      await d.open(baseUrl, query({ game: XI_DACH, deal: XI_DACH_FIVE }));
+      let [st, p] = await xi(check, ["next"]);
+      await d.press("next", 1);
+      [st, p] = await xi(check, ["hit", "stand", "next"]);
+      for (let taps = 0; !p.settled && taps < 6; taps++) {
+        await d.press(p.points < 17 ? "hit" : "stand", 1);
+        [st, p] = await xi(check, ["hit", "stand", "next"]);
+      }
+      check("hitting under 17 makes ngũ linh: five cards at 21 or less", p.settled && p.cards === 5 && p.points <= 21, st.probe);
+      await shot("", "ngũ linh, named in the hand's line and its result");
+      await leave();
     });
     await record(`${XI_DACH}-run`, async ({ check, shot }) => {
       await page.evaluate(() => window.localStorage.setItem("retro-wasm-arcade:ui.lang", "2"));
@@ -1368,6 +1404,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         check("the run ends won with more chips than it started with, and scores its wins and profit", st.status === (won ? "won" : "lost") && st.score === score, `${st.status}, score ${st.score}, want ${score}: ${st.probe}`);
         check("the results card gives its reason, play again and the lobby", Boolean(st.targets.reason && st.targets.again && st.targets.lobby), Object.keys(st.targets).join(", "));
         await shot("results", `the run's results over the last hand's result, ${st.status}, score ${st.score} (Tiếng Việt)`);
+        bests[XI_DACH] = await saved(XI_DACH);
       } finally {
         await page.evaluate(() => window.localStorage.removeItem("retro-wasm-arcade:ui.lang"));
       }
