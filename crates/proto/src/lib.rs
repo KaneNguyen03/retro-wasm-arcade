@@ -69,7 +69,7 @@ pub const BOARD_RANK_CAP: u32 = 1000;
 
 /// The games that earn points, by `ArcadeGame::id`: the server keeps limits
 /// for exactly these and refuses a run of any other.
-pub const GAME_IDS: [&str; 8] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "lantern_quays", "bomb_factory", "solitaire"];
+pub const GAME_IDS: [&str; 9] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "lantern_quays", "bomb_factory", "solitaire", "xi_dach"];
 
 /// Bomb Factory against bots: points for a bot by its level, Easy then
 /// Normal. A bot gives them once when the player's own beam knocks it out
@@ -111,6 +111,20 @@ pub const SOLITAIRE_MAX_SCORE: u32 = 52 * 10 + SOLITAIRE_WIN_BONUS - 76;
 /// the shortest win the hints play in 10,000 deals takes 97 moves, a click
 /// each, about 16 seconds at six clicks a second.
 pub const SOLITAIRE_MIN_WIN_SECONDS: u32 = 15;
+
+/// Xì dách against the dealer bot: the most a run scores, 10 for each of
+/// its ten hands won and the chips won over the run, at most 500. The rules
+/// and the score are `cards::xi_dach`'s; a client test holds these to it.
+pub const XI_DACH_MAX_SCORE: u32 = 10 * 10 + 500;
+/// The most a Xì dách run's score rises at once: the chips won over the
+/// run, which come at its end with the last hand's 10.
+pub const XI_DACH_LAST_HAND: u32 = 500 + 10;
+/// The shortest a Xì dách win may last on the server's clock. From the
+/// client's pacing: each of the ten hands is dealt by a tap at least 0.5 s
+/// after the tap before it, and the last result stays up 2 s, so even ten
+/// hands settled at the deal take 6.5 s. 4 s is a judgment that leaves room
+/// for a ticket that arrives late.
+pub const XI_DACH_MIN_WIN_SECONDS: u32 = 4;
 
 pub const QUAYS_SEATS: usize = 4;
 pub const QUAYS_ROUNDS: u8 = 12;

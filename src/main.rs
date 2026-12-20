@@ -900,14 +900,16 @@ mod tests {
     }
 
     #[test]
-    fn every_game_is_listed_and_its_runs_take_a_ticket_and_are_reported() {
+    fn an_unlisted_game_is_in_no_list_takes_no_ticket_and_reports_no_run() {
         let mut games = games::all();
-        assert_eq!(games::listed(&games), games.len(), "every game is listed today; one that is not must come last, where the lobby's slice leaves it out");
-        assert!(["bomb_factory", "solitaire"].iter().all(|id| !games::CARD_GAMES.contains(id)), "the card hub holds the games with online rooms");
+        let listed = games::listed(&games);
+        assert!(listed < games.len() && games[listed..].iter().all(|g| !g.listed()), "the unlisted games come last, so the lobby's slice has none");
+        assert!(games[listed..].iter().any(|g| g.id() == "xi_dach"));
+        assert!(["bomb_factory", "solitaire", "xi_dach"].iter().all(|id| !games::CARD_GAMES.contains(id)), "the card hub holds the games with online rooms");
         let mut ledger = Counting::default();
         for game in &mut games {
             let (id, is_listed) = (game.id(), game.listed());
-            assert!(is_listed && game.ranked(), "{id}: outside a test run, a listed game's run counts");
+            assert_eq!(game.ranked(), is_listed, "{id}: outside a test run, a run counts when its game is listed");
             let mut best = HighScore::load("test.unlisted");
             start_run(game.as_ref(), &mut ledger);
             bank_hands(game.as_mut(), &mut ledger, &mut best, &mut HandRuns::default());
@@ -950,7 +952,8 @@ mod tests {
             let left = tr(S::TlLeftAfter).replacen("{}", "888", 1).replacen("{}", &crate::i18n::num(-88_888, true), 1);
             let fill = crate::i18n::filled;
             let solitaire = [fill(S::SolWhyWon, &[888]), fill(S::SolWhyStuck, &[51]), fill(S::SolWhyCap, &[1000, 51]), fill(S::SolWhyDealt, &[51])].map(|s| s + " · 59:59");
-            for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), left].into_iter().chain(solitaire) {
+            let xi_dach = [tr(S::XdWhy).replacen("{}", "10", 2).replacen("{}", &crate::i18n::num(10_000, false), 1), fill(S::XdWhyBroke, &[9])];
+            for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), left].into_iter().chain(solitaire).chain(xi_dach) {
                 assert!(font_width(&s, ty::META) <= room, "{lang:?}: {s:?} is cut in {room}");
             }
         }

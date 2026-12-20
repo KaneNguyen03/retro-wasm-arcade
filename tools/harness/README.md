@@ -178,6 +178,20 @@ hints to the banner, and one tap on New deal must end the run. Pictures: a
 fresh deal with its buttons, a hint (`-hint`), New deal asking again
 (`-confirm`), the win (`-won`) and the banner (`solitaire-nomove`).
 
+**Xì dách** (`xi_dach`, unlisted). It must not be in the game list, its
+link without `?seed=` must show the lobby, a test run must open it and the
+page's game list must leave it out. The run starts on Deal, with no score;
+Deal deals the first hand, and every button shown is a target of 44 px or
+more inside the window. Then `xi_dach-run`, in Vietnamese (`ui.lang`, put
+back after), plays a run to its end: Hit under 17 points, else Stand, then
+Next, each tap once the probe says the buttons are `ready` (a tap that
+deals or settles a hand greys them for 0.5 s). The run must end won exactly
+when it has more chips than it started with, its score must be 10 a hand
+won plus the profit (at most 500) of a won run, and the results card must
+give its reason, play again and the lobby. Pictures: a fresh hand
+(`xi_dach`), a hand in play (`xi_dach-run-mid`) and the results
+(`xi_dach-run-results`), the last two in Vietnamese.
+
 **Frame time.** The median wall-clock time per frame of the menu and of each
 game is measured over eight frames and shown in the terminal and the contact
 sheet. It is reported, never failed on: under the software renderer it says

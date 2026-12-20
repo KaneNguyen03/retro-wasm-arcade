@@ -86,6 +86,22 @@ describe("runs", () => {
     expect(lost.status).toBe(200);
   });
 
+  it("credits a Xì dách run and refuses one above its limits", async () => {
+    const a = await newAccount();
+    const game = "xi_dach";
+    const ok = await play(a.key, game, 600, { won: true, seconds: 40 });
+    expect(ok.status).toBe(200);
+    expect(ok.data.points).toBe(pointsFor(600, true, true));
+    const high = await play(a.key, game, 601, { won: true, seconds: 600 });
+    expect(high.data.error).toBe("score_out_of_range");
+    const early = await play(a.key, game, 520, { won: true, seconds: 3 });
+    expect(early.data.error).toBe("win_too_fast");
+    const fast = await play(a.key, game, 600, { seconds: 3 });
+    expect(fast.data.error).toBe("scored_too_fast");
+    const lost = await play(a.key, game, 70, { seconds: 3 });
+    expect(lost.status).toBe(200);
+  });
+
   it("turn an accepted score into points, total, week and runs", async () => {
     const a = await newAccount();
     const res = await play(a.key, "hook_miner", 400);

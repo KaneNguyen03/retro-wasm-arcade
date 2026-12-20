@@ -908,6 +908,46 @@ run; replay equals play move by move; the score of a capped, a lost and an
 out-of-chips run; 1,000 runs with 1,000 hashes and 10,000 decks, and every
 position of a run with its own hash.
 
+### Xì dách in the arcade
+
+`src/games/xi_dach.rs`, in the build but unlisted (`ArcadeGame::listed` is
+false): it is in no lobby list, takes no run ticket and reports no run, and
+a test run opens it with `?game=xi_dach` (never ranked). The server knows
+`xi_dach` (`proto::GAME_IDS`, its row in `docs/backend.md`'s limits table)
+once a Worker with it is deployed. It is a card table in the Bàn Êm look
+(`Chrome::Table`, the felt, `cards_art` faces and backs), laid out in the
+window (`layout_fluid`):
+
+- **Upright:** the dealer's hand at the top, face down until the hand is
+  settled, and the player's at the bottom, each under its line ("Nhà cái ·
+  19 điểm"; "17 điểm", "Ngũ linh 18", "Quắc"). Between them, the hand's
+  result ("Thắng +200", "Hòa", "Thua −100"), or "Dằn từ 16 điểm" while the
+  hand is under 16. Hit and Stand sit side by side at the bottom; between
+  hands Next (Deal before the first) takes their place. Cards are as wide
+  as five fit across at a step of 72% of a card, at most 96 px (88 px on a
+  360 px phone), and the dealer's are 80% of that.
+- **Wide:** the same table on the left and the buttons in a column on the
+  right, 220 px wide at most.
+- The app bar says where the run stands: "Ván 3/10 · 1.200 chip".
+- **Pacing:** a tap that deals or settles a hand greys the buttons for
+  0.5 s (`card_ui::LEAVE_GUARD`). Next comes where Stand was, so a quick
+  second tap cannot skip a hand's result. After the last hand its result
+  stays up 2 s, then the results card gives the hands won and the chips
+  ("Thắng 6/10 ván · 1.400 chip", or "Hết chip sau 7 ván") and the score.
+- No animations or sounds yet.
+
+Tests (`src/games/xi_dach.rs`): the server's limits are the engine's
+constants; 60 runs played by taps score the engine's tally, and after every
+frame the client's table is the replay of its own moves (it changes only
+through `apply`); the quickest possible taps never win faster than the
+pacing allows (6.5 s), which is at least the server's shortest win and 2 s
+more (over 1,500 runs the quickest win took 10.2 s); Stand waits for 16 and a second tap at once never skips a result;
+the game is unlisted and a test run is never ranked; every button label,
+the longest lines and every target fit, 44 px or more, at the harness's
+sizes and the hub's test windows with and without notch margins, in both
+languages. The hub's own test holds that an unlisted game is in no list,
+takes no ticket and reports no run.
+
 ## How cards look (`src/cards_art.rs`)
 
 - **Cards**: white cards, grey edge, soft shadow; rank (drawn as
