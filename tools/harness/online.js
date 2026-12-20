@@ -30,7 +30,7 @@ const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const runQuays = require("./quays-online");
 const wire = require("./lib/wire");
-const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, handAfter, playAgain } = require("./lib/table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, handAfter, lastHand, startDealt, playAgain } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -1135,30 +1135,35 @@ async function runTable(browser, site, api, opts) {
     await shot(b, "waiting", "the friend's phone, seated, waiting for the host: bot levels shown");
     // A starts: exactly that setup, three players.
     pa = await until(a, (x) => !x.rules_open, 60);
+    const before = Math.max(...[a, b].map((p) => lastHand(p.frames)));
     await a.d.point(pa.start[0], pa.start[1], 1);
     const off = (x) => x.screen === "playing" || x.screen === "results";
     pa = await until(a, off, 600);
     pb = await until(b, off, 600);
-    let atStart = [a, b].map((p) => handAfter(p.frames, 0));
-    let outright = atStart.find((h) => h && h.outright);
-    check(
-      "START deals a hand on both pages",
-      atStart.every((h) => h && h.n === atStart[0].n) && [pa, pb].every((x) => x.screen === "playing" || (outright && x.screen === "results")),
-      `${pa.screen} / ${pb.screen}${outright ? `, hand ${outright.n} won outright at the deal (${outright.outright})` : ""}`,
-    );
+    const onStart = startDealt([{ screen: pa.screen, frames: a.frames }, { screen: pb.screen, frames: b.frames }], before);
+    check("START deals a hand on both pages", onStart.ok, `${pa.screen} / ${pb.screen}${onStart.outright ? `, hand ${onStart.n} won outright at the deal (${onStart.outright})` : ""}`);
     check("the hand is dealt to the three at the table; the empty seat stays empty", pa.players === 3 && pa.setup.filter((x) => x.kind === "empty").length === 1, JSON.stringify(pa.setup.map((x) => x.kind)));
+    let [atHand, outright] = [onStart.n, onStart.ok ? onStart.outright : null];
     for (let hands = 1; outright && hands < 3; hands++) {
-      rec.notes.push(`hand ${outright.n} was won outright at the deal (${outright.outright}): PLAY AGAIN on both pages, for a hand to play`);
+      const tapped = [];
       for (const p of [a, b]) {
         const pr = probeOf(await p.d.state());
-        if (pr && pr.screen === "results" && pr.again) await p.d.point(pr.again[0], pr.again[1], 1);
+        if (pr && pr.screen === "results" && pr.again) {
+          await p.d.point(pr.again[0], pr.again[1], 1);
+          tapped.push(p.viewport.name);
+        }
       }
-      for (const end = Date.now() + 90000; Date.now() < end && [a, b].some((p) => !handAfter(p.frames, outright.n)); ) await Promise.all([a.d.frames(2), b.d.frames(2)]);
-      atStart = [a, b].map((p) => handAfter(p.frames, outright.n));
-      outright = atStart.find((h) => h && h.outright);
+      rec.notes.push(`hand ${atHand} was won outright at the deal (${outright}): PLAY AGAIN tapped on ${tapped.join(" and ") || "neither page (neither showed the results)"}; the room deals by itself 60 s after the results if the taps do not take`);
+      for (const end = Date.now() + 90000; Date.now() < end && [a, b].some((p) => !handAfter(p.frames, atHand)); ) await Promise.all([a.d.frames(2), b.d.frames(2)]);
+      const next = [a, b].map((p) => handAfter(p.frames, atHand));
+      if (!next.every((h) => h && h.n === next[0].n)) throw new Error(`no hand came on both pages in 90 s after hand ${atHand} was won outright at the deal: ${JSON.stringify(next)}`);
+      [atHand, outright] = [next[0].n, next.every((h) => h.outright) ? next[0].outright : null];
     }
     pa = await until(a, (x) => x.screen === "playing", 600);
     pb = await until(b, (x) => x.screen === "playing", 600);
+    if (onStart.outright && !(pa.screen === "playing" && pb.screen === "playing")) {
+      throw new Error(`no hand to play after hand ${onStart.n} was won outright at the deal: the last hand, ${atHand}, ${outright ? `was won outright too (${outright})` : "is not in play"} (${pa.screen} / ${pb.screen})`);
+    }
     const first = pa.hand;
     const ownCards = () => [a, b].filter((p) => ownCard(p.frames, first)).map((p) => p.viewport.name);
     for (const end = Date.now() + 4 * 60 * 1000; ownCards().length === 0 && Date.now() < end; ) {

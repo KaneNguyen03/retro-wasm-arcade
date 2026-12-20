@@ -531,11 +531,14 @@ step.
 
 A first hand won outright at the deal (about one deal in 37 at this table) goes
 from the waiting room straight to its results and is never in play. START then
-passes when both pages heard of the same hand and its results name the win
-(`result.instant`; `handAfter` in `lib/table.js`), and a note says so. The script
-presses PLAY AGAIN on both pages and plays the next hand instead, at most three
-hands in all. If a tap does not take, the room's own deal comes 60 s after the
-results.
+passes when both pages heard of the same hand after the last one the room
+dealt, and each page's results name the win (`result.instant`; `startDealt` in
+`lib/table.js`). The script taps PLAY AGAIN on each page that shows the results
+and plays the next hand instead, at most three hands in all, with a note naming
+the pages it tapped. If a tap does not take (the host's page sends at most 7
+messages in 12 s), the room's own deal comes 60 s after the results; the script
+waits 90 s for it. When no hand comes, or none in play after three, the record
+stops with a message that says so.
 
 Not covered: a first hand that a bot wins before a person plays a card still
 fails the own-card check. A hand that ends

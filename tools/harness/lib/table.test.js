@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
-const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, handAfter, playAgain } = require("./table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, handAfter, lastHand, startDealt, playAgain } = require("./table");
 
 const state = (o) => JSON.stringify({ t: "state", you: 1, ...o });
 const playing = (last) => state({ phase: "playing", hand: { n: 1 }, last });
@@ -177,4 +177,28 @@ test("a first hand won outright at the deal is told apart from one dealt into pl
   assert.strictEqual(handAfter(frames, 2), null, "no hand after hand 2 yet");
   assert.strictEqual(handAfter([state({ phase: "waiting" })], 0), null, "START has dealt nothing yet");
   assert.deepStrictEqual(handAfter([won(3, "six_pairs"), won(1, "dragon")], 2), { n: 3, outright: "six_pairs" }, "an earlier hand's win is not this one's");
+});
+
+test("START dealt a hand on both pages: in play, or won outright at the deal and at its results on both", () => {
+  const waiting = state({ phase: "waiting" });
+  const won = (n, kind) => state({ phase: "results", result: { n, instant: kind ? { seat: 2, kind } : null } });
+  const dealt = (n) => state({ phase: "playing", hand: { n } });
+  const page = (screen, ...frames) => ({ screen, frames: [waiting, ...frames] });
+  const outright = [page("results", won(1, "dragon")), page("results", won(1, "dragon"))];
+  assert.deepStrictEqual(startDealt(outright, 0), { ok: true, n: 1, outright: "dragon" }, "a first hand won outright at the deal passes");
+  const mainRule = (pages) => pages.every((p) => p.screen === "playing");
+  assert.strictEqual(mainRule(outright), false, "main's rule, both pages in play, failed that same case");
+  assert.deepStrictEqual(startDealt([page("playing", dealt(1)), page("playing", dealt(1))], 0), { ok: true, n: 1, outright: null }, "a hand dealt into play passes, as before");
+  assert.deepStrictEqual(startDealt([page("waiting"), page("waiting")], 0), { ok: false, n: null, outright: null }, "START dealt nothing");
+  assert.deepStrictEqual(startDealt([page("playing", dealt(1)), page("waiting")], 0), { ok: false, n: null, outright: null }, "only one page heard of the hand");
+  assert.strictEqual(startDealt([page("results", won(1, "dragon")), page("waiting", won(1, "dragon"))], 0).ok, false, "a page that heard the win but still shows the waiting room");
+  assert.strictEqual(startDealt([page("playing", dealt(1)), page("playing", dealt(2))], 0).ok, false, "the two pages on different hands");
+  assert.strictEqual(startDealt([page("results", won(1, null)), page("results", won(1, null))], 0).ok, false, "results that name no win");
+  assert.deepStrictEqual(startDealt([page("results", won(1, "dragon")), page("results", won(1, null))], 0), { ok: false, n: 1, outright: null }, "only one page's results name the win");
+  const earlier = [won(3, "dragon"), waiting];
+  assert.strictEqual(lastHand(earlier), 3);
+  assert.strictEqual(lastHand([waiting, "not json"]), 0);
+  const later = [page("playing", ...earlier, dealt(4)), page("playing", ...earlier, dealt(4))];
+  assert.deepStrictEqual(startDealt(later, lastHand(earlier)), { ok: true, n: 4, outright: null }, "counted from the hand before START, an earlier hand's win is not this one's");
+  assert.strictEqual(startDealt(later, 0).n, 3, "counted from hand 0, the earlier hand 3 is taken for START's");
 });
