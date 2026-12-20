@@ -286,9 +286,10 @@
   "XdAceOne": "A = 1",
   "XdHands": "{} hands",
   "XdDealerBust": "Dealer bust",
-  "XdDealerAceTen": "Dealer's Xì dách",
-  "XdDealerTwoAces": "Dealer's two aces",
-  "XdDealerFive": "Dealer's five cards {}",
-  "XdRunWon": "Run won",
-  "XdRunLost": "Run lost"
+  "XdDealerAceTen": "Dealer Xì dách",
+  "XdDealerTwoAces": "Dealer two aces",
+  "XdDealerFive": "Dealer five cards {}",
+  "XdRunWon": "Overall win",
+  "XdRunLost": "Overall loss",
+  "XdRunEven": "Broke even"
 }

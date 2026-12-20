@@ -289,6 +289,7 @@
   "XdDealerAceTen": "Nhà cái xì dách",
   "XdDealerTwoAces": "Nhà cái xì bàng",
   "XdDealerFive": "Nhà cái ngũ linh {}",
-  "XdRunWon": "Chung cuộc: thắng",
-  "XdRunLost": "Chung cuộc: thua"
+  "XdRunWon": "Thắng chung cuộc",
+  "XdRunLost": "Thua chung cuộc",
+  "XdRunEven": "Hòa vốn"
 }

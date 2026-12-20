@@ -260,6 +260,13 @@ pub trait ArcadeGame {
         Some(if self.status() == Status::Won { crate::sound::Sfx::Win } else { crate::sound::Sfx::Lose })
     }
 
+    /// How long the hub keeps a finished game in clear view before its
+    /// results card, in seconds, where its own wait is too short to read the
+    /// last moment; `None` for the hub's wait.
+    fn results_wait(&self) -> Option<f32> {
+        None
+    }
+
     /// Whether the hub sounds a rise of the score; false for a game that
     /// sounds each gain itself.
     fn score_sound(&self) -> bool {
