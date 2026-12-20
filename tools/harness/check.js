@@ -1373,7 +1373,11 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await leave();
     });
     await record(`${XI_DACH}-run`, async ({ check, shot }) => {
-      await page.evaluate(() => window.localStorage.setItem("retro-wasm-arcade:ui.lang", "2"));
+      const kept = await page.evaluate((key) => window.localStorage.getItem(key), STORAGE_PREFIX + XI_DACH);
+      await page.evaluate((key) => {
+        window.localStorage.setItem("retro-wasm-arcade:ui.lang", "2");
+        window.localStorage.setItem(key, "600");
+      }, STORAGE_PREFIX + XI_DACH);
       try {
         await d.open(baseUrl, query({ game: XI_DACH }));
         let [st, p] = await xi(check, ["next"]);
@@ -1403,10 +1407,15 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const score = p.wins * 10 + (won ? Math.min(p.chips - 1000, 500) : 0);
         check("the run ends won with more chips than it started with, and scores its wins and profit", st.status === (won ? "won" : "lost") && st.score === score, `${st.status}, score ${st.score}, want ${score}: ${st.probe}`);
         check("the results card gives its reason, play again and the lobby", Boolean(st.targets.reason && st.targets.again && st.targets.lobby), Object.keys(st.targets).join(", "));
-        await shot("results", `the run's results over the last hand's result, ${st.status}, score ${st.score} (Tiếng Việt)`);
-        bests[XI_DACH] = await saved(XI_DACH);
+        check("the run set no record over the 600 put in before it, so its card shows the session's best", st.score < 600 && (await saved(XI_DACH)) === 600, `score ${st.score}, saved ${await saved(XI_DACH)}`);
+        await shot("results", `the run's results under the last hand's result, with the session's best, ${st.status}, score ${st.score} (Tiếng Việt)`);
       } finally {
-        await page.evaluate(() => window.localStorage.removeItem("retro-wasm-arcade:ui.lang"));
+        await page.evaluate(([key, value]) => {
+          window.localStorage.removeItem("retro-wasm-arcade:ui.lang");
+          if (value === null) window.localStorage.removeItem(key);
+          else window.localStorage.setItem(key, value);
+        }, [STORAGE_PREFIX + XI_DACH, kept]);
+        bests[XI_DACH] = await saved(XI_DACH);
       }
     });
   }

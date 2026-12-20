@@ -485,7 +485,7 @@ impl Hub {
                 }
             }
             bank_hands(game.as_mut(), self.ledger.as_mut(), best, &mut session.hands);
-            let gained = game.score().saturating_sub(score_before);
+            let gained = if game.score_sound() { game.score().saturating_sub(score_before) } else { 0 };
             if gained >= 250 {
                 sound::play(Sfx::Bonus);
             } else if gained > 0 {
@@ -908,11 +908,11 @@ mod tests {
         for game in &mut games {
             let (id, is_listed) = (game.id(), game.listed());
             assert!(is_listed && game.ranked(), "{id}: outside a test run, a listed game's run counts");
-            let mut best = HighScore::load("test.unlisted");
+            let mut best = HighScore::load("test.listed");
             start_run(game.as_ref(), &mut ledger);
             bank_hands(game.as_mut(), &mut ledger, &mut best, &mut HandRuns::default());
             let (_, run) = bank_end(game.as_ref(), &mut ledger, &mut best, &HandRuns::default());
-            assert_eq!((ledger.started.contains(&id), ledger.submitted.contains(&id), run.is_some()), (is_listed, is_listed, is_listed), "{id}");
+            assert!(ledger.started.contains(&id) && ledger.submitted.contains(&id) && run.is_some(), "{id}");
         }
     }
 
@@ -975,6 +975,9 @@ mod tests {
             let xi_dach = [format!("{} · {} {}", fill(S::XdWhy, &[10, 10]), crate::i18n::num(10_000, false), tr(S::PkStartChips)), fill(S::XdWhyBroke, &[9])];
             for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), left].into_iter().chain(solitaire).chain(xi_dach) {
                 assert!(font_width(&s, ty::META) <= room, "{lang:?}: {s:?} is cut in {room}");
+            }
+            for word in [S::XdRunWon, S::XdRunLost] {
+                assert!(font_width(tr(word), ty::TITLE) <= room, "{lang:?}: {:?} is cut in {room}", tr(word));
             }
         }
         set_lang(Lang::En);

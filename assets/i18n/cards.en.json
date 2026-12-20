@@ -284,5 +284,11 @@
   "XdWhyBroke": "Out of chips after {} hands",
   "XdIntro": "10 hands · 1,000 practice chips · stake 100 a hand\n10 hands · 1,000 chips · stake 100",
   "XdAceOne": "A = 1",
-  "XdHands": "{} hands"
+  "XdHands": "{} hands",
+  "XdDealerBust": "Dealer bust",
+  "XdDealerAceTen": "Dealer's Xì dách",
+  "XdDealerTwoAces": "Dealer's two aces",
+  "XdDealerFive": "Dealer's five cards {}",
+  "XdRunWon": "Run won",
+  "XdRunLost": "Run lost"
 }

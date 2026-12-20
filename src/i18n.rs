@@ -421,6 +421,7 @@ strings! {
     DragMode DragArrange DragSelect SolName SolLine SolNewDeal SolWhyWon SolWhyStuck SolWhyCap SolWhyDealt SolHint SolUndo
     SolDealAgain SolNoMove SolSessionBest XdName XdDeal XdHit XdStand XdNext XdLine
     XdDealer XdPoints XdBust XdFive XdAceTen XdTwoAces XdWon XdTie XdLost XdNeed XdWhy XdWhyBroke XdIntro XdAceOne XdHands
+    XdDealerBust XdDealerAceTen XdDealerTwoAces XdDealerFive XdRunWon XdRunLost
 }
 
 /// An amount as the card screens write it: thousands grouped the current

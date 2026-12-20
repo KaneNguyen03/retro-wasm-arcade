@@ -121,9 +121,10 @@ pub const XI_DACH_MAX_SCORE: u32 = 10 * 10 + 500;
 pub const XI_DACH_LAST_HAND: u32 = 500 + 10;
 /// The shortest a Xì dách win may last on the server's clock. From the
 /// client's pacing: each of the ten hands is dealt by a tap at least 0.5 s
-/// after the tap before it, and the last result stays up 2 s, so even ten
-/// hands settled at the deal take 6.5 s. 4 s is a judgment that leaves room
-/// for a ticket that arrives late.
+/// after the tap before it, and the run ends as its last hand settles, so
+/// even ten hands settled at the deal take 4.5 s, and each hand played
+/// rather than settled at the deal 0.5 s more. 4 s is a judgment under that
+/// floor.
 pub const XI_DACH_MIN_WIN_SECONDS: u32 = 4;
 
 pub const QUAYS_SEATS: usize = 4;

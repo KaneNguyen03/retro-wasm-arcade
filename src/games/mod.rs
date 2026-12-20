@@ -260,6 +260,12 @@ pub trait ArcadeGame {
         Some(if self.status() == Status::Won { crate::sound::Sfx::Win } else { crate::sound::Sfx::Lose })
     }
 
+    /// Whether the hub sounds a rise of the score; false for a game that
+    /// sounds each gain itself.
+    fn score_sound(&self) -> bool {
+        true
+    }
+
     /// Whether the results card shows the score and the best, as an arcade
     /// game's does; a card table's leaves them out unless it says so.
     fn shows_score(&self) -> bool {
