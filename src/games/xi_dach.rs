@@ -8,6 +8,7 @@ use super::{ArcadeGame, Chrome, Input, Stat, Status, TouchControls};
 use crate::art;
 use crate::card_ui::LEAVE_GUARD;
 use crate::cards_art::{self as deck, PLAIN};
+use crate::common::alpha;
 use crate::i18n::{fill, filled, num, tr, S};
 use crate::kit::{self, Press};
 use crate::table::{self, Mode, CARD_RATIO};
@@ -18,9 +19,13 @@ use macroquad::prelude::*;
 use std::fmt::Write;
 
 const HOLD: f32 = 2.0;
+const HIT_GUARD: f32 = 0.25;
 const SPREAD: f32 = 0.72;
 const DEALER: f32 = 0.8;
 const COLUMN_W: f32 = 220.0;
+const LINE_W: f32 = 320.0;
+const LAST_W: f32 = 140.0;
+const SURFACE: f32 = 0.92;
 
 struct Lay {
     size: Vec2,
@@ -32,13 +37,16 @@ struct Lay {
     hit: Rect,
     stand: Rect,
     next: Rect,
+    line: Rect,
+    last: Rect,
 }
 
 impl Lay {
     fn new(size: Vec2, inset: Insets) -> Lay {
         let top = inset.top + table::bar(size);
         let area = Rect::new(inset.left + 8.0, top + 8.0, size.x - inset.left - inset.right - 16.0, size.y - top - inset.bottom - 16.0);
-        let (cards, hit, stand, next) = if Mode::of(size).upright() {
+        let upright = Mode::of(size).upright();
+        let (cards, hit, stand, next) = if upright {
             let row = Rect::new(area.x, area.bottom() - 48.0, area.w, 48.0);
             let half = Rect { w: (row.w - 8.0) / 2.0, ..row };
             (Rect { h: area.h - 60.0, ..area }, half, Rect { x: half.right() + 8.0, ..half }, row)
@@ -50,11 +58,13 @@ impl Lay {
         };
         let card = (cards.w / (1.0 + 4.0 * SPREAD)).min((cards.h - 98.0) / ((1.0 + DEALER) * CARD_RATIO)).min(96.0);
         let spare = (cards.h - 98.0 - (1.0 + DEALER) * card * CARD_RATIO).max(0.0);
-        Lay { size, top, cards, card, dealer_y: cards.y + 28.0 + 0.35 * spare, player_y: cards.bottom() - card * CARD_RATIO, hit, stand, next }
-    }
-
-    fn middle(&self) -> f32 {
-        (self.dealer_y + DEALER * self.card * CARD_RATIO + self.player_y - 28.0) / 2.0 + 8.0
+        let dealer_y = cards.y + 28.0 + 0.35 * spare;
+        let player_y = cards.bottom() - card * CARD_RATIO;
+        let between = (dealer_y + DEALER * card * CARD_RATIO + player_y - 24.0) / 2.0;
+        let w = cards.w.min(LINE_W);
+        let line = Rect::new(cards.center().x - w / 2.0, between - 18.0, w, 36.0);
+        let last = if upright { Rect { y: area.y, ..line } } else { Rect::new(area.right() - LAST_W, next.center().y - 18.0, LAST_W, 36.0) };
+        Lay { size, top, cards, card, dealer_y, player_y, hit, stand, next, line, last }
     }
 }
 
@@ -67,21 +77,28 @@ pub struct XiDach {
     guard: f32,
     over_at: f32,
     change: i64,
+    listed: bool,
     test_run: bool,
 }
 
-fn words(k: Kind) -> String {
-    match k {
+fn words(cards: &[Card]) -> String {
+    match kind(cards) {
         Kind::Quac => tr(S::XdBust).to_string(),
-        Kind::Points(points) => filled(S::XdPoints, &[u32::from(points)]),
+        Kind::Points(points) => {
+            let mut line = filled(S::XdPoints, &[u32::from(points)]);
+            if !value(cards).soft && cards.iter().any(|card| card.rank() == Rank::ACE) {
+                let _ = write!(line, " · {}", tr(S::XdAceOne));
+            }
+            line
+        }
         Kind::NguLinh(points) => filled(S::XdFive, &[u32::from(points)]),
         Kind::XiDach => tr(S::XdAceTen).to_string(),
         Kind::XiBang => tr(S::XdTwoAces).to_string(),
     }
 }
 
-fn put(s: S, args: &[String]) -> String {
-    args.iter().fold(tr(s).to_string(), |t, arg| t.replacen("{}", arg, 1))
+fn chips(out: &mut String, n: u32) {
+    let _ = write!(out, " · {} {}", num(i64::from(n), false), tr(S::PkStartChips));
 }
 
 impl XiDach {
@@ -95,13 +112,14 @@ impl XiDach {
             guard: 0.0,
             over_at: 0.0,
             change: 0,
+            listed: false,
             test_run: crate::harness::testing(),
         }
     }
 
     #[cfg(test)]
-    pub fn in_a_test_run() -> Self {
-        Self { test_run: true, ..Self::new() }
+    pub fn last_spot(size: Vec2) -> Rect {
+        Lay::new(size, Insets::default()).last
     }
 
     fn start(&mut self, seed: u64) {
@@ -113,6 +131,10 @@ impl XiDach {
         !self.dealt || self.table.settled().is_some()
     }
 
+    fn over(&self) -> bool {
+        self.dealt && self.table.is_over()
+    }
+
     fn play(&mut self, mv: Move) {
         let before = if self.dealt { self.table.chips() } else { START_CHIPS };
         if !self.dealt {
@@ -121,16 +143,47 @@ impl XiDach {
             return;
         }
         self.change = i64::from(self.table.chips()) - i64::from(before);
-        if mv != Move::Hit || self.settled() {
-            self.guard = LEAVE_GUARD;
-        }
+        self.guard = if mv == Move::Hit && !self.settled() { HIT_GUARD } else { LEAVE_GUARD };
         if self.table.is_over() {
             self.over_at = self.clock;
         }
     }
 
-    fn over(&self) -> bool {
-        self.dealt && self.table.is_over()
+    fn buttons(&self) -> [Option<(Rect, Move, bool)>; 2] {
+        let ready = self.guard <= 0.0;
+        if self.over() {
+            [None, None]
+        } else if self.settled() {
+            [Some((self.lay.next, Move::Next, ready)), None]
+        } else {
+            let stand = value(self.table.player()).points >= MIN_STAND;
+            [Some((self.lay.hit, Move::Hit, ready)), Some((self.lay.stand, Move::Stand, ready && stand))]
+        }
+    }
+
+    fn status_line(&self) -> Option<(String, Color, f32)> {
+        let p = deck::pal();
+        if !self.dealt {
+            return Some((tr(S::XdIntro).to_string(), p.text_hi, size::LABEL));
+        }
+        let Some(s) = self.table.settled() else {
+            let low = value(self.table.player()).points < MIN_STAND;
+            return low.then(|| (tr(S::XdNeed).to_string(), p.text_mid, size::LABEL));
+        };
+        let amount = num(self.change, true);
+        Some(match s.verdict {
+            Verdict::Won => (format!("{} {amount}", tr(S::XdWon)), p.pos, size::HEAD),
+            Verdict::Tie => (tr(S::XdTie).to_string(), p.text_hi, size::HEAD),
+            Verdict::Lost => (format!("{} {amount}", tr(S::XdLost)), p.neg, size::HEAD),
+        })
+    }
+
+    fn draw_line(&self, r: Rect) {
+        let Some((text, ink, size)) = self.status_line() else { return };
+        let p = deck::pal();
+        kit::surface(r, 12.0, alpha(p.s1, SURFACE), p.line);
+        let floor = if size > size::LABEL { size::LABEL } else { size::CAPTION };
+        kit::label(&text, r.center().x, r.center().y + size * 0.36, size, r.w - 16.0, floor, ink, 0.5);
     }
 
     fn draw_hand(&self, cards: &[Card], y: f32, w: f32, up: bool) {
@@ -144,37 +197,6 @@ impl XiDach {
                 deck::back(c, w, 0.0);
             }
         }
-    }
-
-    fn draw_buttons(&self) {
-        let depth = |r: Rect| self.taps.depth(r);
-        let ready = self.guard <= 0.0;
-        if self.over() {
-            return;
-        }
-        if self.settled() {
-            let label = tr(if self.dealt { S::XdNext } else { S::XdDeal });
-            return kit::button(self.lay.next, label, kit::Kind::Primary, ready, depth(self.lay.next), kit::field_k());
-        }
-        let stand = value(self.table.player()).points >= MIN_STAND;
-        kit::button(self.lay.hit, tr(S::XdHit), kit::Kind::Secondary, ready, depth(self.lay.hit), kit::field_k());
-        kit::button(self.lay.stand, tr(S::XdStand), kit::Kind::Primary, ready && stand, depth(self.lay.stand), kit::field_k());
-    }
-
-    fn result_line(&self) -> Option<(String, Color)> {
-        let p = deck::pal();
-        if !self.dealt {
-            return None;
-        }
-        let Some(s) = self.table.settled() else {
-            let low = value(self.table.player()).points < MIN_STAND;
-            return low.then(|| (tr(S::XdNeed).to_string(), p.text_mid));
-        };
-        Some(match s.verdict {
-            Verdict::Won => (put(S::XdWon, &[num(self.change, true)]), p.pos),
-            Verdict::Tie => (tr(S::XdTie).to_string(), p.text_hi),
-            Verdict::Lost => (put(S::XdLost, &[num(self.change, true)]), p.neg),
-        })
     }
 }
 
@@ -210,7 +232,7 @@ impl ArcadeGame for XiDach {
     }
 
     fn listed(&self) -> bool {
-        false
+        self.listed
     }
 
     fn ranked(&self) -> bool {
@@ -236,16 +258,9 @@ impl ArcadeGame for XiDach {
         self.clock += dt;
         self.guard = (self.guard - dt).max(0.0);
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
-        if self.over() || self.guard > 0.0 {
-            return;
-        }
-        let tapped = |r: Rect| self.taps.tapped(r);
-        let mv = match self.settled() {
-            true => tapped(self.lay.next).then_some(Move::Next),
-            false if tapped(self.lay.hit) => Some(Move::Hit),
-            false => tapped(self.lay.stand).then_some(Move::Stand),
-        };
-        if let Some(mv) = mv {
+        let buttons = self.buttons();
+        self.taps.track(|p| buttons.iter().flatten().any(|b| b.2 && b.0.contains(p)));
+        if let Some(&(_, mv, _)) = buttons.iter().flatten().find(|b| b.2 && self.taps.tapped(b.0)) {
             self.play(mv);
         }
     }
@@ -259,17 +274,27 @@ impl ArcadeGame for XiDach {
             let shown = self.table.settled().is_some();
             let mut dealer = tr(S::XdDealer).to_string();
             if shown {
-                let _ = write!(dealer, " · {}", words(kind(self.table.dealer())));
+                let _ = write!(dealer, " · {}", words(self.table.dealer()));
             }
             kit::label(&dealer, x, self.lay.dealer_y - 10.0, size::LABEL, room, size::CAPTION, pal.text_hi, 0.5);
             self.draw_hand(self.table.dealer(), self.lay.dealer_y, DEALER * self.lay.card, shown);
-            kit::label(&words(kind(self.table.player())), x, self.lay.player_y - 10.0, size::LABEL, room, size::CAPTION, pal.text_hi, 0.5);
+            kit::label(&words(self.table.player()), x, self.lay.player_y - 10.0, size::LABEL, room, size::CAPTION, pal.text_hi, 0.5);
             self.draw_hand(self.table.player(), self.lay.player_y, self.lay.card, true);
         }
-        if let Some((line, ink)) = self.result_line() {
-            kit::label(&line, x, self.lay.middle(), size::HEAD, room, size::LABEL, ink, 0.5);
+        self.draw_line(self.lay.line);
+        for (r, mv, on) in self.buttons().into_iter().flatten() {
+            let (label, kind) = match mv {
+                Move::Hit => (S::XdHit, kit::Kind::Secondary),
+                Move::Stand => (S::XdStand, kit::Kind::Primary),
+                Move::Next if self.dealt => (S::XdNext, kit::Kind::Primary),
+                Move::Next => (S::XdDeal, kit::Kind::Primary),
+            };
+            kit::button(r, tr(label), kind, on, self.taps.depth(r), kit::field_k());
         }
-        self.draw_buttons();
+    }
+
+    fn draw_over_results(&self) {
+        self.draw_line(self.lay.last);
     }
 
     fn shake(&self) -> Vec2 {
@@ -314,7 +339,8 @@ impl ArcadeGame for XiDach {
         if hands < HANDS {
             return fill(out, tr(S::XdWhyBroke), &[hands]);
         }
-        out.push_str(&put(S::XdWhy, &[self.table.wins().to_string(), HANDS.to_string(), num(i64::from(self.table.chips()), false)]));
+        fill(out, tr(S::XdWhy), &[self.table.wins(), HANDS]);
+        chips(out, self.table.chips());
     }
 
     fn shows_score(&self) -> bool {
@@ -326,20 +352,14 @@ impl ArcadeGame for XiDach {
     }
 
     fn bar_line(&self, out: &mut String) -> (u32, Option<i32>) {
-        let (hand, chips) = if self.dealt { (self.table.hand_no(), self.table.chips()) } else { (0, START_CHIPS) };
-        out.push_str(&put(S::XdLine, &[hand.to_string(), HANDS.to_string(), num(i64::from(chips), false)]));
+        let (hand, held) = if self.dealt { (self.table.hand_no(), self.table.chips()) } else { (0, START_CHIPS) };
+        fill(out, tr(S::XdLine), &[hand, HANDS]);
+        chips(out, held);
         (0, None)
     }
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
-        if self.over() {
-            return;
-        }
-        if self.settled() {
-            out.push(("next", self.lay.next));
-        } else {
-            out.extend([("hit", self.lay.hit), ("stand", self.lay.stand)]);
-        }
+        out.extend(self.buttons().into_iter().flatten().map(|(r, mv, _)| (["hit", "stand", "next"][mv as usize], r)));
     }
 
     fn probe(&self, out: &mut String) {
@@ -382,13 +402,11 @@ mod tests {
         frame(g, at, false, false);
     }
 
-    fn wanted(g: &XiDach) -> Rect {
-        if g.settled() {
-            g.lay.next
-        } else if value(g.table.player()).points < 17 {
-            g.lay.hit
-        } else {
-            g.lay.stand
+    fn policy(settled: bool, cards: &[Card]) -> Move {
+        match (settled, value(cards).points < 17) {
+            (true, _) => Move::Next,
+            (false, true) => Move::Hit,
+            (false, false) => Move::Stand,
         }
     }
 
@@ -402,12 +420,26 @@ mod tests {
             if g.guard > 0.0 || g.over() {
                 frame(&mut g, Vec2::ZERO, false, false);
             } else {
-                let at = wanted(&g).center();
-                tap(&mut g, at);
+                let at = match policy(g.settled(), g.table.player()) {
+                    Move::Hit => g.lay.hit,
+                    Move::Stand => g.lay.stand,
+                    Move::Next => g.lay.next,
+                };
+                tap(&mut g, at.center());
             }
             check(&g);
         }
         g
+    }
+
+    fn reason(g: &XiDach) -> String {
+        let mut why = String::new();
+        g.end_reason(&mut why);
+        why
+    }
+
+    fn hand(s: &str) -> Vec<Card> {
+        s.split_whitespace().map(|w| Card::parse(w).unwrap()).collect()
     }
 
     #[test]
@@ -430,9 +462,12 @@ mod tests {
             assert_ne!(g.status(), Status::Running, "seed {seed}");
             let tally = replay(seed, &g.table.bytes()).unwrap();
             assert_eq!((g.score(), g.status() == Status::Won), (tally.score, tally.won), "seed {seed}");
-            let mut why = String::new();
-            g.end_reason(&mut why);
-            assert!(why.contains(&g.table.wins().to_string()) || g.table.hand_no() < HANDS, "{why}");
+            let hands = g.table.hand_no();
+            let whole = match hands < HANDS {
+                true => filled(S::XdWhyBroke, &[hands]),
+                false => format!("{} · {} {}", filled(S::XdWhy, &[g.table.wins(), HANDS]), num(i64::from(g.table.chips()), false), tr(S::PkStartChips)),
+            };
+            assert_eq!(reason(&g), whole, "seed {seed}");
             if tally.won {
                 won += 1;
             } else {
@@ -440,6 +475,24 @@ mod tests {
             }
         }
         assert!(won > 10 && lost > 10, "{won} won, {lost} lost");
+    }
+
+    #[test]
+    fn a_run_that_runs_out_of_chips_ends_early_lost_and_says_after_how_many_hands() {
+        let broke = |&seed: &u64| {
+            let mut t = Table::deal(seed);
+            while !t.is_over() {
+                t.apply(0, policy(t.settled().is_some(), t.player())).unwrap();
+            }
+            t.hand_no() < HANDS
+        };
+        let seed = (0..5000).find(broke).expect("a run that runs out of chips");
+        let g = played(seed, |_| {});
+        let hands = g.table.hand_no();
+        assert!(hands < HANDS && g.table.chips() < STAKE, "seed {seed}: {hands} hands, {} chips", g.table.chips());
+        assert_eq!((g.status(), g.score()), (Status::Lost, g.table.wins() * HAND_SCORE));
+        assert_eq!(reason(&g), filled(S::XdWhyBroke, &[hands]));
+        assert!(g.buttons().iter().all(Option::is_none), "no button deals an eleventh hand");
     }
 
     #[test]
@@ -457,44 +510,95 @@ mod tests {
     }
 
     #[test]
-    fn stand_waits_for_16_and_a_quick_second_tap_never_skips_a_result() {
+    fn a_tap_in_a_guard_a_bounced_hit_and_a_press_held_through_the_guard_do_nothing() {
         let seed = (0..).find(|&s| {
-            let t = Table::deal(s);
-            t.settled().is_none() && value(t.player()).points < MIN_STAND
+            let low = |t: &Table| t.settled().is_none() && value(t.player()).points < MIN_STAND;
+            low(&Table::deal(s)) && Table::play(s, &[Move::Hit]).is_ok_and(|t| low(&t))
         });
         let mut g = game(seed.unwrap(), vec2(390.0, 844.0));
-        let next = g.lay.next.center();
+        let (next, hit, stand) = (g.lay.next.center(), g.lay.hit.center(), g.lay.stand.center());
         tap(&mut g, next);
         assert!(g.dealt && g.guard > 0.0);
-        let stand = g.lay.stand.center();
-        tap(&mut g, stand);
-        assert!(g.table.bytes().is_empty(), "a tap in the guard does nothing");
+        tap(&mut g, hit);
+        assert!(g.table.bytes().is_empty(), "a Hit in the guard after Deal draws nothing");
         g.update(LEAVE_GUARD, &Input::default());
         let before = g.table.clone();
         tap(&mut g, stand);
         assert_eq!(g.table, before, "Stand under 16 is refused");
-        while g.table.settled().is_none() && value(g.table.player()).points < MIN_STAND {
-            let hit = g.lay.hit.center();
-            tap(&mut g, hit);
-            assert_eq!(g.guard > 0.0, g.table.settled().is_some(), "only a settling Hit arms the guard");
-        }
-        if g.table.settled().is_none() {
-            tap(&mut g, stand);
+        tap(&mut g, hit);
+        assert_eq!((g.table.bytes(), g.guard > 0.0), (b"h".to_vec(), true));
+        tap(&mut g, hit);
+        assert_eq!(g.table.bytes(), b"h", "a bounced second tap on Hit draws no second card");
+        g.update(HIT_GUARD, &Input::default());
+        while g.table.settled().is_none() {
+            let at = if value(g.table.player()).points < MIN_STAND { hit } else { stand };
+            tap(&mut g, at);
+            g.update(HIT_GUARD, &Input::default());
         }
         let settled = g.table.clone();
-        assert!(settled.settled().is_some() && g.guard > 0.0);
+        assert!(g.guard > 0.0);
         tap(&mut g, next);
         assert_eq!(g.table, settled, "a second tap where Stand was does not deal the next hand at once");
-        g.update(LEAVE_GUARD, &Input::default());
+        frame(&mut g, next, true, true);
+        g.update(LEAVE_GUARD, &Input { pointer: next, pointer_down: true, ..Input::default() });
+        assert!(g.guard <= 0.0);
+        frame(&mut g, next, false, false);
+        assert_eq!(g.table, settled, "a press that went down on the grey Next does not fire when Next turns on under it");
         tap(&mut g, next);
         assert_eq!(g.table.hand_no(), 2);
     }
 
     #[test]
-    fn a_test_run_is_never_ranked_and_the_game_is_unlisted() {
+    fn once_listed_a_run_is_ranked_unless_it_is_a_test_run() {
         let g = XiDach::new();
-        assert!(!g.listed() && !g.ranked());
-        assert!(!XiDach::in_a_test_run().ranked());
+        assert!(!g.listed() && !g.ranked(), "unlisted today");
+        assert!(XiDach { listed: true, ..XiDach::new() }.ranked());
+        assert!(!XiDach { listed: true, test_run: true, ..XiDach::new() }.ranked(), "a ?seed= run is never ranked");
+    }
+
+    #[test]
+    fn a_hand_says_when_its_ace_counts_one() {
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+        assert_eq!(words(&hand("As 5h 2d")), "17 points");
+        assert_eq!(words(&hand("As 5h 2d 3c")), "11 points · A = 1");
+        assert_eq!(words(&hand("As 6h 6d")), "13 points · A = 1");
+        assert_eq!(words(&hand("Ks 6h")), "16 points");
+        assert_eq!(words(&hand("As 2h 3d 4c 5s")), "Five cards 15");
+    }
+
+    #[test]
+    fn the_first_screen_says_what_a_run_is_in_the_engines_numbers() {
+        use crate::i18n::{num_in, set_lang, Lang};
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            for form in tr(S::XdIntro).split('\n') {
+                for n in [HANDS.to_string(), num_in(lang, i64::from(START_CHIPS), false), STAKE.to_string()] {
+                    assert!(form.contains(&n), "{lang:?}: {form:?} lacks {n}");
+                }
+            }
+        }
+        set_lang(Lang::En);
+        let g = game(1, vec2(390.0, 844.0));
+        assert_eq!(g.status_line().map(|l| l.0).as_deref(), Some(tr(S::XdIntro)));
+    }
+
+    #[test]
+    fn every_status_ink_reads_at_4_5_to_1_on_its_surface_on_both_felts() {
+        let light = |c: Color| {
+            let f = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+        };
+        for blue in [false, true] {
+            let p = crate::theme::pal(blue);
+            for felt in [p.felt_c, p.felt_e] {
+                let mix = |a: f32, b: f32| a * SURFACE + b * (1.0 - SURFACE);
+                let under = light(Color::new(mix(p.s1.r, felt.r), mix(p.s1.g, felt.g), mix(p.s1.b, felt.b), 1.0));
+                for ink in [p.pos, p.neg, p.text_hi, p.text_mid] {
+                    let ratio = (light(ink) + 0.05) / (under + 0.05);
+                    assert!(ratio >= 4.5, "blue {blue}: {ink:?} is {ratio:.2}:1");
+                }
+            }
+        }
     }
 
     #[test]
@@ -515,12 +619,19 @@ mod tests {
                     assert!(r.w >= 44.0 && r.h >= 44.0 && r.x >= 0.0 && r.y >= lay.top && r.right() <= size.x && r.bottom() <= size.y, "{size} {inset:?}: {r:?}");
                 }
                 assert!(!lay.hit.overlaps(&lay.stand), "{size}");
-                let longest = [format!("{} · {}", tr(S::XdDealer), filled(S::XdFive, &[21])), put(S::XdWon, &[num(300, true)]), tr(S::XdNeed).to_string()];
-                for line in &longest {
-                    assert!(font_width(line, size::CAPTION) <= lay.cards.w, "{lang:?} {size}: {line:?}");
+                let hand_line = format!("{} · {} · {}", tr(S::XdDealer), filled(S::XdPoints, &[21]), tr(S::XdAceOne));
+                assert!(font_width(&hand_line, size::CAPTION) <= lay.cards.w, "{lang:?} {size}: {hand_line:?}");
+                let result = format!("{} {}", tr(S::XdLost), num(-300, true));
+                for r in [lay.line, lay.last] {
+                    assert!(font_width(&result, size::LABEL) <= r.w - 16.0, "{lang:?} {size}: {result:?} in {r:?}");
+                    assert!(r.x >= 0.0 && r.y >= lay.top && r.right() <= size.x && r.bottom() <= size.y, "{size} {inset:?}: {r:?}");
+                }
+                let short = tr(S::XdIntro).split('\n').next_back().unwrap();
+                for line in [short, tr(S::XdNeed)] {
+                    assert!(font_width(line, size::CAPTION) <= lay.line.w - 16.0, "{lang:?} {size}: {line:?}");
                 }
                 let dealer_bottom = lay.dealer_y + DEALER * lay.card * CARD_RATIO;
-                assert!(lay.card >= 44.0 && dealer_bottom + 40.0 < lay.player_y - 24.0, "{size} {inset:?}: card {}", lay.card);
+                assert!(lay.card >= 44.0 && lay.line.y >= dealer_bottom && lay.line.bottom() <= lay.player_y - 24.0, "{size} {inset:?}: card {}, line {:?}", lay.card, lay.line);
                 assert!(lay.cards.x + (lay.cards.w - lay.card * (1.0 + 4.0 * SPREAD)) / 2.0 >= 0.0, "{size}: five cards fit across");
                 let stuck = if Mode::of(size).upright() { lay.hit.y } else { size.y };
                 assert!(lay.player_y + lay.card * CARD_RATIO <= stuck, "{size} {inset:?}: the hand runs into the buttons");

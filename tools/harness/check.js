@@ -37,6 +37,8 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 // frame, so this is what a slow machine plays at anyway.
 const STEP_MS = 33;
 const BOMB = "bomb_factory";
+const XI_DACH = "xi_dach";
+const UNLISTED = [XI_DACH];
 const SOLITAIRE_STALLS = 0;
 const AUTO_ROUNDS = { first: 66, tries: 12 };
 const ROUND_STILLS = [
@@ -709,7 +711,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   }
   const wanted = opts.games ? games.filter((g) => opts.games.includes(g.id)) : games;
   for (const id of opts.games || []) {
-    if (games.length > 0 && !games.some((g) => g.id === id) && id !== "xi_dach") {
+    if (games.length > 0 && !games.some((g) => g.id === id) && !UNLISTED.includes(id)) {
       await record(id, async ({ check }) => check("game exists", false, `no game with id ${id}; the wasm lists ${games.map((g) => g.id).join(", ")}`));
     }
   }
@@ -1314,7 +1316,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     return st;
   };
 
-  if (!opts.games || opts.games.includes("xi_dach")) {
+  if (!opts.games || opts.games.includes(XI_DACH)) {
     const xi = async (check, buttons) => {
       await d.until((a) => a.probe && JSON.parse(a.probe).ready, 40);
       const st = await d.state();
@@ -1324,31 +1326,37 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       if (!p.over && (small.length > 0 || shown.length === 0)) check("its buttons are 44 px or more and inside the window", false, `${shown.join(", ")}: ${small.join("; ")}`);
       return [st, p];
     };
-    await record("xi_dach", async ({ check, shot }) => {
-      let st = await openUnlisted("xi_dach", check);
+    await record(XI_DACH, async ({ check, shot }) => {
+      let st = await openUnlisted(XI_DACH, check);
       check("the run starts on Deal, with no score", Boolean(st.targets.next) && st.score === 0 && JSON.parse(st.probe).hand === 0, `${Object.keys(st.targets).join(", ")}; ${st.probe}`);
+      await shot("deal", "before the first Deal: what a run is");
       await d.press("next", 1);
       let p;
       [st, p] = await xi(check, ["hit", "stand", "next"]);
       check("Deal deals the first hand", p.hand === 1 && p.cards === 2, st.probe);
       await shot("", "a fresh hand");
     });
-    await record("xi_dach-run", async ({ check, shot }) => {
+    await record(`${XI_DACH}-run`, async ({ check, shot }) => {
       await page.evaluate(() => window.localStorage.setItem("retro-wasm-arcade:ui.lang", "2"));
       try {
-        await d.open(baseUrl, query({ game: "xi_dach" }));
+        await d.open(baseUrl, query({ game: XI_DACH }));
         let [st, p] = await xi(check, ["next"]);
-        let mid = false;
+        const taken = {};
+        const still = async (name, when, note) => {
+          if (when && !taken[name]) {
+            await shot(name, `${note} (Tiếng Việt)`);
+            taken[name] = true;
+          }
+        };
         for (let taps = 0; st.status === "running" && !p.over && taps < 80; taps++) {
           const name = p.settled ? "next" : p.points < 17 ? "hit" : "stand";
-          if (!mid && !p.settled && p.hand >= 3 && (p.cards >= 3 || p.hand >= 6)) {
-            await shot("mid", `hand ${p.hand} in play, ${p.cards} cards (Tiếng Việt)`);
-            mid = true;
-          }
+          await still("low", !p.settled && p.points < 16, `hand ${p.hand} at ${p.points}: Stand greyed, with its reason`);
+          await still("mid", !p.settled && p.hand >= 3 && (p.cards >= 3 || p.hand >= 6), `hand ${p.hand} in play, ${p.cards} cards`);
+          await still("settled", p.settled && p.hand >= 1, `hand ${p.hand} settled: its result and Next`);
           await d.press(name, 1);
           [st, p] = await xi(check, ["hit", "stand", "next"]);
         }
-        check("a mid-play still was taken", mid, st.probe);
+        check("stills of a hand under 16, a hand in play and a settled hand were taken", taken.low && taken.mid && taken.settled, `${Object.keys(taken).join(", ")}; ${st.probe}`);
         check("the run plays its hands to the end", p.over && (p.hand === 10 || p.chips < 100), st.probe);
         await d.speed(8);
         await d.frames(30);
@@ -1359,7 +1367,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const score = p.wins * 10 + (won ? Math.min(p.chips - 1000, 500) : 0);
         check("the run ends won with more chips than it started with, and scores its wins and profit", st.status === (won ? "won" : "lost") && st.score === score, `${st.status}, score ${st.score}, want ${score}: ${st.probe}`);
         check("the results card gives its reason, play again and the lobby", Boolean(st.targets.reason && st.targets.again && st.targets.lobby), Object.keys(st.targets).join(", "));
-        await shot("results", `the run's results, ${st.status}, score ${st.score} (Tiếng Việt)`);
+        await shot("results", `the run's results over the last hand's result, ${st.status}, score ${st.score} (Tiếng Việt)`);
       } finally {
         await page.evaluate(() => window.localStorage.removeItem("retro-wasm-arcade:ui.lang"));
       }

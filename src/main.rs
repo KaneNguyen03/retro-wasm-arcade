@@ -904,7 +904,7 @@ mod tests {
         let mut games = games::all();
         let listed = games::listed(&games);
         assert!(listed < games.len() && games[listed..].iter().all(|g| !g.listed()), "the unlisted games come last, so the lobby's slice has none");
-        assert!(games[listed..].iter().any(|g| g.id() == "xi_dach"));
+        assert_eq!(games[listed..].iter().map(|g| g.id()).collect::<Vec<_>>(), ["xi_dach"], "the unlisted games, exactly");
         assert!(["bomb_factory", "solitaire", "xi_dach"].iter().all(|id| !games::CARD_GAMES.contains(id)), "the card hub holds the games with online rooms");
         let mut ledger = Counting::default();
         for game in &mut games {
@@ -915,6 +915,17 @@ mod tests {
             bank_hands(game.as_mut(), &mut ledger, &mut best, &mut HandRuns::default());
             let (_, run) = bank_end(game.as_ref(), &mut ledger, &mut best, &HandRuns::default());
             assert_eq!((ledger.started.contains(&id), ledger.submitted.contains(&id), run.is_some()), (is_listed, is_listed, is_listed), "{id}");
+        }
+    }
+
+    #[test]
+    fn xi_dachs_last_result_stays_clear_of_the_results_card() {
+        for (w, h) in SHAPES.into_iter().chain([(360.0, 640.0)]) {
+            let spot = games::xi_dach::XiDach::last_spot(vec2(w, h));
+            for touch in [false, true] {
+                let card = ResultCard::rect(w, h, ResultCard::hint(touch, h), false);
+                assert!(!card.overlaps(&spot), "{w}x{h}, touch {touch}: the card {card:?} covers {spot:?}");
+            }
         }
     }
 
@@ -952,7 +963,7 @@ mod tests {
             let left = tr(S::TlLeftAfter).replacen("{}", "888", 1).replacen("{}", &crate::i18n::num(-88_888, true), 1);
             let fill = crate::i18n::filled;
             let solitaire = [fill(S::SolWhyWon, &[888]), fill(S::SolWhyStuck, &[51]), fill(S::SolWhyCap, &[1000, 51]), fill(S::SolWhyDealt, &[51])].map(|s| s + " · 59:59");
-            let xi_dach = [tr(S::XdWhy).replacen("{}", "10", 2).replacen("{}", &crate::i18n::num(10_000, false), 1), fill(S::XdWhyBroke, &[9])];
+            let xi_dach = [format!("{} · {} {}", fill(S::XdWhy, &[10, 10]), crate::i18n::num(10_000, false), tr(S::PkStartChips)), fill(S::XdWhyBroke, &[9])];
             for s in [tr(S::PkWhyWin).to_string(), tr(S::PkWhyLoss).to_string(), left].into_iter().chain(solitaire).chain(xi_dach) {
                 assert!(font_width(&s, ty::META) <= room, "{lang:?}: {s:?} is cut in {room}");
             }

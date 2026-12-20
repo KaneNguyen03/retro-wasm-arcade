@@ -420,7 +420,7 @@ strings! {
     TlTurnPassed TlTurnOut TlMustBeat TlCantBeat TlPlayCombo TlPlace1 TlPlace2 TlPlace3 TlPlace4 TlHintOf
     DragMode DragArrange DragSelect SolName SolLine SolNewDeal SolWhyWon SolWhyStuck SolWhyCap SolWhyDealt SolHint SolUndo
     SolDealAgain SolNoMove SolSessionBest XdName XdDeal XdHit XdStand XdNext XdLine
-    XdDealer XdPoints XdBust XdFive XdAceTen XdTwoAces XdWon XdTie XdLost XdNeed XdWhy XdWhyBroke
+    XdDealer XdPoints XdBust XdFive XdAceTen XdTwoAces XdWon XdTie XdLost XdNeed XdWhy XdWhyBroke XdIntro XdAceOne
 }
 
 /// An amount as the card screens write it: thousands grouped the current

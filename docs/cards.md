@@ -918,35 +918,54 @@ once a Worker with it is deployed. It is a card table in the Bàn Êm look
 (`Chrome::Table`, the felt, `cards_art` faces and backs), laid out in the
 window (`layout_fluid`):
 
-- **Upright:** the dealer's hand at the top, face down until the hand is
-  settled, and the player's at the bottom, each under its line ("Nhà cái ·
-  19 điểm"; "17 điểm", "Ngũ linh 18", "Quắc"). Between them, the hand's
-  result ("Thắng +200", "Hòa", "Thua −100"), or "Dằn từ 16 điểm" while the
-  hand is under 16. Hit and Stand sit side by side at the bottom; between
+- **Upright:** the dealer's hand towards the top, face down until the
+  hand is settled, and the player's at the bottom, each under its line
+  ("Nhà cái · 19 điểm"; "17 điểm", "Ngũ linh 18", "Quắc"). A hand whose ace
+  counts 1 says so ("11 điểm · A = 1"): A 5 2 is 17 and stands, then a
+  fourth card counts the ace as 1 and Stand greys again. Between the hands,
+  on a dark plate, the hand's result ("Thắng +200", "Hòa", "Thua −100", the
+  chips it actually moved), or "Đủ 16 điểm mới được dằn" while the hand is
+  under 16; before the first Deal, what a run is ("10 ván · 1.000 chip tập ·
+  mỗi ván cược 100"). Hit and Stand sit side by side at the bottom; between
   hands Next (Deal before the first) takes their place. Cards are as wide
   as five fit across at a step of 72% of a card, at most 96 px (88 px on a
   360 px phone), and the dealer's are 80% of that.
+- **Colour:** the result's green, coral and white read at 4.5:1 or more on
+  their plate over both felts (a test computes it); straight on the felt
+  the coral was about 2.9:1.
 - **Wide:** the same table on the left and the buttons in a column on the
   right, 220 px wide at most.
 - The app bar says where the run stands: "Ván 3/10 · 1.200 chip".
 - **Pacing:** a tap that deals or settles a hand greys the buttons for
-  0.5 s (`card_ui::LEAVE_GUARD`). Next comes where Stand was, so a quick
-  second tap cannot skip a hand's result. After the last hand its result
-  stays up 2 s, then the results card gives the hands won and the chips
-  ("Thắng 6/10 ván · 1.400 chip", or "Hết chip sau 7 ván") and the score.
+  0.5 s (`card_ui::LEAVE_GUARD`), and a Hit that does not settle it for
+  0.25 s, so a bounced double tap draws one card. Next comes where Stand
+  was, so a quick second tap cannot skip a hand's result. A press that went
+  down on a grey button is dropped if the button turns on under it
+  (`Press::track`, as at Poker and Tiến lên). After the last hand its
+  result stays up 2 s, then the results card gives the hands won and the
+  chips ("Thắng 6/10 ván · 1.400 chip", or "Hết chip sau 7 ván") and the
+  score; the last hand's result stays in view above it (`draw_over_results`,
+  at the top of the felt, or under the buttons' column on a wide window).
 - No animations or sounds yet.
 
 Tests (`src/games/xi_dach.rs`): the server's limits are the engine's
 constants; 60 runs played by taps score the engine's tally, and after every
 frame the client's table is the replay of its own moves (it changes only
-through `apply`); the quickest possible taps never win faster than the
-pacing allows (6.5 s), which is at least the server's shortest win and 2 s
-more (over 1,500 runs the quickest win took 10.2 s); Stand waits for 16 and a second tap at once never skips a result;
-the game is unlisted and a test run is never ranked; every button label,
-the longest lines and every target fit, 44 px or more, at the harness's
-sizes and the hub's test windows with and without notch margins, in both
-languages. The hub's own test holds that an unlisted game is in no list,
-takes no ticket and reports no run.
+through `apply`), and their end reason is whole; a run that runs out of
+chips ends early, lost, and says after how many hands; the quickest
+possible taps never win faster than the pacing allows (6.5 s), which is at
+least the server's shortest win and 2 s more (over 1,500 runs the quickest
+win took 10.2 s); a Hit in the guard after Deal draws nothing, Stand waits
+for 16, a bounced second Hit draws no card, a second tap where Stand was
+does not deal, and a press held through the guard does not fire; a listed
+run would be ranked except in a test run; a hand says when its ace counts
+1; the first screen's line holds the engine's numbers; every result ink
+reads at 4.5:1 on its plate over both felts; every button label, line and
+target fits, 44 px or more, at the harness's sizes and the hub's test
+windows with and without notch margins, in both languages. The hub's own
+tests hold that the unlisted games are exactly `xi_dach`, in no list,
+taking no ticket and reporting no run, and that the last hand's result
+stays clear of the results card.
 
 ## How cards look (`src/cards_art.rs`)
 
