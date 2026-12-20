@@ -30,7 +30,7 @@ const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const runQuays = require("./quays-online");
 const wire = require("./lib/wire");
-const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal } = require("./lib/table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, playAgain } = require("./lib/table");
 
 const REPO = path.resolve(__dirname, "../..");
 const SERVER_DIR = path.join(REPO, "server");
@@ -983,9 +983,15 @@ async function runTable(browser, site, api, opts) {
     });
     const cdp = await context.newCDPSession(page);
     const frames = [];
-    page.on("websocket", (ws) => ws.on("framereceived", (f) => frames.push(String(f.payload))));
+    const times = [];
+    page.on("websocket", (ws) =>
+      ws.on("framereceived", (f) => {
+        times.push(Date.now());
+        frames.push(String(f.payload));
+      }),
+    );
     page.on("pageerror", (e) => rec.issues.push({ kind: "page error", text: String(e) }));
-    const p = { viewport, context, page, d: new Driver(page, cdp, viewport), frames, expect422: false, seen422: 0 };
+    const p = { viewport, context, page, d: new Driver(page, cdp, viewport), frames, times, expect422: false, seen422: 0 };
     page.on("console", (m) => {
       if (m.type() !== "error") return;
       // The refused-name step expects the server's 422 (the browser logs it).
@@ -998,7 +1004,7 @@ async function runTable(browser, site, api, opts) {
   const shot = async (p, name, label, as = p.viewport.name) => {
     const file = `${as}--online-table-${name}.png`;
     await p.page.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
-    rec.shots.push({ file, label: `${as}: ${label}` });
+    rec.shots = rec.shots.filter((x) => x.file !== file).concat({ file, label: `${as}: ${label}` });
   };
   const until = async (p, test, maxFrames = 600) => {
     for (let i = 0; i < maxFrames; i++) {
@@ -1143,90 +1149,24 @@ async function runTable(browser, site, api, opts) {
     const tookFrom = ownCards();
     check("a person's own card reaches the table: a state shows it from that page's seat, not a stand-in's", tookFrom.length > 0, JSON.stringify(probeOf(await a.d.state()), ["screen", "hand", "ply", "you", "ready", "error"]));
     rec.notes.push(`own card first taken from: ${tookFrom.join(", ") || "none"}`);
-    // Play the hand out; a reaction on the way.
-    let reacted = false;
-    let shotPlaying = false;
-    let sheetLive = false;
-    const deadline = Date.now() + 8 * 60 * 1000;
-    for (;;) {
-      const sa = probeOf(await a.d.state());
-      const sb = probeOf(await b.d.state());
-      if (sa && sb && sa.screen === "results" && sb.screen === "results") break;
-      if (Date.now() > deadline) throw new Error(`the hand did not end: ${sa && sa.screen} / ${sb && sb.screen}`);
-      if (!shotPlaying && sa && sa.phase === "play" && sa.ply >= 3) {
-        await shot(a, "playing", "the hand: seats with names, whose turn and its timer");
-        await shot(b, "playing", "the same hand on the phone");
-        await b.page.setViewportSize({ width: 740, height: 300 });
-        await b.d.frames(4);
-        const targets = (await b.d.state()).targets;
-        const small = targetProblems(targets, { width: 740, height: 300 }).concat(["pass", "hint", "sort", "play"].filter((n) => !targets[n]).map((n) => `${n} is missing`));
-        check(`on a small phone on its side the table's buttons are there, at least ${MIN_TARGET} px and inside the window`, small.length === 0, small.join("; "));
-        await shot(b, "playing", "the same hand on a small phone on its side: the stake line at the foot of the action column, under the turn's timer bar", "phone-landscape-short");
-        await b.page.setViewportSize({ width: 390, height: 844 });
-        await b.d.frames(4);
-        shotPlaying = true;
-      }
-      if (shotPlaying && !sheetLive && sb && sb.screen === "playing" && sb.phase === "play" && !sb.ready) {
-        sheetLive = true;
-        await b.d.press("pause", 2);
-        const opened = await b.d.state();
-        check("⋯ in the app bar opens the table's sheet", opened.paused, "not paused");
-        const base = probeOf(opened);
-        const from = base && base.screen === "playing" ? base.ply : null;
-        await b.d.frames(10);
-        await shot(b, "more-sheet", "the ⋯ sheet over a live table on the phone: it says the table plays on");
-        let seen = null;
-        for (const end = Date.now() + 45000; from !== null && Date.now() < end && !seen; ) {
-          const q = probeOf(await b.d.state());
-          if (q && (q.ply > from || q.screen !== "playing")) seen = q;
-          else if (!(await tableMove(a.d))) await Promise.all([a.d.frames(2), b.d.frames(2)]);
+    // Play the hand out.
+    let inHand = first;
+    const playOut = async (after = 0) => {
+      let dealt = after === 0;
+      for (const deadline = Date.now() + 8 * 60 * 1000; ; ) {
+        const sa = probeOf(await a.d.state());
+        const sb = probeOf(await b.d.state());
+        if (sa && sa.screen === "playing" && sa.hand > after) {
+          dealt = true;
+          inHand = sa.hand;
         }
-        const paused = (await b.d.state()).paused;
-        check("the phone keeps reading its table while the ⋯ sheet is up: a move or the hand's end comes in", from !== null && Boolean(seen) && paused, from === null ? `nothing to observe: the sheet opened over ${base ? base.screen : "no table"}, not a hand in play` : JSON.stringify({ from, now: seen && [seen.screen, seen.ply], paused }));
-        await b.d.press("pause", 2);
-        check("a tap off the sheet closes it", !(await b.d.state()).paused, "still paused");
+        if (dealt && sa && sb && sa.screen === "results" && sb.screen === "results") return Date.now();
+        if (Date.now() > deadline) throw new Error(`the hand did not end: ${sa && sa.screen} / ${sb && sb.screen}`);
+        const moved = (await tableMove(a.d)) | (await tableMove(b.d));
+        if (!moved) await Promise.all([a.d.frames(2), b.d.frames(2)]);
       }
-      if (!reacted && sb && sb.screen === "playing" && sb.phase === "play") {
-        await b.d.point(sb.fun_open[0], sb.fun_open[1], 1);
-        await b.d.frames(2);
-        const sheet = probeOf(await b.d.state());
-        await b.d.point(sheet.react_4[0], sheet.react_4[1], 1);
-        reacted = true;
-        const seen = await until(a, (x) => x.reactions > 0, 60);
-        check("a reaction from one page shows on the other", seen && seen.reactions > 0, JSON.stringify(seen && seen.reactions));
-        // Across the table, the player is at the top edge: the bubble stays on the field.
-        await a.d.frames(8);
-        await shot(a, "reaction", "a phrase reaction from the player across the table: a cream bubble under their name plate");
-        const inField = (r) => r && r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= 1 && r[1] + r[3] <= 1;
-        const bub = seen && (seen.bubbles || []).find((r) => r[4] === 2);
-        check("the reaction of the player across the table is drawn at their seat, inside the field", inField(bub), JSON.stringify(seen && seen.bubbles));
-        // And the other way: the host reacts, seen on the phone.
-        const sa2 = probeOf(await a.d.state());
-        await a.d.point(sa2.fun_open[0], sa2.fun_open[1], 1);
-        await a.d.frames(2);
-        const sheetA = probeOf(await a.d.state());
-        await a.d.point(sheetA.react_1[0], sheetA.react_1[1], 1);
-        const seenB = await until(b, (x) => (x.bubbles || []).some((r) => r[4] === 2), 60);
-        await b.d.frames(8);
-        await shot(b, "reaction", "the host's reaction, a drawn laughing face, on the phone under the host's name plate");
-        check("the host's reaction shows on the phone at the seat across, inside the field", inField(seenB && (seenB.bubbles || []).find((r) => r[4] === 2)), JSON.stringify(seenB && seenB.bubbles));
-        await turned(b, async () => {
-          await until(b, (x) => !(x.bubbles || []).some((r) => r[4] === 2), 300);
-          const sa3 = probeOf(await a.d.state());
-          await a.d.point(sa3.fun_open[0], sa3.fun_open[1], 1);
-          await a.d.frames(2);
-          const sheetA3 = probeOf(await a.d.state());
-          await a.d.point(sheetA3.react_2[0], sheetA3.react_2[1], 1);
-          const seenB3 = await until(b, (x) => (x.bubbles || []).some((r) => r[4] === 2), 60);
-          check("the host's drawn face shows on the phone turned sideways, inside the field", inField(seenB3 && (seenB3.bubbles || []).find((r) => r[4] === 2)), JSON.stringify(seenB3 && seenB3.bubbles));
-          await b.d.frames(8);
-          await shot(b, "reaction", "the host's drawn surprised face on a phone turned sideways, under the host's name plate", "phone-landscape");
-        });
-      }
-      const moved = (await tableMove(a.d)) | (await tableMove(b.d));
-      if (!moved) await Promise.all([a.d.frames(2), b.d.frames(2)]);
-    }
-    check("the ⋯ sheet was opened over the live hand", sheetLive, "the hand ended before the check could run");
+    };
+    let ended = await playOut();
     pa = probeOf(await a.d.state());
     pb = probeOf(await b.d.state());
     check("the three-player hand plays to its end on both pages, each with a place", pa.place >= 1 && pb.place >= 1 && pa.place <= 3 && pb.place <= 3 && pa.place !== pb.place, `places ${pa.place} and ${pb.place}`);
@@ -1259,23 +1199,47 @@ async function runTable(browser, site, api, opts) {
     // A private room's results stay 60 s (real time) unless everyone presses
     // PLAY AGAIN; the sheet waits while the last play lands on the pile.
     const sheets = async () => `desktop ${(probeOf(await a.d.state()) || {}).sheet}, phone ${(probeOf(await b.d.state()) || {}).sheet}`;
-    await Promise.all([a.d.frames(15), b.d.frames(15)]);
-    await Promise.all([
-      shot(b, "landing", "end of the hand on the phone: the last play lands on the pile, each seat's last play and cards left"),
-      shot(a, "landing", "end of the hand: the last play on the pile with its name, before the settlement"),
-    ]);
-    rec.notes.push(`sheet once the landing shots were taken: ${await sheets()}`);
-    await Promise.all([a.d.frames(70), b.d.frames(70)]);
-    rec.notes.push(`sheet at the results: ${await sheets()}`);
-    await shot(b, "results", "end of the hand on the phone: every hand face up, the settlement, the session");
-    await b.d.point(pb.again[0], pb.again[1], 1);
-    await shot(a, "results", "end of the hand: every hand face up at the seats, the settlement (places, chops, left-overs, cóng), the session");
-    await a.d.point(pa.again[0], pa.again[1], 1);
+    let shots = false;
+    const toAgain = async () => {
+      if (!shots) {
+        await Promise.all([a.d.frames(15), b.d.frames(15)]);
+        await Promise.all([
+          shot(b, "landing", "end of the hand on the phone: the last play lands on the pile, each seat's last play and cards left"),
+          shot(a, "landing", "end of the hand: the last play on the pile with its name, before the settlement"),
+        ]);
+        rec.notes.push(`sheet once the landing shots were taken: ${await sheets()}`);
+        await Promise.all([a.d.frames(70), b.d.frames(70)]);
+        rec.notes.push(`sheet at the results: ${await sheets()}`);
+        await Promise.all([
+          shot(b, "results", "end of the hand on the phone: every hand face up, the settlement, the session"),
+          shot(a, "results", "end of the hand: every hand face up at the seats, the settlement (places, chops, left-overs, cóng), the session"),
+        ]);
+        shots = (probeOf(await a.d.state()) || {}).screen === "results" && (probeOf(await b.d.state()) || {}).screen === "results";
+      } else {
+        await Promise.all([a.d.frames(85), b.d.frames(85)]);
+      }
+      const screens = [];
+      for (const p of [b, a]) {
+        const now = probeOf(await p.d.state());
+        screens.push(now && now.screen);
+        if (now && now.screen === "results" && now.again) await p.d.point(now.again[0], now.again[1], 1);
+      }
+      const due = resultsDue(a.frames, a.times, inHand);
+      const left = due === null ? null : due - Date.now();
+      rec.notes.push(`from the hand's end to the PLAY AGAIN taps: ${Math.round((Date.now() - ended) / 1000)} s of the results' 60 s (hand ${inHand}; at the taps: phone ${screens[0]}, desktop ${screens[1]}; the room's own deal ${left === null ? "not told" : `due in ${(left / 1000).toFixed(1)} s`})`);
+      return { screens, due, left };
+    };
+    let again = await toAgain();
+    for (let n = 2; n <= 3 && playAgain(again.screens, again.left, null) === "timer"; n++) {
+      rec.notes.push(`the room's own deal came first, or was under 5 s away, at those taps: PLAY AGAIN${shots ? "" : " and the landing and results shots"} taken again at the end of the hand that follows`);
+      ended = await playOut(inHand);
+      again = await toAgain();
+    }
     const trace = { a: [], b: [] };
     const traced = (p, key) => async (x) => {
       const t = `${x.screen}:${x.hand}`;
       if (trace[key][trace[key].length - 1] !== t) trace[key].push(t);
-      return x.screen === "playing" && x.hand >= 2;
+      return x.screen === "playing" && x.hand > inHand;
     };
     const againAt = Date.now();
     let aDone = null;
@@ -1299,11 +1263,22 @@ async function runTable(browser, site, api, opts) {
       } catch (e) {
         return null;
       }
-    }).filter((m) => m && m.t === "state" && ((m.hand && m.hand.n === 2) || (m.result && m.result.n === 2)));
-    rec.notes.push(`hand 2 on the desktop: ${handTwo.length} states, phases ${[...new Set(handTwo.map((m) => m.phase))].join("/")}, last ply ${Math.max(0, ...handTwo.map((m) => (m.hand ? m.hand.ply : 0)))}, result ${JSON.stringify((handTwo.find((m) => m.result) || {}).result || null)}`);
+    }).filter((m) => m && m.t === "state" && ((m.hand && m.hand.n === inHand + 1) || (m.result && m.result.n === inHand + 1)));
+    rec.notes.push(`hand ${inHand + 1} on the desktop: ${handTwo.length} states, phases ${[...new Set(handTwo.map((m) => m.phase))].join("/")}, last ply ${Math.max(0, ...handTwo.map((m) => (m.hand ? m.hand.ply : 0)))}, result ${JSON.stringify((handTwo.find((m) => m.result) || {}).result || null)}`);
     rec.notes.push(`after PLAY AGAIN: desktop ${trace.a.join(" > ")} (${aDone} ms), phone ${trace.b.join(" > ")} (${Date.now() - againAt} ms)`);
     check("a player who has a name is not asked again", (await a.page.$("#arcade-sheet")) === null && (await b.page.$("#arcade-sheet")) === null, "a name sheet is open");
-    check("PLAY AGAIN on both deals the next hand at the same table", pa.hand >= 2 && pb.hand === pa.hand && pa.code === code, `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}, errors ${pa.error} / ${pb.error}`);
+    const heard = [a, b].map((p) => nextHandAt(p.frames, p.times, inHand));
+    const dealtAt = heard.includes(null) ? null : Math.max(...heard);
+    const proof = playAgain(again.screens, again.left, dealtAt === null ? null : again.due - dealtAt);
+    check(
+      "PLAY AGAIN on both deals the next hand at the same table",
+      proof === "dealt" && pb.hand === pa.hand && pa.code === code,
+      {
+        dealt: `hands ${pa.hand} / ${pb.hand}, seats ${pa.you} / ${pb.you}, screens ${pa.screen} / ${pb.screen}, errors ${pa.error} / ${pb.error}`,
+        timer: `at the results of three hands the room's own deal came first, or was under 5 s away, when PLAY AGAIN was tapped: last, phone ${again.screens[0]}, desktop ${again.screens[1]}, ${again.left} ms left`,
+        nothing: `PLAY AGAIN on both pages dealt nothing: tapped with ${again.left} ms of the results left, and the next hand ${dealtAt === null ? "never came" : `came ${dealtAt - again.due} ms after the room's own deal was due`}`,
+      }[proof],
+    );
     if (pb.screen === "error" || pa.screen === "error") {
       for (const p of [a, b]) {
         const sockets = await p.page.evaluate(() => window.__sockets || []);
@@ -1321,6 +1296,95 @@ async function runTable(browser, site, api, opts) {
         rec.notes.push(`${p.viewport.name} probe: ${JSON.stringify(pr && { screen: pr.screen, phase: pr.phase, hand: pr.hand, you: pr.you, error: pr.error, chat: pr.chat, fun: pr.fun })}`);
       }
     }
+    const live = (x) => Boolean(x && x.screen === "playing" && x.phase === "play");
+    const inPlay = async (what) => {
+      let pr = null;
+      for (const end = Date.now() + 150000; Date.now() < end; ) {
+        pr = probeOf(await b.d.state());
+        if (live(pr)) return pr;
+        if (pr && pr.screen === "error") break;
+        await Promise.all([a.d.frames(2), b.d.frames(2)]);
+      }
+      throw new Error(`no hand in play for ${what}: ${JSON.stringify(pr, ["screen", "phase", "hand", "ply", "error"])}`);
+    };
+    const phone = {
+      state: async () => {
+        const st = await b.d.state();
+        return { paused: st.paused, probe: probeOf(st) };
+      },
+      settle: () => b.d.frames(12),
+      toggle: () => b.d.press("pause", 2),
+      shown: async () => {
+        await b.d.frames(10);
+        await shot(b, "more-sheet", "the ⋯ sheet over a live table on the phone: it says the table plays on");
+      },
+      wait: async () => {
+        if (!(await tableMove(a.d))) await Promise.all([a.d.frames(2), b.d.frames(2)]);
+      },
+    };
+    let more = null;
+    let last = null;
+    const began = Date.now();
+    while (!more && Date.now() - began < 150000) {
+      more = await sheetOverHand(phone);
+      last = more ? last : probeOf(await b.d.state());
+      if (more || (last && last.screen === "error")) break;
+      if (!(await tableMove(b.d))) await Promise.all([a.d.frames(2), b.d.frames(2)]);
+    }
+    check("the ⋯ sheet was opened over the live hand", more, `no hand in play, off the phone's turn, after ${Math.round((Date.now() - began) / 1000)} s: ${JSON.stringify(last, ["screen", "phase", "hand", "ply", "ready", "error"])}`);
+    if (more) {
+      rec.notes.push(`the ⋯ sheet: over hand ${more.hand} at ply ${more.from}; under it came ${JSON.stringify(more.seen)}`);
+      check("⋯ in the app bar opens the table's sheet", more.opened, "not paused");
+      check("the phone keeps reading its table while the ⋯ sheet is up: a move or the hand's end comes in", more.seen && more.still, JSON.stringify(more));
+      check("a tap off the sheet closes it", more.closed, "still paused");
+    }
+    await inPlay("the playing shots");
+    await shot(a, "playing", "the hand: seats with names, whose turn and its timer");
+    await shot(b, "playing", "the same hand on the phone");
+    await inPlay("the small-phone check");
+    await b.page.setViewportSize({ width: 740, height: 300 });
+    await b.d.frames(4);
+    const targets = (await b.d.state()).targets;
+    const small = targetProblems(targets, { width: 740, height: 300 }).concat(["pass", "hint", "sort", "play"].filter((n) => !targets[n]).map((n) => `${n} is missing`));
+    check(`on a small phone on its side the table's buttons are there, at least ${MIN_TARGET} px and inside the window`, small.length === 0, small.join("; "));
+    await shot(b, "playing", "the same hand on a small phone on its side: the stake line at the foot of the action column, under the turn's timer bar", "phone-landscape-short");
+    await b.page.setViewportSize({ width: 390, height: 844 });
+    await b.d.frames(4);
+    const sb = await inPlay("the reactions");
+    await b.d.point(sb.fun_open[0], sb.fun_open[1], 1);
+    await b.d.frames(2);
+    const sheet = probeOf(await b.d.state());
+    await b.d.point(sheet.react_4[0], sheet.react_4[1], 1);
+    const seen = await until(a, (x) => x.reactions > 0, 60);
+    check("a reaction from one page shows on the other", seen && seen.reactions > 0, JSON.stringify(seen && seen.reactions));
+    // Across the table, the player is at the top edge: the bubble stays on the field.
+    await a.d.frames(8);
+    await shot(a, "reaction", "a phrase reaction from the player across the table: a cream bubble under their name plate");
+    const inField = (r) => r && r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= 1 && r[1] + r[3] <= 1;
+    const bub = seen && (seen.bubbles || []).find((r) => r[4] === 2);
+    check("the reaction of the player across the table is drawn at their seat, inside the field", inField(bub), JSON.stringify(seen && seen.bubbles));
+    // And the other way: the host reacts, seen on the phone.
+    const sa2 = probeOf(await a.d.state());
+    await a.d.point(sa2.fun_open[0], sa2.fun_open[1], 1);
+    await a.d.frames(2);
+    const sheetA = probeOf(await a.d.state());
+    await a.d.point(sheetA.react_1[0], sheetA.react_1[1], 1);
+    const seenB = await until(b, (x) => (x.bubbles || []).some((r) => r[4] === 2), 60);
+    await b.d.frames(8);
+    await shot(b, "reaction", "the host's reaction, a drawn laughing face, on the phone under the host's name plate");
+    check("the host's reaction shows on the phone at the seat across, inside the field", inField(seenB && (seenB.bubbles || []).find((r) => r[4] === 2)), JSON.stringify(seenB && seenB.bubbles));
+    await turned(b, async () => {
+      await until(b, (x) => !(x.bubbles || []).some((r) => r[4] === 2), 300);
+      const sa3 = probeOf(await a.d.state());
+      await a.d.point(sa3.fun_open[0], sa3.fun_open[1], 1);
+      await a.d.frames(2);
+      const sheetA3 = probeOf(await a.d.state());
+      await a.d.point(sheetA3.react_2[0], sheetA3.react_2[1], 1);
+      const seenB3 = await until(b, (x) => (x.bubbles || []).some((r) => r[4] === 2), 60);
+      check("the host's drawn face shows on the phone turned sideways, inside the field", inField(seenB3 && (seenB3.bubbles || []).find((r) => r[4] === 2)), JSON.stringify(seenB3 && seenB3.bubbles));
+      await b.d.frames(8);
+      await shot(b, "reaction", "the host's drawn surprised face on a phone turned sideways, under the host's name plate", "phone-landscape");
+    });
     const second = async () => {
       for (const p of [a, b]) await p.page.evaluate(() => window.localStorage.removeItem("retro-wasm-arcade:net.table"));
       await a.d.open(site.url, query({ game: "tien_len" }));

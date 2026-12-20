@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
-const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal } = require("./table");
+const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, playAgain } = require("./table");
 
 const state = (o) => JSON.stringify({ t: "state", you: 1, ...o });
 const playing = (last) => state({ phase: "playing", hand: { n: 1 }, last });
@@ -72,4 +72,99 @@ test("a seat's sheet is tapped open again only when the deal moved the seat, and
   assert.strictEqual(retap([0.3, 0.3], at(3, { throw_0: [0.27, 0.36] }), "throw_0", clear), true, "the sheet is still up and the deal moved the tomato");
   assert.strictEqual(modal({ chat: { open: true, menu: -1 }, fun: { sheet: false } }), true, "the chat panel");
   assert.strictEqual(modal({ chat: { open: false, menu: -1 }, fun: { sheet: true } }), true, "the sticker sheet");
+});
+
+const table = (start, on = {}, dead = false) => {
+  const s = { paused: false, presses: 0, shots: 0, ...start };
+  const then = (op) => Object.assign(s, (on[op] || []).shift());
+  return {
+    s,
+    state: async () => ({ paused: s.paused, probe: s.screen ? { screen: s.screen, phase: s.phase, ready: s.ready, hand: s.hand, ply: s.ply } : null }),
+    settle: async () => then("settle"),
+    toggle: async () => {
+      s.paused = !dead && !s.paused;
+      s.presses++;
+      then("toggle");
+    },
+    shown: async () => s.shots++,
+    wait: async () => then("wait"),
+  };
+};
+const inPlay = { screen: "playing", phase: "play", ready: false, hand: 1, ply: 3 };
+const over = { screen: "results", phase: "over" };
+
+test("a hand that ends at once costs the ⋯ sheet nothing: it is closed again and opened over the next hand", async () => {
+  const t = table(inPlay, { toggle: [over], wait: [{ screen: "playing", phase: "deal", hand: 2, ply: 0 }, { phase: "play", ready: true }, { ready: false, ply: 1 }, { ply: 2 }] });
+  assert.strictEqual(await sheetOverHand(t), null, "the hand ended between the probe and the press");
+  assert.deepStrictEqual([t.s.paused, t.s.presses, t.s.shots], [false, 2, 0], "the sheet is closed again, nothing was shot");
+  assert.strictEqual(await sheetOverHand(t), null, "results: no press");
+  await t.wait();
+  assert.strictEqual(await sheetOverHand(t), null, "the next hand's deal still runs: no press");
+  await t.wait();
+  assert.strictEqual(await sheetOverHand(t), null, "the page's own turn: no press");
+  assert.strictEqual(t.s.presses, 2);
+  await t.wait();
+  assert.deepStrictEqual(await sheetOverHand(t), { opened: true, hand: 2, from: 1, seen: ["playing", 2], still: true, closed: true });
+  assert.deepStrictEqual([t.s.paused, t.s.presses, t.s.shots], [false, 4, 1], "one shot, of the sheet over the hand in play");
+  const dead = table(inPlay, { toggle: [over] }, true);
+  assert.deepStrictEqual([await sheetOverHand(dead), dead.s.presses], [null, 1], "a sheet that did not open over the ended hand is not pressed again");
+});
+
+test("no press at a turn's start: a turn shows as the page's own only a tap guard after it began", async () => {
+  const mine = table(inPlay, { settle: [{ ready: true }] });
+  assert.deepStrictEqual([await sheetOverHand(mine), mine.s.presses], [null, 0], "the page's own turn showed at the second probe");
+  const moved = table(inPlay, { settle: [{ ply: 4 }] });
+  assert.deepStrictEqual([await sheetOverHand(moved), moved.s.presses], [null, 0], "a move came in between the probes: the turn may be the page's now");
+});
+
+test("under the ⋯ sheet a move or the results count as the table playing on; a table that stands still or is left does not", async () => {
+  const ended = await sheetOverHand(table(inPlay, { wait: [over] }));
+  assert.deepStrictEqual([ended.from, ended.seen, ended.still, ended.closed], [3, ["results", 3], true, true]);
+  const still = await sheetOverHand(table(inPlay), 30);
+  assert.deepStrictEqual([still.opened, still.seen, still.closed], [true, null, true], "nothing came in: the step fails on it");
+  const left = table(inPlay, { wait: [{ screen: "error" }] });
+  assert.deepStrictEqual((await sheetOverHand(left)).seen, null, "an error screen under the sheet is not the hand's end");
+  const gone = table(inPlay, { wait: [{ screen: null }] });
+  assert.deepStrictEqual((await sheetOverHand(gone)).seen, null, "no probe at all");
+});
+
+test("a ⋯ that does nothing is reported as not opened, and is not pressed a second time", async () => {
+  const t = table(inPlay, { wait: [{ ply: 4 }] }, true);
+  assert.deepStrictEqual(await sheetOverHand(t, 30), { opened: false, hand: 1, from: 3, seen: null, still: false, closed: true });
+  assert.deepStrictEqual([t.s.presses, t.s.shots], [1, 0], "one press, no shot of a sheet that is not there");
+  const shut = table(inPlay, { wait: [{ paused: false, ply: 4 }] });
+  const under = await sheetOverHand(shut);
+  assert.deepStrictEqual([under.seen, under.still, under.closed, shut.s.presses], [["playing", 4], false, true, 1], "a sheet that closed by itself is not up, and is not pressed open again");
+});
+
+test("PLAY AGAIN is proven only by a next hand that came while the results still had time to run", () => {
+  const ended = (n, startsIn) => state({ phase: "results", result: { n }, startsIn });
+  const dealt = (n) => state({ phase: "playing", hand: { n } });
+  const frames = [dealt(1), ended(1, 60000), "not json", ended(1, 30000), dealt(2), ended(2, 60000)];
+  const times = [0, 1000, 1500, 31000, 31300, 99000];
+  assert.strictEqual(resultsDue(frames, times, 1), 61000, "hand 1's last results state: when it came, plus its startsIn");
+  assert.strictEqual(resultsDue(frames, times, 2), 159000);
+  assert.strictEqual(resultsDue(frames, times, 3), null);
+  assert.strictEqual(nextHandAt(frames, times, 1), 31300, "the first state of a hand after hand 1");
+  assert.strictEqual(nextHandAt(frames, times, 2), null);
+  const both = ["results", "results"];
+  assert.strictEqual(playAgain(both, 26000, 25700), "dealt", "tapped with 26 s left, the next hand 0.3 s later");
+  assert.strictEqual(playAgain(both, 26000, 600), "nothing", "a hand 0.6 s before the room's own deal was due is the room's, within the error of the clocks");
+  assert.strictEqual(playAgain(both, 26000, -200), "nothing", "tapped in time, and the next hand came only at the room's own deal");
+  assert.strictEqual(playAgain(both, 26000, null), "nothing", "tapped in time, and no next hand at all");
+  assert.strictEqual(playAgain(["results", "playing"], -900, null), "timer", "the room dealt by itself before the second tap");
+  assert.strictEqual(playAgain(["results", "error"], 26000, 25000), "timer", "a page off the results was not tapped, whatever the time");
+  assert.strictEqual(playAgain(both, 4000, 3800), "timer", "4 s left at the taps: too close to tell who dealt");
+  assert.strictEqual(playAgain(both, null, null), "timer", "no results state to time it by");
+});
+
+test("a next hand won outright at the deal still proves PLAY AGAIN: it goes from results to results, never in play", () => {
+  const ended = (n, startsIn) => state({ phase: "results", result: { n }, startsIn });
+  const frames = [ended(1, 60000), ended(1, 33000), ended(2, 60000), state({ phase: "playing", hand: { n: 3 } })];
+  const times = [1000, 28000, 28400, 88400];
+  const due = resultsDue(frames, times, 1);
+  assert.strictEqual(due, 61000, "the results of the hand that was played, not of the one won at the deal");
+  assert.strictEqual(nextHandAt(frames, times, 1), 28400, "the outright hand's results are its first state");
+  assert.strictEqual(playAgain(["results", "results"], due - 28100, due - nextHandAt(frames, times, 1)), "dealt");
+  assert.strictEqual(playAgain(["results", "results"], due - 28100, due - 88400), "nothing", "what waiting for a hand in play would have said");
 });
