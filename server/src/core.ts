@@ -100,7 +100,9 @@ export function useModule(m: WebAssembly.Module): void {
  * code. The one writer of a log into the module, all at once inside
  * `guarded`: a log longer than `ARENA_LOG_MAX` + 1 bytes is cut there, so it
  * still reads as too long, and the module is never handed more bytes than it
- * made room for.
+ * made room for. Only the arena's room calls it: a whole round costs tens of
+ * milliseconds of CPU, and the routing Worker never calls it
+ * (docs/game-services.md, "Where the judge runs").
  */
 export function judgeArena(log: Uint8Array, sealed: boolean): string | number {
   return guarded(() => {

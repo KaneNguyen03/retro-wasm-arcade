@@ -6,7 +6,7 @@
 use alloc::vec::Vec;
 use arena::bot::{play_round, Bot, LEVELS};
 pub use arena::bot::{Level, EASY, NORMAL};
-use arena::{Arena, Event, Input, ASSEMBLY_HALL, SEATS};
+use arena::{Arena, Event, Input, ASSEMBLY_HALL, DOWN, LEFT, RIGHT, SEATS, UP};
 use proto::{arena_code, arena_input, ArenaLog, ArenaLogError, ArenaTick, ARENA_BOT_TAKES, ARENA_PERSON_TAKES};
 
 /// Why the judge refuses a log. The number is the code `ar_judge` of
@@ -30,7 +30,8 @@ pub enum Refused {
 
 /// A round as the judge played it: each seat's place (`arena::Event::End`),
 /// the ticks it lasted, the hash of the state it ended in, and the seats a
-/// bot played in any tick (bit s for seat s).
+/// bot played while their robot stood (bit s for seat s): a person whose
+/// robot was knocked out and who then left keeps their place's points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Verdict {
     pub ranks: [u8; SEATS],
@@ -54,7 +55,9 @@ fn inputs(arena: &Arena, tick: &ArenaTick, bots: &mut [Option<Bot>; SEATS], play
         }
         if let Some(bot) = bot {
             *input = bot.input(arena, seat, tick.random);
-            *played |= 1 << seat;
+            if arena.seats.get(usize::from(seat)).is_some_and(|p| p.alive) {
+                *played |= 1 << seat;
+            }
         }
     }
     Some(inputs)
@@ -92,7 +95,11 @@ pub fn replay(log: &[u8]) -> Result<Verdict, Refused> {
 }
 
 /// The judge: `log` must be one whole round, no tick past its end, that
-/// ends in the state it names.
+/// ends in the state it names. That hash is no authenticator: anyone can
+/// seal a log. So the room decides with [`replay`] on its own log, and a
+/// client whose hash differs is out of step, never a reason to void the
+/// round; a log that leaves the room is cut at the end, sealed with the
+/// verdict's hash and signed with an HMAC under a Worker secret.
 pub fn judge(log: &[u8]) -> Result<Verdict, Refused> {
     let log = read(log)?;
     play(&log, true).and_then(|verdict| if verdict.hash == log.hash { Ok(verdict) } else { Err(Refused::NotReproducible) })
@@ -126,5 +133,31 @@ pub fn bots_log(levels: &[Level], seed: u64, swaps: &[(u32, u8, u8)], mut each: 
         ArenaLog::push(&mut log, &ArenaTick { tick: arena.tick, codes, random });
     });
     ArenaLog::seal(&mut log, end.hash());
+    log
+}
+
+/// A round of two for the tests and the parity fixture, built by stepping
+/// `crates/arena` with `Arena::heading` itself, not through the judge:
+/// seat 0 is a person holding two keys and seat 1 stands still. Seat 0
+/// holds right; from tick 10 it presses up, the map's edge, while it still
+/// holds right, and every 40 ticks it changes the pair it holds, so the
+/// key held turns it where the key pressed last cannot.
+pub fn two_keys_log(seed: u32) -> Vec<u8> {
+    let pairs = [(UP, RIGHT), (DOWN, RIGHT), (UP, LEFT), (DOWN, LEFT)];
+    let mut arena = Arena::new(&ASSEMBLY_HALL, 2);
+    let (mut log, mut events) = (ArenaLog::start(2), Vec::new());
+    while !arena.over {
+        let random = arena.tick.wrapping_mul(0x9E37_79B9) ^ seed;
+        let (newest, also) = match arena.tick.checked_sub(10) {
+            Some(t) => pairs.get((t / 40 % 4) as usize).copied().unwrap_or((0, 0)),
+            None => (RIGHT, 0),
+        };
+        let mut inputs = [Input::default(); SEATS];
+        inputs[0] = Input { dir: arena.heading(0, newest, also), plant: false };
+        ArenaLog::push(&mut log, &ArenaTick { tick: arena.tick, codes: [arena_code(newest, also, false), 0, 0, 0], random });
+        events.clear();
+        arena.step(&inputs, random, &mut events);
+    }
+    ArenaLog::seal(&mut log, arena.hash());
     log
 }

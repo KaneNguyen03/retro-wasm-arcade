@@ -108,7 +108,9 @@ is revoked:
   most for one round to the day's usage row (`table_writes`): awake time,
   requests, storage writes and the D1 rows of the round's own batches.
   Nothing is settled later, so no counter waits for a call that may not
-  come;
+  come. **PR 2 replaces this for the arena's requests**: `open` holds them
+  and `result` gives back what was not used ("The meter: contract v2",
+  below);
 - counts the round on each account's daily counter.
 
 | Answer | Meaning | What it leaves |
@@ -195,9 +197,11 @@ The platform:
   the game's registered most, and it is written once, while the row has
   none. It is a measurement, so that the owner can set the count against
   the use. **It changes no counter:** the round was counted at `open`, at
-  the registered most, and v1 gives nothing back.
+  the registered most, and v1 gives nothing back. (PR 2 replaces this for
+  the arena's requests: contract v2, below.)
 
-**Why the count is made at `open` and never settled.** A count that waited
+**Why the count is made at `open` and never settled** (v1; for the arena's
+requests PR 2's hold and give-back replace it, below). A count that waited
 for `result` would miss every round whose result came late or never, for
 all three numbers. Counted at `open`, at the most, the day's row can only
 be too high: for awake time, requests, storage writes and D1 rows alike.
@@ -253,7 +257,8 @@ to open a socket between rounds. It writes nothing.
   Object quota than the platform counts, and a spent day stops every
   object, card tables included. The platform counts every round at the
   game's registered most, whatever the room says, which bounds the count,
-  not the use.
+  not the use. (In v2 the arena's requests are given back from the room's
+  own count, which bounds it only above a floor: below.)
 
 ## Once only
 
@@ -329,30 +334,33 @@ phone trial can still move them:
   most one message every 4 ticks, with a code for each, and the room
   plays them one a tick from the message's arrival. Every input reaches
   the simulation 150 ms later than if it were sent at once;
-- **a seat's cap, 470 messages a round** (`ARENA_SEAT_MESSAGES`);
-- **a round's most, 1,910 requests** (`ARENA_ROUND_REQUESTS`: four caps
-  and 30 for the sockets, the starts and the last hashes) and **130 s
+- **a seat's cap, 600 messages a round** (`ARENA_SEAT_MESSAGES`): the
+  window's own ceiling, one a window, so it never binds an honest client
+  however a person plays. The hash of the round's end goes in one message
+  after it (`ArenaSender::end`), among the 30 others;
+- **a round's most, 2,430 requests** (`ARENA_ROUND_REQUESTS`: four caps
+  and 30 for the sockets, the starts and the end hashes) and **130 s
   awake** (`ARENA_ROUND_AWAKE_MS`, 16.6 GB-s);
 - **the points from places** (`arcade_core::hand_points::arena`): a seat
   scores by the seats it finished ahead of, 23 points at most and 32 a
-  round; the last place and a round all drew earn nothing.
+  round; the last place and a round all drew earn nothing. A bot that
+  plays a seat only after its robot is out does not take `own` away.
 
 What a seat's client sends when it holds its codes for a window and sends
-them together, hash reports included, over 3,000 rounds of the bots:
+them together, hash reports included, over 3,000 rounds of the bots
+(`crates/core/tests/arena.rs`, which `scripts/check.sh` runs):
 
-| Window | A seat, mean | A seat's most | A seat's cap | A round holds | A round of four uses, mean |
-| --- | --- | --- | --- | --- | --- |
-| **4 ticks (registered)** | **202** | **441** | **470** | **1,910** | **808** |
-| 5 ticks | | 405 | 410 | 1,670 | |
-| 6 ticks | | 345 | 350 | 1,430 | |
-| 8 ticks | 130 | 260 | 290 | 1,190 | |
+| | Mean | Most |
+| --- | --- | --- |
+| A seat | 202 | 441 |
+| A round | 707 | 1,413 |
+| A round of four, with its 30 others | 808 | |
 
-The 5, 6 and 8 rows are from a first count with another stream of tick
-numbers (it gave 462 at 4 ticks). The registered row is
-`crates/core/tests/arena.rs`, which `scripts/check.sh` runs.
+A first count with another stream of tick numbers gave 462 at most at 4
+ticks, 405 at 5, 345 at 6 and 270 at 8.
 
 **The delay**, from a key press to the player's own robot moving, on a
-phone with a 100 ms round trip:
+phone with a 100 ms round trip (ADR 0011 links here):
 
 | A client sends | Typical | Worst | Tiles walked first, at speed 4 / 7 |
 | --- | --- | --- | --- |
@@ -365,11 +373,20 @@ range pickup, lands about 1.63 s after it was planted, past its 1.6 s
 fuse; at 4 ticks, about 1.43 s. So the window is 4 and the budget is kept
 by the meter below, not by a longer window.
 
+**A code** is the direction pressed last and the one still held across
+it; `Arena::heading` chooses between them on the state of the tick, the
+same offline, on every client and in the judge. A direction held on the
+same axis is no code: the reader refuses it and the heading ignores it.
+**The online client (PR 7) sends this raw pair**, never a direction
+resolved on its own state, which is ticks behind the room's: the
+client's `held()` is split from `heading()` for that.
+
 **The cap bounds requests only because the room enforces it**:
 Cloudflare counts every incoming message, used or not. So the room
 (`services/arena`, PR 4):
 
-- closes a seat's socket at its cap, and limits its comebacks;
+- closes a seat's socket on a message past its cap, and limits its
+  comebacks;
 - paces each seat to one message a window: a message's codes start no
   sooner than one window after the previous message's started, so a
   client that sends each change at once gains no lead;
@@ -377,14 +394,36 @@ Cloudflare counts every incoming message, used or not. So the room
   direction walks a robot onto floor that is switched off, where the last
   seconds are played.
 
-`proto::ArenaSender` counts its messages and stops itself at the cap, so
-an honest client is never refused or closed.
+**Where the judge runs, and what it costs.** The room loads the same rules
+wasm as the platform, `server/src/core.wasm`, built once by
+`scripts/build-rules-wasm.sh`, and judges through one writer
+(`judgeArena` in `server/src/core.ts`); the platform needs only
+`ar_points`, and the routing Worker never judges. A round to the clock
+costs, in that wasm under V8 on the build machine, about 46 ms of CPU (64
+ms the first time) when four bots play it, and under 1 ms with none: the
+bots dominate. Natively the code review measured 33.9 ms.
 
-**Where the judge runs.** The room loads the same rules wasm as the
-platform, `server/src/core.wasm`, built once by
-`scripts/build-rules-wasm.sh`, and judges with `ar_judge` through one
-writer (`judgeArena` in `server/src/core.ts`). The platform needs only
-`ar_points`.
+**A Durable Object's CPU limit on the Free plan is left open by the
+docs.** [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/)
+gives "CPU per request | 30 seconds (default)" with no plan named, and
+also says "Durable Objects are Worker scripts, and have the same per
+invocation CPU limits as any Workers do", linking to
+[Workers limits](https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits),
+where "CPU time" is "10 ms" on Workers Free (both read 2026-12-20). The
+card tables have run their bots in objects on the Free plan, but nothing
+measured their CPU. So:
+
+- **the PoC trial measures it** (PR 10): a room that judges a round of
+  four bots in one call, and the outcome in the analytics
+  (`exceededCpu`);
+- **PR 4 does not depend on it**: the room steps the judge's arena with
+  the round, a tick at a time as it sends each tick (about 20 µs a tick
+  in the wasm with four bots), so no event carries more than a few ticks
+  of it, and the verdict at the end is the arena it already holds. A
+  whole-log `replay` is then needed only when the room has lost that
+  arena, and an eviction voids the round anyway (ADR 0011). This needs a
+  stepping interface in the wasm (a handle, as the card tables have),
+  which PR 4 adds.
 
 ### The meter: contract v2, PR 2's design
 
@@ -392,32 +431,42 @@ Not built yet. The meter holds a round's most and gives back what it did
 not use, as Lantern Quays' meter does (`docs/online-tables.md`, "Awake
 time"):
 
-- **`open` holds** the round's registered most, 1,910 requests and 130 s
+- **`open` holds** the round's registered most, 2,430 requests and 130 s
   awake, in its one batch, and refuses when the day's held and counted
-  requests would pass 48,000.
-- **`result` gives back** what the round did not use. The room counts
-  each seat's incoming messages itself, so this is the server's own count,
-  not a client's word. The give-back happens once: its statement runs only
-  while the round's hold is there, before the statement that deletes it,
-  in one batch, as `table_holds` does.
-- **A round that never reports keeps its hold**, as in v1.
+  requests would pass 48,000. The hold's reference is minted by the
+  platform at `open`, unique to the round.
+- **`result` gives back** what the round did not use, and is accepted only
+  from the room, by its binding. The room counts every incoming message
+  and socket upgrade before any refusal, so its count is the server's
+  own, not a client's word.
+- **The give-back is clamped in SQL** to a whole number from 0 to the
+  held amount, and never below a floor: the hash reports a round of its
+  length must have had, and the 30 others.
+- **It happens once**: its statement runs only while the round's hold is
+  there, before the statement that deletes it, in one batch, as
+  `table_holds` does.
+- **An arena hold does not expire** after 21 minutes as a table's does
+  (`TABLE_LIMITS.holdLastsMs`): it lasts to the end of the UTC day, or is
+  charged in full when it expires. A round that never reports keeps its
+  hold, as in v1.
 - At the mean use of a round of four, about 808 requests, the day holds
-  about **59 rounds of four**; at most 25 can be held at once.
-- A round of two or three may hold by its seats: 970 or 1,440 requests.
+  about **59 rounds of four**; at most 19 can be held at once.
+- A round of two or three may hold by its seats: 1,230 or 1,830 requests.
 
 ### Still open
 
 - **The 20 to 1 count.** The owner chose not to ask Cloudflare; budgets
   count every message as one request.
+- **A Durable Object's CPU limit on the Free plan**, above.
 - **A client that predicts its own robot** hides the delay: ADR 0011's
   fallback, for after the phone trial.
 - **Sending at once when idle, the window as a ceiling**: a client that
   has sent nothing for a window sends a change at once, and otherwise
   waits for the window. Over the same 3,000 rounds a seat would send 222
-  messages on average and 472 at most (above the cap of 470), and a round
-  of four 857; a change would wait 1.5 ticks on average before it is sent
-  and play on arrival, against exactly 3 ticks with the window. Measured
-  once, with a test not kept; nothing registered changes.
+  messages on average and 472 at most, and a round of four 857; a change
+  would wait 1.5 ticks on average before it is sent and play on arrival,
+  against exactly 3 ticks with the window. Measured once, with a test not
+  kept; nothing registered changes.
 
 ### What settles the count
 

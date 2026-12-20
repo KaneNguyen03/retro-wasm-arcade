@@ -110,12 +110,12 @@ fn arena_wire() -> String {
         json
     };
     let sent = [
-        input(Some([0, 4, 4, 24]), None),
-        input(Some([1, 6, 6, 31]), Some((100, 0x0123_4567_89ab_cdef))),
+        input(Some([0, 4, 4, 29]), None),
+        input(Some([1, 21, 21, 46]), Some((100, 0x0123_4567_89ab_cdef))),
         input(None, Some((ARENA_ROUND_TICKS, u64::MAX))),
         tick(0, [0, 0, 0, 0], 0),
         tick(17, [0, 4, ARENA_BOT_TAKES + 1, 0], 7),
-        tick(ARENA_ROUND_TICKS - 1, [49, ARENA_PERSON_TAKES, 3, 0], u32::MAX),
+        tick(ARENA_ROUND_TICKS - 1, [46, ARENA_PERSON_TAKES, 3, 0], u32::MAX),
     ];
     let refused = [
         r#"{"t":"in","i":""}"#.to_string(),
@@ -123,6 +123,8 @@ fn arena_wire() -> String {
         r#"{"t":"in","i":"0004"}"#.into(),
         r#"{"t":"in","i":"000404240"}"#.into(),
         r#"{"t":"in","i":"00040450"}"#.into(),
+        r#"{"t":"in","i":"00000024"}"#.into(),
+        r#"{"t":"in","i":"05000000"}"#.into(),
         r#"{"t":"in","i":"0004042a"}"#.into(),
         r#"{"t":"in","i":"00040424","k":100}"#.into(),
         r#"{"t":"in","i":"00040424",HASH}"#.replace("HASH", HASH),
@@ -136,11 +138,13 @@ fn arena_wire() -> String {
         r#"{"t":"tick","n":2400,"i":"00000000","r":0}"#.into(),
         r#"{"t":"tick","n":-1,"i":"00000000","r":0}"#.into(),
         r#"{"t":"tick","n":0,"i":"00000053","r":0}"#.into(),
+        r#"{"t":"tick","n":0,"i":"24000000","r":0}"#.into(),
         r#"{"t":"tick","n":0,"i":"000000","r":0}"#.into(),
         r#"{"t":"tick","n":0,"i":"00000000","r":4294967296}"#.into(),
         r#"{"t":"tick","n":0,"i":"00000000"}"#.into(),
     ];
-    format!("{{\"sent\":[\n{}\n],\"refused\":[\n{}\n]}}\n", sent.join(",\n"), refused.join(",\n"))
+    let mistyped = [r#"{"t":"in","i":"","k":"100",HASH}"#.replace("HASH", HASH), r#"{"t":"tick","n":"17","i":"00000000","r":0}"#.into()];
+    format!("{{\"sent\":[\n{}\n],\"refused\":[\n{}\n],\"mistyped\":[\n{}\n]}}\n", sent.join(",\n"), refused.join(",\n"), mistyped.join(",\n"))
 }
 
 fn js() -> String {

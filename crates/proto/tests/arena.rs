@@ -18,14 +18,14 @@ fn read_back(json: &str) -> Option<String> {
     Some(out)
 }
 
-fn samples() -> (Vec<String>, Vec<String>) {
+fn samples() -> (Vec<String>, Vec<String>, Vec<String>) {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/test/fixtures/arena-wire.json")).unwrap();
     let wire::Json::Obj(parts) = wire::parse(&text).unwrap() else { panic!("an object") };
     let list = |name: &str| match parts.iter().find(|(k, _)| k == name) {
         Some((_, wire::Json::Arr(items))) => items.iter().map(text_of).collect(),
         _ => panic!("{name}"),
     };
-    (list("sent"), list("refused"))
+    (list("sent"), list("refused"), list("mistyped"))
 }
 
 fn text_of(v: &wire::Json) -> String {
@@ -41,36 +41,43 @@ fn text_of(v: &wire::Json) -> String {
 
 #[test]
 fn what_is_sent_reads_back_as_it_was_written_and_what_no_writer_writes_is_not_read() {
-    let (sent, refused) = samples();
-    assert_eq!((sent.len(), refused.len()), (6, 21));
+    let (sent, refused, mistyped) = samples();
+    assert_eq!((sent.len(), refused.len(), mistyped.len()), (6, 24, 2));
     for json in sent {
         assert_eq!(read_back(&json).as_deref(), Some(json.as_str()));
     }
     for json in refused {
         assert_eq!(read_back(&json), None, "{json}");
     }
+    for json in mistyped {
+        let read = read_back(&json).expect("the page's flattened fields lose the type: only the room's reader of JSON can refuse these");
+        assert_ne!(read, json, "no writer writes a number as a string");
+    }
     let mut json = String::new();
-    ArenaInput { codes: Some([1, 6, 6, 31]), hash: Some((100, 0xab)) }.write_json(&mut json);
-    assert_eq!(json, r#"{"t":"in","i":"01060631","k":100,"h":"00000000000000ab"}"#);
+    ArenaInput { codes: Some([1, 21, 21, 46]), hash: Some((100, 0xab)) }.write_json(&mut json);
+    assert_eq!(json, r#"{"t":"in","i":"01212146","k":100,"h":"00000000000000ab"}"#);
 }
 
 #[test]
-fn a_code_holds_a_direction_the_one_still_held_and_a_plant_and_out_of_range_is_written_as_0() {
+fn a_code_holds_a_direction_the_one_held_across_it_and_a_plant_and_what_is_no_code_is_written_as_0() {
+    let crossed = |a: u8, b: u8| (a > 2 && (1..=2).contains(&b)) || ((1..=2).contains(&a) && b > 2);
     for dir in 0..=4 {
         for also in 0..=4 {
             for plant in [false, true] {
                 let code = arena_code(dir, also, plant);
-                assert!(code < ARENA_INPUT_CODES && arena_input(code) == (dir, also, plant));
+                let held = if crossed(dir, also) { also } else { 0 };
+                assert!(arena_is_input(code) && arena_input(code) == (dir, held, plant), "{dir} {also} {plant}");
             }
         }
     }
-    assert_eq!((arena_code(7, 9, true), arena_input(ARENA_BOT_TAKES), arena_input(255)), (25, (0, 0, false), (0, 0, false)));
+    assert_eq!((0..=255u8).filter(|c| arena_is_input(*c)).count(), 26, "13 pairs, with a plant or not");
+    assert_eq!((arena_code(7, 9, true), arena_input(ARENA_BOT_TAKES), arena_input(24), arena_input(255)), (25, (0, 0, false), (0, 0, false), (0, 0, false)));
     let mut json = String::new();
-    ArenaTick { tick: 1, codes: [53, 99, 52, 0], random: 2 }.write_json(&mut json);
-    ArenaInput { codes: Some([50, 49, 0, 0]), hash: None }.write_json(&mut json);
-    assert_eq!(json, r#"{"t":"tick","n":1,"i":"00005200","r":2}{"t":"in","i":"00490000"}"#);
+    ArenaTick { tick: 1, codes: [53, 24, 52, 0], random: 2 }.write_json(&mut json);
+    ArenaInput { codes: Some([50, 46, 24, 0]), hash: None }.write_json(&mut json);
+    assert_eq!(json, r#"{"t":"tick","n":1,"i":"00005200","r":2}{"t":"in","i":"00460000"}"#);
     let mut log = ArenaLog::start(4);
-    ArenaLog::push(&mut log, &ArenaTick { tick: 0, codes: [53, 63, 52, 1], random: 2 });
+    ArenaLog::push(&mut log, &ArenaTick { tick: 0, codes: [53, 24, 52, 1], random: 2 });
     assert_eq!(ArenaLog::parse(&log).unwrap().ticks().next().map(|t| t.codes), Some([0, 0, 52, 1]));
 }
 
@@ -104,7 +111,7 @@ fn the_sender_sends_a_window_only_when_it_changed_or_a_hash_waits_and_stops_at_i
 
 #[test]
 fn a_log_reads_back_and_a_broken_one_is_refused() {
-    let ticks = [ArenaTick { tick: 0, codes: [49, ARENA_BOT_TAKES + 1, 0, 0], random: 7 }, ArenaTick { tick: 1, codes: [0, ARENA_PERSON_TAKES, 0, 0], random: u32::MAX }];
+    let ticks = [ArenaTick { tick: 0, codes: [46, ARENA_BOT_TAKES + 1, 0, 0], random: 7 }, ArenaTick { tick: 1, codes: [0, ARENA_PERSON_TAKES, 0, 0], random: u32::MAX }];
     let mut bytes = ArenaLog::start(2);
     ticks.iter().for_each(|t| ArenaLog::push(&mut bytes, t));
     ArenaLog::seal(&mut bytes, 0x0123_4567_89ab_cdef);
@@ -121,6 +128,7 @@ fn a_log_reads_back_and_a_broken_one_is_refused() {
     assert_eq!(broken(&|b| b[0] = 2), Some(Malformed), "another version");
     assert_eq!([1, 5, 255].map(|players| broken(&|b| b[1] = players)), [Some(Malformed); 3], "one seat, five seats");
     assert_eq!(broken(&|b| b[10] = 53), Some(Malformed), "a code of 53");
+    assert_eq!(broken(&|b| b[10] = 24), Some(Malformed), "a pair on one axis");
     assert_eq!(broken(&|b| b[11] |= 0x10), Some(Malformed), "a code for a seat that does not play");
     assert_eq!(broken(&|b| b.truncate(16)), Some(Malformed), "a tick cut short");
     assert_eq!(broken(&|b| b.truncate(9)), Some(Malformed), "a head cut short");

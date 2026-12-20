@@ -100,22 +100,12 @@ yet (`docs/game-services.md`, "The registered round").
   together, only when one differs from the last it sent
   (`proto::ArenaSender`). The room plays them one a tick from the
   message's arrival and then holds the last. So every input reaches the
-  simulation 3 ticks, 150 ms, later than "a round trip plus a tick". From
-  a key press to the player's own robot moving, on a phone with a 100 ms
-  round trip:
-
-  | A client sends | Typical | Worst | Tiles walked first, at speed 4 / 7 |
-  | --- | --- | --- | --- |
-  | each change | about 160 ms | about 270 ms | 0.6 / 1.1 |
-  | **every 4 ticks (registered)** | **about 310 ms** | **about 420 ms** | **1.2 / 2.2** |
-  | every 8 ticks | about 510 ms | about 620 ms | 2.0 / 3.6 |
-
-  At 4 ticks, dodging another seat's canister in overtime with one range
-  pickup lands about 1.43 s after it was planted, inside its 1.6 s fuse;
-  at 8 ticks, 1.63 s, too late. The reason for a window at all is the
-  free plan: socket messages are budgeted one request each.
-- **A room takes 470 messages from a seat in a round**
-  (`proto::ARENA_SEAT_MESSAGES`), so a round holds 1,910 requests
+  simulation 3 ticks, 150 ms, later than "a round trip plus a tick"
+  (the delay at each window: `docs/game-services.md`, "The registered
+  round"). The reason for a window at all is the free plan: socket
+  messages are budgeted one request each.
+- **A room takes 600 messages from a seat in a round**, one a window
+  (`proto::ARENA_SEAT_MESSAGES`), so a round holds 2,430 requests
   (`ARENA_ROUND_REQUESTS`) until its result gives back what it did not
   use. Over 3,000 rounds of the bots a seat sends 202 on average and 441
   at most (`crates/core/tests/arena.rs`, which `scripts/check.sh` runs).
@@ -138,3 +128,8 @@ yet (`docs/game-services.md`, "The registered round").
   the state it names. `arena::replay` plays it to the round's end and
   ignores what follows, for a room whose clients disagree: its log goes on
   until they report the end.
+- **The end hash is no authenticator**: anyone can seal a log. The room
+  decides with `replay` on its own log, and treats a client whose hash
+  differs as out of step, never as a reason to void the round. A log that
+  leaves the room is cut at the round's end, sealed with the verdict's
+  hash and signed with an HMAC under a Worker secret.

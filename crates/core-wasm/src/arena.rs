@@ -69,7 +69,7 @@ pub extern "C" fn ar_points(ranks: u32, own: u32) -> u32 {
 /// writes it again.
 pub mod parity {
     use super::*;
-    use arcade_core::arena::{bots_log, Level, EASY, NORMAL};
+    use arcade_core::arena::{bots_log, two_keys_log, Level, EASY, NORMAL};
     use cards::Rng;
     use proto::{ARENA_BOT_TAKES, ARENA_LOG_MAX, ARENA_PERSON_TAKES};
     use std::fmt::Write;
@@ -90,8 +90,9 @@ pub mod parity {
     }
 
     /// `rounds`: the logs in hex of the first rounds of four, three and
-    /// two bots that end before the clock, one of four to the clock, and
-    /// one of four in which bots take two seats and give one back.
+    /// two bots that end before the clock, one of four to the clock, one of
+    /// four in which bots take two seats and give one back, and one in
+    /// which a person holds two keys (`two_keys_log`).
     /// `changes`: `[round, at, xor, len, sealed, answer]`, the answer to
     /// that round's log [`changed`]: the judge's JSON, or its refusal code.
     /// `points`: `[ranks, own, packed]` as `ar_points` takes and gives
@@ -99,7 +100,7 @@ pub mod parity {
     pub fn fixture() -> String {
         let levels = [NORMAL, EASY, NORMAL, EASY];
         let swaps = [(300, 1, ARENA_BOT_TAKES + 1), (500, 2, ARENA_BOT_TAKES), (700, 1, ARENA_PERSON_TAKES)];
-        let rounds = [first(&levels, &[], false), first(&levels[..3], &[], false), first(&levels[..2], &[], false), first(&levels, &[], true), first(&levels, &swaps, false)];
+        let rounds = [first(&levels, &[], false), first(&levels[..3], &[], false), first(&levels[..2], &[], false), first(&levels, &[], true), first(&levels, &swaps, false), two_keys_log(9)];
         let mut o = String::from("{\"rounds\":[\n");
         for (i, log) in rounds.iter().enumerate() {
             let hex: String = log.iter().map(|b| format!("{b:02x}")).collect();

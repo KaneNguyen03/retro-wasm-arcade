@@ -18,7 +18,7 @@ const answer = (log: Uint8Array, sealed: number) => String(judgeArena(log, seale
 
 describe("the bomb arena's judge in the server's wasm is the crate run natively", () => {
   it("judges the fixture's rounds, and every changed copy of them, as the crate did", () => {
-    expect([logs.length, fixture.changes.length]).toEqual([5, 170]);
+    expect([logs.length, fixture.changes.length]).toEqual([6, 204]);
     const refusals = new Set<string>();
     for (const [round, at, xor, len, sealed, want] of fixture.changes) {
       expect(answer(changed(logs[round], at, xor, len), sealed), `round ${round}, byte ${at} xor ${xor}, ${len} bytes, sealed ${sealed}`).toBe(want);
@@ -50,10 +50,10 @@ describe("the bomb arena's judge in the server's wasm is the crate run natively"
 });
 
 describe("the arena's wire as crates/proto writes it", () => {
-  it("holds what a client and a room send, and what no writer writes, for the room's reader to refuse", () => {
-    const samples = wire as { sent: Record<string, unknown>[]; refused: Record<string, unknown>[] };
+  it("holds what a client and a room send, and what no writer writes: PR 4's room reader must read every sent sample and refuse every other; until then they are only counted", () => {
+    const samples = wire as { sent: Record<string, unknown>[]; refused: Record<string, unknown>[]; mistyped: Record<string, unknown>[] };
     expect(samples.sent.map((m) => m.t)).toEqual(["in", "in", "in", "tick", "tick", "tick"]);
     for (const m of samples.sent) expect(String(m.i)).toMatch(/^(\d\d){0,4}$/);
-    expect(samples.refused.length).toBe(21);
+    expect([samples.refused.length, samples.mistyped.length]).toEqual([24, 2]);
   });
 });

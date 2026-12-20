@@ -1,4 +1,4 @@
-use arcade_core::arena::{bots_log, judge, replay, Refused, Verdict};
+use arcade_core::arena::{bots_log, judge, replay, two_keys_log, Refused, Verdict};
 use arcade_core::hand_points;
 use arena::bot::{play_round, Level, EASY, NORMAL};
 use arena::{Arena, Input, ASSEMBLY_HALL, ROUND_TICKS, SEATS, TICKS_PER_SECOND};
@@ -66,6 +66,43 @@ fn a_bot_takes_a_seat_and_gives_it_back_as_the_log_says() {
     (11..20).for_each(|tick| set_code(&mut by_hand, tick, 1, 0));
     set_code(&mut by_hand, 20, 1, ARENA_PERSON_TAKES);
     assert_eq!(replay(&by_hand).map(|v| v.bots), Ok(0b10), "a bot for ten ticks, then the person again");
+}
+
+#[test]
+fn a_person_knocked_out_who_then_leaves_keeps_the_place() {
+    let (seed, out) = (1..=64)
+        .find_map(|seed| {
+            let mut out = None;
+            let log = bots_log(&FOUR, seed, &[], |arena, _| out = out.or((!arena.seats[1].alive).then_some(arena.tick)));
+            out.filter(|tick| tick + 20 < judge(&log).unwrap().ticks).map(|tick| (seed, tick))
+        })
+        .expect("a round in which seat 1 is out early");
+    let stayed = judge(&bots_log(&FOUR, seed, &[], |_, _| {})).unwrap();
+    let left = judge(&bots_log(&FOUR, seed, &[(out + 5, 1, TAKES)], |_, _| {})).unwrap();
+    assert_eq!((left, stayed.bots), (stayed, 0), "a bot in a seat whose robot is out plays nothing and takes nothing");
+    let alive = judge(&bots_log(&FOUR, seed, &[(out - 5, 1, TAKES)], |_, _| {})).unwrap();
+    assert_eq!(alive.bots, 0b10, "a bot in a seat whose robot still stands");
+}
+
+#[test]
+fn the_judge_steers_a_person_holding_two_keys_as_the_simulation_does() {
+    let log = two_keys_log(9);
+    let read = ArenaLog::parse(&log).unwrap();
+    let play = |resolve: &dyn Fn(&Arena, u8, u8) -> u8| {
+        let (mut arena, mut events, mut turned) = (Arena::new(&ASSEMBLY_HALL, 2), Vec::new(), 0);
+        for tick in read.ticks() {
+            let inputs = tick.codes.map(arena_input).map(|(newest, also, plant)| (newest, Input { dir: resolve(&arena, newest, also), plant }));
+            turned += u32::from(inputs[0].0 != inputs[0].1.dir);
+            arena.step(&inputs.map(|i| i.1), tick.random, &mut events);
+        }
+        (arena.hash(), turned)
+    };
+    let (steered, turned) = play(&|arena, newest, also| arena.heading(0, newest, also));
+    let (pressed, _) = play(&|_, newest, _| newest);
+    assert!(turned > 100, "the key held steered on {turned} ticks");
+    assert_ne!(steered, pressed, "the key held changes the round");
+    assert_eq!((judge(&log).map(|v| v.hash), read.hash), (Ok(steered), steered));
+    assert!(read.ticks().all(|t| arena_is_input(t.codes[0])));
 }
 
 #[test]
@@ -157,7 +194,10 @@ fn the_points_from_places_are_bounded() {
 fn the_registered_round_is_the_simulations() {
     assert_eq!((ARENA_SEATS, ARENA_ROUND_TICKS, ARENA_TICK_MS * TICKS_PER_SECOND), (SEATS, ROUND_TICKS, 1_000));
     assert_eq!(judge(&to_the_clock()).map(|v| v.ticks), Ok(ROUND_TICKS), "the longest log is a round to the clock");
-    assert!(ARENA_SEAT_MESSAGES <= ROUND_TICKS / ARENA_SEND_WINDOW as u32, "a seat's cap is within what its window lets it send");
+    let mut sender = ArenaSender::default();
+    let sent = (0..ROUND_TICKS).filter(|tick| sender.tick(if tick % 2 == 0 { 1 } else { 2 }).is_some()).count();
+    assert_eq!(sent as u32, ARENA_SEAT_MESSAGES, "a client that changes its input every tick of a round is never stopped by its cap");
+    assert!(sender.end(ROUND_TICKS, 1).is_some(), "and the hash of the round's end is sent after it");
 }
 
 #[test]
