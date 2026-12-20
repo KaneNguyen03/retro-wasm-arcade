@@ -327,6 +327,22 @@ impl Arena {
         })
     }
 
+    /// The direction the robot on `seat` walks when the one pressed last is
+    /// `newest` and `also` is still held on the other axis (0 for none):
+    /// `newest` where it moves, else `also` where that moves, else
+    /// `newest`. So a player holding two keys turns at the first junction
+    /// either opens. Asked on the state a tick starts from, it plays the
+    /// same offline, on every client of a room and in its judge.
+    pub fn heading(&self, seat: u8, newest: u8, also: u8) -> u8 {
+        if also == 0 || self.moves(seat, newest) {
+            newest
+        } else if self.moves(seat, also) {
+            also
+        } else {
+            newest
+        }
+    }
+
     fn walk(&self, p: &mut Seat, dir: u8) {
         let Some((dx, dy)) = delta(dir) else { return };
         let forward = matches!(p.facing, DOWN | RIGHT);

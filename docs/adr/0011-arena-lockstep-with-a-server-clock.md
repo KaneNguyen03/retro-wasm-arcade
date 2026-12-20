@@ -93,26 +93,48 @@ is awake, below, is the same.
 
 Amended 2026-12-20 (the first pull request of the online rooms): the wire,
 the judge and the round's registered values exist, and nothing calls them
-yet.
+yet (`docs/game-services.md`, "The registered round").
 
-- **A client sends at most one message every 8 ticks**, not one for each
-  change: it holds its inputs for a window of 8 ticks and sends them
-  together, one code a tick, only when one differs from the last it sent
-  (`proto::ArenaSender`). The room plays them one a tick and then holds the
-  last. So an input waits up to 350 ms longer than "a round trip plus a
-  tick". The reason is the free plan: socket messages are budgeted one
-  request each (`docs/game-services.md`), and a round must count as 1,200
-  requests or fewer.
-- **A room takes 290 messages from a seat in a round**
-  (`proto::ARENA_SEAT_MESSAGES`), so a round counts as 1,190 requests
-  (`ARENA_ROUND_REQUESTS`). Over 3,000 rounds of the bots a seat sends 130
-  on average and 260 at most (`crates/core/tests/arena.rs`).
-- **The hash report rides with the inputs**: every 100 ticks, in the next
-  message the client sends, or in one of its own when it has no input to
-  send.
+- **A client sends at most one message every 4 ticks**, not one for each
+  change: it holds its codes for a window of 4 ticks and sends them
+  together, only when one differs from the last it sent
+  (`proto::ArenaSender`). The room plays them one a tick from the
+  message's arrival and then holds the last. So every input reaches the
+  simulation 3 ticks, 150 ms, later than "a round trip plus a tick". From
+  a key press to the player's own robot moving, on a phone with a 100 ms
+  round trip:
+
+  | A client sends | Typical | Worst | Tiles walked first, at speed 4 / 7 |
+  | --- | --- | --- | --- |
+  | each change | about 160 ms | about 270 ms | 0.6 / 1.1 |
+  | **every 4 ticks (registered)** | **about 310 ms** | **about 420 ms** | **1.2 / 2.2** |
+  | every 8 ticks | about 510 ms | about 620 ms | 2.0 / 3.6 |
+
+  At 4 ticks, dodging another seat's canister in overtime with one range
+  pickup lands about 1.43 s after it was planted, inside its 1.6 s fuse;
+  at 8 ticks, 1.63 s, too late. The reason for a window at all is the
+  free plan: socket messages are budgeted one request each.
+- **A room takes 470 messages from a seat in a round**
+  (`proto::ARENA_SEAT_MESSAGES`), so a round holds 1,910 requests
+  (`ARENA_ROUND_REQUESTS`) until its result gives back what it did not
+  use. Over 3,000 rounds of the bots a seat sends 202 on average and 441
+  at most (`crates/core/tests/arena.rs`, which `scripts/check.sh` runs).
+- **The two-key assist is the simulation's** (`Arena::heading`): a code
+  carries the direction pressed last and the one still held, and the
+  heading is chosen on the state of the tick it is played in, the same
+  offline, on every client and in the judge.
+- **The hash report rides with the inputs**: every 100 ticks and at the
+  end, in the next message the client sends, or in one of its own.
+- **A bot that takes a seat is in the log**: a code of its tick names it
+  and its level, the seat has code 0 while it plays, and another code
+  gives the seat back. Every client runs that bot, and so does the judge,
+  so a round in which a phone dropped can still be judged.
 - **The log** is `proto::ArenaLog`: the seats that play, then each tick's
-  four inputs and its number, 6 bytes a tick, with the hash of the state
+  four codes and its number, 7 bytes a tick, with the hash of the state
   the round ended in. **The judge** is `arcade_core::arena::judge`, in the
-  server's wasm as `ar_judge`: it plays the log again with `crates/arena`,
-  and refuses one that is malformed, too long, not finished, or that does
-  not end in the state it names.
+  server's wasm as `ar_judge`, which the room loads: it plays the log
+  again with `crates/arena`, and refuses one that is malformed, too long,
+  not finished, that goes on past the round's end or that does not end in
+  the state it names. `arena::replay` plays it to the round's end and
+  ignores what follows, for a room whose clients disagree: its log goes on
+  until they report the end.

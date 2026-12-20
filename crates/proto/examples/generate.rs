@@ -83,6 +83,10 @@ fn server_constants() -> Vec<(&'static str, String)> {
         number(ARENA_ROUND_OTHER_REQUESTS),
         number(ARENA_ROUND_REQUESTS),
         number(ARENA_ROUND_AWAKE_MS),
+        number(ARENA_INPUT_CODES),
+        number(ARENA_BOT_TAKES),
+        number(ARENA_PERSON_TAKES),
+        number(ARENA_TICK_CODES),
         number(ARENA_LOG_MAX),
     ]
     .into()
@@ -92,12 +96,12 @@ fn ts() -> String {
     constants().iter().chain(&server_constants()).map(|(name, value)| format!("export const {name} = {value};\n")).collect()
 }
 
+const HASH: &str = r#""h":"0123456789abcdef""#;
+
 fn arena_wire() -> String {
-    let input = |codes: &[u8], hash| {
-        let mut window = [0; ARENA_SEND_WINDOW];
-        window[..codes.len()].copy_from_slice(codes);
+    let input = |codes, hash| {
         let mut json = String::new();
-        ArenaInput { codes: window, len: codes.len(), hash }.write_json(&mut json);
+        ArenaInput { codes, hash }.write_json(&mut json);
         json
     };
     let tick = |tick, codes, random| {
@@ -105,15 +109,38 @@ fn arena_wire() -> String {
         ArenaTick { tick, codes, random }.write_json(&mut json);
         json
     };
-    let lines = [
-        input(&[0, 4, 4, 4, 9, 9, 0, 0], None),
-        input(&[1, 6], Some((100, 0x0123_4567_89ab_cdef))),
-        input(&[], Some((2_400, u64::MAX))),
+    let sent = [
+        input(Some([0, 4, 4, 24]), None),
+        input(Some([1, 6, 6, 31]), Some((100, 0x0123_4567_89ab_cdef))),
+        input(None, Some((ARENA_ROUND_TICKS, u64::MAX))),
         tick(0, [0, 0, 0, 0], 0),
-        tick(17, [0, 4, 0, 9], 7),
-        tick(ARENA_ROUND_TICKS - 1, [9, 9, 3, 5], u32::MAX),
+        tick(17, [0, 4, ARENA_BOT_TAKES + 1, 0], 7),
+        tick(ARENA_ROUND_TICKS - 1, [49, ARENA_PERSON_TAKES, 3, 0], u32::MAX),
     ];
-    format!("[\n{}\n]\n", lines.join(",\n"))
+    let refused = [
+        r#"{"t":"in","i":""}"#.to_string(),
+        r#"{"t":"in","k":100,HASH}"#.replace("HASH", HASH),
+        r#"{"t":"in","i":"0004"}"#.into(),
+        r#"{"t":"in","i":"000404240"}"#.into(),
+        r#"{"t":"in","i":"00040450"}"#.into(),
+        r#"{"t":"in","i":"0004042a"}"#.into(),
+        r#"{"t":"in","i":"00040424","k":100}"#.into(),
+        r#"{"t":"in","i":"00040424",HASH}"#.replace("HASH", HASH),
+        r#"{"t":"in","i":"","k":"+100",HASH}"#.replace("HASH", HASH),
+        r#"{"t":"in","i":"","k":"0100",HASH}"#.replace("HASH", HASH),
+        r#"{"t":"in","i":"","k":100.5,HASH}"#.replace("HASH", HASH),
+        r#"{"t":"in","i":"","k":0,HASH}"#.replace("HASH", HASH),
+        r#"{"t":"in","i":"","k":2401,HASH}"#.replace("HASH", HASH),
+        r#"{"t":"in","i":"","k":100,"h":"0123456789ABCDEF"}"#.into(),
+        r#"{"t":"in","i":"","k":100,"h":"123456789abcdef"}"#.into(),
+        r#"{"t":"tick","n":2400,"i":"00000000","r":0}"#.into(),
+        r#"{"t":"tick","n":-1,"i":"00000000","r":0}"#.into(),
+        r#"{"t":"tick","n":0,"i":"00000053","r":0}"#.into(),
+        r#"{"t":"tick","n":0,"i":"000000","r":0}"#.into(),
+        r#"{"t":"tick","n":0,"i":"00000000","r":4294967296}"#.into(),
+        r#"{"t":"tick","n":0,"i":"00000000"}"#.into(),
+    ];
+    format!("{{\"sent\":[\n{}\n],\"refused\":[\n{}\n]}}\n", sent.join(",\n"), refused.join(",\n"))
 }
 
 fn js() -> String {

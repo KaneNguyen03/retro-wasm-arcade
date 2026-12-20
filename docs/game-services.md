@@ -321,39 +321,103 @@ requests, "The registered round" below):
 
 The owner's decision of 2026-12-20: build the rooms now, count every
 socket message as one request, and give the arena **60,000 Durable Object
-requests a day**. `open` refuses at 80 %, 48,000, and the day is to hold
-40 rounds of four, so a round counts as 1,200 requests or fewer.
+requests a day**. `open` refuses at 80 %, 48,000. Registered in
+`crates/proto` and generated into `server/src/gen/proto.ts`, where the
+phone trial can still move them:
 
-What a seat's client sends when it holds its inputs for a window and
-sends them together, hash reports included, over 3,000 rounds of the bots:
-
-| Window | A seat's most | A seat's cap | A round counts | Rounds in 48,000 |
-| --- | --- | --- | --- | --- |
-| 4 ticks (200 ms) | 462 | 470 | 1,910 | 25 |
-| 5 ticks (250 ms) | 405 | 410 | 1,670 | 28 |
-| 6 ticks (300 ms) | 345 | 350 | 1,430 | 33 |
-| **8 ticks (400 ms)** | **260** | **290** | **1,190** | **40** |
-
-The first three rows are from a count with another stream of tick
-numbers, which gave 270 at 8 ticks. Registered, in `crates/proto` and
-generated into `server/src/gen/proto.ts`:
-
-- **the send window, 8 ticks** (`ARENA_SEND_WINDOW`): the only window at
-  which no seat at the bots' rate is refused an input and 40 rounds fit.
-  An input waits up to 350 ms before it is sent;
-- **a seat's cap, 290 messages a round** (`ARENA_SEAT_MESSAGES`). A cap
-  for the room below four seats' caps would let three seats use up the
-  fourth's, so there is none;
-- **a round's most, 1,190 requests** (`ARENA_ROUND_REQUESTS`: four caps
+- **the send window, 4 ticks** (`ARENA_SEND_WINDOW`): a client sends at
+  most one message every 4 ticks, with a code for each, and the room
+  plays them one a tick from the message's arrival. Every input reaches
+  the simulation 150 ms later than if it were sent at once;
+- **a seat's cap, 470 messages a round** (`ARENA_SEAT_MESSAGES`);
+- **a round's most, 1,910 requests** (`ARENA_ROUND_REQUESTS`: four caps
   and 30 for the sockets, the starts and the last hashes) and **130 s
   awake** (`ARENA_ROUND_AWAKE_MS`, 16.6 GB-s);
 - **the points from places** (`arcade_core::hand_points::arena`): a seat
   scores by the seats it finished ahead of, 23 points at most and 32 a
   round; the last place and a round all drew earn nothing.
 
-A round of two or three has fewer sockets: counted by its seats it would
-be 610 or 900 requests. `open` has the seats, so that is the platform's
-choice when the meter is built.
+What a seat's client sends when it holds its codes for a window and sends
+them together, hash reports included, over 3,000 rounds of the bots:
+
+| Window | A seat, mean | A seat's most | A seat's cap | A round holds | A round of four uses, mean |
+| --- | --- | --- | --- | --- | --- |
+| **4 ticks (registered)** | **202** | **441** | **470** | **1,910** | **808** |
+| 5 ticks | | 405 | 410 | 1,670 | |
+| 6 ticks | | 345 | 350 | 1,430 | |
+| 8 ticks | 130 | 260 | 290 | 1,190 | |
+
+The 5, 6 and 8 rows are from a first count with another stream of tick
+numbers (it gave 462 at 4 ticks). The registered row is
+`crates/core/tests/arena.rs`, which `scripts/check.sh` runs.
+
+**The delay**, from a key press to the player's own robot moving, on a
+phone with a 100 ms round trip:
+
+| A client sends | Typical | Worst | Tiles walked first, at speed 4 / 7 |
+| --- | --- | --- | --- |
+| each change | about 160 ms | about 270 ms | 0.6 / 1.1 |
+| **every 4 ticks (registered)** | **about 310 ms** | **about 420 ms** | **1.2 / 2.2** |
+| every 8 ticks | about 510 ms | about 620 ms | 2.0 / 3.6 |
+
+At 8 ticks a dodge from another seat's canister in overtime, with one
+range pickup, lands about 1.63 s after it was planted, past its 1.6 s
+fuse; at 4 ticks, about 1.43 s. So the window is 4 and the budget is kept
+by the meter below, not by a longer window.
+
+**The cap bounds requests only because the room enforces it**:
+Cloudflare counts every incoming message, used or not. So the room
+(`services/arena`, PR 4):
+
+- closes a seat's socket at its cap, and limits its comebacks;
+- paces each seat to one message a window: a message's codes start no
+  sooner than one window after the previous message's started, so a
+  client that sends each change at once gains no lead;
+- past the cap plays the seat's code 0, not its last code: a held
+  direction walks a robot onto floor that is switched off, where the last
+  seconds are played.
+
+`proto::ArenaSender` counts its messages and stops itself at the cap, so
+an honest client is never refused or closed.
+
+**Where the judge runs.** The room loads the same rules wasm as the
+platform, `server/src/core.wasm`, built once by
+`scripts/build-rules-wasm.sh`, and judges with `ar_judge` through one
+writer (`judgeArena` in `server/src/core.ts`). The platform needs only
+`ar_points`.
+
+### The meter: contract v2, PR 2's design
+
+Not built yet. The meter holds a round's most and gives back what it did
+not use, as Lantern Quays' meter does (`docs/online-tables.md`, "Awake
+time"):
+
+- **`open` holds** the round's registered most, 1,910 requests and 130 s
+  awake, in its one batch, and refuses when the day's held and counted
+  requests would pass 48,000.
+- **`result` gives back** what the round did not use. The room counts
+  each seat's incoming messages itself, so this is the server's own count,
+  not a client's word. The give-back happens once: its statement runs only
+  while the round's hold is there, before the statement that deletes it,
+  in one batch, as `table_holds` does.
+- **A round that never reports keeps its hold**, as in v1.
+- At the mean use of a round of four, about 808 requests, the day holds
+  about **59 rounds of four**; at most 25 can be held at once.
+- A round of two or three may hold by its seats: 970 or 1,440 requests.
+
+### Still open
+
+- **The 20 to 1 count.** The owner chose not to ask Cloudflare; budgets
+  count every message as one request.
+- **A client that predicts its own robot** hides the delay: ADR 0011's
+  fallback, for after the phone trial.
+- **Sending at once when idle, the window as a ceiling**: a client that
+  has sent nothing for a window sends a change at once, and otherwise
+  waits for the window. Over the same 3,000 rounds a seat would send 222
+  messages on average and 472 at most (above the cap of 470), and a round
+  of four 857; a change would wait 1.5 ticks on average before it is sent
+  and play on arrival, against exactly 3 ticks with the window. Measured
+  once, with a test not kept; nothing registered changes.
 
 ### What settles the count
 

@@ -1,58 +1,93 @@
 use arcade_core::arena::{bots_log, judge, replay, Refused, Verdict};
 use arcade_core::hand_points;
-use arena::bot::{Level, EASY, NORMAL};
+use arena::bot::{play_round, Level, EASY, NORMAL};
 use arena::{Arena, Input, ASSEMBLY_HALL, ROUND_TICKS, SEATS, TICKS_PER_SECOND};
 use proto::*;
+use rng::Rng;
 
 const FOUR: [Level; 4] = [NORMAL, EASY, NORMAL, EASY];
 const MIXES: [&[Level]; 6] = [&[NORMAL; 4], &FOUR, &[EASY; 4], &[NORMAL, EASY, NORMAL, NORMAL], &[NORMAL; 3], &[NORMAL; 2]];
+const TAKES: u8 = ARENA_BOT_TAKES + 1;
 
-fn spread(seed: &mut u32) -> usize {
-    *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-    (*seed >> 8) as usize
+fn early(levels: &[Level], swaps: &[(u32, u8, u8)]) -> Vec<u8> {
+    (1..=64).map(|seed| bots_log(levels, seed, swaps, |_, _| {})).find(|log| log.len() < ARENA_LOG_MAX).expect("a round that ends before the clock")
 }
 
 #[test]
 fn a_replay_is_the_simulation_step_by_step() {
     for (levels, seed) in [(&FOUR[..], 7), (&FOUR[..3], 8), (&FOUR[..2], 9)] {
         let mut states = Vec::new();
-        let log = bots_log(levels, seed, |arena, _| states.push(arena.hash()));
+        let log = bots_log(levels, seed, &[], |arena, _| states.push(arena.hash()));
         let read = ArenaLog::parse(&log).unwrap();
         let (mut arena, mut events) = (Arena::new(&ASSEMBLY_HALL, read.players), Vec::new());
         for (tick, state) in read.ticks().zip(&states) {
             assert_eq!((arena.tick, arena.hash()), (tick.tick, *state), "before tick {}", tick.tick);
-            arena.step(&tick.codes.map(arena_input).map(|(dir, plant)| Input { dir, plant }), tick.random, &mut events);
+            let inputs = tick.codes.map(arena_input).map(|(dir, _, plant)| Input { dir, plant });
+            arena.step(&inputs, tick.random, &mut events);
         }
         let ranks = events.iter().find_map(|e| if let arena::Event::End { ranks } = e { Some(*ranks) } else { None });
-        let verdict = Verdict { ranks: ranks.expect("the round ended"), ticks: states.len() as u32, hash: arena.hash() };
+        let verdict = Verdict { ranks: ranks.expect("the round ended"), ticks: states.len() as u32, hash: arena.hash(), bots: 0 };
         assert_eq!((judge(&log), replay(&log), read.hash), (Ok(verdict), Ok(verdict), verdict.hash));
         assert!(verdict.ranks[..levels.len()].iter().all(|r| (1..=4).contains(r)) && verdict.ranks[levels.len()..].iter().all(|r| *r == 0));
     }
 }
 
+fn to_the_clock() -> Vec<u8> {
+    (1..=64).map(|seed| bots_log(&FOUR, seed, &[], |_, _| {})).find(|log| log.len() == ARENA_LOG_MAX).expect("a round to the clock")
+}
+
+fn set_code(log: &mut [u8], tick: usize, seat: u32, code: u8) {
+    let at = 10 + 7 * tick;
+    let bits = u32::from_le_bytes([log[at], log[at + 1], log[at + 2], 0]) & !(63 << (6 * seat)) | u32::from(code) << (6 * seat);
+    log[at..at + 3].copy_from_slice(&bits.to_le_bytes()[..3]);
+}
+
 #[test]
-fn a_tampered_log_is_refused() {
-    let log = (1..).map(|seed| bots_log(&FOUR, seed, |_, _| {})).find(|log| log.len() < ARENA_LOG_MAX).expect("a round that ends before the clock");
+fn a_bot_takes_a_seat_and_gives_it_back_as_the_log_says() {
+    let swaps = [(300, 1, TAKES), (700, 1, ARENA_PERSON_TAKES), (500, 2, ARENA_BOT_TAKES), (900, 1, TAKES)];
+    let mut alive = [true; SEATS];
+    let log = bots_log(&FOUR, 11, &swaps, |arena, _| alive = arena.seats.map(|p| p.alive));
+    let verdict = judge(&log).unwrap();
+    assert_eq!(verdict.bots, 0b110, "seats 1 and 2 had a bot");
+    assert_ne!(verdict.hash, judge(&bots_log(&FOUR, 11, &[], |_, _| {})).unwrap().hash, "the bots played otherwise than the people");
+    let read = ArenaLog::parse(&log).unwrap();
+    let marks: Vec<(u32, usize, u8)> = read.ticks().flat_map(|t| t.codes.into_iter().enumerate().filter(|c| c.1 >= ARENA_BOT_TAKES).map(move |(s, c)| (t.tick, s, c))).collect();
+    assert_eq!(marks.len(), 4, "{marks:?}");
+    assert!(read.ticks().all(|t| t.tick <= 300 || (700..900).contains(&t.tick) || t.codes[1] == 0 || t.codes[1] >= ARENA_BOT_TAKES), "a seat a bot plays has code 0");
+
+    let mut by_hand = to_the_clock();
+    set_code(&mut by_hand, 10, 1, ARENA_PERSON_TAKES);
+    assert_eq!(replay(&by_hand), Err(Refused::Malformed), "a person takes back a seat no bot plays");
+    set_code(&mut by_hand, 10, 1, TAKES);
+    set_code(&mut by_hand, 20, 1, TAKES);
+    assert_eq!(replay(&by_hand), Err(Refused::Malformed), "a bot takes a seat a bot plays");
+    set_code(&mut by_hand, 20, 1, 4);
+    assert_eq!(replay(&by_hand), Err(Refused::Malformed), "an input for a seat a bot plays");
+    (11..20).for_each(|tick| set_code(&mut by_hand, tick, 1, 0));
+    set_code(&mut by_hand, 20, 1, ARENA_PERSON_TAKES);
+    assert_eq!(replay(&by_hand).map(|v| v.bots), Ok(0b10), "a bot for ten ticks, then the person again");
+}
+
+#[test]
+fn a_tampered_log_is_refused_and_a_replay_goes_on_past_the_end() {
+    let log = early(&FOUR, &[]);
     let verdict = judge(&log).unwrap();
     let tampered = |change: &dyn Fn(&mut Vec<u8>)| {
         let mut bytes = log.clone();
         change(&mut bytes);
-        judge(&bytes)
+        (judge(&bytes), replay(&bytes))
     };
-    assert_eq!(tampered(&|b| b[2] ^= 1), Err(Refused::NotReproducible), "another hash");
-    assert_eq!(tampered(&|b| b.truncate(b.len() - 6)), Err(Refused::Unfinished), "the last tick cut off");
-    assert_eq!(tampered(&|b| b.extend([0; 6])), Err(Refused::NotReproducible), "a tick after the end");
-    assert_eq!(tampered(&|b| b.truncate(b.len() - 1)), Err(Refused::Malformed));
-    assert_eq!(tampered(&|b| b[1] = 3), Err(Refused::Malformed), "a seat taken away that has inputs");
-    assert_eq!(tampered(&|b| b.resize(ARENA_LOG_MAX + 6, 0)), Err(Refused::TooLong));
-    let mut renamed = log.clone();
-    renamed[2] ^= 1;
-    assert_eq!(replay(&renamed), Ok(verdict), "a replay names the state itself");
+    assert_eq!(tampered(&|b| b[2] ^= 1), (Err(Refused::NotReproducible), Ok(verdict)), "another hash: the replay names the state itself");
+    assert_eq!(tampered(&|b| b.truncate(b.len() - 7)), (Err(Refused::Unfinished), Err(Refused::Unfinished)), "the last tick cut off");
+    assert_eq!(tampered(&|b| b.extend([4, 0, 0, 1, 2, 3, 4].repeat(30))), (Err(Refused::NotReproducible), Ok(verdict)), "ticks after the end");
+    assert_eq!(tampered(&|b| b.truncate(b.len() - 1)).0, Err(Refused::Malformed));
+    assert_eq!(tampered(&|b| b[1] = 3).0, Err(Refused::Malformed), "a seat taken away that has codes");
+    assert_eq!(tampered(&|b| b.resize(ARENA_LOG_MAX + 7, 0)).0, Err(Refused::TooLong));
 
     let (mut refused, mut same) = (0, 0);
-    for byte in 10..log.len().min(10 + 6 * 400) {
-        let bit = if byte % 6 < 2 { 0x10 } else { 0x01 };
-        match tampered(&|b| b[byte] ^= bit) {
+    for byte in 10..log.len().min(10 + 7 * 400) {
+        let bit = if byte % 7 < 3 { 1 << (byte % 6) } else { 1 };
+        match tampered(&|b| b[byte] ^= bit).0 {
             Err(_) => refused += 1,
             other => {
                 assert_eq!(other, Ok(verdict), "byte {byte}: a changed log passes only when it plays the very same round");
@@ -65,18 +100,18 @@ fn a_tampered_log_is_refused() {
 
 #[test]
 fn no_bytes_make_the_judge_panic() {
-    let log = bots_log(&FOUR[..2], 3, |_, _| {});
-    let mut seed = 1;
+    let log = bots_log(&FOUR[..2], 3, &[(200, 1, TAKES)], |_, _| {});
+    let mut rng = Rng::new(1);
     let (mut ok, mut by) = (0, [0; 5]);
     for n in 0..3_000 {
-        let mut bytes: Vec<u8> = if n % 3 == 0 { (0..spread(&mut seed) % (ARENA_LOG_MAX + 40)).map(|_| spread(&mut seed) as u8).collect() } else { log.clone() };
+        let mut bytes: Vec<u8> = if n % 3 == 0 { (0..rng.below(ARENA_LOG_MAX + 40)).map(|_| rng.next_u64() as u8).collect() } else { log.clone() };
         if n % 3 == 1 {
-            bytes.truncate(spread(&mut seed) % (log.len() + 1));
+            bytes.truncate(rng.below(log.len() + 1));
         }
         for _ in 0..(n % 4) {
-            let at = spread(&mut seed) % bytes.len().max(1);
+            let at = rng.below(bytes.len().max(1));
             if let Some(b) = bytes.get_mut(at) {
-                *b = spread(&mut seed) as u8;
+                *b = rng.next_u64() as u8;
             }
         }
         for verdict in [judge(&bytes), replay(&bytes)] {
@@ -93,12 +128,11 @@ fn no_bytes_make_the_judge_panic() {
 }
 
 #[test]
-fn different_rounds_end_in_different_states_and_a_round_plays_the_same_again() {
-    let hashes: Vec<u64> = (1..=12).map(|seed| judge(&bots_log(&FOUR, seed, |_, _| {})).unwrap().hash).collect();
+fn different_rounds_end_in_different_states() {
+    let hashes: Vec<u64> = (1..=12).map(|seed| judge(&bots_log(&FOUR, seed, &[], |_, _| {})).unwrap().hash).collect();
     for (i, hash) in hashes.iter().enumerate() {
         assert!(!hashes[..i].contains(hash), "seed {}", i + 1);
     }
-    assert_eq!(bots_log(&FOUR, 5, |_, _| {}), bots_log(&FOUR, 5, |_, _| {}));
 }
 
 #[test]
@@ -120,54 +154,72 @@ fn the_points_from_places_are_bounded() {
 }
 
 #[test]
-fn the_registered_round_is_what_the_simulation_and_the_caps_allow() {
+fn the_registered_round_is_the_simulations() {
     assert_eq!((ARENA_SEATS, ARENA_ROUND_TICKS, ARENA_TICK_MS * TICKS_PER_SECOND), (SEATS, ROUND_TICKS, 1_000));
-    assert_eq!(ARENA_ROUND_REQUESTS, 4 * ARENA_SEAT_MESSAGES + ARENA_ROUND_OTHER_REQUESTS);
-    assert_eq!((ARENA_SEAT_MESSAGES, ARENA_ROUND_OTHER_REQUESTS, ARENA_ROUND_REQUESTS), (290, 30, 1_190));
-    assert_eq!((ARENA_ROUND_TICKS / ARENA_SEND_WINDOW as u32).checked_sub(ARENA_SEAT_MESSAGES), Some(10), "a seat's cap is within the 300 its window lets it send");
-    assert_eq!(48_000 / ARENA_ROUND_REQUESTS, 40, "forty rounds fit the arena's share of a day at its stop");
-    assert_eq!((ARENA_ROUND_AWAKE_MS, ARENA_LOG_MAX), (ROUND_TICKS * ARENA_TICK_MS + 10_000, 10 + 6 * ROUND_TICKS as usize));
+    assert_eq!(judge(&to_the_clock()).map(|v| v.ticks), Ok(ROUND_TICKS), "the longest log is a round to the clock");
+    assert!(ARENA_SEAT_MESSAGES <= ROUND_TICKS / ARENA_SEND_WINDOW as u32, "a seat's cap is within what its window lets it send");
 }
 
-/// What the bots send at the send window, over `seeds` rounds of each mix:
-/// (a seat's mean, a seat's most, the most of a seat still standing in the
-/// last tick of a round that ran to the clock, a round's mean, a round's
-/// most).
-fn count(seeds: u64) -> (u32, u32, u32, u32, u32) {
-    let (mut seats, mut sum, mut seat_most, mut whole_most, mut round_most) = (0, 0, 0, 0, 0);
+#[test]
+fn the_log_of_the_golden_round_is_judged_to_its_end() {
+    let mut steps = 0;
+    let end = play_round(&FOUR, 7, |_, _, _| steps += 1);
+    assert_eq!((end.hash(), steps), (arena::bot::GOLDEN_HASH, end.tick), "the shared helper plays the golden round, a tick at a time");
+    assert_eq!(judge(&bots_log(&FOUR, 7, &[], |_, _| {})).map(|v| (v.hash, v.ticks)), Ok((arena::bot::GOLDEN_HASH, end.tick)));
+}
+
+struct Count {
+    seat_mean: u32,
+    seat_most: u32,
+    standing_most: u32,
+    round_mean: u32,
+    round_most: u32,
+    four_mean: u32,
+}
+
+fn count(seeds: u64) -> Count {
+    let (mut seats, mut sum, mut seat_most, mut standing_most, mut round_most, mut four, mut fours) = (0, 0, 0, 0, 0, 0, 0);
     for levels in MIXES {
         for seed in 1..=seeds {
-            let (mut senders, mut sent, mut standing) = ([(); SEATS].map(|_| ArenaSender::default()), [0u32; SEATS], [false; SEATS]);
-            let log = bots_log(levels, seed, |arena, inputs| {
+            let (mut senders, mut sent, mut standing) = ([(); SEATS].map(|_| ArenaSender::with_cap(u32::MAX)), [0u32; SEATS], [false; SEATS]);
+            let log = bots_log(levels, seed, &[], |arena, inputs| {
                 for (seat, sender) in senders.iter_mut().enumerate().take(levels.len()) {
                     standing[seat] = arena.seats[seat].alive;
                     if arena.tick > 0 && arena.tick % ARENA_HASH_EVERY == 0 {
                         sender.report(arena.tick, 0);
                     }
-                    let code = if standing[seat] { arena_code(inputs[seat].dir, inputs[seat].plant) } else { 0 };
+                    let code = if standing[seat] { arena_code(inputs[seat].dir, 0, inputs[seat].plant) } else { 0 };
                     sent[seat] += u32::from(sender.tick(code).is_some());
                 }
             });
             let to_the_clock = judge(&log).unwrap().ticks == ROUND_TICKS;
             for seat in 0..levels.len() {
                 (seats, sum, seat_most) = (seats + 1, sum + sent[seat], seat_most.max(sent[seat]));
-                whole_most = whole_most.max(if to_the_clock && standing[seat] { sent[seat] } else { 0 });
+                standing_most = standing_most.max(if to_the_clock && standing[seat] { sent[seat] } else { 0 });
             }
-            round_most = round_most.max(sent.iter().sum());
+            let round: u32 = sent.iter().sum();
+            round_most = round_most.max(round);
+            if levels.len() == 4 {
+                (four, fours) = (four + round, fours + 1);
+            }
         }
     }
-    (sum / seats, seat_most, whole_most, sum / (MIXES.len() as u32 * seeds as u32), round_most)
+    Count { seat_mean: sum / seats, seat_most, standing_most, round_mean: sum / (MIXES.len() as u32 * seeds as u32), round_most, four_mean: four / fours }
+}
+
+fn summary(c: &Count) -> [u32; 6] {
+    [c.seat_mean, c.seat_most, c.standing_most, c.round_mean, c.round_most, c.four_mean]
 }
 
 #[test]
-fn a_seat_at_the_bots_rate_stays_under_its_cap() {
-    let (mean, most, whole, round, round_most) = count(12);
-    assert!(most <= ARENA_SEAT_MESSAGES && round_most + ARENA_ROUND_OTHER_REQUESTS <= ARENA_ROUND_REQUESTS);
-    assert_eq!((mean, most, whole, round, round_most), (131, 238, 238, 460, 697));
+fn what_the_bots_send_in_72_rounds() {
+    assert_eq!(summary(&count(12)), [204, 388, 380, 716, 1268, 795]);
 }
 
 #[test]
-#[ignore = "3,000 rounds, minutes: the table of the pull request that set the cap"]
+#[ignore = "3,000 rounds, a minute or two: scripts/check.sh runs it in its test step"]
 fn a_seat_at_the_bots_rate_stays_under_its_cap_in_3000_rounds() {
-    assert_eq!(count(500), (130, 260, 260, 457, 926));
+    let c = count(500);
+    assert_eq!(summary(&c), [202, 441, 441, 707, 1413, 778]);
+    assert!(c.seat_most <= ARENA_SEAT_MESSAGES, "no seat at the bots' rate is refused an input");
 }

@@ -25,9 +25,11 @@
 #            Needs the network. A check whose tool is not installed says so
 #            (scripts/install-security-tools.sh installs them)
 #   test     cargo test (game rules, plus the contract every game must meet;
-#            Node.js too, for crates/proto's test of the page's flatten)
-#            and scripts/test-deploy.sh, scripts/test-deploy-api.sh (the deploy
-#            scripts against a fake wrangler)
+#            Node.js too, for crates/proto's test of the page's flatten), the
+#            3,000 rounds of bots behind the arena's cap on a seat's messages
+#            (crates/core/tests/arena.rs), and scripts/test-deploy.sh,
+#            scripts/test-deploy-api.sh (the deploy scripts against a fake
+#            wrangler)
 #   server   the arcade server in server/: TypeScript check and its tests
 #            (vitest inside workerd through Miniflare, a local D1 database; no
 #            Cloudflare account, no network). SKIPPED with a message when
@@ -213,6 +215,7 @@ step_security() {
 
 step_test() {
   cargo test || return 1
+  cargo test -p arcade-core --test arena -- --ignored || return 1
   # deploy.sh and deploy-api.sh against a fake wrangler: no network,
   # nothing is deployed.
   scripts/test-deploy.sh || return 1

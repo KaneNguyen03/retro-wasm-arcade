@@ -8,3 +8,6 @@ publish = false
 [dependencies]
 arena = { path = "../arena" }
 proto = { path = "../proto" }
+
+[dev-dependencies]
+rng = { path = "../rng" }

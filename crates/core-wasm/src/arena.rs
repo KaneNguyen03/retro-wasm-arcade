@@ -8,22 +8,28 @@ thread_local! {
 }
 
 /// Where `ar_judge` reads a round's log, in the module's memory: room for
-/// `len` bytes, one more than the longest log at most (a longer log is cut
-/// there by its host and still reads as too long). The module's memory may
-/// have grown: the host takes its buffer again before it writes.
+/// exactly `len` bytes, or 0 (null) when `len` is more than one byte past
+/// the longest log, so a host never writes beyond what it was given. A
+/// longer log is cut there by its host and still reads as too long. The
+/// module's memory may have grown: the host takes its buffer again after
+/// this call. `server/src/core.ts` (`judgeArena`) is the one writer.
 #[no_mangle]
 pub extern "C" fn ar_in_ptr(len: u32) -> *mut u8 {
+    let len = len as usize;
+    if len > proto::ARENA_LOG_MAX + 1 {
+        return std::ptr::null_mut();
+    }
     AR_IN.with(|b| {
         let mut b = b.borrow_mut();
         b.clear();
-        b.resize((len as usize).min(proto::ARENA_LOG_MAX + 1), 0);
+        b.resize(len, 0);
         b.as_mut_ptr()
     })
 }
 
 fn verdict_json(v: &Verdict) -> String {
     let [a, b, c, d] = v.ranks;
-    format!(r#"{{"ranks":[{a},{b},{c},{d}],"ticks":{},"hash":"{:016x}"}}"#, v.ticks, v.hash)
+    format!(r#"{{"ranks":[{a},{b},{c},{d}],"ticks":{},"hash":"{:016x}","bots":{}}}"#, v.ticks, v.hash, v.bots)
 }
 
 fn answer(log: &[u8], sealed: bool) -> Result<String, i32> {
@@ -31,11 +37,13 @@ fn answer(log: &[u8], sealed: bool) -> Result<String, i32> {
 }
 
 /// The judge of a bomb arena round (`arcade_core::arena::judge`) on the log
-/// at `ar_in_ptr`: the length of the JSON answer in the output buffer
-/// (each seat's place, the ticks played and the hash of the state the
-/// round ended in, 16 hex digits), or minus the `arcade_core::arena::Refused`
-/// code. With `sealed` 0 the log is played again whatever hash it names
-/// (`arcade_core::arena::replay`).
+/// at `ar_in_ptr`: the length of the JSON answer in the output buffer (each
+/// seat's place, the ticks played, the hash of the state the round ended
+/// in in 16 hex digits, and a mask of the seats a bot played), or minus the
+/// `arcade_core::arena::Refused` code. With `sealed` 0 the log is played
+/// up to the round's end whatever hash it names and whatever follows
+/// (`arcade_core::arena::replay`). The room (`services/arena`) loads this
+/// same module to judge; the platform needs only `ar_points`.
 #[no_mangle]
 pub extern "C" fn ar_judge(sealed: u32) -> i32 {
     match AR_IN.with(|b| answer(&b.borrow(), sealed != 0)) {
@@ -61,11 +69,13 @@ pub extern "C" fn ar_points(ranks: u32, own: u32) -> u32 {
 /// writes it again.
 pub mod parity {
     use super::*;
-    use arcade_core::arena::{bots_log, EASY, NORMAL};
+    use arcade_core::arena::{bots_log, Level, EASY, NORMAL};
+    use cards::Rng;
+    use proto::{ARENA_BOT_TAKES, ARENA_LOG_MAX, ARENA_PERSON_TAKES};
     use std::fmt::Write;
 
-    /// A round's log with the byte at `at` xored with `xor`, then cut or
-    /// padded with zeros to `len` bytes.
+    /// A round's log with the byte at `at` xored with `xor` when it is in
+    /// the log, then cut or padded with zeros to `len` bytes.
     pub fn changed(log: &[u8], at: usize, xor: u8, len: usize) -> Vec<u8> {
         let mut bytes = log.to_vec();
         if let Some(b) = bytes.get_mut(at) {
@@ -75,42 +85,46 @@ pub mod parity {
         bytes
     }
 
+    fn first(levels: &[Level], swaps: &[(u32, u8, u8)], to_the_clock: bool) -> Vec<u8> {
+        (1..=64).map(|seed| bots_log(levels, seed, swaps, |_, _| {})).find(|log| (log.len() == ARENA_LOG_MAX) == to_the_clock).expect("a round of each length in 64 seeds")
+    }
+
     /// `rounds`: the logs in hex of the first rounds of four, three and
-    /// two bots that end before the clock, and one to the clock. `changes`:
-    /// `[round, at, xor, len, sealed, answer]`, the answer to that round's
-    /// log [`changed`]: the judge's JSON, or its refusal code. `points`:
-    /// `[ranks, own, packed]` as `ar_points` takes and gives them.
+    /// two bots that end before the clock, one of four to the clock, and
+    /// one of four in which bots take two seats and give one back.
+    /// `changes`: `[round, at, xor, len, sealed, answer]`, the answer to
+    /// that round's log [`changed`]: the judge's JSON, or its refusal code.
+    /// `points`: `[ranks, own, packed]` as `ar_points` takes and gives
+    /// them.
     pub fn fixture() -> String {
         let levels = [NORMAL, EASY, NORMAL, EASY];
-        let early = |seats: usize, wanted: bool| (1..).map(|seed| bots_log(&levels[..seats], seed, |_, _| {})).find(|log| (log.len() < proto::ARENA_LOG_MAX) == wanted);
-        let rounds: Vec<Vec<u8>> = [(4, true), (3, true), (2, true), (4, false)].into_iter().filter_map(|(seats, wanted)| early(seats, wanted)).collect();
+        let swaps = [(300, 1, ARENA_BOT_TAKES + 1), (500, 2, ARENA_BOT_TAKES), (700, 1, ARENA_PERSON_TAKES)];
+        let rounds = [first(&levels, &[], false), first(&levels[..3], &[], false), first(&levels[..2], &[], false), first(&levels, &[], true), first(&levels, &swaps, false)];
         let mut o = String::from("{\"rounds\":[\n");
         for (i, log) in rounds.iter().enumerate() {
             let hex: String = log.iter().map(|b| format!("{b:02x}")).collect();
             let _ = writeln!(o, "\"{hex}\"{}", if i + 1 < rounds.len() { "," } else { "" });
         }
-        o.push_str("],\"changes\":[\n");
-        let mut spread = 1u32;
-        let mut next = move |below: usize| {
-            spread = spread.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            (spread >> 8) as usize % below
-        };
+        let mut rng = Rng::new(1);
+        let mut changes = Vec::new();
         for (round, log) in rounds.iter().enumerate() {
             let n = log.len();
-            let mut cases = vec![(0, 0, n, true), (2, 1, n, true), (2, 1, n, false), (0, 0, n - 6, true), (0, 0, n - 1, false), (0, 0, n + 6, true), (0, 0, proto::ARENA_LOG_MAX + 7, true), (1, 7, n, true), (0, 3, n, false)];
-            cases.extend((0..24).map(|k| (10 + next(n - 10), 1 << next(8), n, k % 2 == 0)));
+            let mut cases = vec![(0, 0, n, true), (2, 1, n, true), (2, 1, n, false), (0, 0, n - 7, true), (0, 0, n - 1, false), (0, 0, n + 7, true), (0, 0, n + 7, false), (0, 0, ARENA_LOG_MAX + 9, true), (1, 7, n, true), (0, 3, n, false)];
+            cases.extend((0..24).map(|k| (10 + rng.below(n - 10), 1 << rng.below(8), n, k % 2 == 0)));
             for (at, xor, len, sealed) in cases {
                 let want = answer(&changed(log, at, xor, len), sealed).unwrap_or_else(|code| code.to_string());
-                let _ = writeln!(o, "[{round},{at},{xor},{len},{},{}],", sealed as u8, proto::json_string(&want));
+                changes.push(format!("[{round},{at},{xor},{len},{},{}]", sealed as u8, proto::json_string(&want)));
             }
         }
-        o.truncate(o.trim_end_matches([',', '\n']).len());
-        o.push_str("\n],\"points\":[\n");
-        for n in 0..625u32 {
-            let ranks = (0..4).fold(0, |packed, s| packed | (n / 5u32.pow(s) % 5) << (4 * s));
-            let own = if n % 3 == 0 { 15 } else { n % 16 };
-            let _ = write!(o, "[{ranks},{own},{}]{}", ar_points(ranks, own), if n < 624 { "," } else { "\n]}\n" });
-        }
+        let _ = write!(o, "],\"changes\":[\n{}\n],\"points\":[\n", changes.join(",\n"));
+        let points: Vec<String> = (0..625u32)
+            .map(|n| {
+                let ranks = (0..4).fold(0, |packed, s| packed | (n / 5u32.pow(s) % 5) << (4 * s));
+                let own = if n % 3 == 0 { 15 } else { n % 16 };
+                format!("[{ranks},{own},{}]", ar_points(ranks, own))
+            })
+            .collect();
+        let _ = write!(o, "{}\n]}}\n", points.join(","));
         o
     }
 }
