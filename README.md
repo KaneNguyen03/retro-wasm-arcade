@@ -23,6 +23,9 @@ online play, written in Rust and compiled to WebAssembly.
 | Bomb Factory | An arena game against one to three robots (easy, normal): plant canisters, dodge their beams and outlast the rest as the floor switches off ring by ring. | No |
 | Xếp bài (Solitaire) | Klondike patience, draw one: every deal is one its hints can win; a hint costs 10 points of score, an undo 5. | No |
 
+- In progress: Xì dách, the Vietnamese twenty-one, against a dealer bot with practice
+  chips. Its rules are in `crates/cards`, and a client played by tapping is in the build,
+  unlisted.
 - A finished run with a score above zero earns points for a weekly leaderboard, up to a
   daily cap; the server computes and records them.
 - The arcade is in English and Vietnamese, and takes keyboard, mouse and touch.

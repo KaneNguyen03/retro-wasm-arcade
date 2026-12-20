@@ -49,7 +49,7 @@ fn run(seed: u64, policy: &Policy) -> (Table, [u32; 3], i64, [u32; 4]) {
                 match k {
                     Kind::XiBang => kinds[0] += 1,
                     Kind::XiDach => kinds[1] += 1,
-                    Kind::NguLinh => kinds[2] += 1,
+                    Kind::NguLinh(_) => kinds[2] += 1,
                     Kind::Quac => kinds[3] += 1,
                     Kind::Points(_) => {}
                 }
@@ -66,7 +66,7 @@ fn run(seed: u64, policy: &Policy) -> (Table, [u32; 3], i64, [u32; 4]) {
 }
 
 fn main() {
-    let runs: u64 = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(20000);
+    let runs: u64 = std::env::args().nth(1).and_then(|a| a.parse().ok()).filter(|&n: &u64| n > 0).unwrap_or(20000);
     println!("{runs} runs of {HANDS} hands, {START_CHIPS} chips, stake {STAKE}; most score {MAX_SCORE}");
     let players: [(&str, Box<Policy>); 6] = [
         ("stands from 16", Box::new(stands_from(16))),

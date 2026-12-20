@@ -12,6 +12,7 @@ pub mod poker;
 pub mod lantern_quays;
 pub mod bomb_factory;
 pub mod solitaire;
+pub mod xi_dach;
 
 #[cfg(test)]
 mod contract;
@@ -346,5 +347,6 @@ pub fn all() -> Vec<Box<dyn ArcadeGame>> {
         Box::new(lantern_quays::LanternQuays::new()),
         Box::new(bomb_factory::BombFactory::new()),
         Box::new(solitaire::Solitaire::new()),
+        Box::new(xi_dach::XiDach::new()),
     ]
 }

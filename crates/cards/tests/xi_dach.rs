@@ -40,7 +40,7 @@ fn order(cards: &[Card]) -> u32 {
         (2, 2, _) => 300,
         (2, 1, 1) => 200,
         _ if best(cards) > 21 => 0,
-        (5, ..) => 100,
+        (5, ..) => 121 - best(cards),
         _ => best(cards),
     }
 }
@@ -48,7 +48,7 @@ fn order(cards: &[Card]) -> u32 {
 fn pays(order: u32) -> i32 {
     match order {
         300 => 3,
-        100 | 200 => 2,
+        100..=200 => 2,
         _ => 1,
     }
 }
@@ -121,8 +121,9 @@ fn xi_dach_special_hands_rank_xi_bang_xi_dach_ngu_linh_then_points_then_quac() {
         ("Ah Ad", Kind::XiBang),
         ("As Kh", Kind::XiDach),
         ("10s Ah", Kind::XiDach),
-        ("2s 3h 4d 5c 6s", Kind::NguLinh),
-        ("2s 2h 2d 2c As", Kind::NguLinh),
+        ("2s 2h 2d 2c As", Kind::NguLinh(9)),
+        ("2s 3h 4d 5c 6s", Kind::NguLinh(20)),
+        ("Ks 3h 2d 2c 4s", Kind::NguLinh(21)),
         ("7s 7h 7d", Kind::Points(21)),
         ("As Ks Qh", Kind::Points(21)),
         ("As 9h", Kind::Points(20)),
@@ -137,7 +138,7 @@ fn xi_dach_special_hands_rank_xi_bang_xi_dach_ngu_linh_then_points_then_quac() {
     for pair in ladder.windows(2) {
         assert!(kind(&hand(pair[0].0)) >= kind(&hand(pair[1].0)), "{pair:?}");
     }
-    let wins = [("Ah Ad", "As Kh", 3), ("As Kh", "2s 3h 4d 5c 6s", 2), ("2s 3h 4d 5c 6s", "7s 7h 7d", 2), ("7s 7h 7d", "As 9h", 1), ("Kd 6h", "Ks Qh 2d", 1), ("2s 2h 2d 2c As", "Ac Ks Qh", 2)];
+    let wins = [("Ah Ad", "As Kh", 3), ("As Kh", "2s 3h 4d 5c 6s", 2), ("2s 3h 4d 5c 6s", "7s 7h 7d", 2), ("7s 7h 7d", "As 9h", 1), ("Kd 6h", "Ks Qh 2d", 1), ("2s 2h 2d 2c As", "Ac Ks Qh", 2), ("As Ah 2d 2c 3s", "2s 3h 4d 5c 6s", 2), ("2h 3d 4c 5s 5h", "Ks 3c 2s 3s 3d", 2)];
     for (better, worse, units) in wins {
         let (b, w) = (kind(&hand(better)), kind(&hand(worse)));
         assert_eq!(settle(&hand(better), &hand(worse)), Settled { player: b, dealer: w, verdict: Verdict::Won, units }, "{better} v {worse}");
@@ -162,7 +163,7 @@ fn xi_dach_equal_hands_tie_and_two_hands_over_21_tie() {
         ("Ks Qh 5d", "9s 9h 9d"),
         ("Ah Ad", "As Ac"),
         ("As Kh", "Jd Ac"),
-        ("2s 3h 4d 5c 6s", "2h 2d 2c 3s 3c"),
+        ("2s 3h 4d 5c 6s", "2h 3d 4c 5s 6h"),
         ("As Ks Qh", "7s 7h 7d"),
     ];
     for (a, b) in ties {
@@ -201,7 +202,7 @@ fn xi_dach_dealer_draws_under_17_and_never_stands_under_16() {
             assert_eq!(s, settle(t.player(), t.dealer()));
             seen[match s.dealer {
                 Kind::Quac => 0,
-                Kind::NguLinh => 1,
+                Kind::NguLinh(_) => 1,
                 Kind::Points(p) if p >= DEALER_STANDS => 2,
                 k => panic!("seed {seed}: the dealer stood on {k:?}"),
             }] += 1;
@@ -349,7 +350,7 @@ fn xi_dach_random_play_keeps_52_cards_follows_the_rules_and_replays() {
     for want in ["Hit Settled", "Stand Settled", "Stand TooLow", "Next InPlay", "Hit Over", "Stand Over", "Next Over"] {
         assert!(refused.contains(want), "{want} never came up: {refused:?}");
     }
-    assert!(most_moves <= HANDS as usize * 5, "{most_moves}");
+    assert!(most_moves < HANDS as usize * 4, "{most_moves}: a run takes at most 39 moves");
 }
 
 fn pay(chips: u32, units: i32) -> u32 {
@@ -431,6 +432,8 @@ fn xi_dach_hands_and_runs_deal_different_cards_and_hash_differently() {
     }
     assert_eq!(hashes.len(), 1000);
     assert_eq!(decks.len(), 1000 * HANDS as usize);
+    assert_eq!(hand_seed(7, HANDS + 1), hand_seed(7, HANDS));
+    assert_eq!(hand_seed(7, u32::MAX), hand_seed(7, HANDS));
     let t = played(5, 17);
     let mut seen = BTreeSet::new();
     for n in 0..=t.bytes().len() {

@@ -179,6 +179,7 @@ How a change is written, reviewed and merged is in the README,
 
 ## Roadmap
 
-- More card games on the shared rules crate `crates/cards`: Phỏm, Mậu binh and Xì dách
-  ([plan](cards.md)); Solitaire (Xếp bài) is in the lobby.
+- More card games on the shared rules crate `crates/cards`: Phỏm and Mậu binh
+  ([plan](cards.md)); Solitaire (Xếp bài) is in the lobby, and Xì dách's rules and a
+  client played by tapping are in, unlisted.
 - A new lobby.

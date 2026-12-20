@@ -145,6 +145,7 @@ strings! {
     LineQuays => "Roll, buy land and build hotels", "Cờ địa ốc · Mua đất và xây nhà";
     LineBombFactory => "Outlast the factory's robots", "Trụ lại sau cùng giữa các robot";
     LineSolitaire => "Build four suits from ace to king", "Xếp bốn chất từ át đến K";
+    LineXiDach => "Twenty-one against the dealer, practice chips", "Xì dách với nhà cái, chơi bằng chip tập";
     QLocal => "Same device", "Chơi chung máy";
     QStart => "Play here", "Chơi ngay";
     QPeople => "Players", "Người";
@@ -418,7 +419,8 @@ strings! {
     TlPayLocked PkTimesBlind TlSingle TlRun TlPairsRun TlSpade TlClub TlDiamond TlHeart TlTurnMust TlTurnBeat
     TlTurnPassed TlTurnOut TlMustBeat TlCantBeat TlPlayCombo TlPlace1 TlPlace2 TlPlace3 TlPlace4 TlHintOf
     DragMode DragArrange DragSelect SolName SolLine SolNewDeal SolWhyWon SolWhyStuck SolWhyCap SolWhyDealt SolHint SolUndo
-    SolDealAgain SolNoMove SolSessionBest
+    SolDealAgain SolNoMove SolSessionBest XdName XdDeal XdHit XdStand XdNext XdLine
+    XdDealer XdPoints XdBust XdFive XdAceTen XdTwoAces XdWon XdTie XdLost XdNeed XdWhy XdWhyBroke XdIntro XdAceOne
 }
 
 /// An amount as the card screens write it: thousands grouped the current
@@ -516,6 +518,7 @@ fn game_hint_vi(id: &str) -> Option<[&'static str; 2]> {
         "poker" => ["Nhấn một nút để chơi Hold'em", "Hai lá riêng + năm lá chung"],
         "bomb_factory" => ["Mũi tên hoặc WASD: di chuyển", "Space hoặc Enter: đặt bình"],
         "solitaire" => ["Nhấn một chồng để đi bài", "Kéo bài thả vào chồng khác"],
+        "xi_dach" => ["Nhấn Rút bài để lấy thêm lá", "Nhấn Dằn khi đủ 16 điểm"],
         _ => return None,
     })
 }
@@ -531,6 +534,7 @@ pub fn game_line(id: &str) -> Option<S> {
         "lantern_quays" => S::LineQuays,
         "bomb_factory" => S::LineBombFactory,
         "solitaire" => S::LineSolitaire,
+        "xi_dach" => S::LineXiDach,
         _ => return None,
     })
 }

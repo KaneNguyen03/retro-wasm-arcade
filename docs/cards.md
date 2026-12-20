@@ -821,9 +821,10 @@ common set:
   is 11.
 - The hands, strongest first (`Kind`, whose order compares two hands):
   xì bàng (two aces, the first two cards), xì dách (an ace and a 10, J, Q
-  or K, the first two cards), ngũ linh (five cards at 21 or less, however
-  few points), points from 21 down, then quắc (over 21). Three cards
-  making 21 are 21 points, not xì dách.
+  or K, the first two cards), ngũ linh (five cards at 21 or less), points
+  from 21 down, then quắc (over 21). Three cards making 21 are 21 points,
+  not xì dách. Of two ngũ linh the lower total wins, as at many
+  Vietnamese tables.
 - Each hand is dealt from a fresh deck: two cards each, the player first.
   A xì bàng or xì dách on either side settles the hand at once: nothing
   the other side could still draw would change the result.
@@ -834,10 +835,10 @@ common set:
   over 21 the turn ends by itself. Tables that let a non hand stop make it
   lose; here it cannot stop.
 - The dealer then plays by the same rules and the bot's policy (below),
-  and the hands are compared: the better kind wins; equal kinds tie (the
-  same points, two xì dách, two xì bàng, two ngũ linh whatever their
-  points); two hands over 21 tie, since the player's quắc stays face down
-  until the reveal.
+  and the hands are compared: the better hand wins; equal hands tie (the
+  same points, two xì dách, two xì bàng, two ngũ linh of the same total);
+  two hands over 21 tie, since the player's quắc stays face down until
+  the reveal.
 - The winning hand takes `Kind::pays` stakes: 3 for xì bàng, 2 for xì
   dách and ngũ linh, 1 otherwise. It is the same both ways: a dealer's xì
   bàng takes 3 from the player.
@@ -863,7 +864,9 @@ player holds. The run ends after the tenth hand, or once a settled hand
 leaves the player under one stake, and is won when it ends with more chips
 than it started with. Score: `HAND_SCORE` (10) for each hand won and, at
 the end, the chips won over the run, at most `PROFIT_CAP` (500): at most
-`MAX_SCORE`, 600. No coins: offline play is practice, as Poker's run
+`MAX_SCORE`, 600. A lost run scores at most 70 (seven hands won and three
+lost at 3 stakes), and a run that reaches the cap 520 to 600 (two xì bàng
+wins are the fewest that make 500). No coins: offline play is practice, as Poker's run
 (above) is, and `Game::settlement` is `None`.
 
 **Moves and replay.** A move is one byte: `h` (Hit), `s` (Stand) or `n`
@@ -881,10 +884,10 @@ seeds 0 to 99,999):
 | Player | Hands won, tied, lost | Stakes a hand | Runs won | Profit capped | Score: mean, median, p99, most |
 | --- | --- | --- | --- | --- | --- |
 | stands from 16 | 42.1%, 13.8%, 44.0% | -0.025 | 41.9% | 9.5% | 163, 40, 580, 600 |
-| stands from 17, as the bot | 41.7%, 16.7%, 41.6% | +0.001 | 44.6% | 10.7% | 173, 40, 580, 600 |
-| stands from 18 | 41.0%, 17.8%, 41.2% | +0.006 | 45.0% | 11.0% | 174, 40, 580, 600 |
-| stands from 19 | 37.8%, 19.3%, 43.0% | -0.038 | 40.2% | 9.1% | 153, 40, 570, 600 |
-| reads the deck (a cheat) | 50.8%, 16.8%, 32.4% | +0.223 | 68.7% | 27.0% | 290, 260, 590, 600 |
+| stands from 17, as the bot | 41.7%, 16.6%, 41.6% | +0.001 | 44.6% | 10.7% | 173, 40, 580, 600 |
+| stands from 18 | 41.0%, 17.8%, 41.2% | +0.006 | 45.0% | 11.1% | 174, 40, 580, 600 |
+| stands from 19 | 37.8%, 19.2%, 43.0% | -0.038 | 40.2% | 9.1% | 153, 40, 570, 600 |
+| reads the deck (a cheat) | 50.8%, 16.7%, 32.5% | +0.223 | 68.7% | 27.0% | 290, 260, 590, 600 |
 
 About 0.3% of runs end out of chips. Per hand, a xì bàng comes up on
 either side 0.9% of the time and a xì dách 9.6%. Playing and replaying a
@@ -894,7 +897,8 @@ Tests (`crates/cards/tests/xi_dach.rs`; every name holds `xi_dach`, so
 `cargo test -p cards xi_dach` finds all ten): the aces' counts by the
 number of cards, and 20,000 hands against a count written again plainly
 in the test; the order of every kind, its payout, and 20,000 hands
-settled against that test's own order; ties, both over 21 among them; the
+settled against that test's own order, the lower of two ngũ linh
+winning; ties, both over 21 among them; the
 bot against its rule on 20,000 hands, and the dealer's draws in 3,000 runs;
 a natural settles at the deal; every refusal, and that it changes
 nothing; random play over 2,000 seeds, where every move at every step is
@@ -903,6 +907,65 @@ written again in the test, and `replay` and `Table::play` give the same
 run; replay equals play move by move; the score of a capped, a lost and an
 out-of-chips run; 1,000 runs with 1,000 hashes and 10,000 decks, and every
 position of a run with its own hash.
+
+### Xì dách in the arcade
+
+`src/games/xi_dach.rs`, in the build but unlisted (`ArcadeGame::listed` is
+false): it is in no lobby list, takes no run ticket and reports no run, and
+a test run opens it with `?game=xi_dach` (never ranked). The server knows
+`xi_dach` (`proto::GAME_IDS`, its row in `docs/backend.md`'s limits table)
+once a Worker with it is deployed. It is a card table in the Bàn Êm look
+(`Chrome::Table`, the felt, `cards_art` faces and backs), laid out in the
+window (`layout_fluid`):
+
+- **Upright:** the dealer's hand towards the top, face down until the
+  hand is settled, and the player's at the bottom, each under its line
+  ("Nhà cái · 19 điểm"; "17 điểm", "Ngũ linh 18", "Quắc"). A hand whose ace
+  counts 1 says so ("11 điểm · A = 1"): A 5 2 is 17 and stands, then a
+  fourth card counts the ace as 1 and Stand greys again. Between the hands,
+  on a dark plate, the hand's result ("Thắng +200", "Hòa", "Thua −100", the
+  chips it actually moved), or "Đủ 16 điểm mới được dằn" while the hand is
+  under 16; before the first Deal, what a run is ("10 ván · 1.000 chip tập ·
+  mỗi ván cược 100"). Hit and Stand sit side by side at the bottom; between
+  hands Next (Deal before the first) takes their place. Cards are as wide
+  as five fit across at a step of 72% of a card, at most 96 px (88 px on a
+  360 px phone), and the dealer's are 80% of that.
+- **Colour:** the result's green, coral and white read at 4.5:1 or more on
+  their plate over both felts (a test computes it); straight on the felt
+  the coral was about 2.9:1.
+- **Wide:** the same table on the left and the buttons in a column on the
+  right, 220 px wide at most.
+- The app bar says where the run stands: "Ván 3/10 · 1.200 chip".
+- **Pacing:** a tap that deals or settles a hand greys the buttons for
+  0.5 s (`card_ui::LEAVE_GUARD`), and a Hit that does not settle it for
+  0.25 s, so a bounced double tap draws one card. Next comes where Stand
+  was, so a quick second tap cannot skip a hand's result. A press that went
+  down on a grey button is dropped if the button turns on under it
+  (`Press::track`, as at Poker and Tiến lên). After the last hand its
+  result stays up 2 s, then the results card gives the hands won and the
+  chips ("Thắng 6/10 ván · 1.400 chip", or "Hết chip sau 7 ván") and the
+  score; the last hand's result stays in view above it (`draw_over_results`,
+  at the top of the felt, or under the buttons' column on a wide window).
+- No animations or sounds yet.
+
+Tests (`src/games/xi_dach.rs`): the server's limits are the engine's
+constants; 60 runs played by taps score the engine's tally, and after every
+frame the client's table is the replay of its own moves (it changes only
+through `apply`), and their end reason is whole; a run that runs out of
+chips ends early, lost, and says after how many hands; the quickest
+possible taps never win faster than the pacing allows (6.5 s), which is at
+least the server's shortest win and 2 s more (over 1,500 runs the quickest
+win took 10.2 s); a Hit in the guard after Deal draws nothing, Stand waits
+for 16, a bounced second Hit draws no card, a second tap where Stand was
+does not deal, and a press held through the guard does not fire; a listed
+run would be ranked except in a test run; a hand says when its ace counts
+1; the first screen's line holds the engine's numbers; every result ink
+reads at 4.5:1 on its plate over both felts; every button label, line and
+target fits, 44 px or more, at the harness's sizes and the hub's test
+windows with and without notch margins, in both languages. The hub's own
+tests hold that the unlisted games are exactly `xi_dach`, in no list,
+taking no ticket and reporting no run, and that the last hand's result
+stays clear of the results card.
 
 ## How cards look (`src/cards_art.rs`)
 
