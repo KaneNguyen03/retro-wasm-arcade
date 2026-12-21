@@ -741,27 +741,30 @@ function checkWeb(root) {
 }
 
 const SERVICES = "services";
+const SERVICE_FOLDER = ["src", "wrangler.toml"];
+const WRANGLER_SCRATCH = ["tmp", "state"];
+const ROOT_CONFIGS = ["wrangler.json", "wrangler.jsonc"];
 const SERVICE_CORE_NAMES = ["ArenaRound", "ARENA_REPLAY_MOST", "guarded"];
-const SQL_WORD = /\b(select|insert|update|delete|replace|create|drop|alter|pragma|attach)\b/i;
+const SQL_SHAPE = /\b(select\s+(\*|\d|.*\bfrom\b)|insert\s+(or\s+\w+\s+)?into\b|update\s+\S+\s+set\b|delete\s+from\b|replace\s+into\b|create\s+(\w+\s+)?(table|index|view|trigger)\b|drop\s+(table|index|view|trigger)\b|alter\s+table\b|pragma\s+\w|attach\s+database\b)/i;
 const SQL_NAMES = ["sql", "prepare"];
-const GLOBALS = ["globalThis", "self", "eval"];
+const WAYS_OUT = ["globalThis", "self", "eval", "Function", "navigator", "EventSource"];
+const LOOKED_FOR = new RegExp(`\\b(${["fetch", "WebSocket", ...WAYS_OUT, ...SQL_NAMES].join("|")})\\b`);
 
 function serviceCallsOut(tokens) {
   const found = [];
   const is = (tok, type, ...values) => Boolean(tok) && tok.type === type && values.includes(tok.value);
+  const named = (tok) => Boolean(tok) && tok.type === "name";
   tokens.forEach((t, k) => {
+    if (is(t, "punct", "\\")) found.push({ line: t.line, what: "an escape outside a string: a game service writes its names plainly" });
+    if (t.type === "regex" && (LOOKED_FOR.test(t.value) || SQL_SHAPE.test(t.value))) found.push({ line: t.line, what: "a name these checks look for, inside what reads as a regular expression: write it so that it does not" });
     if (t.type !== "name" || is(tokens[k - 1], "punct", ".")) return;
-    if (GLOBALS.includes(t.value)) found.push({ line: t.line, what: `${t.value}: a game service does not reach for the global object` });
-    if (t.value === "WebSocket" && is(tokens[k - 1], "name", "new")) found.push({ line: t.line, what: "new WebSocket: a game service reaches another host only through its bindings" });
+    if (WAYS_OUT.includes(t.value)) found.push({ line: t.line, what: `${t.value}: a game service does not reach for the global object or another way out` });
+    const constant = is(tokens[k + 1], "punct", ".") && named(tokens[k + 2]) && /^[A-Z_]+$/.test(tokens[k + 2].value);
+    if (t.value === "WebSocket" && !is(tokens[k - 1], "punct", ":") && !constant) found.push({ line: t.line, what: "WebSocket: a game service opens no socket of its own; the name is a type or a constant's home only" });
     if (t.value !== "fetch") return;
-    let j = k + 1;
-    for (let depth = 0; j < tokens.length; j += 1) {
-      if (is(tokens[j], "punct", "(")) depth += 1;
-      else if (is(tokens[j], "punct", ")") && (depth -= 1) === 0) break;
-      else if (depth === 0) break;
-    }
-    const defined = is(tokens[j], "punct", ")") && is(tokens[j + 1], "punct", "{", ":") && (is(tokens[k - 1], "punct", "{", "}", ";", ",") || is(tokens[k - 1], "name", "async"));
-    if (!defined) found.push({ line: t.line, what: "fetch: a game service reaches another host only through its bindings" });
+    const typed = named(tokens[k + 2]) && (is(tokens[k + 3], "punct", ":") || (is(tokens[k + 3], "punct", "?") && is(tokens[k + 4], "punct", ":")));
+    const defined = is(tokens[k + 1], "punct", "(") && (is(tokens[k + 2], "punct", ")") || typed);
+    if (!defined) found.push({ line: t.line, what: "fetch: a game service has no fetch of its own; it reaches the platform through its binding" });
   });
   return found;
 }
@@ -770,16 +773,45 @@ function checkServices(root) {
   const errors = [];
   const server = path.join(root, SERVER);
   const homes = fs.existsSync(path.join(root, SERVICES)) ? fs.readdirSync(path.join(root, SERVICES)) : [];
+  if (homes.length === 0) return errors;
+  for (const name of ROOT_CONFIGS) {
+    if (fs.existsSync(path.join(root, name))) errors.push(`${name}: a Wrangler config at the repo's root; Wrangler searches upward and would take it before a game service's own wrangler.toml (docs/adr/0013)`);
+  }
+  for (const rel of [WASM_IMPORTER, GENERATED]) {
+    const file = path.join(server, rel);
+    if (!fs.existsSync(file)) continue;
+    const text = fs.readFileSync(file, "utf8");
+    for (const out of serviceCallsOut(tokenize(text))) errors.push(`${SERVER}/${rel}:${out.line}: ${out.what}; a game service bundles this file (docs/adr/0013)`);
+    for (const imp of imports(text)) {
+      const inside = imp.spec !== null && (imp.spec.endsWith(".wasm") || resolveFile(server, file, imp.spec).rel === GENERATED);
+      if (!inside) errors.push(`${SERVER}/${rel}:${imp.line} imports "${imp.spec}": a file a game service bundles imports only the rules wasm and ${GENERATED} (docs/adr/0013)`);
+    }
+  }
   for (const service of homes) {
     const home = path.join(root, SERVICES, service);
-    const { files, symlinks } = walk(home);
+    if (!fs.statSync(home).isDirectory()) {
+      errors.push(`${SERVICES}/${service}: only a game service's folder lives in ${SERVICES}/`);
+      continue;
+    }
+    for (const entry of fs.readdirSync(home)) {
+      const at = path.join(home, entry);
+      const shown = `${SERVICES}/${service}/${entry}`;
+      if (fs.lstatSync(at).isSymbolicLink()) errors.push(`${shown}: symlink; a game service holds real files only`);
+      else if (entry === ".wrangler") {
+        const inner = fs.statSync(at).isDirectory() ? fs.readdirSync(at) : [""];
+        for (const x of inner.filter((x) => !WRANGLER_SCRATCH.includes(x))) errors.push(`${shown}/${x}: only Wrangler's own scratch (${WRANGLER_SCRATCH.join(", ")}) may be under .wrangler; a config under .wrangler/deploy would be taken instead of wrangler.toml`);
+      } else if (!SERVICE_FOLDER.includes(entry)) {
+        errors.push(`${shown}: a game service's folder holds only ${SERVICE_FOLDER.join(" and ")}; another config file there would be the one that deploys (docs/adr/0013)`);
+      }
+    }
+    const { files, symlinks } = walk(path.join(home, "src"));
     for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; a game service holds real files only`);
     for (const file of files) {
       const shown = posix(path.relative(root, file));
       const text = fs.readFileSync(file, "utf8");
       const tokens = tokenize(text);
       for (const t of tokens) {
-        if (t.type === "string" && SQL_WORD.test(t.value)) errors.push(`${shown}:${t.line}: SQL in a game service; it has no database (docs/adr/0013)`);
+        if (t.type === "string" && SQL_SHAPE.test(t.value)) errors.push(`${shown}:${t.line}: SQL in a game service; it has no database (docs/adr/0013)`);
         if ((t.type === "name" || t.type === "string") && SQL_NAMES.includes(t.value)) errors.push(`${shown}:${t.line}: ${t.value}: a game service has no database, not even its object's SQL storage (docs/adr/0013)`);
       }
       for (const out of serviceCallsOut(tokens)) errors.push(`${shown}:${out.line}: ${out.what} (docs/adr/0013)`);

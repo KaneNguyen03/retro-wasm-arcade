@@ -101,7 +101,8 @@ describe("a game service's config (docs/adr/0013): no database, no address, no r
   it("declares only its name, its code, its one class and its binding to the platform", () => {
     expect([...arena.keys()].sort()).toEqual(["", "durable_objects.bindings", "migrations", "services"]);
     expect(keys("")).toEqual(["compatibility_date", "main", "name", "preview_urls", "workers_dev"]);
-    expect(arena.get("")![0]).toMatchObject({ workers_dev: "false", preview_urls: "false" });
+    expect(arena.get("")![0]).toMatchObject({ name: "neon-arcade-arena", main: "src/index.ts", workers_dev: "false", preview_urls: "false" });
+    expect(arena.get("migrations")).toEqual([{ tag: "arena-v1", new_sqlite_classes: '["ArenaRoom"]' }]);
     expect(arena.get("durable_objects.bindings")).toEqual([{ name: "ROOMS", class_name: "ArenaRoom" }]);
     expect(arena.get("services")).toEqual([{ binding: "PLATFORM", service: "neon-arcade-api", entrypoint: "ArenaCalls" }]);
   });

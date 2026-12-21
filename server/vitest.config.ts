@@ -12,7 +12,7 @@ import { wireFixtures } from "./test/wire-fixtures.mjs";
 export default defineConfig(async () => {
   const migrations = await readD1Migrations(path.join(__dirname, "migrations"));
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "arena-room-"));
-  execFileSync(path.join(__dirname, "node_modules/.bin/wrangler"), ["deploy", "--dry-run", "--outdir", out], { cwd: path.join(__dirname, "../services/arena"), env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync(path.join(__dirname, "node_modules/.bin/wrangler"), ["deploy", "--config", "wrangler.toml", "--dry-run", "--outdir", out], { cwd: path.join(__dirname, "../services/arena"), env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "ignore", "inherit"] });
   const built = fs.readdirSync(out).filter((f) => /\.(js|wasm)$/.test(f)).sort((a, b) => Number(b.endsWith(".js")) - Number(a.endsWith(".js")));
   const arena = built.map((f) => ({ type: f.endsWith(".js") ? ("ESModule" as const) : ("CompiledWasm" as const), path: f, contents: fs.readFileSync(path.join(out, f)) }));
   fs.rmSync(out, { recursive: true });

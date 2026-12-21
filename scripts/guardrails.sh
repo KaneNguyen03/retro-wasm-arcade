@@ -14,10 +14,11 @@
 #   2. No secrets: no line that looks like a key, token or password, and no
 #      file that holds secrets by convention (.env, .dev.vars, a private key
 #      or keystore). scripts/security.sh adds gitleaks when it is installed.
-#   3. Development-only variables: no Wrangler config (server/wrangler.*) and
-#      no deploy script (scripts/deploy*.sh) names a variable meant for
-#      `wrangler dev` and the tests only (ALLOW_LOCALHOST, RANK_BUDGET_TEST),
-#      so no deploy can turn one on.
+#   3. Development-only variables: no Wrangler config (server/wrangler.*,
+#      services/*/wrangler.*) and no deploy script (scripts/deploy*.sh) names
+#      a variable meant for `wrangler dev` and the tests only (ALLOW_LOCALHOST,
+#      RANK_BUDGET_TEST, and the arena room's TEST_HOOKS and TICK_MS), so no
+#      deploy can turn one on.
 #   4. No browser dialogs: nothing in web/ but the vendored loader (gl.js)
 #      calls alert, confirm or prompt, bare or on window; the page asks
 #      through its own sheet (web/arcade_sheet.js).

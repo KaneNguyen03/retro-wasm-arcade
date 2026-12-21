@@ -198,15 +198,32 @@ Consequences name are built:
 
 - `server/test/wrangler-config.test.ts`: only the platform's config
   declares `d1_databases`; the service's config declares only its name,
-  its code, its one class and its binding to the platform, with
-  `workers_dev` and `preview_urls` false, and no route, cron, vars or
-  secret; a line the test cannot read fails it;
-- `tools/architecture/check.js`: a service's folder holds no SQL (no SQL
-  text in any case, no object `sql` storage by name or by string, no
-  `prepare`), calls out only through its bindings (no `fetch` of its
-  own, no `new WebSocket`, no global object) and imports only
-  `cloudflare:workers`, its own files and, from `server/src`, `core.ts`
-  and `gen/proto.ts`. From `core.ts` it takes only `ArenaRound`,
+  its code, its one class with its one migration and its binding to the
+  platform, each pinned, with `workers_dev` and `preview_urls` false, and
+  no route, cron, vars or secret; a line the test cannot read fails it;
+- `tools/architecture/check.js`: a service's folder holds only `src` and
+  `wrangler.toml` (Wrangler would take a `wrangler.json` or
+  `wrangler.jsonc` first, in the folder or above it), and its source no
+  SQL by its shapes, no object `sql` storage by name or by string, no
+  `prepare`, no `fetch` or `WebSocket` of its own, no global object,
+  `Function`, `navigator` or `EventSource`, no escape in a name; it
+  imports only `cloudflare:workers`, its own files and, from
+  `server/src`, `core.ts` and `gen/proto.ts`, which are held to the same
+  rule on calls out. From `core.ts` it takes only `ArenaRound`,
   `ARENA_REPLAY_MOST` and `guarded`, because its room steps the same rules
   wasm the platform loads, by the one loader; so it never reaches `auth`,
   `coins`, `runs`, `board` or `limits`.
+
+**What these checks are, and are not.** A game service is kept from the
+database and from other hosts by three things, in this order: its config
+gives it no binding but its own rooms and the platform; the checks refuse
+the common spellings of a way round; and every pull request that touches
+`services/` gets a security review. The checks catch mistakes; they do not
+stop someone determined. These still pass them:
+
+- a socket taken through another name, as in `{ W: WebSocket }`;
+- a database call that only the config makes impossible, as in
+  `env.DB.exec(q)`;
+- SQL outside the listed shapes;
+- a name built at run time;
+- a deploy script that passes `--var`.

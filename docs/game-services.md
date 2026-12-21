@@ -662,6 +662,12 @@ bots, the room closing) through the platform's real `open`, `seats`,
   honest client must send at once when it has been quiet for a window
   ("Sending at once when idle", below), and the messages a seat then
   sends must be counted again against the cap of 600.
+- **The service's deploy script (PR 6) must pass `--config
+  wrangler.toml`.** Wrangler takes a `wrangler.json` or `wrangler.jsonc`
+  before a `wrangler.toml`, searching upward from where it runs. The
+  architecture check refuses such a file in the service's folder, in
+  `services/` and at the repo's root, and the tests' own dry run passes
+  `--config`; a deploy script that does not is the one place left.
 - **A round opened and never played** keeps its hold to the end of its
   UTC day: an `open` that got no answer, when the host does not start
   again with the same seats that day (once the seats change, the kept
