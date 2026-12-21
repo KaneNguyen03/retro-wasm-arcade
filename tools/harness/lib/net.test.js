@@ -189,3 +189,60 @@ test("any other 401 leaves the stored account alone", async () => {
   await call;
   assert.strictEqual(p.stored("net.account").key, key("a"));
 });
+
+test("another tab's account change shows here at once, and this tab writes nothing for it", async () => {
+  const store = storeOf({ "net.account": acct("a", "AAAA-BBBB") });
+  const [one, two] = [page(store), page(store)];
+  const changes = one.env.arcade_net_account_changes();
+  two.env.arcade_net_action(2, 0);
+  await two.answer("/v1/recover", 200, { id: "B", key: key("b"), recovery: "BBBB-CCCC" });
+  await ticks();
+  assert.strictEqual(one.env.arcade_net_account_changes(), changes + 1);
+  assert.deepStrictEqual(one.writes, []);
+  const call = one.net.authorised("POST", "/v1/me", "");
+  await one.answer("/v1/me", 200, { id: "B" });
+  await call;
+  assert.strictEqual(one.keyOf("/v1/me"), key("b"));
+});
+
+test("another tab's change to no account: this tab drops its own copy and does not send the old key again", async () => {
+  const store = storeOf({});
+  const [one, two] = [page(store), page(store)];
+  const first = one.net.authorised("POST", "/v1/me", "");
+  await one.answer("/v1/accounts", 201, { id: "A", key: key("a"), recovery: "AAAA-BBBB" });
+  await one.answer("/v1/me", 200, { id: "A" });
+  await first;
+  const revoked = two.net.authorised("POST", "/v1/runs", '{"game":"hook_miner"}');
+  await two.answer("/v1/runs", 401, { error: "key_revoked" });
+  await revoked;
+  await ticks();
+  assert.strictEqual(two.stored("net.account"), null);
+  const again = one.net.authorised("POST", "/v1/me", "");
+  await one.answer("/v1/accounts", 201, { id: "C", key: key("c"), recovery: "CCCC-DDDD" });
+  await one.answer("/v1/me", 200, { id: "C" });
+  await again;
+  assert.strictEqual(one.keyOf("/v1/me"), key("c"));
+});
+
+test("a storage event from another storage area, or for another key, changes nothing; the event's new value is never read", async () => {
+  const p = page(storeOf({ "net.account": acct("a", "AAAA-BBBB") }));
+  const changes = p.env.arcade_net_account_changes();
+  let read = 0;
+  const event = (k, storageArea) => ({
+    key: k,
+    storageArea,
+    get newValue() {
+      read += 1;
+      return JSON.stringify(acct("x"));
+    },
+  });
+  p.plant(event(PREFIX + "net.account", {}));
+  p.plant(event(PREFIX + "net.nick", p.localStorage));
+  assert.strictEqual(p.env.arcade_net_account_changes(), changes);
+  p.plant(event(PREFIX + "net.account", p.localStorage));
+  p.plant(event(null, p.localStorage));
+  assert.strictEqual(p.env.arcade_net_account_changes(), changes + 2);
+  assert.strictEqual(read, 0);
+  assert.deepStrictEqual(p.writes, []);
+  assert.strictEqual(p.stored("net.account").key, key("a"));
+});

@@ -111,6 +111,27 @@
     changes += 1;
   }
 
+  window.addEventListener("storage", function (e) {
+    try {
+      if (e.storageArea !== window.localStorage) {
+        return;
+      }
+    } catch (err) {
+      return;
+    }
+    var k = e.key;
+    if (k === null) {
+      memory = {};
+    } else if (typeof k === "string" && k.indexOf(PREFIX) === 0) {
+      delete memory[k.slice(PREFIX.length)];
+    }
+    if (k === null || k === PREFIX + "net.account") {
+      googleLinked = false;
+      lastTotal = 0;
+      changes += 1;
+    }
+  });
+
   // fetch with a time limit; resolves to { status, data } or rejects.
   function send(path, body, key) {
     var fields = body ? JSON.parse(body) : {};
