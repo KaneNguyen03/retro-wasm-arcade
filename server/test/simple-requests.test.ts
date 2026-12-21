@@ -76,6 +76,7 @@ describe("the key in the body", () => {
     expect((await ask("POST", "/v1/google/nonce")).data.nonce).toBe(await googleNonce(a.key));
     const coins = await ask("POST", "/v1/coins");
     expect([coins.status, coins.data.coins, coins.data.dailyClaimed]).toEqual([200, 0, false]);
+    expect(coins.data).toEqual((await call("GET", "/v1/coins", { key: a.key, form: "header" })).data);
     const ticket = await ask("POST", "/v1/runs", { body: { game: "hook_miner" } });
     expect(ticket.status).toBe(201);
     const run = await ask("POST", RUN_FINISH_PATH, { body: { ticket: ticket.data.ticket, score: 400, seconds: 60 }, now: NOW + MINUTE });
@@ -165,7 +166,7 @@ describe("the key in the body", () => {
     expect(JSON.parse(forms({ nickname: "Evil" })[1][1])).toMatchObject({ key: a.key, nickname: "Evil" });
     expect(db.sql).toEqual([]);
     expect((await body("POST", "/v1/me", { key: a.key })).data.nickname).toBe("");
-    expect((await body("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket, score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
+    expect((await body("POST", `/v1/runs/${ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
   });
 
   it("an allowed origin reads the answer to a simple request: the CORS header is set without a preflight", async () => {
@@ -277,16 +278,16 @@ describe("reads in the body form", () => {
     expect(await writeRows()).toBe(before);
   });
 
-  it("POST /v1/me and a top-50 viewer's POST /v1/leaderboard count on the per-minute read limit, as their GET forms do", async () => {
+  it("POST /v1/me, POST /v1/coins and a top-50 viewer's POST /v1/leaderboard count on the per-minute read limit", async () => {
     const a = await newAccount();
     const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" } });
     expect((await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t.data.ticket, score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
     const ip = freshIp();
     const now = NOW + 30 * MINUTE;
     expect((await body("POST", "/v1/leaderboard", { key: a.key, now })).data.top.some((r: { me: boolean }) => r.me)).toBe(true);
-    for (let i = 0; i < LIMITS.readsPerIpMinute / 2; i++) {
-      expect((await body("POST", "/v1/me", { key: a.key, ip, now })).status).toBe(200);
-      expect((await body("POST", "/v1/leaderboard", { key: a.key, ip, now })).status).toBe(200);
+    for (let i = 0; i < LIMITS.readsPerIpMinute; i++) {
+      const path = ["/v1/me", "/v1/leaderboard", "/v1/coins"][i % 3];
+      expect((await body("POST", path, { key: a.key, ip, now })).status, path).toBe(200);
     }
     const over = await body("POST", "/v1/me", { key: a.key, ip, now });
     expect([over.status, over.data.error]).toEqual([429, "rate_limited"]);
