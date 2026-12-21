@@ -56,7 +56,10 @@ Cloudflare account, the PoC's included) are counted by the tables and billed
 in the same `table_writes` row. A held socket spends them without any Worker
 request, so per-address limits alone let two addresses spend the day. Past
 80,000 the Worker seats nobody new; at 90,000 the hard stop above (the PoC:
-2,500 and 3,000). The request count is an estimate, not a bound: some paths
+2,500 and 3,000). Amended 2026-12-21 (item 76): the tables count every
+socket message as one request, not 20, and their line and stop are 30,000
+and 34,000 (the PoC: 2,800 and 3,000), so that with the bomb arena's 60,000
+and 3,000 kept back the stops sum to the account's 100,000. The request count is an estimate, not a bound: some paths
 are not counted, and units can be lost on an eviction (`docs/online-tables.md`,
 "Durable Object requests"). Two addresses of unused joins reach the 80,000
 line in about 19 hours and close new seats for the rest of the UTC day.

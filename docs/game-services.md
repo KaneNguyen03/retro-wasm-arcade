@@ -550,14 +550,11 @@ what it did not use, as Lantern Quays' meter does
 
 - **The 20 to 1 count.** The owner chose not to ask Cloudflare; budgets
   count every message as one request.
-- **The card tables still count 20 messages as one request,** and their
-  own line and stop (80,000 and 90,000 a day) leave no room for the
-  arena's 60,000: with the PoC's 3,000 the stops come to 153,000, not the
-  account's 100,000. Counting the tables 1 to 1, with lines that make
-  room, is parked on the branch `tables-count-1-to-1`: it needs daily
-  shares for each account and address so that a flood cannot stop every
-  table, and the owner's word on what such a share does to players behind
-  one shared address. **The arena must not be switched on before that
+- **The card tables count every message as one request,** with a line of
+  30,000 and a stop of 34,000, so the stops sum to the account's 100,000
+  (`server/test/wrangler-config.test.ts`). The daily shares for each
+  account and guest address that keep a flood from stopping every table
+  are the next pull request, and both deploy together. **The arena must not be switched on before that
   lands.**
 - **A room's storage writes** are not registered, so `open` holds none:
   PR 4 registers them with the room's design.
@@ -611,10 +608,8 @@ What does settle it:
 
 Never by running the account towards the limit: a spent day stops every
 live table. The answer bears on the card tables too: their own count
-takes 20 messages as one request (`TABLE_LIMITS.messagesPerRequest`), and
-`docs/online-tables.md` (lines 41 and 1671) and `docs/backend.md` (lines
-67 and 1185) state 20:1 as the free plan's count. That is this open
-question, not changed here.
+counts each message as one request (`TABLE_LIMITS.messagesPerRequest` 1),
+as the owner decided, so the answer could only show them counting high.
 
 ### Limits a room is written within
 

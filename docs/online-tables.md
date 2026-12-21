@@ -37,9 +37,10 @@ Limits, "Use WebSockets"):
   do not accrue during hibernation", and objects that are "idle and eligible
   for hibernation are not billed for duration". In-memory state is reset on
   hibernation, so everything a table needs is in its storage (below).
-- **Free limits:** 100,000 Durable Object requests a day (a WebSocket's
-  incoming messages count 20:1; outgoing messages and protocol pings are
-  free), 13,000 GB-s of duration a day, 5 million rows read and 100,000
+- **Free limits:** 100,000 Durable Object requests a day (billing counts
+  a WebSocket's incoming messages 20:1, but the tables count each one, as
+  the owner decided, since no page says the daily limit takes 20 as one;
+  outgoing messages and protocol pings are free), 13,000 GB-s of duration a day, 5 million rows read and 100,000
   written a day, 5 GB stored per account (1 GB per object by the FAQ, 10 GB by
   the table: a table needs a few kilobytes), 100 classes, 30 s of CPU per
   request or message. Past any limit, operations of that kind fail until
@@ -56,7 +57,7 @@ Limits, "Use WebSockets"):
 | Resource | Per hand of four, about | So a day of the free plan holds about |
 | --- | --- | --- |
 | Rows written (table storage: a save per player move and per run of bot moves, and alarms) | about 80 | 1,200 hands |
-| Requests (joins, 1/20 per incoming move or reaction, an alarm per timed-out move and now and then one that runs early; bot moves go by timer) | 40 to 60 | 1,700 hands |
+| Requests (joins, 1 per incoming move, ping or reaction, an alarm per timed-out move and now and then one that runs early; bot moves go by timer) | about 100 for four people (65 messages and 9 alarm runs measured); about 25 for one player and bots | 1,200 hands of one player and bots under the tables' 30,000 |
 | Duration (128 MB while awake; an object with a move due every second may stay awake for the whole hand) | up to 25 GB-s | 500 hands |
 | Duration, a Lantern Quays game (up to 20 minutes; the table counts it from the deal to the end: "Awake time" under "Lantern Quays private rooms") | up to about 154 GB-s | 15 games of the longest length under the game's line of 2,400 GB-s; 84 would use the whole day's 13,000 |
 
@@ -543,46 +544,46 @@ move a lot cost more (each move of a person is a save), so:
       the tables for the rest of the UTC day, though not the quota
       ([#45](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/45)).
   - **Durable Object requests, in the same row.** The free plan's 100,000
-    a day go on every call to a table or the lobby, every alarm, and
-    incoming socket messages at 20 to a request. A socket held open costs
-    no Worker request at all, and an unused quick join sets off about 7
-    (the lobby, the admit, reports and the table's alarms until it
-    closes), so the per-address limits alone let two addresses spend the
-    day.
-    - Each table counts what it causes in socket messages
-      (`TableState.requestUnits`, `messagesPerRequest`): 20 for each call
-      it serves (admit, socket) and each alarm, 20 for each call to the
-      lobby made by it (report, check) or by the Worker for its admit (the
-      admit's `lobby`), and 1 for each incoming message.
+    a day go on every call to a table or the lobby, every alarm, and every
+    incoming socket message, counted one to one (`messagesPerRequest` 1).
+    A socket held open costs no Worker request at all, and an unused quick
+    join sets off about 7 (the lobby, the admit, the socket's open and
+    close, reports and the table's alarms until it closes).
+    - Each table counts what it causes (`TableState.requestUnits`): 1 for
+      each call it serves (an admit; a socket call once its ticket checks
+      out) and each alarm, 1 for each call to the lobby made by it
+      (report, check) or by the Worker for its admit (the admit's `lobby`),
+      1 for each message of an open socket at a table that holds state,
+      and 1 for each socket that closes.
+    - Not counted, only recorded in the same row when the table next
+      bills: a socket call whose ticket fails (`table_writes.stray`), and a
+      message from a socket that is not open (the server is closing it, and
+      a peer that never answers the close can keep sending) or at a table
+      that holds nothing (`stray_messages`, billed when the socket goes).
+      Counting them would let a made-up ticket, or a client that ignores
+      the close, walk the count to the stop; recording them keeps them in
+      view. A table that holds nothing never bills, so what a made-up
+      ticket costs there is not recorded at all.
     - A socket keeps its own messages in its attachment (no storage write,
       kept through hibernation and evictions) until a bill takes them.
-      When it closes, they go to another open socket at the table, or to
-      the table's state, saved with the close. A socket the server has
-      closed is billed too until its close completes, even after its table
-      has closed and holds nothing (such a table keeps its count in memory
-      and bills the whole requests a departing socket carried at once; a
-      remainder under 20 units stays in memory and can be lost on an
-      eviction): a peer that never
-      answers the close can keep sending, and the table counts those
-      messages but cannot cut them off.
+      When it closes, they and its close go to another open socket at the
+      table, or to the table's state, saved with the close.
     - Whole requests go with the table's bills, in the same `table_writes`
       row (`requests`, migration `0007`), so they cost no extra row. A
       table whose requests come without writes bills them once 50 wait
       (`requestsBilledEvery`) and saves what it billed: one D1 row and one
-      storage write per 50 requests billed this way, about 1,800 of each
-      for the 90,000 up to the stop. Only calls and messages with nothing
-      else going on bill this way, and calls that keep coming to a stopped
-      table (made-up tickets) keep billing past it.
-    - `requestsAllTablesDay` = 80,000: the Worker seats nobody new
+      storage write per 50 requests billed this way, about 680 of each
+      for the 34,000 up to the stop. Only calls and messages with nothing
+      else going on bill this way.
+    - `requestsAllTablesDay` = 30,000: the Worker seats nobody new
       (`tables_full`: a quick join, a new room, a room code from someone
       without a seat there). A comeback to a seat still held goes on, and
       tables already playing deal on.
-    - `requestsStopDay` = 90,000: the hard stop above, found the same way
+    - `requestsStopDay` = 34,000: the hard stop above, found the same way
       by a table's bill. A deal whose own batch bills the count to the stop
       is refused as full (4006) and charges no player a hand.
-    - Not counted, in practice: a call to a table that holds nothing (a
-      made-up ticket; counted in that object's memory only, so calls spread
-      over many table names never reach a bill), and a lobby call refused
+    - Not counted, in practice: a call to a table that holds nothing, and
+      a lobby call refused
       before a table is asked (an account
       already at two tables, or hosting two rooms: the lobby refuses at the
       first call, `/assign` for a quick join, `/check` for a room). Each
@@ -596,19 +597,20 @@ move a lot cost more (each move of a person is a save), so:
       (a timed-out event skips its bill). Saving each would cost a storage
       write per request. With repeated evictions these add up, so the
       margin below is an estimate, not a bound.
-    - The PoC's tables have their own lines (`TABLE_REQUESTS_DAY` 2,500,
-      `TABLE_REQUESTS_STOP_DAY` 3,000), so the 10,000 left below
-      Cloudflare's 100,000 are about 7,000 for what no table counts, what
-      it loses this way and what tables have not billed yet.
-    - What one abuser can still do: unused quick joins cost about 50,000
-      counted requests a day from one address (300 an hour, about 7 each),
-      so two addresses reach the 80,000 line in about 19 hours, and N
-      addresses in about 38/N. From then on nobody new is seated at any
-      table until 00:00 UTC (07:00 in Vietnam); tables already playing go
-      on. The Worker then refuses a quick join or a new room before any
-      lobby or table call; a room code still asks the lobby and the table
-      whether the player holds a seat there (two requests) before it
-      answers `tables_full`.
+    - The account's 100,000 a day, stop by stop: the card tables 34,000,
+      the bomb arena 60,000 (`docs/game-services.md`), the PoC's tables
+      3,000 (`TABLE_REQUESTS_DAY` 2,800, `TABLE_REQUESTS_STOP_DAY` 3,000:
+      about 100 hands of one player and bots, so a phone trial is not
+      stopped after a few), and 3,000 kept back for what no table counts,
+      what it loses this way and what tables have not billed yet
+      (`server/test/wrangler-config.test.ts` pins the sum).
+    - What one abuser can still do: counted one to one, unused quick joins
+      cost about 2,100 counted requests an hour from one address (300 an
+      hour, about 7 each), which reaches the 30,000 line in about 14 hours
+      and the stop in about 16, and an open socket that keeps sending
+      counts every message. The daily shares of each account and address
+      bound this; they are the next pull request, and this count must not
+      be deployed without them.
   - **The deploy day:** migration `0005` seeds today's row from the old
     count at all tables (`table_hands`, key `"all"`: hands times 80, on both
     Vietnam days the UTC day touches), so a deploy in the middle of a day
@@ -1668,7 +1670,7 @@ between people who talk; the caps above bound what collusion can move.
 | Lantern Quays awake time per account | a quarter of the game's line a day (UTC day); past it the player is closed out at the start (4005) and that room refuses them until 00:00 UTC (429 `daily_hands`): "Awake time" |
 | Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
 | Writes and D1 rows at all tables | 80,000 storage writes and 25,000 D1 rows a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; a deal needs room for 80 more writes beside the billed ones and every hand in play's hold of 80, and for the D1 rows of a deal of one player, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time"); past 80,000 tables bill at every event; at 90,000 billed (the hard stop) a table ends its hand, closes every socket with 4006 and admits nobody until 00:00 UTC, and the Worker refuses resumes; the other 10,000 of the free plan's 100,000 are room for the lobby and for writes not yet billed |
-| Durable Object requests at all tables | 80,000 a UTC day as the tables count them (calls, alarms, lobby calls, incoming socket messages at 20 to one): past it the Worker seats nobody new (`tables_full`), while comebacks to a seat still held and tables already playing go on; at 90,000 the hard stop above. The rest of the account's 100,000 (about 7,000 with the PoC's stop) is for what no table counts. Two addresses of unused quick joins reach the line in about 19 hours |
+| Durable Object requests at all tables | 30,000 a UTC day as the tables count them (calls, alarms, lobby calls, socket opens and closes, and every incoming socket message): past it the Worker seats nobody new (`tables_full`), while comebacks to a seat still held and tables already playing go on; at 34,000 the hard stop above. With the arena's 60,000, the PoC's 3,000 and 3,000 kept back, the stops sum to the account's 100,000. Made-up tickets and messages from sockets that are not open are recorded, not counted |
 | New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
 
 ## Tests
