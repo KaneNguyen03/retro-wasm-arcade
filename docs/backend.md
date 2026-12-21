@@ -338,12 +338,18 @@ only the listed test users can sign in.
   If the player agrees, the page asks again with `switch: true` and gets a
   key for the linked account. **Nothing is merged and nothing is lost:** the
   guest account keeps its points and key; the page keeps it under
-  `net.guest`.
+  `net.guest`. If the device already keeps an older guest there, this one
+  goes under `net.replaced` instead (as ENTER CODE keeps the account it
+  replaces), the question shows its recovery code, and signing out goes back
+  to the older guest. Whether to keep it is decided by its recovery code: an
+  account signed in with Google has none here, and comes back by signing in.
 - **A game account already linked to Google A** cannot be linked to Google B
   (409).
 - **Sign out** ends this device's key (`/v1/signout`) and goes back to the
   device's guest account if it had one, else to a new guest account. The
-  points stay in the Google-linked account.
+  points stay in the Google-linked account. A `key_revoked` answer for the
+  Google-linked key (signed out on another device, or dropped as the oldest
+  of the account's five device keys) does the same.
 - **In-app browsers** (Zalo, Facebook) block Google sign-in. The sheet and
   the profile say so and point to the recovery code, which always works.
 
@@ -694,9 +700,13 @@ name from Google, no address stored (only salted hashes, kept a day).
   answers `401 key_revoked` (a well-formed key it does not know or no longer
   accepts; any other 401, a proxy error or a timeout changes nothing), on
   any route, to a call made with the key the page still holds, does the
-  page start a new guest account and keep the old entry with its recovery
-  code under `net.lost`. A `key_revoked` for a key the page has replaced
-  since (signed out in another tab, a call still in flight) changes nothing
+  page let that account go: an entry with a recovery code is kept under
+  `net.lost` and a new guest account starts; an entry signed in with Google
+  (no code on this device) goes back to the device's guest account, as
+  signing out does. An answer for a key the page has replaced since (signed
+  out in another tab, a call still in flight) changes nothing: not the
+  account, nor the Google sign-in, the total or the nickname; a guest made
+  while another tab stored an account gives way to that account
   (`tools/harness/lib/net.test.js`). Every call is a simple request, a POST
   with a JSON body and no custom header, and every keyed call carries the
   device key in that body (`/v1/accounts` and `/v1/recover` carry none), so
@@ -714,10 +724,14 @@ name from Google, no address stored (only salted hashes, kept a day).
   answer for the account whose numbers the page holds (by the account id
   answers carry), with fewer runs than those (one that was overtaken), is
   not taken, nor is a finish for the
-  account the page had before it switched. Points from another device, and
-  an account change or points from another tab, show at the next load,
-  table, or run begun after them; a run under way when another tab changes
-  the account is not recorded, its ticket being the other account's. A hand
+  account the page had before it switched. Points from another device or
+  another tab show at the next load, table, or run begun after them. An
+  account change in another tab shows at once: the page listens for the
+  browser's `storage` event, forgets its own copy and reads the account
+  again, never taking the event's value. A call this tab sends in the few
+  milliseconds before the change reaches it still goes with the old key. A
+  run under way when another tab changes the account is not recorded, its
+  ticket being the other account's. A hand
   that ends more than 3 minutes after the player left it shows at the next
   load, table or run. A nickname push that could not reach the server is
   sent again at the next `/v1/me` (a load, or back from an online table); one
