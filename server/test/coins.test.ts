@@ -7,7 +7,7 @@ import { call, DAY, HOUR, MINUTE, MONDAY, newAccount, play } from "./helpers";
 const NOW = MONDAY + 10 * HOUR;
 
 async function coins(key: string, now = NOW) {
-  return (await call("GET", "/v1/coins", { key, now })).data;
+  return (await call("POST", "/v1/coins", { key, now, form: "body" })).data;
 }
 
 /** An account with the floor's worth of coins from its daily claim. */
@@ -78,7 +78,7 @@ describe("earning coins", () => {
     const c = await coins(a.key);
     expect(c).toMatchObject({ coins: COINS.playPerDay, playToday: COINS.playPerDay });
     // Points kept going; coins stopped at the cap.
-    expect((await call("GET", "/v1/me", { key: a.key })).data.total).toBeGreaterThan(COINS.playPerDay);
+    expect((await call("POST", "/v1/me", { key: a.key })).data.total).toBeGreaterThan(COINS.playPerDay);
   });
 
   it("has no way to send, buy or sell coins", async () => {

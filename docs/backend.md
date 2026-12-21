@@ -219,10 +219,9 @@ body goes as `text/plain` with the key as `"key"` and no custom header, for
 which a browser sends no CORS preflight. The page sends the body form (plan
 0.9a, PR B). The header form stays for pages loaded before that, until plan
 0.9b removes it with the routes that carry an id in their path. A well-formed `Authorization` key is used first, else the
-body's; a key in the query string is never read. `GET /v1/coins` has no POST
-form and takes the key from the header (a browser sends no body with a GET);
-the page does not call it, and plan 0.9b gives it a POST form before the
-header form goes. Errors
+body's; a key in the query string is never read. `GET /v1/coins` takes the
+key from the header (a browser sends no body with a GET); its POST form,
+added by plan 0.9b, takes it from the body. The page does not call either. Errors
 are `{"error": "<code>", "message": "<text>"}` with the status below. A
 missing or malformed key gets `401 unauthorized`; a well-formed key the
 server does not know (revoked, signed out) gets `401 key_revoked`. After the
@@ -265,7 +264,7 @@ third-party there. Bodies are never logged.
 | `POST /v1/signout` | yes | Ends this device's key. Only for a Google-linked account (409 for a guest account, which would otherwise be lost) |
 | `POST /v1/runs` | yes | `{"game": "<id>"}` → `201 {"ticket", "game", "expiresAt"}` when a run begins |
 | `POST /v1/runs/<ticket>/finish` or `POST /v1/runs/finish` | yes | `{"score", "won", "seconds"}` when it ends, with `"ticket"` added in the second form → `{"points", "earned", "capped", "newBest", ...the /v1/me fields}`; 400 `bad_ticket` when the body's ticket is missing or malformed (checked after the key), 422 `{"error": "<reason>"}` refused (below), 409 `ticket_used` / `ticket_expired` (a ticket is spent once, whichever form spends it), 404 `unknown_ticket` |
-| `GET /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
+| `GET` or `POST /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
 | `POST /v1/coins/daily` | yes | the daily bonus and top-up: `{"bonus", "topup", "coins"}`; 409 `already_claimed` |
 | `GET` or `POST /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points", "fresh"} | null}`: `fresh` is present, and false, only when the rank is the last one told this week rather than a fresh count, and `rank` is then absent when none was told (see "The budget for fresh rank counts") |
 
@@ -754,8 +753,9 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   form), the header first, a foreign or `null` origin refused before any D1
   call, no cookie, sign-out, a new recovery code, Google's nonce and a table
   seat under the body's key, reads as POST on the read limiter, the body's
-  size and bad JSON. The rest of the suite sends the header form, except
-  `body-routes.test.ts` and the body-form cases of `reconnect-cases.test.ts`.
+  size and bad JSON. The rest of the suite sends the body form too
+  (`call()` in `server/test/helpers.ts`, all but a GET); the header form
+  only where a test compares the two forms.
 - `server/test/body-routes.test.ts`: the run ticket, the room code and the
   table id in the body (`proto::RUN_FINISH_PATH`, `TABLE_JOIN_PATH`,
   `TABLE_RESUME_PATH`) answering as their path forms do: a finish in either
@@ -875,7 +875,7 @@ A recorded copy of what a page and the server say to each other, so that a
 change meant to keep the wire as it is (typed messages, the table engine in
 Rust: [ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)) can prove it.
 
-**The goldens.** `server/test/wire.test.ts` plays sixteen scenarios through the
+**The goldens.** `server/test/wire.test.ts` plays seventeen scenarios through the
 same helpers as every other test, and each is kept as
 `server/test/fixtures/wire/<scenario>.jsonl`:
 
@@ -957,7 +957,8 @@ Then what the client side did, in order, each with its `step`:
   (`handsToday`), the day's writes at all tables set and put back
   (`tableWritesToday`);
 - `req` and `res`: an HTTP exchange (`route`; `at`, the request's clock less
-  `NOW`; the address, the bearer key, the origin; `status`);
+  `NOW`; the address, `auth` (the bearer key: null, since the suite sends
+  the key in the body), the origin; `status`);
 - `open`: a socket opened with its ticket; `up`: a frame the client sent;
   `close` with `by: "client"`.
 

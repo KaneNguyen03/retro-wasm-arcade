@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { Env, handle } from "../src/index";
-import { CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
+import { CLOSE_TABLES_FULL, RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { call, freshIp, newAccount, NOW } from "./helpers";
 import { D1_READS, D1_WRITES, DO_TEXTS } from "./quota-texts";
 
@@ -57,7 +57,7 @@ describe("the free plan's daily limit, at the Worker", () => {
     const DB = d1Failing(D1_WRITES, true);
     expectDailyLimit(await call("POST", "/v1/accounts", { origin: ORIGIN, env: { DB } }), "a new account");
     expectDailyLimit(await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, origin: ORIGIN, env: { DB } }), "a run's ticket");
-    expectDailyLimit(await call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { key: a.key, body: { score: 900, won: false, seconds: 60 }, origin: ORIGIN, env: { DB } }), "a run's finish: 503, never the replay's 409, so the client banks it");
+    expectDailyLimit(await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: ticket.data.ticket, score: 900, won: false, seconds: 60 }, origin: ORIGIN, env: { DB } }), "a run's finish: 503, never the replay's 409, so the client banks it");
   });
 
   it("tells a spent quota before a replay at a run's finish, where both would match, and still answers a replay 409", async () => {
@@ -76,14 +76,14 @@ describe("the free plan's daily limit, at the Worker", () => {
       ["D1_ERROR: CHECK constraint failed: spends", [409, "ticket_used"]],
     ] as const) {
       const ticket = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: NOW - 60_000 });
-      const r = await call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { key: a.key, body: { score: 900, won: false, seconds: 60 }, env: { DB: batchRejecting(text) } });
+      const r = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: ticket.data.ticket, score: 900, won: false, seconds: 60 }, env: { DB: batchRejecting(text) } });
       expect([r.status, r.data.error], text).toEqual(want);
     }
   });
 
   it("answers 503 daily_limit when D1's daily reads are spent, and the health check needs no D1", async () => {
     const a = await newAccount();
-    expectDailyLimit(await call("GET", "/v1/me", { key: a.key, origin: ORIGIN, env: { DB: d1Failing(D1_READS, false) } }), "the profile");
+    expectDailyLimit(await call("POST", "/v1/me", { key: a.key, origin: ORIGIN, env: { DB: d1Failing(D1_READS, false) } }), "the profile");
     expect((await call("GET", "/v1/health", { origin: ORIGIN, env: { DB: d1Failing(D1_READS, false) } })).status).toBe(200);
   });
 

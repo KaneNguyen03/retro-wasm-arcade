@@ -1,6 +1,7 @@
 // Calls the API in-process with a chosen clock, address and origin.
 import { env } from "cloudflare:test";
 import { Deps, Env, handle } from "../src/index";
+import { RUN_FINISH_PATH } from "../src/gen/proto";
 import { wireHttp } from "./wire";
 
 /** Monday 30 November 2026, 00:00 in Vietnam (Sunday 17:00 UTC). */
@@ -19,13 +20,13 @@ export interface CallOptions {
   origin?: string | null;
   deps?: Deps;
   env?: Partial<Env>;
-  /** "body": the page's simple request, the key in a text/plain JSON body and no `Authorization` header. */
+  /** "body" (the default but for a GET): the page's simple request, the key in a text/plain JSON body and no `Authorization` header; "header": the key as `Authorization: Bearer`. */
   form?: "header" | "body";
   type?: string;
 }
 
 export async function call(method: string, path: string, opts: CallOptions = {}) {
-  const inBody = opts.form === "body";
+  const inBody = (opts.form ?? (method === "GET" ? "header" : "body")) === "body";
   const headers: Record<string, string> = {};
   if (opts.key && !inBody) headers.authorization = `Bearer ${opts.key}`;
   // A fresh address unless one is given, so per-IP limits stay out of the way.
@@ -69,9 +70,9 @@ export async function play(key: string, game: string, score: number, opts: { sta
   const ip = opts.ip ?? freshIp();
   const t = await call("POST", "/v1/runs", { key, body: { game }, now: start, ip });
   if (t.status !== 201) throw new Error(`ticket: ${t.status} ${JSON.stringify(t.data)}`);
-  return call("POST", `/v1/runs/${t.data.ticket}/finish`, {
+  return call("POST", RUN_FINISH_PATH, {
     key,
-    body: { score, won: opts.won ?? false, seconds },
+    body: { ticket: t.data.ticket, score, won: opts.won ?? false, seconds },
     now: start + seconds * 1000,
     ip,
   });

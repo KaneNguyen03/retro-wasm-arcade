@@ -18,7 +18,7 @@ async function ticketFor(key: string): Promise<string> {
 }
 
 function finish(form: Form, key: string | undefined, ticket: unknown, opts: CallOptions = {}) {
-  return form === "path" ? call("POST", `/v1/runs/${ticket}/finish`, { key, body: result, now: later, ...opts }) : body("POST", RUN_FINISH_PATH, { key, body: { ticket, ...result }, now: later, ...opts });
+  return form === "path" ? call("POST", `/v1/runs/${ticket}/finish`, { key, body: result, now: later, form: "header", ...opts }) : body("POST", RUN_FINISH_PATH, { key, body: { ticket, ...result }, now: later, ...opts });
 }
 
 const outcome = (r: { status: number; data: any }) => [r.status, r.data.error];
@@ -27,7 +27,7 @@ const rateRows = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM ra
 describe("a run's finish with the ticket in the body", () => {
   it("counts with the key in the header or in the body, as the path form does", async () => {
     const a = await newAccount();
-    const header = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: await ticketFor(a.key), ...result }, now: later });
+    const header = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: await ticketFor(a.key), ...result }, now: later, form: "header" });
     const inBody = await finish("body", a.key, await ticketFor(a.key));
     const path = await finish("path", a.key, await ticketFor(a.key));
     for (const r of [header, inBody, path]) expect([r.status, r.data.id, r.data.points > 0]).toEqual([200, a.id, true]);

@@ -1,15 +1,15 @@
 {"scenario":"tiến lên > refusals and close codes: bad frames, out of turn, stale ply, a second tab, a used ticket, too many refusals, too large"}
 {"dir":"control","step":1,"clock":1796007600000,"alarms":"run only by a step","shareBase":"https://share.test/?room="}
-{"dir":"req","step":2,"route":"POST /v1/accounts","at":0,"ip":"<ip:1>","auth":null,"origin":null,"payload":null}
+{"dir":"req","step":2,"route":"POST /v1/accounts","at":0,"ip":"<ip:1>","auth":null,"origin":null,"frame":{}}
 {"dir":"res","step":2,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:1>","key":"<key:1>","recovery":"<recovery:1>","nickname":""}}
-{"dir":"req","step":3,"route":"POST /v1/tables/rooms","at":0,"ip":"<ip:2>","auth":"<key:1>","origin":null,"frame":{"room":"beginner"}}
+{"dir":"req","step":3,"route":"POST /v1/tables/rooms","at":0,"ip":"<ip:2>","auth":null,"origin":null,"frame":{"key":"<key:1>","room":"beginner"}}
 {"dir":"res","step":3,"route":"POST /v1/tables/rooms","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:1>","game":"tien_len","seat":0,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":4,"sock":1,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:1>","status":101}
 {"dir":"control","step":5,"table":"r-<room:1>","deals":"plain"}
 {"dir":"control","step":6,"table":"r-<room:1>","stakes":"off","clock":"held at the next 10 s, +1 ms"}
-{"dir":"req","step":7,"route":"POST /v1/accounts","at":0,"ip":"<ip:3>","auth":null,"origin":null,"payload":null}
+{"dir":"req","step":7,"route":"POST /v1/accounts","at":0,"ip":"<ip:3>","auth":null,"origin":null,"frame":{}}
 {"dir":"res","step":7,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:2>","key":"<key:2>","recovery":"<recovery:2>","nickname":""}}
-{"dir":"req","step":8,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:4>","auth":"<key:2>","origin":null,"frame":{}}
+{"dir":"req","step":8,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:4>","auth":null,"origin":null,"frame":{"key":"<key:2>"}}
 {"dir":"res","step":8,"route":"POST /v1/tables/rooms/<room:1>","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:2>","game":"tien_len","seat":1,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":9,"sock":2,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:2>","status":101}
 {"dir":"up","step":10,"sock":1,"frame":{"t":"start"}}
@@ -21,7 +21,7 @@
 {"dir":"up","step":16,"sock":1,"frame":{"t":"play","cards":"all","ply":2}}
 {"dir":"up","step":17,"sock":1,"frame":{"t":"ping"}}
 {"dir":"control","step":18,"table":"r-<room:1>","skew":10000}
-{"dir":"req","step":19,"route":"POST /v1/tables/r-<room:1>/resume","at":0,"ip":"<ip:5>","auth":"<key:2>","origin":null,"frame":{}}
+{"dir":"req","step":19,"route":"POST /v1/tables/r-<room:1>/resume","at":0,"ip":"<ip:5>","auth":null,"origin":null,"frame":{"key":"<key:2>"}}
 {"dir":"res","step":19,"route":"POST /v1/tables/r-<room:1>/resume","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:3>","game":"tien_len","seat":1,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":20,"sock":3,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:3>","status":101}
 {"dir":"req","step":21,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:3>","at":0,"ip":"<ip:6>","auth":null,"origin":null,"payload":null}

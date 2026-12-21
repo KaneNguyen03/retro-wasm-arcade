@@ -1,15 +1,15 @@
 {"scenario":"poker > a private room: join by code, practice chips and blind, a bot seat, a full hand with two people, a sticker, again"}
 {"dir":"control","step":1,"clock":1796007600000,"alarms":"run only by a step","shareBase":"https://share.test/?room="}
-{"dir":"req","step":2,"route":"POST /v1/accounts","at":0,"ip":"<ip:1>","auth":null,"origin":null,"payload":null}
+{"dir":"req","step":2,"route":"POST /v1/accounts","at":0,"ip":"<ip:1>","auth":null,"origin":null,"frame":{}}
 {"dir":"res","step":2,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:1>","key":"<key:1>","recovery":"<recovery:1>","nickname":""}}
-{"dir":"req","step":3,"route":"POST /v1/tables/rooms","at":0,"ip":"<ip:2>","auth":"<key:1>","origin":null,"frame":{"room":"beginner","game":"poker","seats":4}}
+{"dir":"req","step":3,"route":"POST /v1/tables/rooms","at":0,"ip":"<ip:2>","auth":null,"origin":null,"frame":{"key":"<key:1>","room":"beginner","game":"poker","seats":4}}
 {"dir":"res","step":3,"route":"POST /v1/tables/rooms","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:1>","game":"poker","seat":0,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>&g=poker","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":4,"sock":1,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:1>","status":101}
 {"dir":"control","step":5,"table":"r-<room:1>","deals":"plain"}
 {"dir":"control","step":6,"table":"r-<room:1>","stakes":"off"}
-{"dir":"req","step":7,"route":"POST /v1/accounts","at":0,"ip":"<ip:3>","auth":null,"origin":null,"payload":null}
+{"dir":"req","step":7,"route":"POST /v1/accounts","at":0,"ip":"<ip:3>","auth":null,"origin":null,"frame":{}}
 {"dir":"res","step":7,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:2>","key":"<key:2>","recovery":"<recovery:2>","nickname":""}}
-{"dir":"req","step":8,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:4>","auth":"<key:2>","origin":null,"frame":{}}
+{"dir":"req","step":8,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:4>","auth":null,"origin":null,"frame":{"key":"<key:2>"}}
 {"dir":"res","step":8,"route":"POST /v1/tables/rooms/<room:1>","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:2>","game":"poker","seat":1,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>&g=poker","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":9,"sock":2,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:2>","status":101}
 {"dir":"up","step":10,"sock":1,"frame":{"t":"practice","chips":2000,"blind":50}}

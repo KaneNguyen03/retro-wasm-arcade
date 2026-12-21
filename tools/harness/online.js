@@ -156,10 +156,7 @@ async function startApi() {
 // A small client for the API from Node, as a second device would be.
 function client(base) {
   const call = async (method, p, body, key) => {
-    const headers = {};
-    if (key) headers.authorization = `Bearer ${key}`;
-    if (body) headers["content-type"] = "application/json";
-    const res = await fetch(base + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const res = await fetch(base + p, { method, body: JSON.stringify({ ...body, key }) });
     const text = await res.text();
     return { status: res.status, data: text ? JSON.parse(text) : null };
   };
@@ -167,12 +164,12 @@ function client(base) {
     call,
     async player(name, score) {
       const a = (await call("POST", "/v1/accounts")).data;
-      await call("PUT", "/v1/me/nickname", { nickname: name }, a.key);
+      await call("POST", "/v1/me/nickname", { nickname: name }, a.key);
       const t = (await call("POST", "/v1/runs", { game: "hook_miner" }, a.key)).data;
       return { ...a, name, ticket: t.ticket, score };
     },
     async finish(p) {
-      return call("POST", `/v1/runs/${p.ticket}/finish`, { score: p.score, seconds: 3 }, p.key);
+      return call("POST", "/v1/runs/finish", { ticket: p.ticket, score: p.score, seconds: 3 }, p.key);
     },
   };
 }
@@ -469,7 +466,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const ticket = await api.call("POST", "/v1/runs", { game: "hook_miner" }, mine.key);
       await sleep(3200);
-      const run = await api.call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { score: 400 + attempt, seconds: 3 }, mine.key);
+      const run = await api.call("POST", "/v1/runs/finish", { ticket: ticket.data.ticket, score: 400 + attempt, seconds: 3 }, mine.key);
       check(`a run from another device moves this player (attempt ${attempt + 1})`, run.status === 200 && run.data.points > 0, `HTTP ${run.status} ${JSON.stringify(run.data)}`);
       const from = calls.length;
       const asked = Date.now();
@@ -562,7 +559,7 @@ async function runViewport(browser, site, api, viewport, opts) {
     const put = await waitCall((c) => c.path === "/v1/me/nickname");
     check("a new nickname is sent to the server", put && put.status === 200 && put.body && put.body.nickname === "Tiến Lê", put ? `HTTP ${put.status} ${JSON.stringify(put.body)}` : "no request");
     const mine = await account();
-    const board = await client(base).call("GET", "/v1/leaderboard", null, mine.key);
+    const board = await client(base).call("POST", "/v1/leaderboard", null, mine.key);
     const row = board.data.top.find((r) => r.me);
     check("the board shows it", row && row.nickname === "Tiến Lê", JSON.stringify(row));
 
@@ -1505,7 +1502,7 @@ async function runTable(browser, site, api, opts) {
 async function seatFiller(base, code) {
   const c = client(base);
   const acc = (await c.call("POST", "/v1/accounts")).data;
-  const r = await c.call("POST", `/v1/tables/rooms/${code}`, { game: "tien_len" }, acc.key);
+  const r = await c.call("POST", "/v1/tables/join", { code, game: "tien_len" }, acc.key);
   if (r.status !== 200) throw new Error(`the third player could not join: HTTP ${r.status} ${JSON.stringify(r.data)}`);
   const ws = new WebSocket(`${base.replace(/^http/, "ws")}${r.data.socket}?ticket=${encodeURIComponent(r.data.ticket)}`);
   await new Promise((resolve, reject) => {
@@ -1565,8 +1562,8 @@ async function main() {
     const preflights = lines.filter((l) => /\] OPTIONS \//.test(l));
     const rec = { viewport: "server", screen: "no-preflight", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
     const requests = lines.filter((l) => /\] (GET|POST|PUT) \//.test(l)).length;
-    const pages = lines.filter((l) => /\] POST \/v1\/(runs\/finish|tables\/(quick|join|resume)) /.test(l)).length;
-    rec.checks.push({ name: "the wrangler dev log holds the pages' own calls (a run's finish, a table join)", ok: pages > 0, detail: `${pages} of ${requests} requests` });
+    const pages = lines.filter((l) => /\] POST \/v1\/tables\/(quick|rooms|resume) /.test(l)).length;
+    rec.checks.push({ name: "the wrangler dev log holds the pages' own calls (a quick join, a room opened, a resume)", ok: pages > 0, detail: `${pages} of ${requests} requests` });
     rec.checks.push({ name: "no CORS preflight reached the server in the whole run (the wrangler dev log)", ok: preflights.length === 0, detail: `${preflights.length} OPTIONS: ${preflights.slice(0, 3).join(" | ")}` });
     rec.notes.push(`${requests} requests in the log, ${preflights.length} OPTIONS`);
     rec.ok = rec.checks.every((c) => c.ok);

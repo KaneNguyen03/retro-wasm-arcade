@@ -12,7 +12,7 @@ const field = (...keys) => `${QUOTE}(?:${keys.join("|")})${QUOTE}:${QUOTE}`;
 const SITE = { kind: "site", re: /https?:\/\/(?!localhost[:/\\"]|127\.0\.0\.1[:/\\"])[^/"\\\s?#]+/g };
 const RULES = [
   { kind: "id", re: new RegExp(`(?<=${field("id")})[${B64}]+(?=${QUOTE})`, "g") },
-  { kind: "ticket", re: new RegExp(`(?<=${field("ticket")}|/runs/|[?&]ticket=)[${B64}]+(?=${QUOTE}|/finish|[&"\\\\]|$)`, "gm") },
+  { kind: "ticket", re: new RegExp(`(?<=${field("ticket")}|[?&]ticket=)[${B64}]+(?=${QUOTE}|/finish|[&"\\\\]|$)|(?<=/runs/)[${B64}]+(?=/finish)`, "gm") },
   { kind: "key", re: /nak_[A-Za-z0-9_-]{43}/g },
   { kind: "jwt", re: /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g },
   { kind: "recovery", re: /(?<![0-9A-Z])[0-9A-Z]{4}(?:-[0-9A-Z]{4}){4}(?![0-9A-Z])/g, typed: typedCode },
@@ -92,7 +92,7 @@ const SCAN = [
   ["a recovery code", /(?<![0-9A-Za-z])([0-9A-Z]{4}(-[0-9A-Z]{4}){4}|(?=[a-z ]*[0-9])[0-9a-z]{4}( [0-9a-z]{4}){4})(?![0-9A-Za-z])/],
   ["a table id", new RegExp(`[ph]-(beginner|standard|masters)-[${B64}]{10}`)],
   ["a room code", /(r-|[?&](room|code)=|\/rooms\/|"code":")[0-9A-Za-z]{8}(?![<A-Za-z0-9])/],
-  ["an account id or ticket", /"(id|ticket)":"(?!<)|\/runs\/(?!<)|[?&]ticket=(?!<)/],
+  ["an account id or ticket", /"(id|ticket)":"(?!<)|\/runs\/(?!<|finish")|[?&]ticket=(?!<)/],
   ["a random-looking token", { test: (line) => [...line.matchAll(/(?<![A-Za-z0-9_+/=-])[A-Za-z0-9_+/=-]{16,}/g)].some(([t]) => /[a-z]/.test(t) && /[A-Z]/.test(t) && !/^[a-z]+(?:[A-Z][a-z]+)*$|^(?:[A-Z][a-z]+)+$/.test(t)) }],
   ["a hex digest", /(?<![0-9a-f])(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{32,}(?![0-9a-f])/i],
   ["a UUID", /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i],

@@ -117,3 +117,15 @@ test("the page's simple requests: a key, a ticket, a room code and a table id in
   for (const value of [key, ticket, "ABCD2345", "AbCdEfGh12"]) assert.ok(!out.includes(value), `${value} was left in`);
   assert.deepEqual(wireProblems(out), []);
 });
+
+test("the body form's finish route is not a ticket: it comes through as it is, and the tickets in its bodies keep their numbers", () => {
+  const out = text([
+    { dir: "req", step: 1, route: "POST /v1/runs/finish", payload: JSON.stringify({ ticket: "Tk9_qWxYz012345678abCD", score: 40 }) },
+    { dir: "res", step: 1, route: "POST /v1/runs/finish", status: 200, payload: "{}" },
+    { dir: "req", step: 2, route: "POST /v1/runs/finish", payload: JSON.stringify({ ticket: "Zq8-pVwXy987654321cdEF", score: 41 }) },
+  ]).split("\n");
+  for (const line of out.slice(1, 4)) assert.match(line, /"route":"POST \/v1\/runs\/finish"/);
+  assert.match(out[1], /"ticket":"<ticket:1>"/);
+  assert.match(out[3], /"ticket":"<ticket:2>"/);
+  assert.deepEqual(wireProblems(out.join("\n")), []);
+});

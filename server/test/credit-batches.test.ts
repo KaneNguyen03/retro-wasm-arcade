@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { RUN_FINISH_PATH } from "../src/gen/proto";
 import { bank } from "../src/runs/points";
 import { weekOf, weekStart } from "../src/shared/time";
 import { call, HOUR, MINUTE, MONDAY, newAccount, NOW, play } from "./helpers";
@@ -68,7 +69,7 @@ describe("a credit is one batch, its statements in order (docs/adr/0010)", () =>
     const a = await newAccount();
     const ticket = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" } });
     const r = recording(env.DB);
-    const res = await call("POST", `/v1/runs/${ticket.data.ticket}/finish`, { key: a.key, body: { score: 300, seconds: 60 }, now: NOW + MINUTE, env: { DB: r.db } });
+    const res = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: ticket.data.ticket, score: 300, seconds: 60 }, now: NOW + MINUTE, env: { DB: r.db } });
     expect(res.status).toBe(200);
     expect(res.data.coinsEarned).toBeGreaterThan(0);
     expect(r.batches).toEqual([FINISH]);
@@ -98,7 +99,7 @@ describe("a fresh rank count's batches keep their order: the changes() chain dep
     await play(a.key, "hook_miner", 900, { start: t0, seconds: 60 });
     const r = recording(env.DB);
     const pending: Promise<unknown>[] = [];
-    const res = await call("GET", "/v1/leaderboard", { key: a.key, now: t0 + HOUR, env: { DB: r.db, RANK_BUDGET_TEST: "5" }, deps: { waitUntil: (work) => pending.push(work) } });
+    const res = await call("POST", "/v1/leaderboard", { key: a.key, now: t0 + HOUR, env: { DB: r.db, RANK_BUDGET_TEST: "5" }, deps: { waitUntil: (work) => pending.push(work) } });
     await Promise.all(pending);
     expect(res.data.me).toMatchObject({ rank: 1 });
     expect(r.batches).toEqual([RANK_ADMIT, RANK_SETTLE_METERED]);

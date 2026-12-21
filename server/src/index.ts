@@ -210,7 +210,7 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
   if (m === "POST" && path === "/v1/signout") {
     return signOut(env, req, key, now);
   }
-  if (m === "GET" && path === "/v1/coins") {
+  if (read && path === "/v1/coins") {
     limitReads(req, now);
     return json(await coinSummary(env.DB, (await requireAccount(env, key)).id, now));
   }

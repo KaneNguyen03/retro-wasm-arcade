@@ -4,6 +4,7 @@ import coreWasm from "../src/core.wasm";
 import { useModule } from "../src/core";
 import { judge, pointsFor, WIN_BONUS, BEST_BONUS } from "../src/runs/games";
 import { LIMITS } from "../src/index";
+import { RUN_FINISH_PATH } from "../src/gen/proto";
 import { call, DAY, freshIp, HOUR, MINUTE, MONDAY, newAccount, NOW, play } from "./helpers";
 import echoWasm from "./echo.wasm";
 import trapWasm from "./trap.wasm";
@@ -148,7 +149,7 @@ describe("runs", () => {
     const session = await play(a.key, "tien_len", 5 * firstEveryRoundThreeChopsTopRoom, { won: true, seconds: 900, start: start + HOUR });
     expect(session.data.error).toBe("score_out_of_range");
     const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "tien_len" }, now: start + 2 * HOUR });
-    const evening = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 600, won: false, seconds: 3 * 3600 }, now: start + 5 * HOUR });
+    const evening = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t.data.ticket, score: 600, won: false, seconds: 3 * 3600 }, now: start + 5 * HOUR });
     expect(evening.data.error).toBe("ticket_expired");
   });
 
@@ -158,7 +159,7 @@ describe("runs", () => {
     expect((await play(a.key, "link_tiles", 3_000, { seconds: 5 })).data.error).toBe("scored_too_fast");
     expect((await play(a.key, "link_tiles", 10, { seconds: 1 })).data.error).toBe("too_short");
     expect((await play(a.key, "link_tiles", 1_500, { won: true, seconds: 4 })).data.error).toBe("win_too_fast");
-    const me = await call("GET", "/v1/me", { key: a.key });
+    const me = await call("POST", "/v1/me", { key: a.key });
     expect(me.data).toMatchObject({ total: 0, runs: 0, week: 0 });
   });
 
@@ -167,11 +168,11 @@ describe("runs", () => {
     const start = MONDAY + 12 * HOUR;
     const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "link_tiles" }, now: start });
     // Claims 60 s, but only 3 s passed on the server.
-    let res = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 2_000, won: false, seconds: 60 }, now: start + 3_000 });
+    let res = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t.data.ticket, score: 2_000, won: false, seconds: 60 }, now: start + 3_000 });
     expect(res.data.error).toBe("scored_too_fast");
     // 60 s passed, but the client says the run took 1 s.
     const t2 = await call("POST", "/v1/runs", { key: a.key, body: { game: "link_tiles" }, now: start });
-    res = await call("POST", `/v1/runs/${t2.data.ticket}/finish`, { key: a.key, body: { score: 10, seconds: 1 }, now: start + 60_000 });
+    res = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t2.data.ticket, score: 10, seconds: 1 }, now: start + 60_000 });
     expect(res.data.error).toBe("too_short");
   });
 
@@ -194,7 +195,7 @@ describe("runs", () => {
     for (const [i, game] of retired.entries()) {
       const ticket = `${"A".repeat(21)}${i}`;
       await env.DB.prepare("INSERT INTO tickets (id, account_id, game, created_at) VALUES (?, ?, ?, ?)").bind(ticket, a.id, game, NOW).run();
-      const finish = (at: number) => call("POST", `/v1/runs/${ticket}/finish`, { key: a.key, body: { score: 900, won: false, seconds: 60 }, now: NOW + at });
+      const finish = (at: number) => call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket, score: 900, won: false, seconds: 60 }, now: NOW + at });
       const refused = await finish(60_000);
       expect([refused.status, refused.data]).toEqual([422, { error: "unknown_game", message: "this result is not possible for the game" }]);
       const again = await finish(61_000);
@@ -203,7 +204,7 @@ describe("runs", () => {
     const spent = await env.DB.prepare("SELECT game, verdict, points, spends FROM tickets WHERE account_id = ? ORDER BY id").bind(a.id).all();
     expect(spent.results).toEqual(retired.map((game) => ({ game, verdict: "unknown_game", points: 0, spends: 1 })));
     expect([await count("bests"), await count("weekly"), await count("coin_ledger")]).toEqual([0, 0, 0]);
-    expect((await call("GET", "/v1/me", { key: a.key })).data).toMatchObject({ total: 0, runs: 0, week: 0, coins: 0 });
+    expect((await call("POST", "/v1/me", { key: a.key })).data).toMatchObject({ total: 0, runs: 0, week: 0, coins: 0 });
     await env.DB.prepare("INSERT INTO bests (account_id, game, score) VALUES (?, 'tank_siege', 5000)").bind(a.id).run();
     const kept = await play(a.key, "hook_miner", 400);
     expect(kept.data).toMatchObject({ points: 15, newBest: true, total: 15, week: 15, runs: 1 });
@@ -213,13 +214,13 @@ describe("runs", () => {
     const a = await newAccount();
     const start = MONDAY + 13 * HOUR;
     const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: start });
-    const finish = () => call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 100, seconds: 30 }, now: start + 30_000 });
+    const finish = () => call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t.data.ticket, score: 100, seconds: 30 }, now: start + 30_000 });
     const both = await Promise.all([finish(), finish()]);
     expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
     const third = await finish();
     expect(third.status).toBe(409);
     expect(third.data.error).toBe("ticket_used");
-    expect((await call("GET", "/v1/me", { key: a.key })).data.runs).toBe(1);
+    expect((await call("POST", "/v1/me", { key: a.key })).data.runs).toBe(1);
   });
 
   it("expire, and belong to one account", async () => {
@@ -228,21 +229,21 @@ describe("runs", () => {
     const start = MONDAY + 14 * HOUR;
     const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: start });
     expect(t.data.expiresAt).toBe(start + LIMITS.ticketTtlMs);
-    const other = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: b.key, body: { score: 100 }, now: start + 30_000 });
+    const other = await call("POST", RUN_FINISH_PATH, { key: b.key, body: { ticket: t.data.ticket, score: 100 }, now: start + 30_000 });
     expect(other.status).toBe(404);
-    const late = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 100 }, now: start + LIMITS.ticketTtlMs + 1 });
+    const late = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t.data.ticket, score: 100 }, now: start + LIMITS.ticketTtlMs + 1 });
     expect(late.status).toBe(409);
     expect(late.data.error).toBe("ticket_expired");
-    expect((await call("POST", "/v1/runs/AAAAAAAAAAAAAAAAAAAAAA/finish", { key: a.key, body: { score: 1 } })).status).toBe(404);
+    expect((await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: "A".repeat(22), score: 1 } })).status).toBe(404);
   });
 
   it("validate the result's fields", async () => {
     const a = await newAccount();
     const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" } });
-    const path = `/v1/runs/${t.data.ticket}/finish`;
-    expect((await call("POST", path, { key: a.key, body: { score: "100" } })).data.error).toBe("bad_score");
-    expect((await call("POST", path, { key: a.key, body: { score: 100, seconds: -1 } })).data.error).toBe("bad_seconds");
-    expect((await call("POST", path, { key: a.key, body: "x".repeat(LIMITS.maxBody + 1) })).status).toBe(413);
+    const ticket = t.data.ticket;
+    expect((await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket, score: "100" } })).data.error).toBe("bad_score");
+    expect((await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket, score: 100, seconds: -1 } })).data.error).toBe("bad_seconds");
+    expect((await call("POST", RUN_FINISH_PATH, { key: a.key, body: "x".repeat(LIMITS.maxBody + 1) })).status).toBe(413);
   });
 
   it("are limited per account and hour; abandoned tickets give way", async () => {
@@ -256,7 +257,7 @@ describe("runs", () => {
     }
     expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: now + 100 })).status).toBe(429);
     // Only the newest few stay open: an old one was given up.
-    const old = await call("POST", `/v1/runs/${tickets[0]}/finish`, { key: a.key, body: { score: 0 }, now: now + 1000 });
+    const old = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: tickets[0], score: 0 }, now: now + 1000 });
     expect(old.data.error).toBe("ticket_used");
     const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM tickets WHERE account_id = ? AND finished_at IS NULL").bind(a.id).first<{ n: number }>();
     expect(open!.n).toBe(LIMITS.openTickets);
@@ -295,14 +296,14 @@ describe("spending a ticket", () => {
     const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" }, now: start });
     // Make the credit fail inside the batch.
     await env.DB.prepare("CREATE TRIGGER fail_weekly BEFORE INSERT ON weekly BEGIN SELECT RAISE(ABORT, 'test failure'); END").run();
-    const failed = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 60_000 });
+    const failed = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t.data.ticket, score: 400, seconds: 60 }, now: start + 60_000 });
     await env.DB.prepare("DROP TRIGGER fail_weekly").run();
     expect(failed.status).toBe(500);
     const row = await env.DB.prepare("SELECT spends, points FROM tickets WHERE id = ?").bind(t.data.ticket).first<{ spends: number; points: number | null }>();
     expect(row).toEqual({ spends: 0, points: null });
-    expect((await call("GET", "/v1/me", { key: a.key })).data.total).toBe(0);
+    expect((await call("POST", "/v1/me", { key: a.key })).data.total).toBe(0);
     // The same result again goes through.
-    const retry = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 61_000 });
+    const retry = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t.data.ticket, score: 400, seconds: 60 }, now: start + 61_000 });
     expect(retry.data).toMatchObject({ points: 15, total: 15 });
   });
 
@@ -314,15 +315,15 @@ describe("spending a ticket", () => {
       useModule(broken);
       let failed;
       try {
-        failed = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 60_000 });
+        failed = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t.data.ticket, score: 400, seconds: 60 }, now: start + 60_000 });
       } finally {
         useModule(coreWasm);
       }
       expect(failed.status).toBe(500);
       const row = await env.DB.prepare("SELECT spends, points, finished_at FROM tickets WHERE id = ?").bind(t.data.ticket).first();
       expect(row).toEqual({ spends: 0, points: null, finished_at: null });
-      expect((await call("GET", "/v1/me", { key: a.key })).data).toMatchObject({ total: 0, runs: 0, week: 0 });
-      const retry = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 61_000 });
+      expect((await call("POST", "/v1/me", { key: a.key })).data).toMatchObject({ total: 0, runs: 0, week: 0 });
+      const retry = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t.data.ticket, score: 400, seconds: 60 }, now: start + 61_000 });
       expect(retry.data).toMatchObject({ points: 15, total: 15 });
     }
   });
@@ -383,11 +384,11 @@ describe("results sent at the same moment", () => {
     await env.DB.prepare("UPDATE accounts SET day = ?, day_points = ? WHERE id = ?").bind(Math.floor((start + 7 * HOUR) / DAY), LIMITS.dailyPoints - 20, a.id).run();
     const ids = await tickets(a.key, 3, start);
     const results = await Promise.all(
-      ids.map((t) => call("POST", `/v1/runs/${t}/finish`, { key: a.key, body: { score: 100_000, seconds: 300 }, now: start + 300_000 })),
+      ids.map((t) => call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t, score: 100_000, seconds: 300 }, now: start + 300_000 })),
     );
     expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
     expect(results.reduce((s, r) => s + r.data.points, 0)).toBe(20);
-    const me = await call("GET", "/v1/me", { key: a.key, now: start + 300_000 });
+    const me = await call("POST", "/v1/me", { key: a.key, now: start + 300_000 });
     expect(me.data.today).toBe(LIMITS.dailyPoints);
   });
 
@@ -396,7 +397,7 @@ describe("results sent at the same moment", () => {
     const start = MONDAY + 3 * DAY;
     const ids = await tickets(a.key, 3, start);
     const results = await Promise.all(
-      ids.map((t) => call("POST", `/v1/runs/${t}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: start + 60_000 })),
+      ids.map((t) => call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t, score: 400, seconds: 60 }, now: start + 60_000 })),
     );
     expect(results.filter((r) => r.data.newBest)).toHaveLength(1);
     expect(results.reduce((s, r) => s + r.data.points, 0)).toBe(3 * 10 + BEST_BONUS);
@@ -408,7 +409,7 @@ describe("results sent at the same moment", () => {
     await env.DB.prepare("UPDATE accounts SET coin_day = ?, coin_day_play = ? WHERE id = ?").bind(Math.floor((start + 7 * HOUR) / DAY), 190, a.id).run();
     const ids = await tickets(a.key, 3, start);
     const results = await Promise.all(
-      ids.map((t) => call("POST", `/v1/runs/${t}/finish`, { key: a.key, body: { score: 100_000, seconds: 300 }, now: start + 300_000 })),
+      ids.map((t) => call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t, score: 100_000, seconds: 300 }, now: start + 300_000 })),
     );
     expect(results.reduce((s, r) => s + r.data.coinsEarned, 0)).toBe(10);
     const ledger = await env.DB.prepare("SELECT SUM(amount) AS n FROM coin_ledger WHERE account_id = ? AND reason = 'play'").bind(a.id).first<{ n: number }>();
@@ -419,6 +420,9 @@ describe("results sent at the same moment", () => {
     const a = await newAccount();
     let sent = 0;
     const stream = new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        ctrl.enqueue(new TextEncoder().encode(`{"key":"${a.key}","nickname":"`));
+      },
       pull(ctrl) {
         sent += 1024;
         if (sent > 4 * 1024 * 1024) ctrl.close();
@@ -426,8 +430,8 @@ describe("results sent at the same moment", () => {
       },
     });
     const req = new Request("http://api.test/v1/me/nickname", {
-      method: "PUT",
-      headers: { authorization: `Bearer ${a.key}`, "cf-connecting-ip": "198.51.100.201" },
+      method: "POST",
+      headers: { "cf-connecting-ip": "198.51.100.201" },
       body: stream,
     });
     const { handle } = await import("../src/index");
@@ -438,9 +442,9 @@ describe("results sent at the same moment", () => {
   it("refuse a declared body over the limit before reading it", async () => {
     const a = await newAccount();
     const req = new Request("http://api.test/v1/me/nickname", {
-      method: "PUT",
-      headers: { authorization: `Bearer ${a.key}`, "content-length": "999999", "cf-connecting-ip": "198.51.100.200" },
-      body: "{}",
+      method: "POST",
+      headers: { "content-length": "999999", "cf-connecting-ip": "198.51.100.200" },
+      body: JSON.stringify({ key: a.key }),
     });
     const { handle } = await import("../src/index");
     expect((await handle(req, env, MONDAY)).status).toBe(413);
