@@ -200,10 +200,12 @@ Consequences name are built:
   declares `d1_databases`; the service's config declares only its name,
   its code, its one class and its binding to the platform, with
   `workers_dev` and `preview_urls` false, and no route, cron, vars or
-  secret;
+  secret; a line the test cannot read fails it;
 - `tools/architecture/check.js`: a service's folder holds no SQL (no SQL
-  text, no object `sql` storage, no `prepare`) and imports only
-  `cloudflare:` modules, its own files and, from `server/src`, `core.ts`
+  text in any case, no object `sql` storage by name or by string, no
+  `prepare`), calls out only through its bindings (no `fetch` of its
+  own, no `new WebSocket`, no global object) and imports only
+  `cloudflare:workers`, its own files and, from `server/src`, `core.ts`
   and `gen/proto.ts`. From `core.ts` it takes only `ArenaRound`,
   `ARENA_REPLAY_MOST` and `guarded`, because its room steps the same rules
   wasm the platform loads, by the one loader; so it never reaches `auth`,

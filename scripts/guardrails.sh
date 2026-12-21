@@ -209,11 +209,11 @@ while IFS=$'\t' read -r kind regex; do
   report "looks like a $kind (secrets belong in environment variables or Jenkins credentials):" ${hits[@]+"${hits[@]}"}
 done <<<"$PATTERNS"
 
-DEV_ONLY='(^|[^A-Za-z0-9_])(ALLOW_LOCALHOST|RANK_BUDGET_TEST)([^A-Za-z0-9_]|$)'
+DEV_ONLY='(^|[^A-Za-z0-9_])(ALLOW_LOCALHOST|RANK_BUDGET_TEST|TEST_HOOKS|TICK_MS)([^A-Za-z0-9_]|$)'
 dev=()
 for f in "${FILES[@]}"; do
   [[ -f "$f" ]] || continue
-  [[ "$f" =~ ^server/wrangler\.(toml|json|jsonc)$ || "$f" =~ ^scripts/deploy[^/]*\.sh$ ]] || continue
+  [[ "$f" =~ ^(server|services/[^/]+)/wrangler\.(toml|json|jsonc)$ || "$f" =~ ^scripts/deploy[^/]*\.sh$ ]] || continue
   while IFS= read -r line; do
     dev+=("$f:$line")
   done < <(grep -nEI -e "$DEV_ONLY" -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)

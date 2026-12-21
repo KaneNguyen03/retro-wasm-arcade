@@ -66,7 +66,15 @@ try {
   run("fail", "a game service takes the judge from core.ts", ({ edit }) => edit("services/arena/src/room.ts", prepend('import { judgeArena } from "../../../server/src/core";')), false, null, "takes only");
   run("fail", "a game service holds SQL", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const q = "SELECT 1";\n'), false, null, "SQL in a game service");
   run("fail", "a game service uses its object's SQL storage", ({ edit }) => edit("services/arena/src/room.ts", (t) => t + "\nexport const k = (s: DurableObjectStorage) => s.sql;\n"), false, null, "not even its object's SQL storage");
-  run("fail", "a game service imports a package", ({ edit }) => edit("services/arena/src/wire.ts", prepend('import { build } from "esbuild";')), false, null, "only cloudflare: modules");
+  run("fail", "a game service imports a package", ({ edit }) => edit("services/arena/src/wire.ts", prepend('import { build } from "esbuild";')), false, null, "only cloudflare:workers");
+  run("fail", "a game service imports cloudflare:sockets", ({ edit }) => edit("services/arena/src/wire.ts", prepend('import { connect } from "cloudflare:sockets";')), false, null, "only cloudflare:workers");
+  run("fail", "a game service holds SQL in lower case", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const q = "select 1";\n'), false, null, "SQL in a game service");
+  run("fail", "a game service reaches its object's SQL storage by a string", ({ edit }) => edit("services/arena/src/room.ts", (t) => t + '\nexport const k = (s: DurableObjectStorage) => s["sql"];\n'), false, null, "not even its object's SQL storage");
+  run("fail", "a game service fetches another host", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const f = () => fetch("https://example.com");\n'), false, null, "only through its bindings");
+  run("fail", "a game service fetches another host in a conditional", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const f = (a: boolean) => (a ? fetch("https://example.com") : null);\n'), false, null, "only through its bindings");
+  run("fail", "a game service passes fetch on", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const f = [fetch];\n"), false, null, "only through its bindings");
+  run("fail", "a game service takes fetch from the global object", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const f = () => globalThis.fetch("https://example.com");\n'), false, null, "the global object");
+  run("fail", "a game service opens a socket to another host", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const s = () => new WebSocket("wss://example.com");\n'), false, null, "only through its bindings");
   run("pass", "a game service imports its own files, core.ts's round and the constants", () => {});
   run("fail", "the platform takes the room's round from core.ts", ({ write }) => write("server/src/runs/extra.ts", 'import { ArenaRound } from "../core";\nexport const r = ArenaRound;\n'), false, null, "import only { core");
   run("fail", "cards gains a third-party crate", ({ meta }) => addDep(meta, "cards", "getrandom"));

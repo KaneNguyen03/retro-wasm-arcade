@@ -742,16 +742,30 @@ function checkWeb(root) {
 
 const SERVICES = "services";
 const SERVICE_CORE_NAMES = ["ArenaRound", "ARENA_REPLAY_MOST", "guarded"];
-const SQL_WORD = /\b(SELECT|INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|PRAGMA|ATTACH)\b/;
+const SQL_WORD = /\b(select|insert|update|delete|replace|create|drop|alter|pragma|attach)\b/i;
+const SQL_NAMES = ["sql", "prepare"];
+const GLOBALS = ["globalThis", "self", "eval"];
 
-/**
- * A game service (docs/adr/0013): no database, so no SQL and no storage
- * `sql`; from server/src it imports only `core.ts`, the one wasm loader,
- * for the round its room steps (`ArenaRound`, `ARENA_REPLAY_MOST`, and
- * `guarded` for its test hook's trap), and the generated constants. So it
- * never reaches auth, coins, runs, board or limits, or anything that
- * writes points.
- */
+function serviceCallsOut(tokens) {
+  const found = [];
+  const is = (tok, type, ...values) => Boolean(tok) && tok.type === type && values.includes(tok.value);
+  tokens.forEach((t, k) => {
+    if (t.type !== "name" || is(tokens[k - 1], "punct", ".")) return;
+    if (GLOBALS.includes(t.value)) found.push({ line: t.line, what: `${t.value}: a game service does not reach for the global object` });
+    if (t.value === "WebSocket" && is(tokens[k - 1], "name", "new")) found.push({ line: t.line, what: "new WebSocket: a game service reaches another host only through its bindings" });
+    if (t.value !== "fetch") return;
+    let j = k + 1;
+    for (let depth = 0; j < tokens.length; j += 1) {
+      if (is(tokens[j], "punct", "(")) depth += 1;
+      else if (is(tokens[j], "punct", ")") && (depth -= 1) === 0) break;
+      else if (depth === 0) break;
+    }
+    const defined = is(tokens[j], "punct", ")") && is(tokens[j + 1], "punct", "{", ":") && (is(tokens[k - 1], "punct", "{", "}", ";", ",") || is(tokens[k - 1], "name", "async"));
+    if (!defined) found.push({ line: t.line, what: "fetch: a game service reaches another host only through its bindings" });
+  });
+  return found;
+}
+
 function checkServices(root) {
   const errors = [];
   const server = path.join(root, SERVER);
@@ -763,10 +777,12 @@ function checkServices(root) {
     for (const file of files) {
       const shown = posix(path.relative(root, file));
       const text = fs.readFileSync(file, "utf8");
-      for (const t of tokenize(text)) {
+      const tokens = tokenize(text);
+      for (const t of tokens) {
         if (t.type === "string" && SQL_WORD.test(t.value)) errors.push(`${shown}:${t.line}: SQL in a game service; it has no database (docs/adr/0013)`);
-        if (t.type === "name" && (t.value === "sql" || t.value === "prepare")) errors.push(`${shown}:${t.line}: ${t.value}: a game service has no database, not even its object's SQL storage (docs/adr/0013)`);
+        if ((t.type === "name" || t.type === "string") && SQL_NAMES.includes(t.value)) errors.push(`${shown}:${t.line}: ${t.value}: a game service has no database, not even its object's SQL storage (docs/adr/0013)`);
       }
+      for (const out of serviceCallsOut(tokens)) errors.push(`${shown}:${out.line}: ${out.what} (docs/adr/0013)`);
       for (const imp of imports(text)) {
         const at = `${shown}:${imp.line} imports "${imp.spec}"`;
         if (imp.spec === null) {
@@ -774,7 +790,7 @@ function checkServices(root) {
           continue;
         }
         if (!/^\.\.?\//.test(imp.spec)) {
-          if (!imp.spec.startsWith("cloudflare:")) errors.push(`${at}: a game service imports only cloudflare: modules, its own files and two server files`);
+          if (imp.spec !== "cloudflare:workers") errors.push(`${at}: a game service imports only cloudflare:workers, its own files and two server files`);
           continue;
         }
         if (!posix(path.relative(home, path.resolve(path.dirname(file), imp.spec))).startsWith("..")) continue;
@@ -837,7 +853,7 @@ function main() {
     console.log(`architecture: ${errors.length} violation${errors.length === 1 ? "" : "s"} (docs/architecture.md, "Allowed dependencies")`);
     process.exit(1);
   }
-  console.log("architecture: crate layers, the pure crates' sources, server and web imports, the server's domains and table writers, the game services' imports and SQL, the client's fetches ok");
+  console.log("architecture: crate layers, the pure crates' sources, server and web imports, the server's domains and table writers, the game services' imports, SQL and calls out, the client's fetches ok");
 }
 
 module.exports = { check, imports, cycleIn, DEBT, DOMAINS, EXCEPTIONS, LOOSE };
