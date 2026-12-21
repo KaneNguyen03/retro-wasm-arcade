@@ -753,8 +753,9 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   form), the header first, a foreign or `null` origin refused before any D1
   call, no cookie, sign-out, a new recovery code, Google's nonce and a table
   seat under the body's key, reads as POST on the read limiter, the body's
-  size and bad JSON. The rest of the suite sends the header form, except
-  `body-routes.test.ts` and the body-form cases of `reconnect-cases.test.ts`.
+  size and bad JSON. The rest of the suite sends the body form too
+  (`call()` in `server/test/helpers.ts`, all but a GET); the header form
+  only where a test compares the two forms.
 - `server/test/body-routes.test.ts`: the run ticket, the room code and the
   table id in the body (`proto::RUN_FINISH_PATH`, `TABLE_JOIN_PATH`,
   `TABLE_RESUME_PATH`) answering as their path forms do: a finish in either
@@ -874,7 +875,7 @@ A recorded copy of what a page and the server say to each other, so that a
 change meant to keep the wire as it is (typed messages, the table engine in
 Rust: [ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)) can prove it.
 
-**The goldens.** `server/test/wire.test.ts` plays sixteen scenarios through the
+**The goldens.** `server/test/wire.test.ts` plays seventeen scenarios through the
 same helpers as every other test, and each is kept as
 `server/test/fixtures/wire/<scenario>.jsonl`:
 
@@ -956,7 +957,8 @@ Then what the client side did, in order, each with its `step`:
   (`handsToday`), the day's writes at all tables set and put back
   (`tableWritesToday`);
 - `req` and `res`: an HTTP exchange (`route`; `at`, the request's clock less
-  `NOW`; the address, the bearer key, the origin; `status`);
+  `NOW`; the address, `auth` (the bearer key: null, since the suite sends
+  the key in the body), the origin; `status`);
 - `open`: a socket opened with its ticket; `up`: a frame the client sent;
   `close` with `by: "client"`.
 

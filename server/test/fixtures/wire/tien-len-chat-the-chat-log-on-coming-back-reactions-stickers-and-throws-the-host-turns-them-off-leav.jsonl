@@ -1,15 +1,15 @@
 {"scenario":"tiến lên > chat, the chat log on coming back, reactions, stickers and throws; the host turns them off; leave"}
 {"dir":"control","step":1,"clock":1796007600000,"alarms":"run only by a step","shareBase":"https://share.test/?room="}
-{"dir":"req","step":2,"route":"POST /v1/accounts","at":0,"ip":"<ip:1>","auth":null,"origin":null,"payload":null}
+{"dir":"req","step":2,"route":"POST /v1/accounts","at":0,"ip":"<ip:1>","auth":null,"origin":null,"frame":{}}
 {"dir":"res","step":2,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:1>","key":"<key:1>","recovery":"<recovery:1>","nickname":""}}
-{"dir":"req","step":3,"route":"POST /v1/tables/rooms","at":0,"ip":"<ip:2>","auth":"<key:1>","origin":null,"frame":{"room":"beginner"}}
+{"dir":"req","step":3,"route":"POST /v1/tables/rooms","at":0,"ip":"<ip:2>","auth":null,"origin":null,"frame":{"key":"<key:1>","room":"beginner"}}
 {"dir":"res","step":3,"route":"POST /v1/tables/rooms","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:1>","game":"tien_len","seat":0,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":4,"sock":1,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:1>","status":101}
 {"dir":"control","step":5,"table":"r-<room:1>","deals":"plain"}
 {"dir":"control","step":6,"table":"r-<room:1>","stakes":"off","clock":"held at the next 10 s, +1 ms"}
-{"dir":"req","step":7,"route":"POST /v1/accounts","at":0,"ip":"<ip:3>","auth":null,"origin":null,"payload":null}
+{"dir":"req","step":7,"route":"POST /v1/accounts","at":0,"ip":"<ip:3>","auth":null,"origin":null,"frame":{}}
 {"dir":"res","step":7,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:2>","key":"<key:2>","recovery":"<recovery:2>","nickname":""}}
-{"dir":"req","step":8,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:4>","auth":"<key:2>","origin":null,"frame":{}}
+{"dir":"req","step":8,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:4>","auth":null,"origin":null,"frame":{"key":"<key:2>"}}
 {"dir":"res","step":8,"route":"POST /v1/tables/rooms/<room:1>","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:2>","game":"tien_len","seat":1,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":9,"sock":2,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:2>","status":101}
 {"dir":"up","step":10,"sock":1,"frame":{"t":"chat","text":"  Chào cả nhà! 🙂 "}}
@@ -27,7 +27,7 @@
 {"dir":"up","step":22,"sock":1,"frame":{"t":"throw","item":1,"to":1}}
 {"dir":"up","step":23,"sock":1,"frame":{"t":"ping"}}
 {"dir":"close","step":24,"sock":2,"by":"client","code":1000,"reason":"bye"}
-{"dir":"req","step":25,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:5>","auth":"<key:2>","origin":null,"frame":{}}
+{"dir":"req","step":25,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:5>","auth":null,"origin":null,"frame":{"key":"<key:2>"}}
 {"dir":"res","step":25,"route":"POST /v1/tables/rooms/<room:1>","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:3>","game":"tien_len","seat":1,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":26,"sock":3,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:3>","status":101}
 {"dir":"control","step":27,"table":"r-<room:1>","skew":10000}
