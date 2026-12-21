@@ -6,7 +6,7 @@ import { CLOCK } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CHECK } from "../src/tables/rules";
 import { dayOf, utcDayOf } from "../src/shared/time";
-import { againAll, drop, Form, freeze, joinCode, movesOf, resume, resumeCall, resumeIn, seatOf, setHands, setTableWrites, solo, start, untilTurn, writes } from "./connection-helpers";
+import { againAll, drop, freeze, joinCode, movesOf, resume, resumeCall, resumeIn, seatOf, setHands, setTableWrites, solo, start, untilTurn, writes } from "./connection-helpers";
 import { call, freshIp } from "./helpers";
 import { clock, seeds, snapshot } from "./seams";
 import { advance, NOW, plainDeals, Player, playOut, privateRoom, refusal, settle, skew, stubOf } from "./tables-helpers";
@@ -21,10 +21,9 @@ async function beginnerRoom(): Promise<Player> {
   return host;
 }
 
-const forms: Form[] = ["path", "body"];
 
 describe("SV-C-03: daily caps never block the hand a player is in", () => {
-  it.each(forms)("a player at the account cap or the all-tables cap resumes by table id and by room code; a new room is still refused (%s form)", async (form) => {
+  it("a player at the account cap or the all-tables cap resumes by table id and by room code; a new room is still refused", async () => {
     const p = await Player.make();
     await solo(p, "beginner");
     await freeze(p.table);
@@ -33,7 +32,7 @@ describe("SV-C-03: daily caps never block the hand a player is in", () => {
     const day = dayOf(NOW);
     const other = await Player.make();
     const back = async () => {
-      const r = await resumeIn(form, p);
+      const r = await resumeIn(p);
       if (r.status === 200) await p.connect(r.data.ticket);
       return r;
     };
@@ -56,16 +55,16 @@ describe("SV-C-03: daily caps never block the hand a player is in", () => {
       const r2 = await back();
       expect([r2.status, r2.data.seat]).toEqual([200, seat]);
       await check();
-      const r2b = await joinCode(form, p.key, code);
+      const r2b = await joinCode(p.key, code);
       expect([r2b.status, r2b.data.seat]).toEqual([200, seat]);
       await check();
       const r3 = await call("POST", "/v1/tables/rooms", { key: p.key, body: { room: "beginner" }, now: NOW });
       expect([r3.status, r3.data.error]).toEqual([429, "tables_full"]);
-      const r4 = await joinCode(form, other.key, code);
+      const r4 = await joinCode(other.key, code);
       expect([r4.status, r4.data.error]).toEqual([429, "tables_full"]);
       await setTableWrites(utcDayOf(NOW), 0);
       await setHands(other.id, day, 150);
-      const r5 = await joinCode(form, other.key, code);
+      const r5 = await joinCode(other.key, code);
       expect([r5.status, r5.data.error]).toEqual([429, "daily_hands"]);
     } finally {
       await env.DB.prepare("DELETE FROM table_hands WHERE account_id IN (?, ?)").bind(p.id, other.id).run();
@@ -455,22 +454,22 @@ describe("tickets, origins and the join limit", () => {
     expect((await seatOf(h.table, 1)).account).toBe(g.id);
   });
 
-  it.each(forms)("B-SV-6: once an address has used its joins, a room code still takes a player back to a held seat, and only that (%s form)", async (form) => {
+  it("B-SV-6: once an address has used its joins, a room code still takes a player back to a held seat, and only that", async () => {
     const [h, g] = await privateRoom(1);
     const code = h.state.code;
     await drop(g);
-    const ip = form === "path" ? "203.0.113.162" : "203.0.113.172";
+    const ip = "203.0.113.172";
     for (let i = 0; i < 300; i++) expect((await call("POST", "/v1/tables/quick", { key: g.key, body: { room: "casino" }, now: NOW, ip })).status).toBe(400);
-    const back = await joinCode(form, g.key, code, ip);
+    const back = await joinCode(g.key, code, ip);
     expect([back.status, back.data.seat]).toEqual([200, 1]);
     const other = await Player.make();
-    const r = await joinCode(form, other.key, code, ip);
+    const r = await joinCode(other.key, code, ip);
     expect([r.status, r.data.error]).toEqual([429, "rate_limited"]);
   });
 
-  it.each(forms)("SV-T-M2: a resume to a held seat is not refused by the per-address join limit (%s form)", async (form) => {
+  it("SV-T-M2: a resume to a held seat is not refused by the per-address join limit", async () => {
     const p = await Player.make();
-    const ip = form === "path" ? "203.0.113.153" : "203.0.113.173";
+    const ip = "203.0.113.173";
     const r = await call("POST", "/v1/tables/rooms", { key: p.key, body: { room: "beginner" }, now: NOW, ip });
     expect(r.status).toBe(200);
     p.table = r.data.table;
@@ -479,7 +478,7 @@ describe("tickets, origins and the join limit", () => {
       const q = await call("POST", "/v1/tables/quick", { key: p.key, body: { room: "casino" }, now: NOW, ip });
       expect(q.status).toBe(400);
     }
-    const rs = await resumeIn(form, p, ip);
+    const rs = await resumeIn(p, ip);
     expect([rs.status, rs.data.seat]).toEqual([200, 0]);
     const other = await Player.make();
     const control = await call("POST", "/v1/tables/rooms", { key: other.key, body: { room: "beginner" }, now: NOW, ip });

@@ -70,13 +70,11 @@ describe("the key in the body", () => {
     };
     const me = await ask("POST", "/v1/me");
     expect([me.status, me.data.id]).toEqual([200, a.id]);
-    expect(me.data).toEqual((await call("GET", "/v1/me", { key: a.key, form: "header" })).data);
     expect((await ask("POST", "/v1/me/nickname", { body: { nickname: "Lan" } })).data).toEqual({ nickname: "Lan" });
     expect((await ask("POST", "/v1/me")).data.nickname).toBe("Lan");
     expect((await ask("POST", "/v1/google/nonce")).data.nonce).toBe(await googleNonce(a.key));
     const coins = await ask("POST", "/v1/coins");
     expect([coins.status, coins.data.coins, coins.data.dailyClaimed]).toEqual([200, 0, false]);
-    expect(coins.data).toEqual((await call("GET", "/v1/coins", { key: a.key, form: "header" })).data);
     const ticket = await ask("POST", "/v1/runs", { body: { game: "hook_miner" } });
     expect(ticket.status).toBe(201);
     const run = await ask("POST", RUN_FINISH_PATH, { body: { ticket: ticket.data.ticket, score: 400, seconds: 60 }, now: NOW + MINUTE });
@@ -88,7 +86,7 @@ describe("the key in the body", () => {
     for (const res of answers) expect(res.headers.get("set-cookie")).toBeNull();
   });
 
-  it("a key that is missing, malformed, too long, not a string or revoked is refused on every keyed route, as in the header form", async () => {
+  it("a key that is missing, malformed, too long, not a string or revoked is refused on every keyed route", async () => {
     const routes: [string, unknown][] = [
       ["/v1/me", {}],
       ["/v1/me/nickname", { nickname: "Lan" }],
@@ -99,7 +97,6 @@ describe("the key in the body", () => {
       ["/v1/coins", {}],
       ["/v1/coins/daily", {}],
       ["/v1/runs", { game: "hook_miner" }],
-      ["/v1/runs/AAAAAAAAAAAAAAAAAAAAAA/finish", { score: 1 }],
       ["/v1/tables/quick", { room: "beginner" }],
       ["/v1/tables/rooms", { room: "beginner" }],
       ["/v1/tables/rooms/ABCDEFGH", {}],
@@ -120,23 +117,8 @@ describe("the key in the body", () => {
       for (const [what, key, error] of cases) {
         const sent = await body("POST", path, { body: JSON.stringify({ ...(extra as object), key }) });
         expect([sent.status, sent.data.error], `${what} key, ${path}`).toEqual([401, error]);
-        if (typeof key === "string" || key === undefined) {
-          const header = await call("POST", path, { key: key as string | undefined, body: extra, form: "header" });
-          expect([header.status, header.data.error], `${what} key in the header, ${path}`).toEqual([401, error]);
-        }
       }
     }
-  });
-
-  it("a well-formed Authorization key wins over the body's; a malformed one falls back to the body's", async () => {
-    const [a, b] = [await newAccount(), await newAccount()];
-    expect((await call("POST", "/v1/me", { key: a.key, body: { key: b.key }, form: "header" })).data.id).toBe(a.id);
-    const req = new Request("http://api.test/v1/me", {
-      method: "POST",
-      headers: { authorization: "Bearer nak_short", "cf-connecting-ip": freshIp() },
-      body: JSON.stringify({ key: b.key }),
-    });
-    expect(((await (await handle(req, env, NOW)).json()) as { id: string }).id).toBe(b.id);
   });
 
   it("a valid key in the body from another site is refused with 403 before any D1 call, whatever the body's type", async () => {
@@ -156,7 +138,7 @@ describe("the key in the body", () => {
       ];
     };
     for (const origin of origins) {
-      for (const [path, fields] of [["/v1/me/nickname", { nickname: "Evil" }], [`/v1/runs/${ticket}/finish`, { score: 400, seconds: 60 }], [RUN_FINISH_PATH, { ticket, score: 400, seconds: 60 }]] as const) {
+      for (const [path, fields] of [["/v1/me/nickname", { nickname: "Evil" }], [RUN_FINISH_PATH, { ticket, score: 400, seconds: 60 }]] as const) {
         for (const [type, sent] of forms(fields)) {
           const res = await body("POST", path, { body: sent, origin, type, env: db.env, now: NOW + MINUTE });
           expect([res.status, res.data.error, res.headers.get("access-control-allow-origin")], `${origin} ${type} ${path}`).toEqual([403, "origin_not_allowed", null]);
@@ -166,7 +148,7 @@ describe("the key in the body", () => {
     expect(JSON.parse(forms({ nickname: "Evil" })[1][1])).toMatchObject({ key: a.key, nickname: "Evil" });
     expect(db.sql).toEqual([]);
     expect((await body("POST", "/v1/me", { key: a.key })).data.nickname).toBe("");
-    expect((await body("POST", `/v1/runs/${ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
+    expect((await body("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket, score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
   });
 
   it("an allowed origin reads the answer to a simple request: the CORS header is set without a preflight", async () => {
@@ -203,7 +185,6 @@ describe("what the key does, in the body form", () => {
   it("Google: the nonce is the key's, a token made for one key fails with another, and a full-size link body fits", async () => {
     const [a, b] = [await newAccount(), await newAccount()];
     const nonce = (await body("POST", "/v1/google/nonce", { key: a.key })).data.nonce;
-    expect(nonce).toBe((await call("GET", "/v1/google/nonce", { key: a.key, form: "header" })).data.nonce);
     expect((await body("POST", "/v1/google/nonce", { key: b.key })).data.nonce).not.toBe(nonce);
     const leaked = await idToken({ sub: "sub-body-leak", nonce });
     const replay = await body("POST", "/v1/google/link", { key: b.key, body: { idToken: leaked }, deps: { googleKeys: keys } });

@@ -103,8 +103,6 @@ describe("the free plan's daily limit, at the Worker", () => {
       for (const [path, body] of [
         ["/v1/tables/quick", { room: "beginner" }],
         ["/v1/tables/rooms", { room: "beginner" }],
-        ["/v1/tables/rooms/ABCDEFGH", {}],
-        ["/v1/tables/h-beginner-0123456789/resume", {}],
         [TABLE_JOIN_PATH, { code: "ABCDEFGH" }],
         [TABLE_RESUME_PATH, { table: "h-beginner-0123456789" }],
       ] as const) {

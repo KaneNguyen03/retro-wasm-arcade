@@ -27,14 +27,12 @@ export function resumeCall(p: Player, ip?: string) {
   return call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table }, now: NOW, ip });
 }
 
-export type Form = "path" | "body";
-
-export function resumeIn(form: Form, p: Player, ip?: string) {
-  return form === "path" ? call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, form: "header", now: NOW, ip }) : call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table }, form: "body", now: NOW, ip });
+export function resumeIn(p: Player, ip?: string) {
+  return call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table }, now: NOW, ip });
 }
 
-export function joinCode(form: Form, key: string, code: unknown, ip?: string) {
-  return form === "path" ? call("POST", `/v1/tables/rooms/${code}`, { key, body: {}, form: "header", now: NOW, ip }) : call("POST", TABLE_JOIN_PATH, { key, body: { code }, form: "body", now: NOW, ip });
+export function joinCode(key: string, code: unknown, ip?: string) {
+  return call("POST", TABLE_JOIN_PATH, { key, body: { code }, now: NOW, ip });
 }
 
 export async function start(host: Player): Promise<Msg> {
