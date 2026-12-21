@@ -35,6 +35,7 @@ const DOMAINS = {
   coins: ["auth", "limits"],
   runs: ["auth", "board", "coins", "limits"],
   tables: ["auth", "runs", "coins", "limits"],
+  services: ["auth", "limits"],
 };
 const LOOSE = {};
 const SHARED = ["shared/config.ts", "shared/crypto.ts", "shared/http.ts", "shared/time.ts"];
@@ -60,6 +61,8 @@ const WRITERS = {
   table_writes: ["limits"],
   table_holds: ["limits"],
   table_hands: ["limits"],
+  arena_holds: ["limits"],
+  service_rounds: ["services"],
   rate_limits: ["limits"],
   meta: ["limits"],
 };

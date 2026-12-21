@@ -1811,11 +1811,12 @@ have lines of their own, set in its `wrangler.toml` vars and read by
 the hard stop is at 3,000 (`TABLE_WRITES_STOP_DAY`) and deals stop at
 1,500 D1 rows (`TABLE_D1_ROWS_DAY`); new seats stop at 2,500 Durable
 Object requests (`TABLE_REQUESTS_DAY`) and their hard stop is at 3,000
-(`TABLE_REQUESTS_STOP_DAY`). A var set to anything but a positive
+(`TABLE_REQUESTS_STOP_DAY`). The bomb arena opens no round there
+(`ARENA_REQUESTS_DAY` 0; `docs/game-services.md`, "The meter"). A var set to anything but a positive
 whole number stops the PoC's tables instead of lifting their budget, no
 var goes above production's line, and no line sits above its stop. A var
 left out would give the PoC production's lines, so
-`scripts/deploy-api-poc.sh` refuses to deploy unless all five are in
+`scripts/deploy-api-poc.sh` refuses to deploy unless all six are in
 `[env.poc.vars]`. So the PoC's tables bill at most about 3,000 of the
 account's 100,000 storage writes, out of production's 10,000 margin (above),
 and write about 2,500 D1 rows a day at worst; open rooms can hold more

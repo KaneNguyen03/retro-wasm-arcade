@@ -104,25 +104,35 @@ is revoked:
   the time on the platform's own clock (opened-at). The row is kept at
   least as long as `hand_points` rows are (`HAND_POINTS_KEPT_MS`, 8 days).
   It is what ties a later `result` to this `open`;
-- **counts the round's whole cost now**: it adds the game's registered
-  most for one round to the day's usage row (`table_writes`): awake time,
-  requests, storage writes and the D1 rows of the round's own batches.
-  Nothing is settled later, so no counter waits for a call that may not
-  come. **PR 2 replaces this for the arena's requests**: `open` holds them
-  and `result` gives back what was not used ("The meter: contract v2",
-  below);
-- counts the round on each account's daily counter.
+- **holds the round's whole cost now** ("The meter: contract v2", below):
+  it adds the game's registered most for a round of its seats, requests
+  and awake time, to the day's usage row (`table_writes`), and the D1
+  rows of this batch. No counter waits for a call that may not come: a
+  round that never reports stays counted in full, and `result` gives back
+  what a round did not use. A room's storage writes are not registered
+  yet, so nothing counts them ("Still open");
+- takes the round's requests from each seat's account's share of the day:
+  12,000, a quarter of production's line.
 
 | Answer | Meaning | What it leaves |
 | --- | --- | --- |
-| `ok` | The reservation is made: now, or by an earlier `open` with this key | The row, the usage and the counts, once |
-| `daily_limit` | The game's share of the day is spent | Nothing: no row, no usage, no count |
-| `revoked`, with the seats to close | A seat's key is revoked | Nothing. The room closes those seats and opens again with the seats that are left |
-| `bad_request` | Refused at the door | Nothing |
+| `ok` | The reservation is made: now, or by an earlier `open` with this key, room and seats | The row, the hold and the shares, once |
+| `daily_limit` | The game's share of the day is spent | Nothing: no row, no hold, no share |
+| `revoked`, with the seats to close | A seat's key is revoked, or is not that account's | Nothing. The room closes those seats and opens again with the seats that are left |
+| `daily_hands`, with the seats to close | A seat's account has no room left in its own share of the day | Nothing. The room closes those seats (4005, as a card table does) and opens again with the seats that are left |
+| `bad_request` | Refused at the door, or the key was opened before with another room or other seats | Nothing |
 
-A repeated `open` with the same key writes nothing more: the round's row
-is already there, and the answer is `ok` again. Because a refused `open`
-leaves no row, a `result` for it is an unknown round.
+When several apply, `revoked` is answered before `daily_hands`, and that
+before `daily_limit`. A repeated `open` with the same key writes nothing
+more: the round's row is already there, and the answer is `ok` again.
+Because a refused `open` leaves no row, a `result` for it is an unknown
+round.
+
+Also refused at the door: no seat at all, a room id that is not 1 to 40
+characters of `A-Z`, `a-z`, `0-9`, `-` and `_`, an account id that is not
+an account id's shape, a key's hash that is not 64 hex digits, an
+address's hash that is not 32. The address's hash is checked and not
+stored: nothing counts by it yet.
 
 ### `seats`: report seats
 
@@ -139,9 +149,13 @@ they are then, not as they were.
 | `host` | The host's account, for a private room |
 | `closed` | True when the room is gone |
 
-The platform passes it to the one lobby object. The cap of two tables and
-two hosted rooms per account is counted there for every game, so it is not
-multiplied by the number of services.
+The platform passes it to the one lobby object, as a private table named
+by the game's id, `:` and the room's id. The cap of two tables and two
+hosted rooms per account is counted there for every game, so it is not
+multiplied by the number of services. It answers `ok`, or `bad_request`
+for more accounts than the game has seats, an account twice, or a host
+who is not among them. Each call costs the lobby one request and one
+storage write, which no meter counts yet ("Still open").
 
 ### `result`: report a result
 
@@ -197,11 +211,11 @@ The platform:
   the game's registered most, and it is written once, while the row has
   none. It is a measurement, so that the owner can set the count against
   the use. **It changes no counter:** the round was counted at `open`, at
-  the registered most, and v1 gives nothing back. (PR 2 replaces this for
-  the arena's requests: contract v2, below.)
+  the registered most, and v1 gives nothing back. (Contract v2's
+  give-back replaces this for the arena: PR 3, below.)
 
-**Why the count is made at `open` and never settled** (v1; for the arena's
-requests PR 2's hold and give-back replace it, below). A count that waited
+**Why the count is made at `open` and never settled** (v1; for the arena
+the hold and give-back of contract v2 replace it, below). A count that waited
 for `result` would miss every round whose result came late or never, for
 all three numbers. Counted at `open`, at the most, the day's row can only
 be too high: for awake time, requests, storage writes and D1 rows alike.
@@ -234,7 +248,10 @@ first answer was lost learns the truth.
 **When a socket opens**, the room asks whether the key's hash is revoked,
 and closes the socket if it is. A card table reads this from D1 itself; a
 game service has no D1, and `open` alone would leave a signed-out key able
-to open a socket between rounds. It writes nothing.
+to open a socket between rounds. It writes nothing. It is sent `key`, the
+hash, and answers `ok` with `revoked` true or false (a hash the platform
+has never seen is revoked), or `bad_request` for anything but 64 hex
+digits.
 
 ## Money
 
@@ -259,6 +276,12 @@ to open a socket between rounds. It writes nothing.
   game's registered most, whatever the room says, which bounds the count,
   not the use. (In v2 the arena's requests are given back from the room's
   own count, which bounds it only above a floor: below.)
+- The worst it can do with seats: **`seats` takes bare account ids**,
+  with no key. A faulty service can report any account as sitting in its
+  rooms, and so hold that account's two tables and two hosted rooms in
+  the lobby until it reports them gone, or for 30 minutes after its last
+  report. It cannot seat anyone at a card table, nor credit or charge
+  anything.
 
 ## Once only
 
@@ -426,16 +449,38 @@ measured their CPU. So:
   stepping interface in the wasm (a handle, as the card tables have),
   which PR 4 adds.
 
-### The meter: contract v2, PR 2's design
+### The meter: contract v2
 
-Not built yet. The meter holds a round's most and gives back what it did
-not use, as Lantern Quays' meter does (`docs/online-tables.md`, "Awake
-time"):
+**`open`'s half is built** (PR 2: `server/src/services/`,
+`server/src/limits/arena.ts`, migration `0011`), with `seats` and
+`revoked`. Nothing calls them yet: no route, no room, no client. `result`
+and its give-back are PR 3. The meter holds a round's most and gives back
+what it did not use, as Lantern Quays' meter does
+(`docs/online-tables.md`, "Awake time"):
 
-- **`open` holds** the round's registered most, 2,430 requests and 130 s
-  awake, in its one batch, and refuses when the day's held and counted
-  requests would pass 48,000. The hold's reference is minted by the
-  platform at `open`, unique to the round.
+- **`open` holds** the round's registered most by its seats (1,230, 1,830
+  or 2,430 requests: 600 a seat and the 30 others) and 130 s awake, in
+  its one batch. It refuses when the day's held and counted requests
+  would pass 48,000 (`TABLE_LIMITS.arenaRequestsDay`), or its awake time
+  21,875 s (`arenaAwakeMsDay`: 2,800 GB-s of the arena's 3,500, at 128
+  MB), when the batch's own rows have no room under the tables' D1 row
+  line, or when the round could still run at 00:00 UTC (opened less than
+  130 s before it): a hold is counted on the day of its `open`, and a
+  round that spilled into the next day would spend that day's quota
+  uncounted. So PR 4's room starts its round as soon as `open` answers.
+- **Held and counted are one number**: the hold is added to the day's own
+  row (`table_writes.arena_requests`, `arena_ms`), and a row of its own
+  (`arena_holds`) says what a give-back may still take off. The hold's
+  reference is minted by the platform at `open`, unique to the round
+  (`service_rounds.hold`).
+- **Each account's share** is 12,000 requests a UTC day, a quarter of
+  production's line (`arenaRequestsPerAccountDay`; a quarter of a
+  deployment's own line would let the PoC's trial, with one round, open
+  none), taken at `open` for each human seat at the round's whole hold,
+  as Lantern Quays takes a game's whole time from each player
+  (`arena:<account>` in `rate_limits`; a share's window never moves back
+  for a table or room whose clock lags). A seat past it is answered
+  `daily_hands`.
 - **`result` gives back** what the round did not use, and is accepted only
   from the room, by its binding. The room counts every incoming message
   and socket upgrade before any refusal, so its count is the server's
@@ -449,15 +494,51 @@ time"):
 - **An arena hold does not expire** after 21 minutes as a table's does
   (`TABLE_LIMITS.holdLastsMs`): it lasts to the end of the UTC day, or is
   charged in full when it expires. A round that never reports keeps its
-  hold, as in v1.
+  hold, as in v1. As built, the hold is in its UTC day's own count from
+  `open` on and only a give-back takes any of it off, so nothing has to
+  expire.
 - At the mean use of a round of four, about 808 requests, the day holds
-  about **59 rounds of four**; at most 19 can be held at once.
-- A round of two or three may hold by its seats: 1,230 or 1,830 requests.
+  about **57 rounds of four** one after another (the last ones still need
+  room for a whole hold; 59 by the mean alone); at most 19 can be held at
+  once. An account's share holds 4 rounds of four in a day until PR 3
+  gives shares back.
+- The PoC holds none (`ARENA_REQUESTS_DAY` 0 in its `wrangler.toml`)
+  until the trial takes a part of its 3,000.
 
 ### Still open
 
 - **The 20 to 1 count.** The owner chose not to ask Cloudflare; budgets
   count every message as one request.
+- **The card tables still count 20 messages as one request,** and their
+  own line and stop (80,000 and 90,000 a day) leave no room for the
+  arena's 60,000: with the PoC's 3,000 the stops come to 153,000, not the
+  account's 100,000. Counting the tables 1 to 1, with lines that make
+  room, is parked on the branch `tables-count-1-to-1`: it needs daily
+  shares for each account and address so that a flood cannot stop every
+  table, and the owner's word on what such a share does to players behind
+  one shared address. **The arena must not be switched on before that
+  lands.**
+- **A room's storage writes** are not registered, so `open` holds none:
+  PR 4 registers them with the room's design.
+- **What `seats` costs the lobby**, a request and a storage write a call,
+  is counted by nothing: PR 4 has the room count each call among its
+  round's 30 others, or registers more.
+- **Whether a result's give-back also gives each account its share
+  back**, as Lantern Quays does: PR 3.
+- **An address's share of the arena** (`arena:ip:<hash>`, with its own
+  cap) in `holdRound`'s shares: without it four guest accounts from one
+  address can fill the arena's day. A blocker for the PR that routes
+  `open`.
+
+**What blocks the switch-on** (PR 11 of the sequence), from this list:
+
+- the card tables counted 1 to 1 under lines that leave the arena its
+  60,000, so that the stops sum to the account's 100,000;
+- the address's share of the arena, before `open` is routed;
+- a room's storage writes registered and held, and what `seats` costs
+  the lobby counted (PR 4);
+- what the PoC trial measures (PR 10): a Durable Object's CPU limit on
+  the Free plan.
 - **A Durable Object's CPU limit on the Free plan**, above.
 - **A client that predicts its own robot** hides the delay: ADR 0011's
   fallback, for after the phone trial.

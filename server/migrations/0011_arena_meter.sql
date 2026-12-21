@@ -1,0 +1,20 @@
+ALTER TABLE table_writes ADD COLUMN arena_requests INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE table_writes ADD COLUMN arena_ms INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE arena_holds (
+  ref TEXT PRIMARY KEY,
+  day INTEGER NOT NULL,
+  requests INTEGER NOT NULL,
+  awake_ms INTEGER NOT NULL,
+  seats INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE service_rounds (
+  game TEXT NOT NULL,
+  round TEXT NOT NULL,
+  room TEXT NOT NULL,
+  seats TEXT NOT NULL,
+  opened_at INTEGER NOT NULL,
+  hold TEXT NOT NULL UNIQUE,
+  PRIMARY KEY (game, round)
+) WITHOUT ROWID;

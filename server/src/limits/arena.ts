@@ -1,0 +1,64 @@
+import { ARENA_ROUND_AWAKE_MS, ARENA_ROUND_OTHER_REQUESTS, ARENA_SEAT_MESSAGES, DAY_MS } from "../gen/proto";
+import { utcDayOf } from "../shared/time";
+import { TABLE_LIMITS } from "./budgets";
+import { shareWindow } from "./tables";
+
+const SHARE_UPSERT =
+  "ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = excluded.window_start THEN count + excluded.count WHEN window_start < excluded.window_start THEN excluded.count ELSE count END, window_start = MAX(window_start, excluded.window_start)";
+
+/** What a bomb arena round opened with `seats` people holds of the day's meter: each seat's cap on messages and the round's other requests, and the longest a round keeps its room awake. */
+export function roundHold(seats: number): { requests: number; awakeMs: number } {
+  return { requests: seats * ARENA_SEAT_MESSAGES + ARENA_ROUND_OTHER_REQUESTS, awakeMs: ARENA_ROUND_AWAKE_MS };
+}
+
+/** The D1 rows `open`'s batch writes for a round of `seats` people, as D1 counts them: the day's row, the hold, the round and its index by the hold, and each person's share. */
+export function openRows(seats: number): number {
+  return seats + 4;
+}
+
+/**
+ * A round's hold on the bomb arena's meter, for `open`'s one batch: the
+ * day's row takes the round's most (`roundHold`) and the batch's rows only
+ * when the day has room for them (`budgets.arenaRequests`,
+ * `TABLE_LIMITS.arenaAwakeMsDay`, `budgets.d1Rows`), the round can end
+ * before the UTC day does (its most is the day's own), each of `accounts`
+ * has room for it in their share (`TABLE_LIMITS.arenaRequestsPerAccountDay`),
+ * and the caller's own condition `when` holds. Then the hold `ref` is
+ * written, and each account's share takes the round. `ref` must be new: the
+ * statements after the first two act only when it is there. `full` lists
+ * the shares with no room.
+ */
+export function holdRound(
+  db: D1Database,
+  o: { now: number; ref: string; accounts: string[]; budgets: { arenaRequests: number; d1Rows: number }; when: { sql: string; binds: (string | number)[] } },
+): { statements: D1PreparedStatement[]; full: D1PreparedStatement } {
+  const { requests, awakeMs } = roundHold(o.accounts.length);
+  const [day, window, rows] = [utcDayOf(o.now), shareWindow(o.now), openRows(o.accounts.length)];
+  const shares = o.accounts.map((a) => `arena:${a}`);
+  const full = `SELECT key FROM rate_limits WHERE key IN (${shares.map(() => "?").join(", ")}) AND window_start = ? AND count + ? > ?`;
+  const fullBinds = [...shares, window, requests, TABLE_LIMITS.arenaRequestsPerAccountDay];
+  return {
+    statements: [
+      db.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands, d1_rows) VALUES (?, 0, 0, 1)").bind(day),
+      db
+        .prepare(
+          `UPDATE table_writes SET arena_requests = arena_requests + ?, arena_ms = arena_ms + ?, d1_rows = d1_rows + ? WHERE day = ? AND arena_requests + ? <= ? AND arena_ms + ? <= ? AND d1_rows + ? <= ? AND ? < ? AND NOT EXISTS (${full}) AND ${o.when.sql}`,
+        )
+        .bind(requests, awakeMs, rows, day, requests, o.budgets.arenaRequests, awakeMs, TABLE_LIMITS.arenaAwakeMsDay, rows, o.budgets.d1Rows, o.now + awakeMs, (day + 1) * DAY_MS, ...fullBinds, ...o.when.binds),
+      db.prepare("INSERT INTO arena_holds (ref, day, requests, awake_ms, seats) SELECT ?, ?, ?, ?, ? WHERE changes() > 0").bind(o.ref, day, requests, awakeMs, o.accounts.length),
+      ...shares.map((key) =>
+        db
+          .prepare(
+            `INSERT INTO rate_limits (key, window_start, count) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM arena_holds WHERE ref = ?) ${SHARE_UPSERT}`,
+          )
+          .bind(key, window, requests, o.ref),
+      ),
+    ],
+    full: db.prepare(full).bind(...fullBinds),
+  };
+}
+
+/** The daily clean-up of the arena's holds: one whose day's row is gone can give nothing back. */
+export function cleanupHolds(db: D1Database, now: number): D1PreparedStatement {
+  return db.prepare("DELETE FROM arena_holds WHERE day < ?").bind(utcDayOf(now) - 1);
+}

@@ -302,8 +302,21 @@ reviews:
         The limits domain: one counter per UTC day for the whole Cloudflare account (table_writes), the address
         rate limits (account counters stay with their owners), the tables' budgets and billing. A shared library,
         never a service: its statement builders return statements for the caller's batch. The only writer of
-        table_writes, table_holds, table_hands, rate_limits and meta. Flag a second counter, a budget raised
-        without the PR saying so, and a write per request that is not counted.
+        table_writes, table_holds, table_hands, arena_holds, rate_limits and meta. Flag a second counter, a budget raised
+        without the PR saying so, and a write per request that is not counted. The bomb arena's meter (arena.ts)
+        holds a round's registered most in the day's own row at open: flag a hold that a failed batch could leave
+        behind, a give-back not clamped in SQL or possible twice, and a hold reference a caller could choose.
+
+    - path: "server/src/services/**"
+      instructions: |
+        The platform's side of the game-service contract (docs/game-services.md, docs/adr/0013); a PR here needs
+        the security review. A game service is trusted for nothing but its binding: the game id comes from the
+        binding, never from the message, and every call is checked at the door against what the game registered
+        (SERVICES). open is one D1 batch, all or nothing: the meter's statements from limits/arena.ts, then the
+        round's row. Writes service_rounds only; points and coins are never written here (a result ends in
+        bank() in runs/). Flag a statement that names an account, coin, points or ticket table, a write outside
+        the one batch, an answer that tells a service more than the contract says, and a call that trusts a
+        number, a time or a game id the room sent.
 
     - path: "server/src/runs/**"
       instructions: |
