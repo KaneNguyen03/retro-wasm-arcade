@@ -296,7 +296,9 @@ device) is taken. So two devices never undo each other's changes.
 
 **Recovery code.** Profile, SHOW CODE shows it (and copies it); ENTER CODE
 on another device joins that account. Before replacing an account with
-points, the page warns and shows the current account's own code.
+points, the page warns and shows the current account's own code. The page
+keeps the account it replaces under `net.replaced` only when it has a
+recovery code; one signed in with Google comes back by signing in again.
 
 ### Google sign-in
 
@@ -340,16 +342,20 @@ only the listed test users can sign in.
   guest account keeps its points and key; the page keeps it under
   `net.guest`. If the device already keeps an older guest there, this one
   goes under `net.replaced` instead (as ENTER CODE keeps the account it
-  replaces), the question shows its recovery code, and signing out goes back
-  to the older guest. Whether to keep it is decided by its recovery code: an
-  account signed in with Google has none here, and comes back by signing in.
+  replaces), the question shows its recovery code with a Copy button, and
+  signing out later brings back the earlier guest, not this one. Whether to
+  keep it is decided by its recovery code, not by whether it is linked to
+  Google: an account signed in with Google has none on this device, and
+  comes back by signing in; the question then says so.
 - **A game account already linked to Google A** cannot be linked to Google B
   (409).
 - **Sign out** ends this device's key (`/v1/signout`) and goes back to the
   device's guest account if it had one, else to a new guest account. The
-  points stay in the Google-linked account. A `key_revoked` answer for the
-  Google-linked key (signed out on another device, or dropped as the oldest
-  of the account's five device keys) does the same.
+  points stay in the Google-linked account. Signing out ends only this
+  device's own key. A `key_revoked` answer for an entry signed in with
+  Google, one with no recovery code on this device (its key ended by a new
+  recovery code made on another device, or dropped as the oldest of the
+  account's five device keys), does the same as signing out.
 - **In-app browsers** (Zalo, Facebook) block Google sign-in. The sheet and
   the profile say so and point to the recovery code, which always works.
 
