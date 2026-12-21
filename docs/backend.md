@@ -229,7 +229,9 @@ is neither empty nor a JSON object is 400 `bad_json`, both before the key is
 looked at. CORS
 allows `https://arcade.tropicalphim.com`, `https://neon-arcade-f2w.pages.dev`
 (`ALLOWED_ORIGINS` in `wrangler.toml`); a request from any other origin gets
-403. `http://localhost:<port>` and `http://127.0.0.1:<port>` are allowed only
+403. A preflight (OPTIONS) from an allowed origin gets 204 with the origin
+and no allowed methods or headers: the page's simple requests send none,
+and an old page that asks to send `Authorization` fails its preflight. `http://localhost:<port>` and `http://127.0.0.1:<port>` are allowed only
 when the Worker runs with `ALLOW_LOCALHOST=true`, which only development and
 the tests set (`wrangler dev --var ALLOW_LOCALHOST:true`), never production.
 

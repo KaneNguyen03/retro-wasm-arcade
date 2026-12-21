@@ -142,11 +142,7 @@ export async function handle(req: Request, env: Env, now: number, deps: Deps = {
     return json({ error: "origin_not_allowed" }, 403);
   }
   if (req.method === "OPTIONS") {
-    const res = new Response(null, { status: 204 });
-    res.headers.set("access-control-allow-methods", "GET, POST, PUT, OPTIONS");
-    res.headers.set("access-control-allow-headers", "authorization, content-type");
-    res.headers.set("access-control-max-age", "86400");
-    return withCors(res, origin, env);
+    return withCors(new Response(null, { status: 204 }), origin, env);
   }
   // A table's WebSocket goes straight to its Durable Object, untouched (a
   // 101 answer's headers cannot be changed). The origin was checked above;

@@ -390,4 +390,14 @@ describe("the old forms are refused", () => {
     }
     for (const key of [a.key, other]) expect((await body("POST", "/v1/me", { key })).data.id).toBe(a.id);
   });
+
+  it("an old page's preflight, asking to send Authorization, gets 204 with the origin and no methods, headers or max-age; from another site, 403", async () => {
+    const preflight = (origin: string) =>
+      handle(new Request("http://api.test/v1/me", { method: "OPTIONS", headers: { origin, "access-control-request-method": "GET", "access-control-request-headers": "authorization", "cf-connecting-ip": freshIp() } }), env, NOW);
+    const ours = await preflight("https://arcade.tropicalphim.com");
+    expect([ours.status, ours.headers.get("access-control-allow-origin")]).toEqual([204, "https://arcade.tropicalphim.com"]);
+    for (const h of ["access-control-allow-methods", "access-control-allow-headers", "access-control-max-age"]) expect(ours.headers.get(h), h).toBeNull();
+    const theirs = await preflight("https://evil.example");
+    expect([theirs.status, ((await theirs.json()) as { error: string }).error]).toEqual([403, "origin_not_allowed"]);
+  });
 });
