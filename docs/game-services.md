@@ -386,7 +386,8 @@ Cloudflare counts every incoming message, used or not. So the room
 (`services/arena`, PR 4):
 
 - closes a seat's socket on a message past its cap, and limits its
-  comebacks;
+  comebacks. The one message of the round's end is let through past the
+  cap: a seat that used all 600 sends it as its 601st;
 - paces each seat to one message a window: a message's codes start no
   sooner than one window after the previous message's started, so a
   client that sends each change at once gains no lead;

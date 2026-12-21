@@ -8,10 +8,10 @@
 //! every machine, and a bot can take a seat over at any tick.
 //!
 //! That memory is not in [`Arena::hash`]: it follows from the log. Online
-//! the room steps no rules, so it only adds to the log the tick from which
-//! a seat is a bot's and the [`Level`]; every client, and the judge's
-//! replay, then starts that seat's [`Bot::new`] at that tick and feeds its
-//! input in as it would a player's.
+//! the room adds to the log the tick from which a seat is a bot's and the
+//! [`Level`]; every client, the room's own arena and the judge's replay
+//! then start that seat's [`Bot::new`] at that tick and feed its input in
+//! as they would a player's.
 //!
 //! Each tick, in this order:
 //!

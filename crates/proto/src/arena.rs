@@ -23,7 +23,8 @@ pub const ARENA_HASH_EVERY: u32 = 100;
 /// ceiling, one a window, so it never binds an honest client however a
 /// person plays. Cloudflare counts every incoming message, used or not, so
 /// the cap bounds requests only because the room enforces it: it closes a
-/// seat's socket on a message past its cap and limits its comebacks; it
+/// seat's socket on a message past its cap, but for the one message of the
+/// round's end ([`ArenaSender::end`]), and limits its comebacks; it
 /// paces a seat to one message a window (a message's codes start no sooner
 /// than one window after the previous message's started, so a client that
 /// sends each change at once gains no lead); and past the cap it plays the
@@ -307,7 +308,7 @@ impl<'a> ArenaLog<'a> {
 
     /// Writes the hash the round ended in. Anyone can seal a log: the hash
     /// says which round it claims to be, it does not say who wrote it. The
-    /// room decides with `arcade_core::arena::replay` on its own log; a log
+    /// room decides with the arena it steps itself; a log
     /// that leaves the room is cut at the round's end, sealed with the
     /// verdict's hash and signed with an HMAC under a Worker secret.
     pub fn seal(log: &mut [u8], hash: u64) {

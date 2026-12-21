@@ -87,16 +87,16 @@ fn read(log: &[u8]) -> Result<ArenaLog<'_>, Refused> {
 }
 
 /// Plays `log` again up to the round's end, whatever hash it names and
-/// whatever ticks follow the end: the room steps no rules, so its log goes
-/// on until its clients report the end, and when they disagree this
-/// decides.
+/// whatever ticks follow the end: for a room that has lost the arena it
+/// steps itself (`docs/adr/0011`, amended 2026-12-21). A room steps a lost
+/// arena again a few hundred ticks an event, not with one call to this.
 pub fn replay(log: &[u8]) -> Result<Verdict, Refused> {
     play(&read(log)?, false)
 }
 
 /// The judge: `log` must be one whole round, no tick past its end, that
 /// ends in the state it names. That hash is no authenticator: anyone can
-/// seal a log. So the room decides with [`replay`] on its own log, and a
+/// seal a log. So the room decides with the arena it steps itself, and a
 /// client whose hash differs is out of step, never a reason to void the
 /// round; a log that leaves the room is cut at the end, sealed with the
 /// verdict's hash and signed with an HMAC under a Worker secret.
