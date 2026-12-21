@@ -55,7 +55,7 @@ pub const GAME_RULES: [GameRules; GAME_IDS.len()] = [
 ];
 
 /// Why the server refuses a run's result. The number is the code
-/// `run_judge` of `crates/core-wasm` returns; `server/src/games.ts` turns it
+/// `run_judge` of `crates/core-wasm` returns; `server/src/runs/games.ts` turns it
 /// into the reason the client gets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]

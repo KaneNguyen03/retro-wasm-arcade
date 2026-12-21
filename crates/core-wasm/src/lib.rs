@@ -312,7 +312,7 @@ pub extern "C" fn run_points(score: u32, won: u32, best: u32) -> u32 {
     proto::points_for(score, won != 0, best != 0)
 }
 
-/// The day on the Vietnam clock (`proto::day_of`) of a time in whole ms; `server/src/time.ts` passes only whole ms below 2^43.
+/// The day on the Vietnam clock (`proto::day_of`) of a time in whole ms; `server/src/shared/time.ts` passes only whole ms below 2^43.
 #[no_mangle]
 pub extern "C" fn vn_day(ms: f64) -> f64 {
     proto::day_of(ms as i64) as f64
@@ -324,7 +324,7 @@ pub extern "C" fn vn_week(ms: f64) -> f64 {
     proto::week_of(ms as i64) as f64
 }
 
-/// When week `week` starts, in ms since 1970 UTC (`proto::week_start`); `server/src/time.ts` passes only whole weeks below 2^14.
+/// When week `week` starts, in ms since 1970 UTC (`proto::week_start`); `server/src/shared/time.ts` passes only whole weeks below 2^14.
 #[no_mangle]
 pub extern "C" fn vn_week_start(week: f64) -> f64 {
     proto::week_start(week as i64) as f64

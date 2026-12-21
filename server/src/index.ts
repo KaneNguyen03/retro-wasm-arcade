@@ -7,7 +7,7 @@ import type { KeySource } from "./auth/api";
 import { createAccount, googleKeys, googleLink, googleNonce, keyOf, newRecovery, profile, recover, requireAccount, setNickname, signOut } from "./auth/api";
 import { invalidate, leaderboard } from "./board/api";
 import { claimDaily, CoinError, coinSummary, cleanupCoins, refundStaleHands } from "./coins/api";
-import { cleanupRuns, finishRun, startRun, TICKET } from "./runs/api";
+import { cleanupRuns, finishRun, startRun } from "./runs/api";
 import { cleanupHolds, cleanupLimits, dailyLimitOf, limitIp, limitReads, quotaResetAt } from "./limits/api";
 import { cleanupRounds } from "./services/api";
 import { LIMITS } from "./shared/config";
@@ -142,11 +142,7 @@ export async function handle(req: Request, env: Env, now: number, deps: Deps = {
     return json({ error: "origin_not_allowed" }, 403);
   }
   if (req.method === "OPTIONS") {
-    const res = new Response(null, { status: 204 });
-    res.headers.set("access-control-allow-methods", "GET, POST, PUT, OPTIONS");
-    res.headers.set("access-control-allow-headers", "authorization, content-type");
-    res.headers.set("access-control-max-age", "86400");
-    return withCors(res, origin, env);
+    return withCors(new Response(null, { status: 204 }), origin, env);
   }
   // A table's WebSocket goes straight to its Durable Object, untouched (a
   // 101 answer's headers cannot be changed). The origin was checked above;
@@ -177,9 +173,8 @@ export async function handle(req: Request, env: Env, now: number, deps: Deps = {
 async function route(req: Request, env: Env, now: number, deps: Deps): Promise<Response> {
   const path = new URL(req.url).pathname.replace(/\/+$/, "");
   const m = req.method;
-  const read = m === "GET" || m === "POST";
   const input = await body(req);
-  const key = keyOf(req, input);
+  const key = keyOf(input);
   if (m === "GET" && path === "/v1/health") {
     return json({ ok: true });
   }
@@ -189,17 +184,17 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
   if (m === "POST" && path === "/v1/recover") {
     return recover(env, req, input, now);
   }
-  if (read && path === "/v1/me") {
+  if (m === "POST" && path === "/v1/me") {
     limitReads(req, now);
     return json(await profile(env, await requireAccount(env, key), now));
   }
-  if ((m === "PUT" || m === "POST") && path === "/v1/me/nickname") {
+  if (m === "POST" && path === "/v1/me/nickname") {
     return setNickname(env, req, key, input, now, invalidate);
   }
   if (m === "POST" && path === "/v1/me/recovery") {
     return newRecovery(env, req, key, now);
   }
-  if (read && path === "/v1/google/nonce") {
+  if (m === "POST" && path === "/v1/google/nonce") {
     limitReads(req, now);
     await requireAccount(env, key);
     if (!env.GOOGLE_CLIENT_ID) {
@@ -213,7 +208,7 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
   if (m === "POST" && path === "/v1/signout") {
     return signOut(env, req, key, now);
   }
-  if (read && path === "/v1/coins") {
+  if (m === "POST" && path === "/v1/coins") {
     limitReads(req, now);
     return json(await coinSummary(env.DB, (await requireAccount(env, key)).id, now));
   }
@@ -230,12 +225,10 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
   if (m === "POST" && path === "/v1/runs") {
     return startRun(env, req, key, input, now);
   }
-  const inPath = /^\/v1\/runs\/([^/]+)\/finish$/.exec(path)?.[1];
-  const ticket = inPath !== undefined && TICKET.test(inPath) ? inPath : null;
-  if (m === "POST" && (ticket !== null || path === RUN_FINISH_PATH)) {
-    return finishRun(env, req, key, ticket ?? input.ticket, input, now);
+  if (m === "POST" && path === RUN_FINISH_PATH) {
+    return finishRun(env, req, key, input.ticket, input, now);
   }
-  if (read && path === "/v1/leaderboard") {
+  if (m === "POST" && path === "/v1/leaderboard") {
     return leaderboard(env, req, key, now, deps);
   }
   if (m === "POST" && path.startsWith("/v1/tables/")) {

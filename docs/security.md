@@ -95,9 +95,9 @@ Every new exception is itself a finding the security review must accept.
 
 ## The device key and cross-site requests
 
-The API trusts the device key alone, which the caller adds itself: in the
-body of a simple request, as the page sends it, or in the older
-`Authorization` header. It sets no cookie and reads none, and it never
+The API trusts the device key alone, which the caller adds itself in the
+body of a simple request, as the page sends it; an `Authorization` header is
+not read (since plan 0.9b). It sets no cookie and reads none, and it never
 grants access by address. That is why a form or a fetch from another site
 cannot act for a player, and why the page's calls skip the CORS preflight
 (`docs/backend.md`, "API").

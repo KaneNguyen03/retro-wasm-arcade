@@ -24,14 +24,8 @@ export interface Account {
 
 const DEVICE_KEY = /^nak_[A-Za-z0-9_-]{43}$/;
 
-export function keyOf(req: Request, input: Record<string, unknown>): string {
-  const auth = req.headers.get("authorization") || "";
-  for (const key of [auth.startsWith("Bearer ") ? auth.slice(7) : "", input.key]) {
-    if (typeof key === "string" && DEVICE_KEY.test(key)) {
-      return key;
-    }
-  }
-  return "";
+export function keyOf(input: Record<string, unknown>): string {
+  return typeof input.key === "string" && DEVICE_KEY.test(input.key) ? input.key : "";
 }
 
 export async function authed(env: Env, key: string): Promise<Account | null> {

@@ -213,15 +213,18 @@ Past these numbers, or with real money involved, the Workers Paid plan
 ## API
 
 Base URL: the Worker's `workers.dev` address (see provisioning). JSON in and
-out. The API accepts the device key in either of two forms:
-`Authorization: Bearer <device key>`, or a simple request, a POST whose JSON
-body goes as `text/plain` with the key as `"key"` and no custom header, for
-which a browser sends no CORS preflight. The page sends the body form (plan
-0.9a, PR B). The header form stays for pages loaded before that, until plan
-0.9b removes it with the routes that carry an id in their path. A well-formed `Authorization` key is used first, else the
-body's; a key in the query string is never read. `GET /v1/coins` takes the
-key from the header (a browser sends no body with a GET); its POST form,
-added by plan 0.9b, takes it from the body. The page does not call either. Errors
+out. Every call is a simple request, a POST whose JSON body goes as
+`text/plain` with the device key as `"key"` and no custom header, for which
+a browser sends no CORS preflight (plan 0.9a, PR B). Since plan 0.9b it is
+the only form: an `Authorization` header and a key in the query string are
+never read, the reads answer POST only, and a ticket, a room code or a
+table id goes in the body, never in the path. An old page's GET read, PUT
+nickname and finish by path get `404 not_found`. Its join or resume by path
+gets `404 not_found` with the key in the body, but `401 unauthorized` with
+the key in the header, since the table routes ask for the key first; a key
+sent only in the header counts as none (`401 unauthorized`) on every route.
+In a browser, a page from before plan 0.9a reaches none of this: its
+preflight to send `Authorization` fails. Errors
 are `{"error": "<code>", "message": "<text>"}` with the status below. A
 missing or malformed key gets `401 unauthorized`; a well-formed key the
 server does not know (revoked, signed out) gets `401 key_revoked`. After the
@@ -230,7 +233,9 @@ is neither empty nor a JSON object is 400 `bad_json`, both before the key is
 looked at. CORS
 allows `https://arcade.tropicalphim.com`, `https://neon-arcade-f2w.pages.dev`
 (`ALLOWED_ORIGINS` in `wrangler.toml`); a request from any other origin gets
-403. `http://localhost:<port>` and `http://127.0.0.1:<port>` are allowed only
+403. A preflight (OPTIONS) from an allowed origin gets 204 with the origin
+and no allowed methods or headers: the page's simple requests send none,
+and an old page that asks to send `Authorization` fails its preflight. `http://localhost:<port>` and `http://127.0.0.1:<port>` are allowed only
 when the Worker runs with `ALLOW_LOCALHOST=true`, which only development and
 the tests set (`wrangler dev --var ALLOW_LOCALHOST:true`), never production.
 
@@ -243,8 +248,9 @@ on any other origin (one not on the list), a form's or a fetch's, always
 carries `Origin` (that page's, or `null`), and `handle()` answers 403 to it
 before routing, reading the body or touching D1
 (`server/test/simple-requests.test.ts`). Another site's page can still send a
-GET with no `Origin`, as an image or a link, but it cannot put the key in it,
-so a keyed route answers 401; any other request with no `Origin` comes from
+GET with no `Origin`, as an image or a link, but every GET but
+`/v1/health` and a table's socket (which needs its one-use ticket) answers
+404, and a GET carries no key; any other request with no `Origin` comes from
 outside a browser and also needs the key. A cookie on the API would make the
 Origin check the only defence for POSTs, and no defence at all for another
 site's GETs (`docs/security.md`). The arcade's pages and the API are cross-site anyway,
@@ -255,18 +261,18 @@ third-party there. Bodies are never logged.
 | --- | --- | --- |
 | `GET /v1/health` | no | `{"ok": true}` |
 | `POST /v1/accounts` | no | New guest account: `201 {"id", "key", "recovery", "nickname": ""}`. The only time the key and code are sent. |
-| `GET` or `POST /v1/me` | yes | `{"id", "nickname", "total", "week", "runs", "today", "dailyCap", "weekId", "weekEndsAt", "google"}` |
-| `PUT` or `POST /v1/me/nickname` | yes | `{"nickname": "..."}` → `{"nickname": "<cleaned>"}`; 400 empty after cleaning, 422 refused by the filter, 429 over 10 changes a day |
+| `POST /v1/me` | yes | `{"id", "nickname", "total", "week", "runs", "today", "dailyCap", "weekId", "weekEndsAt", "google"}` |
+| `POST /v1/me/nickname` | yes | `{"nickname": "..."}` → `{"nickname": "<cleaned>"}`; 400 empty after cleaning, 422 refused by the filter, 429 over 10 changes a day |
 | `POST /v1/me/recovery` | yes | A new recovery code: `{"recovery", "otherDevicesSignedOut": true}`; the old code stops working and every other device's key is revoked (for a code that leaked) |
 | `POST /v1/recover` | no | `{"code": "..."}` (case, spaces and dashes ignored; O reads as 0, I and L as 1) → `{"id", "key", "recovery", "nickname"}`: a new device key for that account; the account's other devices keep working. 404 unknown code |
-| `GET` or `POST /v1/google/nonce` | yes | `{"nonce"}` for Google Identity Services, derived from this device's key; 404 while Google sign-in is off |
+| `POST /v1/google/nonce` | yes | `{"nonce"}` for Google Identity Services, derived from this device's key; 404 while Google sign-in is off |
 | `POST /v1/google/link` | yes | `{"idToken", "switch"?}`: see [Google sign-in](#google-sign-in). 404 while Google sign-in is off |
 | `POST /v1/signout` | yes | Ends this device's key. Only for a Google-linked account (409 for a guest account, which would otherwise be lost) |
 | `POST /v1/runs` | yes | `{"game": "<id>"}` → `201 {"ticket", "game", "expiresAt"}` when a run begins |
-| `POST /v1/runs/<ticket>/finish` or `POST /v1/runs/finish` | yes | `{"score", "won", "seconds"}` when it ends, with `"ticket"` added in the second form → `{"points", "earned", "capped", "newBest", ...the /v1/me fields}`; 400 `bad_ticket` when the body's ticket is missing or malformed (checked after the key), 422 `{"error": "<reason>"}` refused (below), 409 `ticket_used` / `ticket_expired` (a ticket is spent once, whichever form spends it), 404 `unknown_ticket` |
-| `GET` or `POST /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
+| `POST /v1/runs/finish` | yes | `{"ticket", "score", "won", "seconds"}` when it ends → `{"points", "earned", "capped", "newBest", ...the /v1/me fields}`; 400 `bad_ticket` when the body's ticket is missing or malformed (checked after the key), 422 `{"error": "<reason>"}` refused (below), 409 `ticket_used` / `ticket_expired` (a ticket is spent once), 404 `unknown_ticket` |
+| `POST /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
 | `POST /v1/coins/daily` | yes | the daily bonus and top-up: `{"bonus", "topup", "coins"}`; 409 `already_claimed` |
-| `GET` or `POST /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points", "fresh"} | null}`: `fresh` is present, and false, only when the rank is the last one told this week rather than a fresh count, and `rank` is then absent when none was told (see "The budget for fresh rank counts") |
+| `POST /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points", "fresh"} | null}`: `fresh` is present, and false, only when the rank is the last one told this week rather than a fresh count, and `rank` is then absent when none was told (see "The budget for fresh rank counts") |
 
 Rate-limited calls answer 429 `rate_limited`. Past one of the free plan's
 daily quotas any call may answer 503 `daily_limit` (see "The daily
@@ -773,22 +779,23 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
 - `server/test/accounts.test.ts`: accounts, hashing at rest, nicknames and
   the filter, recovery, device keys, CORS, per-address limits.
 - `server/test/simple-requests.test.ts`: the key in the body of a simple
-  request on every keyed route (and the bad keys refused as in the header
-  form), the header first, a foreign or `null` origin refused before any D1
-  call, no cookie, sign-out, a new recovery code, Google's nonce and a table
-  seat under the body's key, reads as POST on the read limiter, the body's
-  size and bad JSON. The rest of the suite sends the body form too
-  (`call()` in `server/test/helpers.ts`, all but a GET); the header form
-  only where a test compares the two forms.
+  request on every keyed route (and the bad keys refused), a foreign or
+  `null` origin refused before any D1 call, no cookie, sign-out, a new
+  recovery code, Google's nonce and a table seat under the body's key, reads
+  as POST on the read limiter, the body's size and bad JSON; and the old
+  forms refused: a key in the header alone (valid or revoked) is no key, the
+  body's key is the one read, GET reads and the PUT nickname are 404, and so
+  are a finish, a join and a resume by path, which spend and seat nothing;
+  an old page's preflight gets no allowed methods or headers, another
+  site's 403.
+  The rest of the suite sends the body form too (`call()` in
+  `server/test/helpers.ts`, all but a GET).
 - `server/test/body-routes.test.ts`: the run ticket, the room code and the
   table id in the body (`proto::RUN_FINISH_PATH`, `TABLE_JOIN_PATH`,
-  `TABLE_RESUME_PATH`) answering as their path forms do: a finish in either
-  key form and spent once across both forms, the key asked before the ticket,
-  bad tickets, `daily_limit`; a join by code (a seat, unknown and malformed
-  codes, removed, full, the wrong game) and one wrong-code count per address
-  for both forms; a resume and `not_seated`; bad table ids refused before any
-  limit. `reconnect-cases.test.ts` runs its cap and join-limit cases (SV-C-03,
-  B-SV-6, SV-T-M2) in both forms.
+  `TABLE_RESUME_PATH`): the key asked before the ticket, bad tickets,
+  `daily_limit`; a join by code (a seat, unknown and malformed codes,
+  removed, full, the wrong game) and wrong codes counted per address; a
+  resume and `not_seated`; bad table ids refused before any limit.
 - `server/test/runs.test.ts`: tickets (once only, expiry, ownership), every
   refusal, the server's clock, the points rule, new best, per-account and
   per-address limits, the daily cap across midnight in Vietnam.
@@ -1256,8 +1263,8 @@ into this, without changing what exists:
   `finishRun`, without a ticket (the server saw the whole game), under the
   offline rule and the same daily cap ([ADR 0009](adr/0009-online-hands-earn-weekly-points.md);
   `docs/online-tables.md`, "Weekly points"). The points show on the same
-  weekly board; `GET /v1/leaderboard?game=tien_len` could add a board of
-  its own. Poker earns none yet.
+  weekly board; `POST /v1/leaderboard` with `{"game": "tien_len"}` could
+  add a board of its own. Poker earns none yet.
 - **Fairness:** a server-run game cannot be forged from the browser. What is
   left is collusion between players at one table and many accounts, which
   table matchmaking (random seats, no choosing tablemates for ranked play)

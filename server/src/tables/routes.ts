@@ -70,15 +70,13 @@ function joined(env: Env, data: Record<string, unknown>): Response {
 /**
  * POST /v1/tables/quick {room}: a seat at a public table of that room.
  * POST /v1/tables/rooms {room}: opens a private room (a short code to share).
- * POST /v1/tables/rooms/<CODE> or /v1/tables/join {code}: joins a private room, or comes back to it.
- * POST /v1/tables/<id>/resume or /v1/tables/resume {table}: back to a table where this account sits.
+ * POST /v1/tables/join {code}: joins a private room, or comes back to it.
+ * POST /v1/tables/resume {table}: back to a table where this account sits.
  */
 export async function tables(env: Env, req: Request, key: string, b: Record<string, unknown>, path: string, now: number): Promise<Response> {
   const account = await requireAccount(env, key);
-  const roomPath = /^\/v1\/tables\/rooms\/([A-Za-z0-9]{1,12})$/.exec(path);
-  const room = roomPath ? roomPath[1] : path === TABLE_JOIN_PATH ? (typeof b.code === "string" ? b.code : "") : null;
-  const resumePath = room === null ? /^\/v1\/tables\/([A-Za-z0-9_-]{1,40})\/resume$/.exec(path) : null;
-  const heldAt = resumePath ? resumePath[1] : path === TABLE_RESUME_PATH ? b.table : null;
+  const room = path === TABLE_JOIN_PATH ? (typeof b.code === "string" ? b.code : "") : null;
+  const heldAt = path === TABLE_RESUME_PATH ? b.table : null;
   if (path === TABLE_RESUME_PATH && !(typeof heldAt === "string" && isTableId(heldAt))) throw new HttpError(400, "bad_table");
   const resume = typeof heldAt === "string" && isTableId(heldAt) ? heldAt : null;
   const joinsSpent = room !== null && (await overIpLimit(env, req, "table", LIMITS.tableJoinsPerIpHour, now));

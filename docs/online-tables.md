@@ -932,18 +932,20 @@ page keeps well under that, and makes good what was dropped:
 
 ## The protocol
 
-### HTTP (with the device key in either form, `docs/backend.md`, "API")
+### HTTP (with the device key in the body, `docs/backend.md`, "API")
 
 | Call | Body | Answer |
 | --- | --- | --- |
 | `POST /v1/tables/quick` | `{"room": "beginner" \| "standard" \| "masters"}` | a seat at a public table of that room (the lobby picks it) |
 | `POST /v1/tables/rooms` | `{"room": …}` | a new private room; you are its host; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
-| `POST /v1/tables/rooms/<CODE>`, or `POST /v1/tables/join` | `{}`, or `{"code": "<CODE>", "game"?}` | a seat in that private room, or yours again; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
-| `POST /v1/tables/<id>/resume`, or `POST /v1/tables/resume` | `{}`, or `{"table": "<id>"}` | back to the seat you hold; 404 `not_seated` when it was given up; 503 `busy` when the table gave up on a call (the page keeps the seat and tries again) |
+| `POST /v1/tables/join` | `{"code": "<CODE>", "game"?}` | a seat in that private room, or yours again; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
+| `POST /v1/tables/resume` | `{"table": "<id>"}` | back to the seat you hold; 404 `not_seated` when it was given up; 503 `busy` when the table gave up on a call (the page keeps the seat and tries again) |
 
-The second form of each, with the code or the table id in the body, is the
-same call: it counts against the same limits as the first, decided before
-any limit is counted. Wrong codes have one count per address for both forms.
+The limits are decided before any limit is counted. Wrong codes have one
+count per address. A join or resume with the code or the table id in the
+path (an old page) is no route since plan 0.9b: with a key in the body it
+still costs one `table:` count, the day's address salt and a daily-cap read
+before its 404, and answers 429 when that address or account is capped.
 A resume is never refused by the join limit or a daily hands cap. It has its
 own limit per address (300 an hour, 429 `rate_limited`, which a later try can
 pass while the seat is still held), and the hard stop refuses one (429

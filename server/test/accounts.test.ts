@@ -194,10 +194,10 @@ describe("CORS", () => {
     }
   });
 
-  it("answers preflights with the methods and headers the game uses", async () => {
+  it("answers a preflight with no methods or headers: the page's simple requests need none", async () => {
     const res = await call("OPTIONS", "/v1/runs", { origin: "https://arcade.tropicalphim.com" });
     expect(res.status).toBe(204);
-    expect(res.headers.get("access-control-allow-headers")).toContain("authorization");
-    expect(res.headers.get("access-control-allow-methods")).toContain("PUT");
+    expect(res.headers.get("access-control-allow-headers")).toBeNull();
+    expect(res.headers.get("access-control-allow-methods")).toBeNull();
   });
 });
