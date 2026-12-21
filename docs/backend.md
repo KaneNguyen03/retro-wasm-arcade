@@ -219,8 +219,12 @@ a browser sends no CORS preflight (plan 0.9a, PR B). Since plan 0.9b it is
 the only form: an `Authorization` header and a key in the query string are
 never read, the reads answer POST only, and a ticket, a room code or a
 table id goes in the body, never in the path. An old page's GET read, PUT
-nickname, or finish, join or resume by path gets `404 not_found`; its key
-sent only in the header counts as none (`401 unauthorized`). Errors
+nickname and finish by path get `404 not_found`. Its join or resume by path
+gets `404 not_found` with the key in the body, but `401 unauthorized` with
+the key in the header, since the table routes ask for the key first; a key
+sent only in the header counts as none (`401 unauthorized`) on every route.
+In a browser, a page from before plan 0.9a reaches none of this: its
+preflight to send `Authorization` fails. Errors
 are `{"error": "<code>", "message": "<text>"}` with the status below. A
 missing or malformed key gets `401 unauthorized`; a well-formed key the
 server does not know (revoked, signed out) gets `401 key_revoked`. After the
@@ -244,8 +248,9 @@ on any other origin (one not on the list), a form's or a fetch's, always
 carries `Origin` (that page's, or `null`), and `handle()` answers 403 to it
 before routing, reading the body or touching D1
 (`server/test/simple-requests.test.ts`). Another site's page can still send a
-GET with no `Origin`, as an image or a link, but it cannot put the key in it,
-so a keyed route answers 401; any other request with no `Origin` comes from
+GET with no `Origin`, as an image or a link, but every GET but
+`/v1/health` and a table's socket (which needs its one-use ticket) answers
+404, and a GET carries no key; any other request with no `Origin` comes from
 outside a browser and also needs the key. A cookie on the API would make the
 Origin check the only defence for POSTs, and no defence at all for another
 site's GETs (`docs/security.md`). The arcade's pages and the API are cross-site anyway,
@@ -780,7 +785,9 @@ Then open the built site with `?api=http://127.0.0.1:8787`.
   as POST on the read limiter, the body's size and bad JSON; and the old
   forms refused: a key in the header alone (valid or revoked) is no key, the
   body's key is the one read, GET reads and the PUT nickname are 404, and so
-  are a finish, a join and a resume by path, which spend and seat nothing.
+  are a finish, a join and a resume by path, which spend and seat nothing;
+  an old page's preflight gets no allowed methods or headers, another
+  site's 403.
   The rest of the suite sends the body form too (`call()` in
   `server/test/helpers.ts`, all but a GET).
 - `server/test/body-routes.test.ts`: the run ticket, the room code and the

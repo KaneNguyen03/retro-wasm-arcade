@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { call, CallOptions, freshIp, MINUTE, newAccount, NOW } from "./helpers";
-import { joinCode, resumeIn } from "./connection-helpers";
+import { joinCode, resumeCall } from "./connection-helpers";
 import { D1_WRITES } from "./quota-texts";
 import { plainDeals, Player, until } from "./tables-helpers";
 
@@ -88,7 +88,7 @@ describe("back to a held seat with the table in the body", () => {
   it("seats the player again; someone without a seat there is not_seated; a missing or bad id is 400 bad_table before any limit is counted", async () => {
     const p = await Player.make();
     await p.join("/v1/tables/rooms", { room: "beginner" });
-    const back = await resumeIn(p);
+    const back = await resumeCall(p);
     expect([back.status, back.data.table, back.data.seat]).toEqual([200, p.table, 0]);
     const q = await Player.make();
     expect(outcome(await body("POST", TABLE_RESUME_PATH, { key: q.key, body: { table: p.table } }))).toEqual([404, "not_seated"]);

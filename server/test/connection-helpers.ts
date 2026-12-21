@@ -27,10 +27,6 @@ export function resumeCall(p: Player, ip?: string) {
   return call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table }, now: NOW, ip });
 }
 
-export function resumeIn(p: Player, ip?: string) {
-  return call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table }, now: NOW, ip });
-}
-
 export function joinCode(key: string, code: unknown, ip?: string) {
   return call("POST", TABLE_JOIN_PATH, { key, body: { code }, now: NOW, ip });
 }
