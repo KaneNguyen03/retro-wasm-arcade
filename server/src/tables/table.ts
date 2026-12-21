@@ -350,6 +350,10 @@ interface SocketMeta {
   noAuto?: boolean;
   over?: number;
   units?: number;
+  /** Messages it sent while not open, or at a table that holds nothing: not counted, only recorded (`table_writes.stray_messages`). */
+  stray?: number;
+  /** Its close was counted (both `webSocketClose` and `webSocketError` may come). */
+  gone?: boolean;
 }
 
 export class CardTable extends DurableObject<Env> {
@@ -537,6 +541,7 @@ export class CardTable extends DurableObject<Env> {
   }
 
   private unitsWithoutState = 0;
+  private stray = { calls: 0, messages: 0 };
 
   private spend(units: number): void {
     if (this.state) this.state.requestUnits = (this.state.requestUnits ?? 0) + units;
@@ -569,16 +574,19 @@ export class CardTable extends DurableObject<Env> {
     const first = charge(this.db, releases, charges);
     const others = first.length + bills.filter(([day]) => Number(day) !== today).length;
     const awake = s?.awakeMs ?? 0;
-    if ((others > 0 || extra > 0 || requests > 0 || awake > 0) && !bills.some(([day]) => Number(day) === today)) bills.push([String(today), 0]);
+    const stray = { ...this.stray };
+    if ((others > 0 || extra > 0 || requests > 0 || awake > 0 || stray.calls + stray.messages > 0) && !bills.some(([day]) => Number(day) === today)) bills.push([String(today), 0]);
     const mine = bills.find(([day]) => Number(day) === today);
     const budgets = tableBudgets(this.env);
     return {
       statements: [
         ...first,
-        ...bills.map(([day, n]) => tally(this.db, Number(day), n + (Number(day) === today ? extra : 0), Number(day) === today ? 1 + others : 0, Number(day) === today ? requests : 0, Number(day) === today ? awake : 0)),
+        ...bills.map(([day, n]) => (Number(day) === today ? tally(this.db, today, n + extra, 1 + others, requests, awake, stray) : tally(this.db, Number(day), n, 0, 0))),
       ],
       today: { day: today, writes: mine ? mine[1] + extra : 0, rows: mine ? 1 + others : 0 },
       done: (results) => {
+        this.stray.calls -= stray.calls;
+        this.stray.messages -= stray.messages;
         if (requests > 0) {
           let taken = 0;
           for (const { ws, meta } of sockets) {
@@ -767,10 +775,10 @@ export class CardTable extends DurableObject<Env> {
     if (url.pathname === "/admit" && req.method === "POST") {
       return this.admit((await req.json()) as AdmitRequest);
     }
-    this.spend(REQUEST);
     if (url.pathname === "/socket") {
       return this.socket(req, url.searchParams.get("ticket") || "");
     }
+    this.spend(REQUEST);
     if (url.pathname === "/peek") {
       // For the Worker: whether this private room exists.
       return json({ open: this.state !== null && this.state.phase !== "closed" });
@@ -875,10 +883,13 @@ export class CardTable extends DurableObject<Env> {
   }
 
   private async socket(req: Request, ticket: string): Promise<Response> {
-    if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") return json({ error: "expected_websocket" }, 426);
     const s = this.state;
     const t = s?.tickets[ticket];
-    if (!s || !t || t.exp < this.now()) return json({ error: "bad_ticket" }, 403);
+    if (req.headers.get("upgrade")?.toLowerCase() !== "websocket" || !s || !t || t.exp < this.now()) {
+      this.stray.calls += 1;
+      return req.headers.get("upgrade")?.toLowerCase() !== "websocket" ? json({ error: "expected_websocket" }, 426) : json({ error: "bad_ticket" }, 403);
+    }
+    this.spend(REQUEST);
     delete s.tickets[ticket];
     if ((s.kicked ?? []).includes(t.account)) {
       await this.save();
@@ -966,9 +977,13 @@ export class CardTable extends DurableObject<Env> {
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     const s = this.state;
     if (!meta) return ws.close(CLOSE_NO_TABLE, "no table");
+    if (!s || s.phase === "closed" || ws.readyState !== WebSocket.OPEN) {
+      ws.serializeAttachment({ ...meta, stray: (meta.stray ?? 0) + 1 } satisfies SocketMeta);
+      if (ws.readyState === WebSocket.OPEN) ws.close(CLOSE_NO_TABLE, "no table");
+      return;
+    }
     meta.units = (meta.units ?? 0) + 1;
     ws.serializeAttachment(meta);
-    if (!s) return ws.close(CLOSE_NO_TABLE, "no table");
     const now = this.now();
     const window = Math.floor(now / 10_000);
     let tr = this.traffic.get(meta.account);
@@ -1360,18 +1375,20 @@ export class CardTable extends DurableObject<Env> {
     const meta = ws.deserializeAttachment() as SocketMeta | null;
     const s = this.state;
     if (!meta) return;
-    if (meta.units) {
+    this.stray.messages += meta.stray ?? 0;
+    const units = (meta.units ?? 0) + (meta.gone ? 0 : REQUEST);
+    if (units > 0) {
       const heir = this.ctx.getWebSockets().find((w) => w !== ws && w.readyState === WebSocket.OPEN);
       const kept = heir?.deserializeAttachment() as SocketMeta | null | undefined;
-      if (heir && kept) heir.serializeAttachment({ ...kept, units: (kept.units ?? 0) + meta.units } satisfies SocketMeta);
+      if (heir && kept) heir.serializeAttachment({ ...kept, units: (kept.units ?? 0) + units } satisfies SocketMeta);
       else {
-        this.spend(meta.units);
+        this.spend(units);
         this.lastSaved = "";
       }
-      try {
-        ws.serializeAttachment({ ...meta, units: 0 } satisfies SocketMeta);
-      } catch {}
     }
+    try {
+      ws.serializeAttachment({ ...meta, units: 0, stray: 0, gone: true } satisfies SocketMeta);
+    } catch {}
     if (!s) {
       const b = this.billing();
       try {

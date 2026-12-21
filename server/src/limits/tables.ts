@@ -97,16 +97,13 @@ export function charge(
 /** The start of the hold of a game whose awake time is metered (Lantern Quays): a deal counts the games in play by it. */
 export const AWAKE_HOLD = "q:";
 
-/** A bill's row for a UTC day. `awakeMs`: milliseconds ended Lantern Quays games kept the table awake, as it estimates them; without any, the statement is the one every card table sends. */
-export function tally(db: D1Database, day: number, writes: number, rows: number, requests: number, awakeMs = 0): D1PreparedStatement {
-  if (awakeMs <= 0) {
-    return db.prepare(
-      "INSERT INTO table_writes (day, writes, d1_rows, requests) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests RETURNING day, writes, requests",
-    ).bind(day, writes, rows, requests);
-  }
-  return db.prepare(
-    "INSERT INTO table_writes (day, writes, d1_rows, requests, quays_ms) VALUES (?, ?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests, quays_ms = quays_ms + excluded.quays_ms RETURNING day, writes, requests",
-  ).bind(day, writes, rows, requests, awakeMs);
+/** A bill's row for a UTC day. `awakeMs`: milliseconds ended Lantern Quays games kept the table awake, as it estimates them; `stray`: socket calls whose ticket failed and messages no line counts, recorded outside the requests. Without either, the statement is the one every card table sends. */
+export function tally(db: D1Database, day: number, writes: number, rows: number, requests: number, awakeMs = 0, stray = { calls: 0, messages: 0 }): D1PreparedStatement {
+  const more = [...(awakeMs > 0 ? [["quays_ms", awakeMs] as const] : []), ...(stray.calls > 0 ? [["stray", stray.calls] as const] : []), ...(stray.messages > 0 ? [["stray_messages", stray.messages] as const] : [])];
+  const columns = ["writes", "d1_rows", "requests", ...more.map(([c]) => c)];
+  return db
+    .prepare(`INSERT INTO table_writes (day, ${columns.join(", ")}) VALUES (?, ${columns.map(() => "?").join(", ")}) ON CONFLICT(day) DO UPDATE SET ${columns.map((c) => `${c} = ${c} + excluded.${c}`).join(", ")} RETURNING day, writes, requests`)
+    .bind(day, writes, rows, requests, ...more.map(([, n]) => n));
 }
 
 /**

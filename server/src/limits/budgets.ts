@@ -75,31 +75,38 @@ export const TABLE_LIMITS = {
   /** Durable Object requests at all tables and the lobby in a UTC day, as
    *  the tables count and bill them (`TableState.requestUnits`, then
    *  `table_writes.requests`): every request a table serves or alarm it
-   *  runs, every call to the lobby made for it or by it, and its incoming
-   *  socket messages at `messagesPerRequest` to a request. Past it the
-   *  Worker seats nobody new (`tables_full`); comebacks to a seat still
-   *  held go on, and tables already playing deal on. The free plan's
-   *  100,000 a day are the Cloudflare account's, the PoC's included. */
-  requestsAllTablesDay: 80_000,
+   *  runs, every call to the lobby made for it or by it, each socket that
+   *  opens or closes, and every message of an open socket at a table that
+   *  holds state. What no line counts is recorded beside it: a socket call
+   *  whose ticket fails (`table_writes.stray`), and messages from a socket
+   *  that is not open or at a table that holds nothing
+   *  (`table_writes.stray_messages`). Past it the Worker seats nobody new
+   *  (`tables_full`); comebacks to a seat still held go on, and tables
+   *  already playing deal on. The free plan's 100,000 a day are the
+   *  Cloudflare account's: the card tables, the lobby and Lantern Quays
+   *  have 34,000 of them, the bomb arena 60,000 (`arenaRequestsDay`), the
+   *  PoC 3,000, and 3,000 are kept back. The busiest day of the first nine
+   *  counted 1,876. */
+  requestsAllTablesDay: 30_000,
   /** The hard stop for requests: a table whose bill finds this many acts
-   *  as at `writesStopDay`, and the Worker refuses comebacks. The 10,000
-   *  left, less the PoC's stop (3,000), are for what no table counts (a
-   *  call to a table that holds nothing; a lobby call refused before a
-   *  table is asked) and for what tables have not billed or have lost. */
-  requestsStopDay: 90_000,
+   *  as at `writesStopDay`, and the Worker refuses comebacks. The 4,000
+   *  above the line and the 3,000 kept back are for what no table counts
+   *  and for what tables have not billed or have lost. */
+  requestsStopDay: 34_000,
   /** A table bills the requests it counted on their own once this many
    *  wait, and saves (only a table whose requests come without writes gets
    *  there: at most a D1 row and a storage write per this many). */
   requestsBilledEvery: 50,
-  /** Incoming WebSocket messages Cloudflare bills as one request
-   *  (https://developers.cloudflare.com/durable-objects/platform/pricing/). */
-  messagesPerRequest: 20,
+  /** Incoming WebSocket messages counted as one request: each one. Billing
+   *  takes 20 as one
+   *  (https://developers.cloudflare.com/durable-objects/platform/pricing/),
+   *  but no page says the free plan's daily limit does, so the owner
+   *  decided to count every message. */
+  messagesPerRequest: 1,
   /** The bomb arena: the Durable Object requests its rounds may hold and
    *  use in a UTC day, 80% of the 60,000 the owner gave it. `open` holds a
    *  round's most (`roundHold`) and refuses a round that would pass it;
-   *  `result` gives back what the round did not use. The tables' own line
-   *  and stop above do not make room for it yet, so the arena is not
-   *  switched on before they do (`docs/game-services.md`, "Still open"). */
+   *  `result` gives back what the round did not use. */
   arenaRequestsDay: 48_000,
   /** The bomb arena: each account's share of the requests held and counted
    *  in a UTC day, held at `open` for each person's seat: a quarter of

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import config from "../wrangler.toml?raw";
-import { tableBudgets } from "../src/limits/budgets";
+import { TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
 
 const BUDGETS = ["TABLE_D1_ROWS_DAY", "TABLE_WRITES_DAY", "TABLE_WRITES_STOP_DAY", "TABLE_REQUESTS_DAY", "TABLE_REQUESTS_STOP_DAY", "ARENA_REQUESTS_DAY"];
 
@@ -51,11 +51,17 @@ describe("server/wrangler.toml: production and the PoC share one account's daily
       TABLE_D1_ROWS_DAY: "1500",
       TABLE_WRITES_DAY: "2500",
       TABLE_WRITES_STOP_DAY: "3000",
-      TABLE_REQUESTS_DAY: "2500",
+      TABLE_REQUESTS_DAY: "2800",
       TABLE_REQUESTS_STOP_DAY: "3000",
       ARENA_REQUESTS_DAY: "0",
     });
-    expect(tableBudgets(poc)).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_500, requestsStop: 3_000, arenaRequests: 0 });
+    expect(tableBudgets(poc)).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_800, requestsStop: 3_000, arenaRequests: 0 });
+  });
+
+  it("the stops on the account's Durable Object requests sum to its 100,000 a day at most: the tables', the arena's 60,000, the PoC's, and 3,000 kept back", () => {
+    const stops = [TABLE_LIMITS.requestsStopDay, TABLE_LIMITS.arenaRequestsDay / 0.8, tableBudgets(one("env.poc.vars")).requestsStop, 3_000];
+    expect(stops).toEqual([34_000, 60_000, 3_000, 3_000]);
+    expect(stops.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(100_000);
   });
 
   it("both bind the same names, the PoC to its own database", () => {

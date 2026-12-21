@@ -24,6 +24,9 @@ interface Snapshot {
   hand: (seat?: number) => any;
   viewFor: (account: string) => any;
   openSockets: (account: string) => number;
+  carried: number;
+  stray: number;
+  strayCalls: number;
   traffic: (account: string) => Record<string, number | boolean> | null;
   actions: number;
 }
@@ -57,7 +60,7 @@ function clockOf(t: any): Clock {
   };
 }
 
-/** Runs `f` on a copy of the table's state, its clock, write count and actions this minute; `alarm`, `stored`, `hand`, `viewFor`, `openSockets` and `traffic` (an account's message counts this window, across its sockets) work only while `f` runs. */
+/** Runs `f` on a copy of the table's state, its clock, write count, the requests its open sockets carry unbilled (`carried`), the messages it has not counted and not yet recorded (`stray`), the socket calls whose ticket failed and that it has not yet recorded (`strayCalls`) and actions this minute; `alarm`, `stored`, `hand`, `viewFor`, `openSockets` and `traffic` (an account's message counts this window, across its sockets) work only while `f` runs. */
 export function snapshot<R>(table: string, f: (v: Snapshot) => R | Promise<R>): Promise<R> {
   return inside(table, (t: any) =>
     f({
@@ -69,6 +72,9 @@ export function snapshot<R>(table: string, f: (v: Snapshot) => R | Promise<R>): 
       hand: (seat = 0) => t.live().view(seat),
       viewFor: (account) => t.viewFor(account),
       openSockets: (account) => t.ctx.getWebSockets(account).filter((w: WebSocket) => w.readyState === WebSocket.OPEN).length,
+      carried: t.carrying().reduce((n: number, x: { meta: { units: number } }) => n + x.meta.units, 0),
+      stray: t.stray.messages + t.ctx.getWebSockets().reduce((n: number, w: WebSocket) => n + ((w.deserializeAttachment() as { stray?: number } | null)?.stray ?? 0), 0),
+      strayCalls: t.stray.calls,
       traffic: (account) => {
         const record = t.traffic.get(account);
         return record ? { ...record } : null;
