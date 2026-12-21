@@ -13,7 +13,8 @@
 //       placeholder, extra ([label, () => a new value]), check (the value ->
 //       "" to take it, else why not, shown under the field; or a Promise)
 //   arcadeSheet.confirm(title, body, ok, cancel, opts) -> true or false
-//       opts: danger (the main button in the danger colour, Cancel focused)
+//       opts: danger (the main button in the danger colour, Cancel focused),
+//       code (shown in a read-only field with a Copy button)
 //   arcadeSheet.notice(title, body) -> once closed
 //   arcadeSheet.copy(title, text, body) -> once closed: `text` in a
 //       read-only field with a Copy button
@@ -151,6 +152,22 @@
     return b;
   }
 
+  function copyable(s, text) {
+    var f = field(s, text);
+    f.readOnly = true;
+    var c = button(s, "copy", say("Copy", "Sao chép"), "", function () {
+      clip(text).then(function (copied) {
+        if (copied) {
+          c.textContent = say("Copied", "Đã sao chép");
+        } else {
+          f.focus();
+          f.setSelectionRange(0, f.value.length);
+        }
+      });
+    });
+    c.setAttribute("aria-live", "polite");
+  }
+
   function show(s, first) {
     document.body.appendChild(s.dlg);
     // Set once inserted: an element inserted with autofocus joins the page's
@@ -227,6 +244,9 @@
     confirm: function (title, body, ok, no, opts) {
       var s = sheet(title, body, false);
       var danger = Boolean(opts && opts.danger);
+      if (opts && opts.code) {
+        copyable(s, opts.code);
+      }
       var stay = button(s, "cancel", no || say("Cancel", "Huỷ"), "", function () {
         finish(s, false);
       });
@@ -248,19 +268,7 @@
     },
     copy: function (title, text, body) {
       var s = sheet(title, body);
-      var f = field(s, text);
-      f.readOnly = true;
-      var c = button(s, "copy", say("Copy", "Sao chép"), "", function () {
-        clip(text).then(function (copied) {
-          if (copied) {
-            c.textContent = say("Copied", "Đã sao chép");
-          } else {
-            f.focus();
-            f.setSelectionRange(0, f.value.length);
-          }
-        });
-      });
-      c.setAttribute("aria-live", "polite");
+      copyable(s, text);
       return show(
         s,
         button(s, "ok", "OK", "main", function () {
