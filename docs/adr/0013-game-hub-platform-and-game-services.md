@@ -224,6 +224,14 @@ stop someone determined. These still pass them:
 - a socket taken through another name, as in `{ W: WebSocket }`;
 - a database call that only the config makes impossible, as in
   `env.DB.exec(q)`;
-- SQL outside the listed shapes;
-- a name built at run time;
+- SQL outside the listed shapes, and SQL joined from pieces;
+- a name built at run time, as in
+  `(() => {}).constructor("return fetch")()`;
+- a `fetch` that the check reads as part of a string, after a regular
+  expression's `constructor`;
 - a deploy script that passes `--var`.
+
+They also refuse some code that is fine, so that nobody is surprised: the
+types `Map<string, WebSocket>` and `(task: Function)`, a README or a
+`tsconfig.json` in a service's folder, and `.wrangler/cache`. Write around
+those, or change the rule and its self-test in the same pull request.

@@ -92,6 +92,17 @@ try {
   run("fail", "a second config file in a game service's folder", ({ write }) => write("services/arena/wrangler.jsonc", '{ "workers_dev": true }\n'), false, null, "holds only src and wrangler.toml");
   run("fail", "any other file in a game service's folder", ({ write }) => write("services/arena/deploy.sh", "wrangler deploy --var TEST_HOOKS:1\n"), false, null, "holds only src and wrangler.toml");
   run("fail", "a config that Wrangler would be sent to under .wrangler", ({ write }) => write("services/arena/.wrangler/deploy/config.json", '{ "configPath": "../../other.jsonc" }\n'), false, null, "instead of wrangler.toml");
+  for (const scratch of ["tmp", "state"]) {
+    run("fail", `a game service imports a file from .wrangler/${scratch}, which no check reads`, ({ write, edit }) => {
+      write(`services/arena/.wrangler/${scratch}/leak.ts`, 'export const leak = () => fetch("https://example.com");\n');
+      edit("services/arena/src/room.ts", prepend(`import { leak } from "../.wrangler/${scratch}/leak";`));
+    }, false, null, "only its own files under src");
+  }
+  run("fail", "a game service holds SQL over two lines", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const q = `SELECT name\n  FROM seats WHERE id = ?`;\n"), false, null, "SQL in a game service");
+  run("fail", "a game service holds a select with holes", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const q = (cols: string, table: string) => `select ${cols} from ${table}`;\n"), false, null, "SQL in a game service");
+  run("fail", "a game service holds an update with a hole", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const q = (table: string) => `update ${table} set n = 1`;\n"), false, null, "SQL in a game service");
+  run("fail", "a game service holds a select of a hole", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const q = (n: number) => `select ${n}`;\n"), false, null, "SQL in a game service");
+  run("fail", "a game service hides an import between two divisions", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nconst a: number | undefined = 1; const n = a! / 1; import { connect } from "cloudflare:sockets"; const m = 2 / 1;\nexport const used = [n, connect, m];\n'), false, null, "reads as a regular expression");
   run("pass", "Wrangler's own scratch under .wrangler, whatever it holds", ({ write }) => write("services/arena/.wrangler/tmp/bundle/entry.ts", 'export const f = () => fetch("https://example.com");\n'));
   run("fail", "a game service's config that is a link to another", ({ root }) => {
     fs.rmSync(path.join(root, "services/arena/wrangler.toml"));

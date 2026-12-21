@@ -745,10 +745,10 @@ const SERVICE_FOLDER = ["src", "wrangler.toml"];
 const WRANGLER_SCRATCH = ["tmp", "state"];
 const ROOT_CONFIGS = ["wrangler.json", "wrangler.jsonc"];
 const SERVICE_CORE_NAMES = ["ArenaRound", "ARENA_REPLAY_MOST", "guarded"];
-const SQL_SHAPE = /\b(select\s+(\*|\d|.*\bfrom\b)|insert\s+(or\s+\w+\s+)?into\b|update\s+\S+\s+set\b|delete\s+from\b|replace\s+into\b|create\s+(\w+\s+)?(table|index|view|trigger)\b|drop\s+(table|index|view|trigger)\b|alter\s+table\b|pragma\s+\w|attach\s+database\b)/i;
+const SQL_SHAPE = /\b(select\s+(\*|\d|\0|[\s\S]*\bfrom\b)|insert\s+(or\s+\w+\s+)?into\b|update\s+\S+\s+set\b|delete\s+from\b|replace\s+into\b|create\s+(\w+\s+)?(table|index|view|trigger)\b|drop\s+(table|index|view|trigger)\b|alter\s+table\b|pragma\s+\w|attach\s+database\b)/i;
 const SQL_NAMES = ["sql", "prepare"];
 const WAYS_OUT = ["globalThis", "self", "eval", "Function", "navigator", "EventSource"];
-const LOOKED_FOR = new RegExp(`\\b(${["fetch", "WebSocket", ...WAYS_OUT, ...SQL_NAMES].join("|")})\\b`);
+const LOOKED_FOR = new RegExp(`\\b(${["fetch", "WebSocket", "import", "require", ...WAYS_OUT, ...SQL_NAMES].join("|")})\\b`);
 
 function serviceCallsOut(tokens) {
   const found = [];
@@ -810,8 +810,10 @@ function checkServices(root) {
       const shown = posix(path.relative(root, file));
       const text = fs.readFileSync(file, "utf8");
       const tokens = tokenize(text);
+      for (const unit of sqlUnits(tokens, text)) {
+        if (SQL_SHAPE.test(unit.text)) errors.push(`${shown}:${unit.line}: SQL in a game service; it has no database (docs/adr/0013)`);
+      }
       for (const t of tokens) {
-        if (t.type === "string" && SQL_SHAPE.test(t.value)) errors.push(`${shown}:${t.line}: SQL in a game service; it has no database (docs/adr/0013)`);
         if ((t.type === "name" || t.type === "string") && SQL_NAMES.includes(t.value)) errors.push(`${shown}:${t.line}: ${t.value}: a game service has no database, not even its object's SQL storage (docs/adr/0013)`);
       }
       for (const out of serviceCallsOut(tokens)) errors.push(`${shown}:${out.line}: ${out.what} (docs/adr/0013)`);
@@ -825,12 +827,12 @@ function checkServices(root) {
           if (imp.spec !== "cloudflare:workers") errors.push(`${at}: a game service imports only cloudflare:workers, its own files and two server files`);
           continue;
         }
-        if (!posix(path.relative(home, path.resolve(path.dirname(file), imp.spec))).startsWith("..")) continue;
+        if (!posix(path.relative(path.join(home, "src"), path.resolve(path.dirname(file), imp.spec))).startsWith("..")) continue;
         const r = resolveFile(server, file, imp.spec);
         if (r.rel === WASM_IMPORTER && !imp.typeOnly && !(imp.names && imp.names.every((n) => SERVICE_CORE_NAMES.includes(n)))) {
           errors.push(`${at}: from ${SERVER}/${WASM_IMPORTER} a game service takes only { ${SERVICE_CORE_NAMES.join(", ")} } (docs/adr/0013)`);
         } else if (r.rel !== WASM_IMPORTER && r.rel !== GENERATED) {
-          errors.push(`${at}: a game service imports from ${SERVER} only ${WASM_IMPORTER} and ${GENERATED}: never auth, coins, runs, board or limits (docs/adr/0013)`);
+          errors.push(`${at}: a game service imports only its own files under src and, from ${SERVER}, ${WASM_IMPORTER} and ${GENERATED}: never auth, coins, runs, board or limits (docs/adr/0013)`);
         }
       }
     }
