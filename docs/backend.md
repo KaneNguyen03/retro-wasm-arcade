@@ -978,7 +978,7 @@ replacement cannot depend on the value drawn: `<key:N>` device keys,
 `<id:N>` the value of an `"id"`, `<ticket:N>` the value of a `"ticket"`, a run
 ticket in `/v1/runs/…/finish` and a socket's `?ticket=`, `<table:N>` the
 random part of a public table id, `<room:N>` a room code (`:typed` in lower
-case), `<hash:N>` a 64-hex hash, `<ip:N>` addresses. Nothing else is
+case, in a `/rooms/` path or a body's `"code"`), `<hash:N>` a 64-hex hash, `<ip:N>` addresses. Nothing else is
 replaced: hosts and schemes are kept as sent.
 
 **Same bytes every run.** `Date.now()` is held at `NOW` in the scenarios, so

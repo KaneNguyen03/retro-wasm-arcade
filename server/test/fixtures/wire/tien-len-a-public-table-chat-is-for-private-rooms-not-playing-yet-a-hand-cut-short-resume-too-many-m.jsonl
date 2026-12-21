@@ -12,8 +12,8 @@
 {"dir":"control","step":9,"table":"p-masters-<table:1>","skew":8001,"alarm":true}
 {"dir":"control","step":10,"table":"p-masters-<table:1>","skew":1200001,"alarm":true}
 {"dir":"close","step":11,"sock":1,"by":"client","code":1000,"reason":"bye"}
-{"dir":"req","step":12,"route":"POST /v1/tables/p-masters-<table:1>/resume","at":0,"ip":"<ip:3>","auth":null,"origin":null,"frame":{"key":"<key:1>"}}
-{"dir":"res","step":12,"route":"POST /v1/tables/p-masters-<table:1>/resume","status":200,"frame":{"table":"p-masters-<table:1>","ticket":"<ticket:2>","game":"tien_len","seat":0,"waiting":-1,"code":null,"link":null,"socket":"/v1/tables/p-masters-<table:1>/socket"}}
+{"dir":"req","step":12,"route":"POST /v1/tables/resume","at":0,"ip":"<ip:3>","auth":null,"origin":null,"frame":{"key":"<key:1>","table":"p-masters-<table:1>"}}
+{"dir":"res","step":12,"route":"POST /v1/tables/resume","status":200,"frame":{"table":"p-masters-<table:1>","ticket":"<ticket:2>","game":"tien_len","seat":0,"waiting":-1,"code":null,"link":null,"socket":"/v1/tables/p-masters-<table:1>/socket"}}
 {"dir":"open","step":13,"sock":2,"route":"GET /v1/tables/p-masters-<table:1>/socket?ticket=<ticket:2>","status":101}
 {"dir":"up","step":14,"sock":2,"frame":{"t":"ping"}}
 {"dir":"up","step":15,"sock":2,"frame":{"t":"ping"}}

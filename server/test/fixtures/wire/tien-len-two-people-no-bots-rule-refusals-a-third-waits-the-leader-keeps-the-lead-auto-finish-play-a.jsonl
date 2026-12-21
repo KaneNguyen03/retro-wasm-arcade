@@ -9,8 +9,8 @@
 {"dir":"control","step":6,"table":"r-<room:1>","stakes":"off","clock":"held at the next 10 s, +1 ms"}
 {"dir":"req","step":7,"route":"POST /v1/accounts","at":0,"ip":"<ip:3>","auth":null,"origin":null,"frame":{}}
 {"dir":"res","step":7,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:2>","key":"<key:2>","recovery":"<recovery:2>","nickname":""}}
-{"dir":"req","step":8,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:4>","auth":null,"origin":null,"frame":{"key":"<key:2>"}}
-{"dir":"res","step":8,"route":"POST /v1/tables/rooms/<room:1>","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:2>","game":"tien_len","seat":1,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
+{"dir":"req","step":8,"route":"POST /v1/tables/join","at":0,"ip":"<ip:4>","auth":null,"origin":null,"frame":{"key":"<key:2>","code":"<room:1>"}}
+{"dir":"res","step":8,"route":"POST /v1/tables/join","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:2>","game":"tien_len","seat":1,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":9,"sock":2,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:2>","status":101}
 {"dir":"up","step":10,"sock":1,"frame":{"t":"seat","seat":2,"bot":-1}}
 {"dir":"up","step":11,"sock":1,"frame":{"t":"seat","seat":3,"bot":-1}}
@@ -27,8 +27,8 @@
 {"dir":"res","step":21,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:3>","key":"<key:3>","recovery":"<recovery:3>","nickname":""}}
 {"dir":"req","step":22,"route":"POST /v1/me/nickname","at":0,"ip":"<ip:6>","auth":null,"origin":null,"frame":{"key":"<key:3>","nickname":"Mai"}}
 {"dir":"res","step":22,"route":"POST /v1/me/nickname","status":200,"frame":{"nickname":"Mai"}}
-{"dir":"req","step":23,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:7>","auth":null,"origin":null,"frame":{"key":"<key:3>"}}
-{"dir":"res","step":23,"route":"POST /v1/tables/rooms/<room:1>","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:3>","game":"tien_len","seat":-1,"waiting":2,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
+{"dir":"req","step":23,"route":"POST /v1/tables/join","at":0,"ip":"<ip:7>","auth":null,"origin":null,"frame":{"key":"<key:3>","code":"<room:1>"}}
+{"dir":"res","step":23,"route":"POST /v1/tables/join","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:3>","game":"tien_len","seat":-1,"waiting":2,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":24,"sock":3,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:3>","status":101}
 {"dir":"up","step":25,"sock":3,"frame":{"t":"sticker","id":0}}
 {"dir":"up","step":26,"sock":3,"frame":{"t":"leave"}}
