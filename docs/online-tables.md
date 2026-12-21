@@ -938,8 +938,8 @@ page keeps well under that, and makes good what was dropped:
 | --- | --- | --- |
 | `POST /v1/tables/quick` | `{"room": "beginner" \| "standard" \| "masters"}` | a seat at a public table of that room (the lobby picks it) |
 | `POST /v1/tables/rooms` | `{"room": …}` | a new private room; you are its host; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
-| `POST /v1/tables/rooms/<CODE>`, or `POST /v1/tables/join` | `{}`, or `{"code": "<CODE>", "game"?}` | a seat in that private room, or yours again; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
-| `POST /v1/tables/<id>/resume`, or `POST /v1/tables/resume` | `{}`, or `{"table": "<id>"}` | back to the seat you hold; 404 `not_seated` when it was given up; 503 `busy` when the table gave up on a call (the page keeps the seat and tries again) |
+| `POST /v1/tables/join` | `{"code": "<CODE>", "game"?}` | a seat in that private room, or yours again; 503 `busy` when the table gave up on a call (the page shows "The table is busy: try again") |
+| `POST /v1/tables/resume` | `{"table": "<id>"}` | back to the seat you hold; 404 `not_seated` when it was given up; 503 `busy` when the table gave up on a call (the page keeps the seat and tries again) |
 
 The second form of each, with the code or the table id in the body, is the
 same call: it counts against the same limits as the first, decided before
