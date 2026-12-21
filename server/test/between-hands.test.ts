@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TABLE_RESUME_PATH } from "../src/gen/proto";
 import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
 import { evict } from "./connection-helpers";
 import { snapshot, writes } from "./seams";
@@ -134,7 +135,7 @@ describe("the end of a hand", () => {
     await settle();
     await advance(host.table, CLOCK.resultsPrivate + 1);
     expect(await snapshot(host.table, (v) => [v.state!.phase, v.state!.startRequested])).toEqual(["waiting", true]);
-    expect((await host.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    expect((await host.join(TABLE_RESUME_PATH, { table: host.table })).status).toBe(200);
     expect((await host.latest()).phase).toBe("playing");
   });
 });
@@ -214,7 +215,7 @@ describe("repeats and the socket limits", () => {
     await until(() => guest.closedWith !== null, "the close");
     expect(guest.closedWith).toBe(4008);
     await skew(host.table, 10_000);
-    expect((await guest.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    expect((await guest.join(TABLE_RESUME_PATH, { table: host.table })).status).toBe(200);
     expect((await guest.latest()).you).toBe(seat);
     expect(await pings(guest, 12)).toBe(12);
     expect(guest.closedWith).toBeNull();
@@ -333,7 +334,7 @@ describe("repeats and the socket limits", () => {
   it("a window past 12 is remembered by the socket that replaces it", async () => {
     const [host, guest] = await privateRoom(1);
     expect(await pings(guest, 13)).toBe(13);
-    expect((await guest.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    expect((await guest.join(TABLE_RESUME_PATH, { table: host.table })).status).toBe(200);
     await skew(host.table, 10_000);
     expect(await pings(guest, 13)).toBe(13);
     await until(() => guest.closedWith !== null, "the close");
@@ -345,7 +346,7 @@ describe("repeats and the socket limits", () => {
     expect(await pings(guest, 13)).toBe(13);
     guest.close();
     await settle();
-    expect((await guest.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    expect((await guest.join(TABLE_RESUME_PATH, { table: host.table })).status).toBe(200);
     await evict(host.table);
     await skew(host.table, 10_000);
     expect(await pings(guest, 13)).toBe(13);
@@ -355,7 +356,7 @@ describe("repeats and the socket limits", () => {
 
   it("a reconnect gets no fresh count: the account's window and its last window past 12 go on to its next socket", async () => {
     const [host, guest] = await privateRoom(1);
-    const back = async () => expect((await guest.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    const back = async () => expect((await guest.join(TABLE_RESUME_PATH, { table: host.table })).status).toBe(200);
     const closed = async () => {
       await until(() => guest.closedWith !== null, "the close");
       expect(guest.closedWith).toBe(4008);

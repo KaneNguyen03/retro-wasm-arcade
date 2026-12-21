@@ -141,10 +141,10 @@ describe("the free plan's daily limit, at the Worker", () => {
   it("passes a table's own daily_limit answer on as daily_limit, while its busy answer stays busy", async () => {
     const a = await newAccount();
     const limited = namespace(env.TABLES, answering(503, { error: "daily_limit", resetsAt: RESET }));
-    expectDailyLimit(await call("POST", "/v1/tables/h-beginner-0123456789/resume", { key: a.key, body: {}, origin: ORIGIN, env: { TABLES: limited } }), "resume");
+    expectDailyLimit(await call("POST", TABLE_RESUME_PATH, { key: a.key, body: { table: "h-beginner-0123456789" }, origin: ORIGIN, env: { TABLES: limited } }), "resume");
     expectDailyLimit(await call("POST", "/v1/tables/quick", { key: a.key, body: { room: "beginner" }, origin: ORIGIN, env: { TABLES: limited } }), "quick");
     const busy = namespace(env.TABLES, answering(503, { error: "busy" }));
-    const r = await call("POST", "/v1/tables/h-beginner-0123456789/resume", { key: a.key, body: {}, origin: ORIGIN, env: { TABLES: busy } });
+    const r = await call("POST", TABLE_RESUME_PATH, { key: a.key, body: { table: "h-beginner-0123456789" }, origin: ORIGIN, env: { TABLES: busy } });
     expect([r.status, r.data.error]).toEqual([503, "busy"]);
   });
 

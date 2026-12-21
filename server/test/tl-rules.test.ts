@@ -4,6 +4,7 @@
 // dealt; the settlement is the rules crate's, computed here; the results
 // show every seat's cards left and the session scoreboard.
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { RULES } from "../src/tables/rules";
 import { patch, snapshot, vars } from "./seams";
@@ -17,7 +18,7 @@ describe("Tiến lên host rule options", () => {
     const [host, guest] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await host.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(host.table);
-    await guest.join(`/v1/tables/rooms/${host.state.code}`);
+    await guest.join(TABLE_JOIN_PATH, { code: host.state.code });
     // A practice table (the tests' server plays for stakes otherwise).
     await vars(host.table, { TABLE_STAKES: "off" });
     expect((await guest.latest()).rules).toBe(RULES.defaults);
@@ -67,7 +68,7 @@ describe("Tiến lên host rule options", () => {
     const [host, guest] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await host.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(host.table);
-    await guest.join(`/v1/tables/rooms/${host.state.code}`);
+    await guest.join(TABLE_JOIN_PATH, { code: host.state.code });
     // Only the two players: every unit moves between staked accounts.
     for (const seat of [1, 2, 3]) {
       const s = await host.latest();
@@ -113,7 +114,7 @@ describe("Tiến lên host rule options", () => {
     const [host, guest] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await host.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(host.table);
-    await guest.join(`/v1/tables/rooms/${host.state.code}`);
+    await guest.join(TABLE_JOIN_PATH, { code: host.state.code });
     host.send({ t: "start" });
     await settle(60);
     const one = await playOut(host.table, [host, guest]);

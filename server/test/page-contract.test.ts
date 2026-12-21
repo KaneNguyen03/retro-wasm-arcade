@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH } from "../src/gen/proto";
 import { FOLD } from "../src/tables/rules";
 import { seeds } from "./seams";
 import { Msg, Player, playOut, privateRoom, refusal, settle } from "./tables-helpers";
@@ -10,7 +11,7 @@ async function pokerRoom(): Promise<Player[]> {
   const b = await Player.make({ aged: true });
   const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 2 });
   expect(r.status).toBe(200);
-  expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
+  expect((await b.join(TABLE_JOIN_PATH, { code: r.data.code })).status).toBe(200);
   await seeds(a.table, () => 42n);
   return [a, b];
 }
@@ -59,7 +60,7 @@ describe("what the page relies on between hands", () => {
     expect(end.phase).toBe("results");
     expect(await refusal(host, { t: "practice", points: 50 })).toBeNull();
     const c = await Player.make();
-    expect((await c.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    expect((await c.join(TABLE_JOIN_PATH, { code: host.state.code })).status).toBe(200);
     for (const s of [await host.latest(), await c.latest()]) {
       expect(s.phase).toBe("results");
       expect(s.practice.points).toBe(50);

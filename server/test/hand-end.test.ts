@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { CLOCK } from "../src/tables/config";
 import { count, Hand, RULES } from "../src/tables/rules";
 import { evictKeepingClock } from "./connection-helpers";
@@ -52,28 +53,28 @@ describe("every page sees the end of the hand (SV-C-04)", () => {
     h.send({ t: "start" });
     await settle(60);
     const l = await Player.make();
-    expect((await l.join(`/v1/tables/rooms/${h.state.code}`)).data).toMatchObject({ seat: -1, waiting: 3 });
+    expect((await l.join(TABLE_JOIN_PATH, { code: h.state.code })).data).toMatchObject({ seat: -1, waiting: 3 });
     await playOut(h.table, [h, g1, g2]);
     const ref = await snapshot(h.table, (v) => ({ hands: v.hand().hands as number[], outWith: v.hand().outWith as number[], moves: v.state!.hand!.moves as [number, number][] }));
-    const resume = `/v1/tables/${h.table}/resume`;
+    const resume = { table: h.table };
 
     g2.close();
     await settle();
     await skew(h.table, 3_000);
     let from = g2.inbox.length;
-    expect((await g2.join(resume)).status).toBe(200);
+    expect((await g2.join(TABLE_RESUME_PATH, resume)).status).toBe(200);
     const g2First = states(g2, from)[0];
 
     const tab = new Player(g1.id, g1.key);
     tab.table = h.table;
-    expect((await tab.join(resume)).status).toBe(200);
+    expect((await tab.join(TABLE_RESUME_PATH, resume)).status).toBe(200);
     const tabFirst = states(tab)[0];
 
     tab.close();
     await settle();
     await evictKeepingClock(h.table);
     from = g1.inbox.length;
-    expect((await g1.join(resume)).status).toBe(200);
+    expect((await g1.join(TABLE_RESUME_PATH, resume)).status).toBe(200);
     const g1First = states(g1, from)[0];
 
     const hs = await h.latest();
@@ -169,7 +170,7 @@ describe("a two-player hand's final play reaches every page (SV-T-06)", () => {
     host.send({ t: "start" });
     await settle(60);
     const late = await Player.make();
-    expect((await late.join(`/v1/tables/rooms/${host.state.code}`)).data).toMatchObject({ seat: -1, waiting: 1 });
+    expect((await late.join(TABLE_JOIN_PATH, { code: host.state.code })).data).toMatchObject({ seat: -1, waiting: 1 });
     await playOut(host.table, [host], { idle: auto ? [host] : [] });
     const moves = await snapshot(host.table, (v) => v.state!.hand!.moves);
     return { host, late, moves };
@@ -207,12 +208,12 @@ describe("no playing state leaks another seat's cards (SV-T-11)", () => {
     await settle(60);
     const code = host.state.code;
     const late = await Player.make();
-    expect((await late.join(`/v1/tables/rooms/${code}`)).data.waiting).toBe(2);
+    expect((await late.join(TABLE_JOIN_PATH, { code })).data.waiting).toBe(2);
     await patch(host.table, (st) => {
       st.seats[2].next = null;
     });
     const late2 = await Player.make();
-    expect((await late2.join(`/v1/tables/rooms/${code}`)).data.waiting).toBe(2);
+    expect((await late2.join(TABLE_JOIN_PATH, { code })).data.waiting).toBe(2);
     expect((await late.latest()).waiting).toBe(-1);
     await playOut(host.table, [host, guest]);
     const { seed, starter, seated, rules, moves } = await snapshot(host.table, (v) => v.state!.hand!);
@@ -258,7 +259,7 @@ describe("a replacement seat during the results (SV-T-12)", () => {
     await settle(60);
     await playOut(host.table, [host]);
     const x = await Player.make();
-    const rx = await x.join(`/v1/tables/rooms/${host.state.code}`);
+    const rx = await x.join(TABLE_JOIN_PATH, { code: host.state.code });
     expect(rx.status).toBe(200);
     expect(rx.data.seat).toBe(1);
     const s = await x.latest();
@@ -279,7 +280,7 @@ describe("outright wins at the deal (TL-S-16, TL-S-M3)", () => {
     const host = await Player.make({ aged: true });
     const guest = await Player.make({ aged: true });
     await host.join("/v1/tables/rooms", { room: "beginner" });
-    expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).data.seat).toBe(1);
+    expect((await guest.join(TABLE_JOIN_PATH, { code: host.state.code })).data.seat).toBe(1);
     expect(await refusal(host, { t: "seat", seat: 2, bot: -1 })).toBeNull();
     expect(await refusal(host, { t: "seat", seat: 3, bot: -1 })).toBeNull();
     if (!stakes) await vars(host.table, { TABLE_STAKES: "off" });

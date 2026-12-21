@@ -9,17 +9,17 @@
 {"dir":"control","step":6,"table":"r-<room:1>","stakes":"off","clock":"held at the next 10 s, +1 ms"}
 {"dir":"req","step":7,"route":"POST /v1/accounts","at":0,"ip":"<ip:3>","auth":null,"origin":null,"frame":{}}
 {"dir":"res","step":7,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:2>","key":"<key:2>","recovery":"<recovery:2>","nickname":""}}
-{"dir":"req","step":8,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:4>","auth":null,"origin":null,"frame":{"key":"<key:2>"}}
-{"dir":"res","step":8,"route":"POST /v1/tables/rooms/<room:1>","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:2>","game":"tien_len","seat":1,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
+{"dir":"req","step":8,"route":"POST /v1/tables/join","at":0,"ip":"<ip:4>","auth":null,"origin":null,"frame":{"key":"<key:2>","code":"<room:1>"}}
+{"dir":"res","step":8,"route":"POST /v1/tables/join","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:2>","game":"tien_len","seat":1,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":9,"sock":2,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:2>","status":101}
 {"dir":"req","step":10,"route":"POST /v1/accounts","at":0,"ip":"<ip:5>","auth":null,"origin":null,"frame":{}}
 {"dir":"res","step":10,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:3>","key":"<key:3>","recovery":"<recovery:3>","nickname":""}}
-{"dir":"req","step":11,"route":"POST /v1/tables/rooms/<room:2>","at":0,"ip":"<ip:6>","auth":null,"origin":null,"frame":{"key":"<key:3>"}}
-{"dir":"res","step":11,"route":"POST /v1/tables/rooms/<room:2>","status":404,"frame":{"error":"unknown_room","message":"no room has this code"}}
+{"dir":"req","step":11,"route":"POST /v1/tables/join","at":0,"ip":"<ip:6>","auth":null,"origin":null,"frame":{"key":"<key:3>","code":"<room:2>"}}
+{"dir":"res","step":11,"route":"POST /v1/tables/join","status":404,"frame":{"error":"unknown_room","message":"no room has this code"}}
 {"dir":"req","step":12,"route":"POST /v1/accounts","at":0,"ip":"<ip:7>","auth":null,"origin":null,"frame":{}}
 {"dir":"res","step":12,"route":"POST /v1/accounts","status":201,"frame":{"id":"<id:4>","key":"<key:4>","recovery":"<recovery:4>","nickname":""}}
-{"dir":"req","step":13,"route":"POST /v1/tables/rooms/<room:1:typed>","at":0,"ip":"<ip:8>","auth":null,"origin":null,"frame":{"key":"<key:4>"}}
-{"dir":"res","step":13,"route":"POST /v1/tables/rooms/<room:1:typed>","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:3>","game":"tien_len","seat":2,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
+{"dir":"req","step":13,"route":"POST /v1/tables/join","at":0,"ip":"<ip:8>","auth":null,"origin":null,"frame":{"key":"<key:4>","code":"<room:1:typed>"}}
+{"dir":"res","step":13,"route":"POST /v1/tables/join","status":200,"frame":{"table":"r-<room:1>","ticket":"<ticket:3>","game":"tien_len","seat":2,"waiting":-1,"code":"<room:1>","link":"https://share.test/?room=<room:1>","socket":"/v1/tables/r-<room:1>/socket"}}
 {"dir":"open","step":14,"sock":3,"route":"GET /v1/tables/r-<room:1>/socket?ticket=<ticket:3>","status":101}
 {"dir":"up","step":15,"sock":1,"frame":{"t":"auto","on":false}}
 {"dir":"up","step":16,"sock":1,"frame":{"t":"practice","points":20}}
@@ -32,8 +32,8 @@
 {"dir":"up","step":23,"sock":2,"frame":{"t":"ping"}}
 {"dir":"up","step":24,"sock":1,"frame":{"t":"kick","seat":2}}
 {"dir":"up","step":25,"sock":1,"frame":{"t":"ping"}}
-{"dir":"req","step":26,"route":"POST /v1/tables/rooms/<room:1>","at":0,"ip":"<ip:9>","auth":null,"origin":null,"frame":{"key":"<key:4>"}}
-{"dir":"res","step":26,"route":"POST /v1/tables/rooms/<room:1>","status":403,"frame":{"error":"removed","message":"the host removed you from this room"}}
+{"dir":"req","step":26,"route":"POST /v1/tables/join","at":0,"ip":"<ip:9>","auth":null,"origin":null,"frame":{"key":"<key:4>","code":"<room:1>"}}
+{"dir":"res","step":26,"route":"POST /v1/tables/join","status":403,"frame":{"error":"removed","message":"the host removed you from this room"}}
 {"dir":"control","step":27,"table":"r-<room:1>","skew":10000}
 {"dir":"up","step":28,"sock":1,"frame":{"t":"start"}}
 {"dir":"control","step":29,"table":"r-<room:1>","skew":1000}

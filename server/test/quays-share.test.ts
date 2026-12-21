@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CLOSE_DAILY_HANDS, CLOSE_TABLES_FULL, DAY_MS } from "../src/gen/proto";
+import { CLOSE_DAILY_HANDS, CLOSE_TABLES_FULL, DAY_MS, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { charge, reserve, shareKey, shareWindow } from "../src/limits/tables";
 import { dayOf, utcDayOf } from "../src/shared/time";
@@ -30,7 +30,7 @@ async function room(people: number): Promise<Player[]> {
   const all = [host];
   for (let i = 1; i < people; i++) {
     const p = await Player.make({ aged: true });
-    expect((await p.join(`${ROOMS}/${code}`, QUAYS)).status).toBe(200);
+    expect((await p.join(TABLE_JOIN_PATH, { code, ...QUAYS })).status).toBe(200);
     all.push(p);
   }
   return all;
@@ -137,7 +137,7 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     const code = (await a.latest()).code;
     const at = await held(a.table, beforeMidnight);
     await setShare(b.id, shareWindow(at), SHARE - GAME + 1);
-    const spare = await call("POST", `${ROOMS}/${code}`, { key: b.key, body: QUAYS, now: NOW });
+    const spare = await call("POST", TABLE_JOIN_PATH, { key: b.key, body: { code, ...QUAYS }, now: NOW });
     expect(spare.status).toBe(200);
     a.send(START);
     await until(() => b.closedWith !== null, "the player past the share is closed");
@@ -147,9 +147,9 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     expect(await room3()).toEqual(waiting);
     expect([await holds(), await share(a.id), await share(c.id), (await share(b.id))!.count]).toEqual([[], null, null, SHARE - GAME + 1]);
 
-    const back = await b.join(`${ROOMS}/${code}`, QUAYS);
+    const back = await b.join(TABLE_JOIN_PATH, { code, ...QUAYS });
     expect([back.status, back.data.error]).toEqual([429, "daily_hands"]);
-    const resume = await b.join(`/v1/tables/${a.table}/resume`);
+    const resume = await b.join(TABLE_RESUME_PATH, { table: a.table });
     expect([resume.status, resume.data.error]).toEqual([404, "not_seated"]);
     await expect(b.connect(spare.data.ticket)).rejects.toThrow(/socket: 403/);
     expect(await room3()).toEqual(waiting);
@@ -167,7 +167,7 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     a.send(START);
     await until(() => a.closedWith !== null && b.closedWith !== null, "both are closed");
     expect([a.closedWith, b.closedWith]).toEqual([CLOSE_DAILY_HANDS, CLOSE_DAILY_HANDS]);
-    for (const p of [a, b]) expect((await p.join(`${ROOMS}/${code}`, QUAYS)).data.error).toBe("daily_hands");
+    for (const p of [a, b]) expect((await p.join(TABLE_JOIN_PATH, { code, ...QUAYS })).data.error).toBe("daily_hands");
   });
 
   it("a player closed for the share may join again once the UTC day has turned", async () => {
@@ -177,9 +177,9 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     await setShare(b.id, shareWindow(at), SHARE);
     a.send(START);
     await until(() => b.closedWith !== null, "the player past the share is closed");
-    expect((await b.join(`${ROOMS}/${code}`, QUAYS)).status).toBe(429);
+    expect((await b.join(TABLE_JOIN_PATH, { code, ...QUAYS })).status).toBe(429);
     await skew(a.table, 180_000);
-    expect((await b.join(`${ROOMS}/${code}`, QUAYS)).status).toBe(200);
+    expect((await b.join(TABLE_JOIN_PATH, { code, ...QUAYS })).status).toBe(200);
   });
 
   it("one millisecond lower, the player is dealt in", async () => {
@@ -269,7 +269,7 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     a.send(START);
     await until(() => a.closedWith !== null && b.closedWith !== null, "both are closed out");
     expect([a.closedWith, b.closedWith, await share(a.id), await share(b.id)]).toEqual([CLOSE_TABLES_FULL, CLOSE_TABLES_FULL, null, null]);
-    const again = await b.join(`${ROOMS}/${(await snapshot(a.table, (v) => v.state!.code))!}`, QUAYS);
+    const again = await b.join(TABLE_JOIN_PATH, { code: (await snapshot(a.table, (v) => v.state!.code))!, ...QUAYS });
     expect(again.status).toBe(200);
   });
 

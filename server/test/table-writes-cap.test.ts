@@ -1,5 +1,6 @@
 import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { cleanUp } from "../src/index";
 import { TimedOut } from "../src/tables/deadline";
 import { CLOCK } from "../src/tables/config";
@@ -624,7 +625,7 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     await internals(p.table, (t) => t.exclusive(() => t.tick()));
     expect(await snapshot(p.table, (v) => v.state!.closeTries)).toBe(1);
     const q = await Player.make();
-    expect((await q.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+    expect((await q.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
     expect(await snapshot(p.table, (v) => [v.state!.closeAt, v.state!.closeTries])).toEqual([undefined, undefined]);
     q.close();
   });
@@ -639,9 +640,9 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     expect([refused.status, refused.data.error]).toEqual([429, "tables_full"]);
     expect((await call("POST", "/v1/tables/rooms", { key: q.key, body: { room: "beginner" }, now: NOW })).status).toBe(200);
     await setTableWrites(day, 600);
-    const back = await call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW, env: poc });
+    const back = await call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table }, now: NOW, env: poc });
     expect([back.status, back.data.error]).toEqual([429, "tables_full"]);
-    expect((await call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW })).status).toBe(200);
+    expect((await call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table }, now: NOW })).status).toBe(200);
   });
 
   it("a quick join stops at a table's own tables_full instead of trying the next table", async () => {
@@ -665,7 +666,7 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
         throw new TimedOut("a table call: no answer in time");
       };
     });
-    const back = await call("POST", `/v1/tables/rooms/${code}`, { key: host.key, body: {}, now: NOW });
+    const back = await call("POST", TABLE_JOIN_PATH, { key: host.key, body: { code }, now: NOW });
     expect([back.status, back.data.error]).toEqual([503, "busy"]);
   });
 
@@ -708,7 +709,7 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     await setTableWrites(day, TABLE_LIMITS.writesStopDay);
     const back = await resumeCall(p);
     expect([back.status, back.data.error]).toEqual([429, "tables_full"]);
-    const byCode = await call("POST", `/v1/tables/rooms/${code}`, { key: p.key, body: {}, now: NOW });
+    const byCode = await call("POST", TABLE_JOIN_PATH, { key: p.key, body: { code }, now: NOW });
     expect([byCode.status, byCode.data.error]).toEqual([429, "tables_full"]);
     await setTableWrites(day, TABLE_LIMITS.writesStopDay - 1);
     expect((await resumeCall(p)).status).toBe(200);

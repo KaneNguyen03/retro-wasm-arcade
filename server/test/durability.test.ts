@@ -1,5 +1,6 @@
 import { env, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { CLOCK, ROOMS, SOCKET_LIMITS } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { settle as settleStakes } from "../src/coins/escrow";
@@ -268,7 +269,7 @@ describe("evictions and hibernation", () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     await start(a);
     await internals(a.table, (t) => {
       const orig = t.endHand.bind(t);
@@ -346,7 +347,7 @@ describe("hands that cannot go on", () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     await start(a);
     expect([await coins(a.id), await coins(b.id)]).toEqual([950, 950]);
     const hand = await internals(a.table, async (t) => {
@@ -511,10 +512,10 @@ describe("hands that cannot go on", () => {
     expect(await snapshot(p.table, (v) => v.state)).toBeNull();
     expect(await storedOf(p.table)).toBeUndefined();
     expect(await alarmOf(p.table)).toBeNull();
-    const r1 = await call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW });
+    const r1 = await call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table }, now: NOW });
     expect([r1.status, r1.data.error]).toEqual([404, "not_seated"]);
     const other = await Player.make();
-    const r2 = await call("POST", `/v1/tables/rooms/${code}`, { key: other.key, body: {}, now: NOW });
+    const r2 = await call("POST", TABLE_JOIN_PATH, { key: other.key, body: { code }, now: NOW });
     expect([r2.status, r2.data.error]).toEqual([404, "unknown_room"]);
     const r3 = await call("POST", "/v1/tables/rooms", { key: p.key, body: { room: "beginner" }, now: NOW });
     expect(r3.status).toBe(200);
@@ -575,7 +576,7 @@ describe("the lobby going wrong", () => {
     });
     const code = host.state.code;
     host.inbox = [];
-    const r = await call("POST", `/v1/tables/rooms/${code}`, { key: guest.key, body: {}, now: NOW });
+    const r = await call("POST", TABLE_JOIN_PATH, { key: guest.key, body: { code }, now: NOW });
     await settle();
     expect(r.status).toBe(200);
     expect(host.inbox.some((m) => m.t === "state" && m.seats[1].kind === "human")).toBe(true);

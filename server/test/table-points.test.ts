@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { cleanUp } from "../src/index";
-import { CLOSE_TABLES_FULL, MAX_FROM_SCORE, WIN_BONUS } from "../src/gen/proto";
+import { CLOSE_TABLES_FULL, MAX_FROM_SCORE, TABLE_JOIN_PATH, WIN_BONUS } from "../src/gen/proto";
 import { CLOCK } from "../src/tables/config";
 import { CALL, CHECK, Hand } from "../src/tables/rules";
 import { dayOf, utcDayOf, weekOf, weekStart } from "../src/shared/time";
@@ -416,7 +416,7 @@ describe("online Tiến lên hands earn weekly points", () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     const played = await handUntil([a, b], (e) => e[0] > 0);
     const ref = await snapshot(a.table, (v) => v.state!.hand!.ref!);
     const before = [await banked(a.id), await banked(b.id)];
@@ -479,7 +479,7 @@ describe("online Tiến lên hands earn weekly points", () => {
     leaver.send({ t: "leave" });
     await until(() => leaver.closedWith !== null, "the earner left");
     const late = await Player.make();
-    expect((await late.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+    expect((await late.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
     const s = await late.latest();
     expect([s.phase, s.you]).toEqual(["results", seat]);
     expect(s.result).not.toHaveProperty("earned");
@@ -521,12 +521,12 @@ describe("online Tiến lên hands earn weekly points", () => {
     };
     expect((await dealt(host)).earned[0]).toBe(win);
     await offline();
-    expect((await host.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+    expect((await host.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
     await nextDeal();
     expect(await banked(host.id), "back before the deal").toMatchObject({ total: 2 * win, dayPoints: 2 * win, week: 2 * win });
     await offline();
     await nextDeal();
-    expect((await host.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+    expect((await host.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
     expect((await host.latest()).result).not.toHaveProperty("earned");
     const b = await banked(host.id);
     expect(b, "back only after the deal: nothing").toMatchObject({ total: 2 * win, dayPoints: 2 * win, week: 2 * win });
@@ -576,7 +576,7 @@ describe("online Tiến lên hands earn weekly points", () => {
   it("Poker hands bank nothing", async () => {
     const [a, b] = [await Player.make(), await Player.make()];
     const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 2 });
-    expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
+    expect((await b.join(TABLE_JOIN_PATH, { code: r.data.code })).status).toBe(200);
     await plainDeals(a.table);
     a.send({ t: "start" });
     await until(async () => (await a.latest()).phase === "playing", "the deal");

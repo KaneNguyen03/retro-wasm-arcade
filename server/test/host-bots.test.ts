@@ -3,6 +3,7 @@
 // Tiến lên to two, three or four, Poker to two to six; public tables still
 // fill with bots.
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { AWAY_AFTER, CLOCK } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CALL, CHECK, Hand, PASS, RULES } from "../src/tables/rules";
@@ -49,7 +50,7 @@ describe("host bot controls (Tiến lên)", () => {
   it("only the host changes seats, only bots and empty seats, only valid levels", async () => {
     const [host, guest] = [await Player.make(), await Player.make()];
     await host.join("/v1/tables/rooms", { room: "beginner" });
-    await guest.join(`/v1/tables/rooms/${host.state.code}`);
+    await guest.join(TABLE_JOIN_PATH, { code: host.state.code });
     const g = guest.state.you;
     expect(g).toBe(1); // took the first bot's seat
     const before = await snapshot(host.table, (v) => JSON.stringify(v.state!.seats));
@@ -133,7 +134,7 @@ describe("host bot controls (Tiến lên)", () => {
     // Host removes the bots, adds one back; a friend takes an empty seat.
     for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
     expect(await setSeat(host, 3, 0)).toBeNull();
-    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    await friend.join(TABLE_JOIN_PATH, { code: host.state.code });
     expect(friend.state.you).toBe(1);
     expect(kinds(await host.latest())).toEqual(["human", "human", "empty", "bot"]);
     host.send({ t: "start" });
@@ -166,7 +167,7 @@ describe("host bot controls (Tiến lên)", () => {
     await settle(60);
     expect(kinds(await host.latest())).toEqual(["human", "bot", "empty", "empty"]);
     // Joining during the hand: wait for the empty seat (not the bot's).
-    const r = await late.join(`/v1/tables/rooms/${host.state.code}`);
+    const r = await late.join(TABLE_JOIN_PATH, { code: host.state.code });
     expect(r.status).toBe(200);
     expect(r.data.seat).toBe(-1);
     expect(r.data.waiting).toBe(2);
@@ -189,7 +190,7 @@ describe("host bot controls (Tiến lên)", () => {
     await host.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(host.table);
     for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
-    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    await friend.join(TABLE_JOIN_PATH, { code: host.state.code });
     host.send({ t: "start" });
     await settle(60);
     await playOut(host.table, [host, friend]);
@@ -206,7 +207,7 @@ describe("host bot controls (Tiến lên)", () => {
     await host.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(host.table);
     for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
-    for (const p of [friend, idler]) await p.join(`/v1/tables/rooms/${host.state.code}`);
+    for (const p of [friend, idler]) await p.join(TABLE_JOIN_PATH, { code: host.state.code });
     host.send({ t: "start" });
     await settle(60);
     for (let hand = 1; hand <= 2; hand++) {
@@ -277,7 +278,7 @@ describe("host bot controls (Poker)", () => {
     expect(await setSeat(host, 1, 2)).toBe("bad_input");
     for (const seat of [1, 2, 3, 4, 5]) expect(await setSeat(host, seat, -1)).toBeNull();
     expect(await setSeat(host, 4, 0)).toBeNull();
-    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    await friend.join(TABLE_JOIN_PATH, { code: host.state.code });
     expect(friend.state.you).toBe(1);
     await seeds(host.table, () => 42n);
     host.send({ t: "start" });
@@ -415,7 +416,7 @@ describe("auto-finish (Tiến lên)", () => {
       const code = host.state.code;
       host.close();
       await until(async () => (await snapshot(host.table, (v) => v.state!.seats[0].offlineSince)) !== null, "the player is offline");
-      expect((await host.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+      expect((await host.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
     });
   });
 
@@ -581,7 +582,7 @@ describe("practice amounts (host)", () => {
     const [host, guest] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await host.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(host.table);
-    await guest.join(`/v1/tables/rooms/${host.state.code}`);
+    await guest.join(TABLE_JOIN_PATH, { code: host.state.code });
     expect((await guest.latest()).practice).toEqual({ points: 10 });
     expect(await send(guest, { t: "practice", points: 50 })).toBe("not_host");
     for (const bad of [0, 3, 1000, -10, "50", 10.5, null]) expect(await send(host, { t: "practice", points: bad })).toBe("bad_input");
@@ -604,7 +605,7 @@ describe("practice amounts (host)", () => {
   it("Poker: starting chips and blind from the lists (blind at most a tenth); every seat starts from them", async () => {
     const [host, friend] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await host.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 3 });
-    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    await friend.join(TABLE_JOIN_PATH, { code: host.state.code });
     let s = await friend.latest();
     expect([s.chips, s.blind]).toEqual([1000, 20]);
     expect(await send(friend, { t: "practice", chips: 5000, blind: 50 })).toBe("not_host");
@@ -658,7 +659,7 @@ describe("code and security review fixes (PR #15)", () => {
     await host.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(host.table);
     for (const seat of [1, 2, 3]) expect(await setSeat(host, seat, -1)).toBeNull();
-    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    await friend.join(TABLE_JOIN_PATH, { code: host.state.code });
     host.send({ t: "start" });
     await settle(60);
     await playOut(host.table, [host, friend]);
@@ -674,7 +675,7 @@ describe("code and security review fixes (PR #15)", () => {
     // ...then the friend's hold runs out while the host's has not.
     await advance(host.table, CLOCK.seatHold - CLOCK.resultsPrivate + 9_000);
     expect(await snapshot(host.table, (v) => v.state!.seats.filter((x) => x.kind !== "empty").length)).toBe(1);
-    expect((await host.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    expect((await host.join(TABLE_RESUME_PATH, { table: host.table })).status).toBe(200);
     expect((await host.latest()).phase).toBe("waiting");
     // The host can set up again and start.
     expect(await setSeat(host, 1, 1)).toBeNull();
@@ -706,7 +707,7 @@ describe("code and security review fixes (PR #15)", () => {
     const [host, friend] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await host.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 6 });
     for (const seat of [1, 2, 3, 4, 5]) expect(await setSeat(host, seat, -1)).toBeNull();
-    await friend.join(`/v1/tables/rooms/${host.state.code}`);
+    await friend.join(TABLE_JOIN_PATH, { code: host.state.code });
     // The stored button points at an empty seat (as after a player left).
     await patch(host.table, (st) => {
       st.button = 3;

@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { CLOSE_DAILY_HANDS, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_MANY, RUN_FINISH_PATH } from "../src/gen/proto";
+import { CLOSE_DAILY_HANDS, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_MANY, RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { CLOCK, PRACTICE, ROOMS, SOCKET_LIMITS } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CALL, CHECK, FOLD, RULES } from "../src/tables/rules";
@@ -100,7 +100,7 @@ async function pokerRoom(seats = 4): Promise<Player[]> {
   wireControl({ table: host.table, stakes: "off" });
   await vars(host.table, { TABLE_STAKES: "off" });
   const guest = await Player.make();
-  expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+  expect((await guest.join(TABLE_JOIN_PATH, { code: host.state.code })).status).toBe(200);
   return [host, guest];
 }
 
@@ -156,9 +156,9 @@ describe("tiến lên", () => {
 
   it("a private room: join by code, host controls, a guest's refusals, kick, a full hand with two people, setup, start again", async () => {
     const [host, guest] = await privateRoom(1);
-    expect((await (await Player.make()).join("/v1/tables/rooms/ZZZZZZZZ")).status).toBe(404);
+    expect((await (await Player.make()).join(TABLE_JOIN_PATH, { code: "ZZZZZZZZ" })).status).toBe(404);
     const third = await Player.make();
-    expect((await third.join(`/v1/tables/rooms/${host.state.code.toLowerCase()}`)).status).toBe(200);
+    expect((await third.join(TABLE_JOIN_PATH, { code: host.state.code.toLowerCase() })).status).toBe(200);
     host.send({ t: "auto", on: false });
     host.send({ t: "practice", points: 20 });
     host.send({ t: "rules", rules: RULES.defaults | RULES.noTwoFinish });
@@ -171,7 +171,7 @@ describe("tiến lên", () => {
     host.send({ t: "kick", seat: third.state.you });
     await until(() => third.closedWith === 4004);
     await synced(host);
-    expect((await third.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(403);
+    expect((await third.join(TABLE_JOIN_PATH, { code: host.state.code })).status).toBe(403);
     await skew(host.table, 10_000);
     host.send({ t: "start" });
     const end = await handOut([host, guest], tienLen);
@@ -202,7 +202,7 @@ describe("tiến lên", () => {
     guest.close();
     await offline(guest);
     const back = new Player(guest.id, guest.key);
-    expect((await back.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    expect((await back.join(TABLE_JOIN_PATH, { code: host.state.code })).status).toBe(200);
     await skew(host.table, 10_000);
     host.send({ t: "chatcfg", on: false });
     host.send({ t: "funcfg", on: false });
@@ -230,7 +230,7 @@ describe("tiến lên", () => {
     mover.send({ t: "play", cards: "all", ply: s.hand.ply });
     await synced(mover);
     await skew(host.table, 10_000);
-    const r = await call("POST", `/v1/tables/${host.table}/resume`, { key: idle.key, body: {} });
+    const r = await call("POST", TABLE_RESUME_PATH, { key: idle.key, body: { table: host.table } });
     expect(r.status).toBe(200);
     const first = idle.ws!;
     let replaced = 0;
@@ -263,7 +263,7 @@ describe("tiến lên", () => {
     await offline(p);
     await advance(p.table, CLOCK.away + 1);
     await until(() => internals(p.table, (t: any) => t.runAt === null && t.state.hand.moves.length > before.hand.ply && t.turnNow() === before.you));
-    expect((await p.join(`/v1/tables/${p.table}/resume`)).status).toBe(200);
+    expect((await p.join(TABLE_RESUME_PATH, { table: p.table })).status).toBe(200);
     const after = await quiet([p], dealt(before.hand.n));
     expect(after.you).toBe(before.you);
   });
@@ -310,7 +310,7 @@ describe("tiến lên", () => {
     await skew(host.table, 10_000);
     const third = await Player.make();
     expect((await call("POST", "/v1/me/nickname", { key: third.key, body: { nickname: "Mai" } })).status).toBe(200);
-    expect(await third.join(`/v1/tables/rooms/${host.state.code}`)).toMatchObject({ status: 200, data: { seat: -1, waiting: 2 } });
+    expect(await third.join(TABLE_JOIN_PATH, { code: host.state.code })).toMatchObject({ status: 200, data: { seat: -1, waiting: 2 } });
     expect([third.state.you, third.state.waiting, third.state.seats[2].next]).toEqual([-1, 2, "Mai"]);
     third.send({ t: "sticker", id: 0 });
     third.send({ t: "leave" });
@@ -340,7 +340,7 @@ describe("tiến lên", () => {
     await plainDeals(host.table, true);
     const guest = await Player.make({ aged: true });
     const fresh = await Player.make();
-    for (const p of [guest, fresh]) expect((await p.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    for (const p of [guest, fresh]) expect((await p.join(TABLE_JOIN_PATH, { code: host.state.code })).status).toBe(200);
     const all = [host, guest, fresh];
     expect(all.map((p) => p.state.you)).toEqual([0, 1, 2]);
     host.send({ t: "start" });
@@ -370,7 +370,7 @@ describe("tiến lên", () => {
     expect(Object.keys(end.result)).toEqual(["n", "plies", "units", "coins", "finish", "instant", "aborted"]);
     p.close();
     await offline(p);
-    expect((await p.join(`/v1/tables/${p.table}/resume`)).status).toBe(200);
+    expect((await p.join(TABLE_RESUME_PATH, { table: p.table })).status).toBe(200);
     const from = p.inbox.length;
     for (let i = 0; i <= SOCKET_LIMITS.hardPer10s; i++) p.send({ t: "ping" });
     await until(() => p.closedWith === CLOSE_TOO_MANY);
@@ -386,7 +386,7 @@ describe("tiến lên", () => {
     const a = await newAccount();
     const out = new Player(a.id, a.key);
     await room(out);
-    const back = await call("POST", `/v1/tables/${out.table}/resume`, { key: a.key, body: {} });
+    const back = await call("POST", TABLE_RESUME_PATH, { key: a.key, body: { table: out.table } });
     expect(back.status).toBe(200);
     const other = await call("POST", "/v1/recover", { body: { code: a.recovery } });
     expect((await call("POST", "/v1/me/recovery", { key: other.data.key })).status).toBe(200);
@@ -450,7 +450,7 @@ describe("poker", () => {
     const s = await quiet([host, guest], dealt(1));
     guest.close();
     await offline(guest);
-    expect((await guest.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    expect((await guest.join(TABLE_RESUME_PATH, { table: host.table })).status).toBe(200);
     const back = await quiet([host, guest], dealt(1));
     expect(back.hand.ply).toBe(s.hand.ply);
   });
@@ -485,9 +485,9 @@ describe("poker", () => {
     both.find((p) => p !== opener)!.send({ t: "act", move: FOLD, ply: allIn.hand.ply });
     await quiet(both, (x) => x.phase === "results");
     const third = await Player.make();
-    expect(await third.join(`/v1/tables/rooms/${host.state.code}`)).toMatchObject({ status: 409, data: { error: "table_full", message: "this room is full" } });
-    expect(await third.join(`/v1/tables/rooms/${host.state.code}`, { game: "tien_len" })).toMatchObject({ status: 409, data: { error: "wrong_game" } });
-    expect(await third.join(`/v1/tables/${host.table}/resume`)).toMatchObject({ status: 404, data: { error: "not_seated" } });
+    expect(await third.join(TABLE_JOIN_PATH, { code: host.state.code })).toMatchObject({ status: 409, data: { error: "table_full", message: "this room is full" } });
+    expect(await third.join(TABLE_JOIN_PATH, { code: host.state.code, game: "tien_len" })).toMatchObject({ status: 409, data: { error: "wrong_game" } });
+    expect(await third.join(TABLE_RESUME_PATH, { table: host.table })).toMatchObject({ status: 404, data: { error: "not_seated" } });
     host.send({ t: "again" });
     await synced(host);
     guest.send({ t: "again" });
@@ -506,7 +506,7 @@ describe("lantern_quays", () => {
     expect((await a.join("/v1/tables/rooms", { game, room: "standard" })).status).toBe(200);
     await plainDeals(a.table);
     const b = await Player.make();
-    expect((await b.join("/v1/tables/rooms/" + (await a.latest()).code, { game })).status).toBe(200);
+    expect((await b.join(TABLE_JOIN_PATH, { code: (await a.latest()).code, game })).status).toBe(200);
     a.send({ t: "start" });
     await quiet([a, b], dealt(1));
     a.send({ t: "quays", hand: 1, ply: 0, choice: 0 });

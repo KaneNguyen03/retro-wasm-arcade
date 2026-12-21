@@ -1,5 +1,6 @@
 import { evictDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { CLOCK } from "../src/tables/config";
 import { snapshot, stubOf, vars } from "./seams";
 import { advance, banked, coins, deal, plainDeals, Player, refusal, settle, skew, until } from "./tables-helpers";
@@ -21,7 +22,7 @@ async function open(n: number): Promise<Player[]> {
   const all = [host];
   for (let i = 1; i < n; ++i) {
     const p = await Player.make({ aged: true });
-    expect((await p.join(rooms + "/" + code, { game })).status).toBe(200);
+    expect((await p.join(TABLE_JOIN_PATH, { code, game })).status).toBe(200);
     expect((await p.latest()).you).toBe(i);
     all.push(p);
   }
@@ -34,11 +35,11 @@ describe("Lantern Quays private rooms", () => {
     const b = await Player.make();
     expect((await b.join("/v1/tables/quick", create)).status).toBe(400);
     expect((await b.join(rooms, { ...create, seats: 5 })).status).toBe(400);
-    expect((await b.join(rooms + "/" + a.state.code, { game: "poker" })).data.error).toBe("wrong_game");
+    expect((await b.join(TABLE_JOIN_PATH, { code: a.state.code, game: "poker" })).data.error).toBe("wrong_game");
     expect(await refusal(a, { t: "start" })).toBe("too_few");
     expect(await refusal(a, { t: "practice", points: 20 })).toBe("bad_input");
     expect(await refusal(a, { t: "seat", seat: 1, bot: 2 })).toBe("bad_input");
-    await b.join(rooms + "/" + a.state.code, { game });
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code, game });
     expect(await refusal(b, { t: "start" })).toBe("not_host");
     expect(await refusal(b, { t: "seat", seat: 2, bot: 0 })).toBe("not_host");
   });
@@ -87,7 +88,7 @@ describe("Lantern Quays private rooms", () => {
     b.close();
     await settle();
     await evictDurableObject(stubOf(a.table));
-    expect((await b.join("/v1/tables/" + b.table + "/resume")).data.game).toBe(game);
+    expect((await b.join(TABLE_RESUME_PATH, { table: b.table })).data.game).toBe(game);
     expect(await b.latest()).toMatchObject({ you: 1, hand: { choices, rolls, turn: 1 } });
     b.send(quays(3, 1));
     await until(() => b.state.hand?.ply === 6, "a human and the bot move after restoring the room");
@@ -97,12 +98,12 @@ describe("Lantern Quays private rooms", () => {
 
   it("keeps late arrivals out of the current game and its results until the next setup", async () => {
     const [host, second] = await open(2);
-    const url = rooms + "/" + host.state.code;
+    const join = { code: host.state.code, game };
     host.send({ t: "seat", seat: 2, bot: 0 });
     await until(() => host.state.seats[2].kind === "bot", "host added a bot");
     await deal(host, { t: "start" });
     const late = await Player.make();
-    expect((await late.join(url, { game })).data).toMatchObject({ seat: -1, waiting: 3 });
+    expect((await late.join(TABLE_JOIN_PATH, join)).data).toMatchObject({ seat: -1, waiting: 3 });
     expect(await late.latest()).toMatchObject({ you: -1, waiting: 3, hand: { seated: 7 } });
     expect(await refusal(late, quays(0))).toBe("not_playing");
     for (let ply = 0; ply < 72; ++ply) {
@@ -116,7 +117,7 @@ describe("Lantern Quays private rooms", () => {
     await until(() => late.state.phase === "results", "late guest sees the results");
     const bot = late.state.seats[2].name;
     const last = await Player.make();
-    expect((await last.join(url, { game })).data).toMatchObject({ seat: -1, waiting: 2 });
+    expect((await last.join(TABLE_JOIN_PATH, join)).data).toMatchObject({ seat: -1, waiting: 2 });
     expect((await last.latest()).seats[2]).toMatchObject({ kind: "bot", name: bot });
     host.send({ t: "setup" });
     await until(() => late.state.you === 3 && last.state.you === 2, "the reserved seats are filled");
@@ -129,7 +130,7 @@ describe("Lantern Quays private rooms", () => {
     const players = await open(4);
     const a = players[0];
     const fifth = await Player.make();
-    expect((await fifth.join(rooms + "/" + a.state.code, { game })).data.error).toBe("table_full");
+    expect((await fifth.join(TABLE_JOIN_PATH, { code: a.state.code, game })).data.error).toBe("table_full");
     await vars(a.table, { TABLE_STAKES: "on", TABLE_POINTS: "on" });
     await deal(a, { t: "start" });
     expect(await snapshot(a.table, (v) => v.state!.hand!.ref)).toBeNull();

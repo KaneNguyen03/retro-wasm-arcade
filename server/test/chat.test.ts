@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHAT_LIMITS, ChatLimiter, chatLength, cleanChat, maskChat, maskWork, unsupportedEmoji } from "../src/tables/chat";
-import { CHAT_EMOJI } from "../src/gen/proto";
+import { CHAT_EMOJI, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { call } from "./helpers";
 import { internals, snapshot } from "./seams";
 import { NOW, Player, settle, skew } from "./tables-helpers";
@@ -9,7 +9,7 @@ import { TABLE_LIMITS } from "../src/limits/budgets";
 async function room(): Promise<[Player, Player]> {
   const [a, b] = [await Player.make(), await Player.make()];
   await a.join("/v1/tables/rooms", { room: "beginner" });
-  await b.join(`/v1/tables/rooms/${a.state.code}`);
+  await b.join(TABLE_JOIN_PATH, { code: a.state.code });
   return [a, b];
 }
 
@@ -270,7 +270,7 @@ describe("chat at a table", () => {
     a.send({ t: "chat", text: "one" });
     await settle();
     const again = new Player(a.id, a.key);
-    const r = await again.join(`/v1/tables/rooms/${a.state.code}`);
+    const r = await again.join(TABLE_JOIN_PATH, { code: a.state.code });
     expect(r.status).toBe(200);
     expect(a.closedWith).toBe(4001);
     again.send({ t: "chat", text: "two" });
@@ -324,7 +324,7 @@ describe("chat at a table", () => {
     const stored = await snapshot(a.table, async (v) => JSON.stringify(await v.stored()));
     expect(stored).not.toContain("message 1");
     const c = await Player.make();
-    await c.join(`/v1/tables/rooms/${a.state.code}`);
+    await c.join(TABLE_JOIN_PATH, { code: a.state.code });
     const log = c.inbox.find((m) => m.t === "chatlog");
     expect(log!.lines.map((l: any) => l.text)).toEqual(Array.from({ length: 20 }, (_, i) => `message ${i + 2}`));
     expect(log!.lines[0].seat).toBe(a.state.you);
@@ -375,7 +375,7 @@ describe("stickers and throwables", () => {
     await settle();
     expect(refusals(a)).toEqual(["too_soon"]);
     const again = new Player(a.id, a.key);
-    await again.join(`/v1/tables/rooms/${a.state.code}`);
+    await again.join(TABLE_JOIN_PATH, { code: a.state.code });
     again.send({ t: "sticker", id: 1 });
     await settle();
     expect(refusals(again)).toEqual(["too_soon"]);
@@ -450,7 +450,7 @@ describe("review fixes", () => {
 
   it("a removed player cannot come back with a spare ticket, and hears no more chat", async () => {
     const [a, b] = await room();
-    const spare = await call("POST", `/v1/tables/rooms/${a.state.code}`, { key: b.key, now: NOW });
+    const spare = await call("POST", TABLE_JOIN_PATH, { key: b.key, body: { code: a.state.code }, now: NOW });
     expect(spare.status).toBe(200);
     a.send({ t: "kick", seat: b.state.you });
     await settle();
@@ -471,7 +471,7 @@ describe("review fixes", () => {
       (t as any).chatLimits = new (Object.getPrototypeOf((t as any).chatLimits).constructor)();
     });
     const again = new Player(a.id, a.key);
-    await again.join(`/v1/tables/rooms/${a.state.code}`);
+    await again.join(TABLE_JOIN_PATH, { code: a.state.code });
     again.send({ t: "chat", text: "two" });
     await settle();
     expect(refusals(again)).toEqual(["too_soon"]);
@@ -486,12 +486,12 @@ describe("chat across a reconnect", () => {
     b.close();
     await settle();
     const back = new Player(b.id, b.key);
-    const r = await back.join(`/v1/tables/${a.table}/resume`);
+    const r = await back.join(TABLE_RESUME_PATH, { table: a.table });
     expect(r.status).toBe(200);
     const log = back.inbox.find((m) => m.t === "chatlog");
     expect(log!.lines.map((l: any) => l.text)).toEqual(["before the drop"]);
     const again = new Player(a.id, a.key);
-    await again.join(`/v1/tables/${a.table}/resume`);
+    await again.join(TABLE_RESUME_PATH, { table: a.table });
     again.send({ t: "chat", text: "too soon" });
     await settle();
     expect(refusals(again)).toEqual(["too_soon"]);

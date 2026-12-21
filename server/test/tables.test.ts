@@ -3,6 +3,7 @@
 // over the WebSocket. docs/online-tables.md describes what is tested here.
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { call, HOUR } from "./helpers";
 import { cleanUp, tableAddress } from "../src/index";
 import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
@@ -64,7 +65,7 @@ describe("public tables", () => {
     const p = await Player.make();
     expect((await call("POST", "/v1/tables/quick", { body: { room: "beginner" }, now: NOW })).status).toBe(401);
     expect((await p.join("/v1/tables/quick", { room: "casino" })).status).toBe(400);
-    expect((await p.join("/v1/tables/p-beginner-AAAAAAAAAA/resume")).status).toBe(404);
+    expect((await p.join(TABLE_RESUME_PATH, { table: "p-beginner-AAAAAAAAAA" })).status).toBe(404);
   });
 });
 
@@ -141,7 +142,7 @@ describe("playing", () => {
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
     const code = a.state.code;
-    await b.join(`/v1/tables/rooms/${code}`);
+    await b.join(TABLE_JOIN_PATH, { code });
     a.send({ t: "start" });
     await settle();
     const hands = await snapshot(a.table, (v) => ({ seed: v.state!.hand!.seed, view: v.hand() }));
@@ -181,9 +182,9 @@ describe("private rooms", () => {
     await plainDeals(host.table);
     expect(r.data.code).toMatch(/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/);
     expect(r.data.link).toBe(`https://arcade.tropicalphim.com/?room=${r.data.code}`);
-    expect((await friend.join(`/v1/tables/rooms/${r.data.code.toLowerCase()}`)).status).toBe(200);
+    expect((await friend.join(TABLE_JOIN_PATH, { code: r.data.code.toLowerCase() })).status).toBe(200);
     expect(friend.table).toBe(host.table);
-    expect((await stranger.join("/v1/tables/rooms/ZZZZZZZZ")).status).toBe(404);
+    expect((await stranger.join(TABLE_JOIN_PATH, { code: "ZZZZZZZZ" })).status).toBe(404);
     // Only the host may start.
     friend.send({ t: "start" });
     await settle();
@@ -199,8 +200,8 @@ describe("private rooms", () => {
     const ps = await Promise.all([1, 2, 3, 4, 5].map(() => Player.make()));
     await ps[0].join("/v1/tables/rooms", { room: "beginner" });
     const code = ps[0].state.code;
-    for (const p of ps.slice(1, 4)) expect((await p.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
-    const r = await ps[4].join(`/v1/tables/rooms/${code}`);
+    for (const p of ps.slice(1, 4)) expect((await p.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
+    const r = await ps[4].join(TABLE_JOIN_PATH, { code });
     expect(r.status).toBe(409);
     expect(r.data.error).toBe("table_full");
   });
@@ -212,7 +213,7 @@ describe("private rooms", () => {
     host.send({ t: "start" });
     await settle();
     expect((await host.latest()).phase).toBe("playing");
-    await late.join(`/v1/tables/rooms/${host.state.code}`);
+    await late.join(TABLE_JOIN_PATH, { code: host.state.code });
     const s = await late.latest();
     expect(s.you).toBe(-1);
     expect(s.waiting).toBeGreaterThanOrEqual(0);
@@ -243,7 +244,7 @@ describe("reconnect", () => {
     await advance(p.table, CLOCK.away + 1);
     // The object may even be evicted from memory meanwhile (hibernation).
     await evictDurableObject(stubOf(p.table));
-    const r = await p.join(`/v1/tables/${p.table}/resume`);
+    const r = await p.join(TABLE_RESUME_PATH, { table: p.table });
     expect(r.status).toBe(200);
     const after = await p.latest();
     expect(after.table).toBe(before.table);
@@ -263,7 +264,7 @@ describe("reconnect", () => {
     const first = p.ws!;
     let closed = 0;
     first.addEventListener("close", (e) => (closed = e.code));
-    await p.join(`/v1/tables/${p.table}/resume`);
+    await p.join(TABLE_RESUME_PATH, { table: p.table });
     await settle();
     expect(closed).toBe(4001);
   });
@@ -272,7 +273,7 @@ describe("reconnect", () => {
     const [a, b] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "start" });
     await settle();
     const seatB = (await b.latest()).you;
@@ -284,7 +285,7 @@ describe("reconnect", () => {
     const s = await a.latest();
     // A private room keeps its host's setup: the seat is left empty, not filled with a bot.
     expect(s.seats[seatB].kind).toBe("empty");
-    expect((await b.join(`/v1/tables/${a.table}/resume`)).status).toBe(404);
+    expect((await b.join(TABLE_RESUME_PATH, { table: a.table })).status).toBe(404);
   });
 
   it("tickets are single-use", async () => {
@@ -302,7 +303,7 @@ describe("coins at tables", () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "start" });
     await settle(60);
     return [a, b];
@@ -366,8 +367,8 @@ describe("coins at tables", () => {
       .run();
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
-    await c.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
+    await c.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "start" });
     await settle(60);
     expect((await b.latest()).stake).toMatchObject({ mine: 0, reason: "new_account" });
@@ -412,7 +413,7 @@ describe("between hands", () => {
     const [a, b] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "start" });
     await settle();
     const seats = (await a.latest()).seats.map((x: any) => x.name);
@@ -433,7 +434,7 @@ describe("between hands", () => {
     const [a, b] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "start" });
     await settle();
     // b's turns time out and b does not press PLAY AGAIN: still seated.
@@ -456,7 +457,7 @@ describe("between hands", () => {
   it("a room where everyone lost their seat: play again sits one, who becomes the host and can START (Poker bug 3)", async () => {
     const [a, b] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner" });
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     // As after both missed their hands: every seat empty, no host, sockets still open.
     await patch(a.table, (st) => {
       st.seats = st.seats.map((x) => ({ ...x, kind: "empty", account: null, name: "" }) as any);
@@ -472,7 +473,7 @@ describe("between hands", () => {
   it("a player who loses the seat for idling leaves the room in hand: the other is host, the first sits again (Poker bug 3)", async () => {
     const [a, b] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 2 });
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "start" });
     await settle(60);
     // Hands with nobody moving (a walk for the big blind does not count):
@@ -505,7 +506,7 @@ describe("reactions", () => {
   it("preset reactions reach everyone, by number only, one per 2.5 s", async () => {
     const [a, b] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner" });
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "react", id: 3 });
     await settle();
     expect(b.inbox.find((m) => m.t === "react")).toEqual({ t: "react", seat: a.state.you, id: 3 });
@@ -524,7 +525,7 @@ describe("practice tables", () => {
     await a.join("/v1/tables/rooms", { room: "masters" });
     await plainDeals(a.table);
     await vars(a.table, { TABLE_STAKES: "off" });
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "start" });
     await settle();
     expect((await a.latest()).stake).toMatchObject({ on: false, mine: 0 });
@@ -541,12 +542,12 @@ describe("room codes", () => {
     await host.join("/v1/tables/rooms", { room: "beginner" });
     const code = host.state.code;
     const ip = "203.0.113.77";
-    const tryCode = (c: string) => call("POST", `/v1/tables/rooms/${c}`, { key: guesser.key, body: {}, now: NOW, ip });
+    const tryCode = (c: string) => call("POST", TABLE_JOIN_PATH, { key: guesser.key, body: { code: c }, now: NOW, ip });
     for (let i = 0; i < 20; i++) expect((await tryCode(`ZZZZZZ${"23456789ABCDEFGHJKMNPQRSTUVWXYZ"[i]}2`)).status).toBe(404);
     expect((await tryCode("ZZZZZZZZ")).status).toBe(429);
     // Even the right code, from that address, this hour.
     expect((await tryCode(code)).status).toBe(429);
-    expect((await call("POST", `/v1/tables/rooms/${code}`, { key: guesser.key, body: {}, now: NOW })).status).toBe(200);
+    expect((await call("POST", TABLE_JOIN_PATH, { key: guesser.key, body: { code }, now: NOW })).status).toBe(200);
   });
 });
 
@@ -557,7 +558,7 @@ describe("storage writes and message limits (M1)", () => {
     const [a, b] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "start" });
     await settle();
     await playOut(a.table, [a, b]);
@@ -595,7 +596,7 @@ describe("storage writes and message limits (M1)", () => {
     const [a, b] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "start" });
     await settle();
     await playOut(a.table, [a, b]);
@@ -620,7 +621,7 @@ describe("tables per account, idle seats and idle tables (M2)", () => {
     expect(third.status).toBe(409);
     expect(third.data.error).toBe("too_many_rooms");
     await others[0].join("/v1/tables/rooms", { room: "standard" });
-    const r = await p.join(`/v1/tables/rooms/${others[0].state.code}`);
+    const r = await p.join(TABLE_JOIN_PATH, { code: others[0].state.code });
     expect(r.status).toBe(409);
     expect(r.data.error).toBe("too_many_tables");
   });
@@ -629,7 +630,7 @@ describe("tables per account, idle seats and idle tables (M2)", () => {
     const [a, idler] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await idler.join(`/v1/tables/rooms/${a.state.code}`);
+    await idler.join(TABLE_JOIN_PATH, { code: a.state.code });
     const seat = idler.state.you;
     a.send({ t: "start" });
     await settle();
@@ -653,7 +654,7 @@ describe("tables per account, idle seats and idle tables (M2)", () => {
     await settle();
     // Someone still watching does not keep it open.
     const w = await Player.make();
-    const r = await call("POST", `/v1/tables/rooms/${table.slice(2)}`, { key: w.key, body: {}, now: NOW });
+    const r = await call("POST", TABLE_JOIN_PATH, { key: w.key, body: { code: table.slice(2) }, now: NOW });
     expect(r.status).toBe(200);
     w.table = table;
     await w.connect(r.data.ticket);
@@ -661,7 +662,7 @@ describe("tables per account, idle seats and idle tables (M2)", () => {
     await settle();
     await advance(table, CLOCK.idleClose + 1);
     expect(await snapshot(table, (v) => v.state)).toBeNull();
-    expect((await w.join(`/v1/tables/${table}/resume`)).status).toBe(404);
+    expect((await w.join(TABLE_RESUME_PATH, { table })).status).toBe(404);
   });
 });
 
@@ -670,10 +671,10 @@ describe("revoked keys (L1)", () => {
     const [a, b] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     const seatB = b.state.you;
     // b's ticket for a second tab, then b's keys are revoked.
-    const t2 = await call("POST", `/v1/tables/${a.table}/resume`, { key: b.key, body: {}, now: NOW });
+    const t2 = await call("POST", TABLE_RESUME_PATH, { key: b.key, body: { table: a.table }, now: NOW });
     await env.DB.prepare("DELETE FROM device_keys WHERE account_id = ?").bind(b.id).run();
     const tab = new Player(b.id, b.key);
     tab.table = a.table;
@@ -693,17 +694,17 @@ describe("squatting and removing (L2)", () => {
     await host.join("/v1/tables/rooms", { room: "beginner" });
     const code = host.state.code;
     for (const sq of [squat1, squat2, squat3]) {
-      expect((await call("POST", `/v1/tables/rooms/${code}`, { key: sq.key, body: {}, now: NOW })).status).toBe(200);
+      expect((await call("POST", TABLE_JOIN_PATH, { key: sq.key, body: { code }, now: NOW })).status).toBe(200);
     }
-    expect((await friend.join(`/v1/tables/rooms/${code}`)).status).toBe(409);
+    expect((await friend.join(TABLE_JOIN_PATH, { code })).status).toBe(409);
     await skew(host.table, CLOCK.ticket + 1);
-    expect((await friend.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+    expect((await friend.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
   });
 
   it("the host removes a player between hands; they cannot come back", async () => {
     const [host, guest, other] = [await Player.make(), await Player.make(), await Player.make()];
     await host.join("/v1/tables/rooms", { room: "beginner" });
-    await guest.join(`/v1/tables/rooms/${host.state.code}`);
+    await guest.join(TABLE_JOIN_PATH, { code: host.state.code });
     const seat = guest.state.you;
     other.inbox = [];
     // Only the host may remove, and not themselves.
@@ -717,7 +718,7 @@ describe("squatting and removing (L2)", () => {
     await settle(60);
     expect(guest.closedWith).toBe(4004);
     expect((await host.latest()).seats[seat].kind).toBe("empty");
-    const again = await guest.join(`/v1/tables/rooms/${host.state.code}`);
+    const again = await guest.join(TABLE_JOIN_PATH, { code: host.state.code });
     expect(again.status).toBe(403);
     expect(again.data.error).toBe("removed");
   });
@@ -730,7 +731,7 @@ describe("review fixes", () => {
     const [a, b] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "start" });
     await settle();
     await patch(a.table, (st) => {
@@ -754,7 +755,7 @@ describe("review fixes", () => {
     a.send({ t: "start" });
     await settle();
     await playOut(a.table, [a]);
-    await friend.join(`/v1/tables/rooms/${a.state.code}`);
+    await friend.join(TABLE_JOIN_PATH, { code: a.state.code });
     const seat = friend.state.you;
     expect(seat).toBeGreaterThanOrEqual(0);
     a.send({ t: "again" });
@@ -784,7 +785,7 @@ describe("review fixes", () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     a.send({ t: "start" });
     await settle(60);
     expect(await coins(a.id)).toBe(950);
@@ -801,7 +802,7 @@ describe("review fixes", () => {
     const [host, b] = [await Player.make(), await Player.make()];
     await host.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(host.table);
-    await b.join(`/v1/tables/rooms/${host.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: host.state.code });
     host.send({ t: "start" });
     await settle();
     host.send({ t: "leave" });
@@ -813,7 +814,7 @@ describe("review fixes", () => {
     const [a, b] = [await Player.make(), await Player.make()];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     let next = 1n;
     await seeds(a.table, () => {
       for (;;) {
@@ -854,7 +855,7 @@ describe("review fixes", () => {
     await plainDeals(host.table);
     host.send({ t: "start" });
     await settle();
-    await late.join(`/v1/tables/rooms/${host.state.code}`);
+    await late.join(TABLE_JOIN_PATH, { code: host.state.code });
     await playOut(host.table, [host]);
     host.send({ t: "again" });
     await settle();

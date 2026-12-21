@@ -20,11 +20,11 @@ export async function freeze(table: string): Promise<void> {
 }
 
 export function resume(p: Player): Promise<{ status: number; data: any }> {
-  return p.join(`/v1/tables/${p.table}/resume`);
+  return p.join(TABLE_RESUME_PATH, { table: p.table });
 }
 
 export function resumeCall(p: Player, ip?: string) {
-  return call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW, ip });
+  return call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table }, now: NOW, ip });
 }
 
 export type Form = "path" | "body";

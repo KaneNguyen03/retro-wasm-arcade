@@ -17,7 +17,7 @@ const RULES = [
   { kind: "jwt", re: /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g },
   { kind: "recovery", re: /(?<![0-9A-Z])[0-9A-Z]{4}(?:-[0-9A-Z]{4}){4}(?![0-9A-Z])/g, typed: typedCode },
   { kind: "table", re: new RegExp(`(?<=[ph]-(?:beginner|standard|masters)-)[${B64}]{10}(?![${B64}])`, "g") },
-  { kind: "room", re: new RegExp(`(?<=r-|[?&](?:room|code)=|/rooms/|${field("code")})[0-9A-Z]{8}(?![${B64}])`, "g"), typed: (code) => new RegExp(`(?<=/rooms/)${code.toLowerCase()}(?![${B64}])`, "g") },
+  { kind: "room", re: new RegExp(`(?<=r-|[?&](?:room|code)=|/rooms/|${field("code")})[0-9A-Z]{8}(?![${B64}])`, "g"), typed: (code) => new RegExp(`(?<=/rooms/|${field("code")})${code.toLowerCase()}(?![${B64}])`, "g") },
   { kind: "hash", re: /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g },
 ];
 

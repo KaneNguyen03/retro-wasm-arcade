@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { handle } from "../src/index";
 import { TimedOut, timedDb, within } from "../src/tables/deadline";
 import { dayOf, utcDayOf } from "../src/shared/time";
@@ -127,7 +128,7 @@ async function stakedPair(): Promise<[Player, Player]> {
   await host.join("/v1/tables/rooms", { room: "beginner" });
   await plainDeals(host.table);
   const guest = await Player.make({ aged: true });
-  expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+  expect((await guest.join(TABLE_JOIN_PATH, { code: host.state.code })).status).toBe(200);
   return [host, guest];
 }
 
@@ -244,7 +245,7 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     });
     const q = await Player.make();
     const t0 = Date.now();
-    expect((await q.join(`/v1/tables/rooms/${p.state.code}`)).status).toBe(200);
+    expect((await q.join(TABLE_JOIN_PATH, { code: p.state.code })).status).toBe(200);
     expect(Date.now() - t0).toBeLessThan(5_000);
     p.send({ t: "start" });
     await until(async () => (await phaseOf(p.table)) === "playing", "the deal");
@@ -345,7 +346,7 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     await drop(p);
     await advance(p.table, 70_000);
     expect(await snapshot(p.table, (v) => [v.state!.phase, v.state!.startRequested])).toEqual(["waiting", true]);
-    const r = await call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {}, now: NOW });
+    const r = await call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table }, now: NOW });
     expect(r.status).toBe(200);
     await control(p.table, (sql) => (sql.includes("INSERT INTO table_hands") ? "never" : "ok"));
     const res = await handle(new Request(`http://api.test/v1/tables/${p.table}/socket?ticket=${r.data.ticket}`, { headers: { upgrade: "websocket", "cf-connecting-ip": freshIp() } }), env, NOW);
@@ -421,7 +422,7 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     expect((await all()) - all0).toBe(1);
     const code = await snapshot(a.table, (v) => v.state!.code);
     const b = await Player.make();
-    expect((await b.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+    expect((await b.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
     b.send({ t: "seat", seat: 1, bot: 0 });
     await until(async () => (await snapshot(a.table, (v) => v.state!.seats[1].kind)) === "bot", "the bot seated");
     stallRelease = false;
@@ -447,11 +448,11 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
       });
     await timesOut();
     const q = await Player.make();
-    const join = await call("POST", `/v1/tables/rooms/${code}`, { key: q.key, body: {}, now: NOW });
+    const join = await call("POST", TABLE_JOIN_PATH, { key: q.key, body: { code }, now: NOW });
     expect([join.status, join.data.error]).toEqual([503, "busy"]);
     expect(join.data.message).not.toMatch(/full/);
     await timesOut();
-    const back = await call("POST", `/v1/tables/${host.table}/resume`, { key: host.key, body: {}, now: NOW });
+    const back = await call("POST", TABLE_RESUME_PATH, { key: host.key, body: { table: host.table }, now: NOW });
     expect([back.status, back.data.error]).toEqual([503, "busy"]);
     expect(await snapshot(host.table, (v) => v.state!.seats.some((x) => x.account === host.id))).toBe(true);
   });
