@@ -233,7 +233,7 @@ describe("a bomb arena room asleep between rounds", () => {
     expect((await calls("seats", code)).map((c) => c.body)).toEqual([{ room: code, accounts: [], host: null, closed: true }]);
   });
 
-  it("wakes for no alarm while a round runs with nobody seated, though an unused ticket has long run out: used is what its people cost", async () => {
+  it("wakes for no alarm while a round runs with nobody seated, though an unused ticket has long run out, and sets one for after the round: used is what its people cost", async () => {
     const code = fresh("room").slice(0, 10);
     const host = await join(code, true);
     expect((await admit(code, host.account)).status).toBe(200);
@@ -243,9 +243,22 @@ describe("a bomb arena room asleep between rounds", () => {
     host.ws.close();
     await until(async () => (await lastSeats(code)).accounts.length === 0, "the seat reported gone");
     const mid = await hook(code);
-    expect([mid.alarm, (await resultOf(code)).body.used]).toEqual([null, { requests: 2 + 1 + 1 + 1 }]);
+    expect([mid.alarm! - mid.now > 2 * MINUTE, mid.alarm! - mid.now <= 130_000, (await resultOf(code)).body.used]).toEqual([true, true, { requests: 2 + 1 + 1 + 1 }]);
     await until(async () => (await lastSeats(code)).closed === true, "the room closed");
     expect((await hook(code)).alarm).toBeNull();
+  });
+
+  it("closes a room whose round was lost with nobody seated, on the alarm set for after the round", async () => {
+    const code = fresh("room").slice(0, 10);
+    const host = await join(code, true);
+    start(host, 1);
+    await until(() => said(host, "count").length > 0, "the countdown");
+    host.ws.close();
+    await until(async () => (await lastSeats(code)).accounts.length === 0, "the seat reported gone");
+    const lost = await hook(code, "evict");
+    expect([lost.room?.code, lost.alarm! - lost.now > 2 * MINUTE, lost.alarm! - lost.now <= 130_000]).toEqual([code, true, true]);
+    const after = await hook(code, "add=130000&alarm");
+    expect([after.room, after.alarm, await lastSeats(code), (await calls("result", code)).length]).toEqual([null, null, { room: code, accounts: [], host: null, closed: true }, 0]);
   });
 });
 
