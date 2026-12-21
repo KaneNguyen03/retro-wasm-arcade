@@ -323,7 +323,8 @@
         recover(code, lang);
         return;
       }
-      // Always ask, and keep the replaced account under "net.replaced".
+      // Always ask, and keep the replaced account, if it has a code, under
+      // "net.replaced".
       var own = current.recovery
         ? say(lang, "Its own code is " + current.recovery + " (write it down to come back).", "Mã của nó là " + current.recovery + " (ghi lại để quay lại).")
         : say(lang, "It is signed in with Google: sign in again to come back.", "Tài khoản này đăng nhập bằng Google: đăng nhập lại để quay lại.");
