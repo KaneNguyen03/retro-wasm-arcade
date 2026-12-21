@@ -317,3 +317,48 @@ test("a guest made while another tab stored an account is not saved over it", as
   await Promise.all([a, b]);
   assert.strictEqual(two.keyOf("/v1/me"), key("a"));
 });
+
+test("key_revoked for a key signed in with Google (no code) goes back to the device's guest; for a key with a code, the code is kept and the guest stays", async () => {
+  const google = page(storeOf({ "net.account": acct("a"), "net.guest": acct("g", "GGGG-HHHH") }));
+  const changes = google.env.arcade_net_account_changes();
+  const call = google.net.authorised("POST", "/v1/runs", '{"game":"hook_miner"}');
+  await google.answer("/v1/runs", 401, { error: "key_revoked" });
+  await call;
+  assert.strictEqual(google.stored("net.account").key, key("g"));
+  assert.strictEqual(google.stored("net.guest"), null);
+  assert.strictEqual(google.stored("net.lost"), null);
+  assert.strictEqual(google.env.arcade_net_account_changes(), changes + 1);
+  const coded = page(storeOf({ "net.account": acct("b", "BBBB-CCCC"), "net.guest": acct("g", "GGGG-HHHH") }));
+  const other = coded.net.authorised("POST", "/v1/runs", '{"game":"hook_miner"}');
+  await coded.answer("/v1/runs", 401, { error: "key_revoked" });
+  await other;
+  assert.strictEqual(coded.stored("net.account"), null);
+  assert.strictEqual(coded.stored("net.lost").key, key("b"));
+  assert.strictEqual(coded.stored("net.guest").key, key("g"));
+});
+
+test("the Google switch with an older guest kept: this guest goes to net.replaced, the older one stays, and the sheet shows this guest's code", async () => {
+  for (const lang of [0, 1]) {
+    const bodies = [];
+    const p = page(storeOf({ "net.account": acct("b", "BBBB-CCCC"), "net.guest": acct("g", "GGGG-HHHH") }), { confirm: async (title, body) => (bodies.push(body), true) });
+    await p.signInWithGoogle(lang);
+    await p.answer("/v1/google/link", 200, otherAccount);
+    await p.answer("/v1/google/link", 200, { status: "switched", id: "L", key: key("l") });
+    assert.strictEqual(p.stored("net.account").key, key("l"));
+    assert.strictEqual(p.stored("net.guest").key, key("g"));
+    assert.strictEqual(p.stored("net.replaced").key, key("b"));
+    assert.match(bodies[0], /BBBB-CCCC/);
+    assert.strictEqual(p.env.arcade_net_flags() & 4, 4);
+  }
+});
+
+test("the Google switch with no older guest keeps this guest under net.guest, and the sheet shows no code", async () => {
+  const bodies = [];
+  const p = page(storeOf({ "net.account": acct("b", "BBBB-CCCC") }), { confirm: async (title, body) => (bodies.push(body), true) });
+  await p.signInWithGoogle();
+  await p.answer("/v1/google/link", 200, otherAccount);
+  await p.answer("/v1/google/link", 200, { status: "switched", id: "L", key: key("l") });
+  assert.strictEqual(p.stored("net.guest").key, key("b"));
+  assert.strictEqual(p.stored("net.replaced"), null);
+  assert.doesNotMatch(bodies[0], /BBBB-CCCC/);
+});

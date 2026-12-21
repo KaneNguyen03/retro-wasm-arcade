@@ -197,15 +197,22 @@
     // Only the server's explicit "key_revoked" (a well-formed key it does not
     // know, or no longer accepts) forgets the stored account; any other 401,
     // a proxy error or a timeout leaves it alone.
-    if (r.status === 401 && d && d.error === "key_revoked") {
+    var revoked = r.status === 401 && d && d.error === "key_revoked";
+    if (revoked && gone.recovery) {
       // The key is gone (signed out, or revoked by a new recovery code on
       // another device): start again with a new guest account. The old
       // entry, with its recovery code, is kept under "net.lost", so ENTER
       // CODE can still bring the account back.
-      if (gone.recovery) {
-        save("net.lost", gone);
-      }
+      save("net.lost", gone);
       switchAccount(null);
+      return;
+    }
+    if (revoked || (path === "/v1/signout" && r.status === 200)) {
+      // Back to this device's guest account if it had one, else a new one.
+      var guest = load("net.guest");
+      save("net.guest", null);
+      switchAccount(guest);
+      return;
     }
     if (d && typeof d.google === "boolean") {
       googleLinked = d.google;
@@ -437,11 +444,17 @@
       } else if (r.status === 200 && r.data && r.data.status === "other_account") {
         var other = r.data.other;
         var current = r.data.current;
+        var here = load("net.account");
+        var aside = here && here.recovery && load("net.guest") ? here.recovery : "";
         window.arcadeSheet.confirm(
           say(lang, "This Google account already has a game account (" + (other.nickname || "Player") + ", " + other.total + " points).", "Tài khoản Google này đã có tài khoản trò chơi (" + (other.nickname || "Người chơi") + ", " + other.total + " điểm)."),
-          say(lang,
-            "Switch to it? The " + current.total + " points on this device stay on its guest account: signing out brings you back to them.",
-            "Chuyển sang? " + current.total + " điểm trên máy này vẫn ở tài khoản khách: đăng xuất để quay lại.")
+          aside
+            ? say(lang,
+              "Switch to it? The " + current.total + " points on this device stay on this guest account. Its code is " + aside + " (write it down to come back). Signing out brings you back to the older guest account.",
+              "Chuyển sang? " + current.total + " điểm trên máy này vẫn ở tài khoản khách này. Mã của nó là " + aside + " (ghi lại để quay lại). Đăng xuất sẽ đưa bạn về tài khoản khách cũ hơn.")
+            : say(lang,
+              "Switch to it? The " + current.total + " points on this device stay on its guest account: signing out brings you back to them.",
+              "Chuyển sang? " + current.total + " điểm trên máy này vẫn ở tài khoản khách: đăng xuất để quay lại.")
         ).then(function (go) {
           if (!go) {
             return;
@@ -452,8 +465,8 @@
                 return;
               }
               var guest = load("net.account");
-              if (guest && !googleLinked) {
-                save("net.guest", guest);
+              if (guest.recovery) {
+                save(load("net.guest") ? "net.replaced" : "net.guest", guest);
               }
               switchAccount({ id: s.data.id, key: s.data.key, recovery: "" });
               googleLinked = true;
@@ -481,19 +494,9 @@
       if (!ok) {
         return;
       }
-      authorised("/v1/signout", "").then(
-        function (r) {
-          if (r.status === 200) {
-            // Back to this device's guest account if it had one, else a new one.
-            var guest = load("net.guest");
-            save("net.guest", null);
-            switchAccount(guest);
-          }
-        },
-        function () {
-          window.arcadeSheet.notice(say(lang, "The arcade server cannot be reached.", "Không kết nối được máy chủ."));
-        }
-      );
+      authorised("/v1/signout", "").catch(function () {
+        window.arcadeSheet.notice(say(lang, "The arcade server cannot be reached.", "Không kết nối được máy chủ."));
+      });
     });
   }
 
