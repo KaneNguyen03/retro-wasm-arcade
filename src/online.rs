@@ -537,6 +537,9 @@ impl Ledger for OnlineLedger {
             if let Some(h) = self.me_req.take() {
                 self.net.forget(h);
             }
+            if let Some(h) = self.board_req.take() {
+                self.net.forget(h);
+            }
             self.me_at = None;
             self.numbers = None;
             self.numbers_of = None;
@@ -1655,6 +1658,27 @@ mod tests {
         w.borrow_mut().answer("/v1/me", 200, "total=700\nweek=0\nruns=40");
         l.poll(NOW + 2.0);
         assert_eq!(l.total(), Some(700));
+    }
+
+    #[test]
+    fn a_board_answer_for_the_account_before_a_change_is_not_shown() {
+        let (mut l, w) = ledger(flag::SERVER);
+        l.poll(NOW);
+        w.borrow_mut().answer("/v1/me", 200, "total=0\nweek=0\nruns=0");
+        l.poll(NOW);
+        l.board();
+        l.poll(NOW + 1.0);
+        assert_eq!(w.borrow().count("/v1/leaderboard"), 1);
+        w.borrow_mut().changes += 1;
+        l.poll(NOW + 2.0);
+        w.borrow_mut().answer("/v1/leaderboard", 200, "week=2968\ntop.0.rank=1\ntop.0.nickname=Lan\ntop.0.points=90\ntop.0.total=900\ntop.0.me=true\nme.rank=1\nme.points=90");
+        l.poll(NOW + 3.0);
+        assert_eq!(l.board(), Board::Loading, "not the earlier account's rank");
+        l.poll(NOW + 4.0);
+        assert_eq!(w.borrow().count("/v1/leaderboard"), 2);
+        w.borrow_mut().answer("/v1/leaderboard", 200, "week=2968\nme.points=0");
+        l.poll(NOW + 5.0);
+        assert!(matches!(l.board(), Board::Ready { me: Some(BoardMe { points: 0, .. }), .. }));
     }
 
     #[test]
