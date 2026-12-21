@@ -303,3 +303,17 @@ test("a late 'switched' answer after another tab changed the account stores noth
   assert.strictEqual(one.stored("net.account").key, key("b"));
   assert.strictEqual(one.stored("net.guest"), null);
 });
+
+test("a guest made while another tab stored an account is not saved over it", async () => {
+  const store = storeOf({});
+  const [one, two] = [page(store), page(store)];
+  const a = one.net.authorised("POST", "/v1/me", "");
+  const b = two.net.authorised("POST", "/v1/me", "");
+  await one.answer("/v1/accounts", 201, { id: "A", key: key("a"), recovery: "AAAA-BBBB" });
+  await two.answer("/v1/accounts", 201, { id: "B", key: key("b"), recovery: "BBBB-CCCC" });
+  assert.strictEqual(two.stored("net.account").key, key("a"));
+  await one.answer("/v1/me", 200, { id: "A" });
+  await two.answer("/v1/me", 200, { id: "A" });
+  await Promise.all([a, b]);
+  assert.strictEqual(two.keyOf("/v1/me"), key("a"));
+});

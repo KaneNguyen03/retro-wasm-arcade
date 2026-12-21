@@ -172,6 +172,10 @@
           if (r.status !== 201 || !r.data || !r.data.key) {
             throw new Error("account " + r.status);
           }
+          var meanwhile = load("net.account");
+          if (meanwhile && meanwhile.key) {
+            return meanwhile;
+          }
           var made = { id: r.data.id, key: r.data.key, recovery: r.data.recovery };
           save("net.account", made);
           return made;
