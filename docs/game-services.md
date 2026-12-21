@@ -81,7 +81,10 @@ answer, so a room never sends it again. Nothing is written.
 **Retries have a floor.** A room that sends a call again waits at least 30
 seconds after its last try, and twice as long after each failure, up to 6
 hours between tries. Only an answer that says "not now" is retried; a
-permanent one never is.
+permanent one never is. **One exception: `open`.** A room never sends it
+again by itself. It is sent again when the host starts again, however
+soon, with the same round key ("The arena's room", Start); a sitting's
+ten messages between two rounds bound how often.
 
 ### `open`: open a round
 
@@ -90,7 +93,7 @@ Before a round starts, once per round.
 | Sent | |
 | --- | --- |
 | `room` | The room's id |
-| `round` | A random key the room makes and saves before the round starts. Never the room's code |
+| `round` | A random key the room makes before the round starts and keeps in memory: an eviction voids the round and its key with it. It is saved only when `open` got no answer, for the next start to send the same `open` again. Never the room's code |
 | `seats` | Every seat of the round, people and bots, in seat order: for a person, the account id, the key's hash and the address's hash; for a bot, `null`. A bot that takes a dropped person's seat during the round is still that person's seat |
 
 The room does not say how long the round may last or what it may cost:
@@ -567,10 +570,10 @@ PR 6 builds): a POST to `https://platform/open`, `/seats`, `/result` or
 
 | | What the room does |
 | --- | --- |
-| Seats | By one-use ticket: the platform asks `/admit` (account, nickname, key hash, address hash, the room's code, and `create` for its host), and the page opens `/socket` with the ticket within 60 s. An account holds one ticket, a room eight at most (429 past that). Before the socket opens the room asks `revoked`, and refuses it if the key is revoked (401) or the platform does not answer (503). Four seats; the host is the account that made the room while it sits, then the first seated. A ticket is a storage write. A room nobody entered is forgotten when its last ticket has run out, on an alarm |
+| Seats | By one-use ticket: the platform asks `/admit` (account, nickname, key hash, address hash, the room's code, and `create` for its host), and the page opens `/socket` with the ticket within 60 s. An account holds one ticket, a room eight at most (429 past that). Before the socket opens the room asks `revoked`, and refuses it if the key is revoked (401) or the platform does not answer (503). Four seats. The host is worked out from the open sockets each time it is asked: the account that made the room while it sits, else the first seated, so a socket that vanished with no event leaves no room without a host. A ticket is a storage write. A room is not closed while a ticket still waits; one nobody entered is forgotten when its last ticket has run out, on an alarm |
 | Asleep | No timer in the waiting room or on the results: the sockets hibernate, and a call to the platform is cut after 10 s (`open` after 4 s) and leaves no timer behind. A sitting may send 10 messages between two rounds, then its socket is closed (4008): only a start means anything there. Leaving and sitting again buys ten more at the price of a ticket, which the platform's `/admit` limits (PR 6) |
-| Start | The host's `{"t":"start","bots":n}`: the seated people in seat order, then `n` bots (0 to 4, refused before the layout is built), 2 to 4 seats. The room sends `open` with that layout (a bot is `null`) and counts from there. `revoked` and `daily_hands` close the seats named (4003, 4005), the host among them; `daily_limit` and no answer are told to the room, which waits. An `open` that gets no answer in its first 2 s is sent once more with the same round key. With two results unsent the room starts no round (`busy`) |
-| The wait after `ok` | `open` is cut 4 s after the room sent it, the countdown is 60 ticks (3 s), a round 120 s at most: the last tick comes at most 127 s after the room sent `open`, so inside the 130 s the platform counts from its own opened-at and its midnight guard allows. An `ok` that comes later than 4 s is never seen: the room tells its seats `busy`, and the round, if the platform did open it, is void (its hold stays counted, as for any round with no result). An eviction voids the round, so the wait has no longer path. The room stays awake a little longer than the last tick: 2 s for the end messages, then the `result` call |
+| Start | The host's `{"t":"start","bots":n}`: the seated people in seat order, then `n` bots, 2 to 4 seats, counted before the layout is built. The room sends `open` with that layout (a bot is `null`) and counts from there. `revoked` and `daily_hands` close the seats named (4003, 4005), the host among them; `daily_limit` and no answer are told to the room, which waits. **An `open` that got no answer** (it failed, or was cut at 4 s) is not sent again by the room: the seats are told `busy`, and the round key is saved. The host's next start with the same seats sends the same `open` again, so the platform holds that round once, whatever was lost. Other seats, another UTC day, or the day's last 130 s (where the platform's own guard must decide) get a new key. With two results unsent the room starts no round (`busy`) |
+| The wait after `ok` | `open` is cut 4 s after the room sent it, the countdown is 60 ticks (3 s), a round 120 s at most: the last tick comes at most 127 s after the room sent the `open` that was answered. An `ok` that comes later than 4 s is never seen: the seats are told `busy`, and the next start sends the same `open` (Start, above). An eviction voids the round, so the wait has no longer path. The room stays awake a little longer than the last tick: 2 s for the end messages, then the `result` call |
 | The clock | A timer in memory, a tick every 50 ms. Each tick: each seat's code, a random number, the packet to every socket, the log in memory (8 bytes a tick), and one step of the room's own arena (`ArenaRound`, the judge's steps) |
 | Inputs | Read by `services/arena/src/wire.ts`, exactly as proto's writer writes them, or not at all. A message's codes play one a tick from the next tick, and no sooner than one window after the previous message's began; the last code holds between messages |
 | The cap | A seat's message past 600 closes its socket (4008); once the seat has sent 600, it plays code 0 after its last codes, never its last code. After the round's last tick one end message (its hash) is let through and does not count |
@@ -579,8 +582,10 @@ PR 6 builds): a POST to `https://platform/open`, `/seats`, `/result` or
 | A lost arena | A trap throws the module away with every room's arena in the isolate. Each room steps a new one from its own log, at most 200 ticks an event (`ARENA_REPLAY_MOST`), while its clock goes on; the round is not voided. More than 64 rounds never freed in one module (rooms evicted mid-round) throw the module away the same way |
 | The end | The room's arena ends the round: `{"t":"over"}`, 40 ticks (2 s) for the end messages, then the places from that arena. The result is saved in storage under its round's key, with its alarm, then sent. `ok` deletes it; a permanent answer deletes it and is logged; any other is tried again on an alarm, 30 s after, twice as long after each failure, at most 6 hours apart, until 7 days after `open` was sent. When nobody sits at the end the room closes |
 | `used` | Every request the room receives, counted before anything is refused: each message, each socket upgrade and close, each admit and each alarm. From the start on they are counted in memory. What a sitting cost while it waited (its admit, its upgrade and each message) is kept on its socket, which outlives the room's sleep, and is added at the next start for every seat then seated. Not counted: a sitting that left before the start, and the admits, alarms and closes that came while the room waited |
-| Seat reports | On every seat taken or left, when the room empties (`closed`), and again 20 minutes after the last report while anyone sits, on an alarm; one after the other, each with the seats as they then are. `host` is null when nobody sits. A report nobody answered is sent again 30 s later; a closing one is not, and the lobby forgets a room 30 minutes after its last report |
+| Seat reports | On every seat taken or left, when the room empties (`closed`), and again 20 minutes after the last report while anyone sits, on an alarm; one after the other, each with the seats as they then are. `host` is null when nobody sits. A report nobody answered is sent again 30 s later, then twice as long after each failure, 20 minutes at most. One refused for good (`bad_request`) is logged and not sent again: the next report is the next one due. A closing report nobody answered is not sent again, and the lobby forgets a room 30 minutes after its last report |
 | A socket the room closed | Settled at once, not when its close comes back: the host passes on, the seats are reported, and mid-round a bot takes the seat (not after the cap: a capped seat plays code 0). What the socket still sends is counted and dropped |
+| Alarms | One function says what the room must wake for: each unsent result at its time, the next seat report while anyone sits, and the closing of a room nobody sits in, at its last ticket's end. A room that plays or opens with nobody seated wakes for no ticket. No alarm is set sooner than 10 s from now, whatever is due, so an alarm that set itself again could not run away |
+| Test-only state | The test clock, the hold on the two waits and the counter of arenas made again live in one object that exists only under the tests' `TEST_HOOKS` binding, as `/test` answers only under it; `TICK_MS` is read only with it. The service's config can set neither: the config test refuses any vars, and the guardrail names both |
 
 `server/test/arena-room.test.ts` runs the room in its own Worker beside
 the platform's test Worker (two Workers in one suite), against a fake
@@ -648,9 +653,10 @@ bots, the room closing) through the platform's real `open`, `seats`,
   honest client must send at once when it has been quiet for a window
   ("Sending at once when idle", below), and the messages a seat then
   sends must be counted again against the cap of 600.
-- **A round opened and never played** keeps its hold: an `open` whose
-  answer came after 4 s or not at all, or whose seats had all left by
-  the `ok`. The contract counts it as any round with no result.
+- **A round opened and never played** keeps its hold to the end of its
+  UTC day: an `open` that got no answer, when the host does not start
+  again with the same seats that day; or a round whose seats had all
+  left by the `ok`. The contract counts it as any round with no result.
 - **An address's share of the arena** (`arena:ip:<hash>`, with its own
   cap) in `holdRound`'s shares: without it four guest accounts from one
   address can fill the arena's day. A blocker for the PR that routes
