@@ -118,6 +118,17 @@ test("the page's simple requests: a key, a ticket, a room code and a table id in
   assert.deepEqual(wireProblems(out), []);
 });
 
+test("a room code typed in lower case in a join body becomes the code's typed placeholder", () => {
+  const out = text([
+    { dir: "res", step: 1, route: "POST /v1/tables/rooms", status: 200, payload: JSON.stringify({ code: "ABCD2345" }) },
+    { dir: "req", step: 2, route: "POST /v1/tables/join", payload: JSON.stringify({ key: `nak_${"Ab0".repeat(14)}x`, code: "abcd2345" }) },
+  ]);
+  assert.match(out, /"code":"<room:1>"/);
+  assert.match(out, /"code":"<room:1:typed>"/);
+  assert.ok(!/abcd2345/i.test(out));
+  assert.deepEqual(wireProblems(out), []);
+});
+
 test("the body form's finish route is not a ticket: it comes through as it is, and the tickets in its bodies keep their numbers", () => {
   const out = text([
     { dir: "req", step: 1, route: "POST /v1/runs/finish", payload: JSON.stringify({ ticket: "Tk9_qWxYz012345678abCD", score: 40 }) },
