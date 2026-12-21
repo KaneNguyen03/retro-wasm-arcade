@@ -11,20 +11,65 @@ const PREFIX = "retro-wasm-arcade:";
 const key = (c) => "nak_" + c.repeat(43);
 
 const storeOf = (stored) => new Map(Object.entries(stored).map(([k, v]) => [PREFIX + k, JSON.stringify(v)]));
+const acct = (c, recovery = "") => ({ id: c.toUpperCase(), key: key(c), recovery });
+const ticks = async (n = 10) => {
+  for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
+};
+const peersOf = new WeakMap();
 
-function page(store, sheet = {}) {
+function element() {
+  return {
+    style: {},
+    appendChild(child) {
+      child.parentNode = this;
+      if (child.src) setTimeout(() => child.onload(), 0);
+    },
+    removeChild(child) {
+      child.parentNode = null;
+    },
+    addEventListener() {},
+  };
+}
+
+function page(store, sheet = {}, device = undefined) {
   const pending = [];
   const sent = [];
+  const writes = [];
+  const listeners = [];
   let plugin = null;
+  let google = null;
+  const peers = peersOf.get(store) || [];
+  peersOf.set(store, peers);
+  const tell = (k, oldValue, newValue) => {
+    for (const peer of peers) if (peer !== hear) setTimeout(() => peer(k, oldValue, newValue), 0);
+  };
+  const localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => {
+      const old = store.has(k) ? store.get(k) : null;
+      store.set(k, String(v));
+      writes.push(k);
+      tell(k, old, String(v));
+    },
+    removeItem: (k) => {
+      const old = store.has(k) ? store.get(k) : null;
+      store.delete(k);
+      writes.push(k);
+      tell(k, old, null);
+    },
+  };
+  const hear = (k, oldValue, newValue) => {
+    for (const fn of listeners) fn({ key: k, oldValue, newValue, storageArea: localStorage });
+  };
+  peers.push(hear);
   const window = {
     location: { hostname: "arcade.example", search: "" },
-    localStorage: {
-      getItem: (k) => (store.has(k) ? store.get(k) : null),
-      setItem: (k, v) => store.set(k, String(v)),
-      removeItem: (k) => store.delete(k),
-    },
+    localStorage,
+    addEventListener: (type, fn) => type === "storage" && listeners.push(fn),
     setTimeout,
     clearTimeout,
+    arcadeDevice: device,
+    google: { accounts: { id: { initialize: (o) => (google = o), renderButton: () => {} } } },
     arcadeSheet: {
       ask: async () => "AAAA-BBBB-CCCC-DDDD-EEEE",
       confirm: async () => true,
@@ -34,12 +79,13 @@ function page(store, sheet = {}) {
       ...sheet,
     },
   };
+  const document = { createElement: element, head: element(), body: element(), getElementById: () => null };
   const fetch = (url, init) =>
     new Promise((resolve) => {
       sent.push({ path: new URL(url).pathname, init });
       pending.push({ path: new URL(url).pathname, resolve });
     });
-  vm.runInNewContext(SOURCE, { window, fetch, AbortController, URLSearchParams, miniquad_add_plugin: (p) => (plugin = p) });
+  vm.runInNewContext(SOURCE, { window, document, fetch, AbortController, URLSearchParams, miniquad_add_plugin: (p) => (plugin = p) });
   const env = {};
   plugin.register_plugin({ env });
   const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -47,13 +93,24 @@ function page(store, sheet = {}) {
     net: window.arcadeNet,
     env,
     sent,
+    writes,
+    localStorage,
+    plant: (event) => listeners.forEach((fn) => fn(event)),
     stored: (k) => (store.has(PREFIX + k) ? JSON.parse(store.get(PREFIX + k)) : null),
+    keyOf: (at) => JSON.parse(sent.filter((r) => r.path === at).at(-1).init.body).key,
     async answer(at, status, data) {
       for (let i = 0; i < 50 && !pending.some((p) => p.path === at); i++) await settle();
       const i = pending.findIndex((p) => p.path === at);
       assert.notStrictEqual(i, -1, `no request to ${at}`);
       pending.splice(i, 1)[0].resolve({ status, text: async () => JSON.stringify(data) });
       for (let j = 0; j < 5; j++) await settle();
+    },
+    async signInWithGoogle(lang = 0) {
+      env.arcade_net_action(3, lang);
+      await this.answer("/v1/google/nonce", 200, { nonce: "n" });
+      await ticks();
+      google.callback({ credential: "token" });
+      await ticks();
     },
   };
 }
