@@ -83,7 +83,10 @@ pub fn arena_is_input(code: u8) -> bool {
     code < ARENA_INPUT_CODES && (held == 0 || crossed(code % 5, held))
 }
 
-fn is_tick_code(code: u8) -> bool {
+/// Whether `code` is one a room's tick may hold for a seat that plays: a
+/// client's code, or a bot taking the seat or the person taking it back.
+#[inline]
+pub fn arena_is_tick_code(code: u8) -> bool {
     arena_is_input(code) || (ARENA_BOT_TAKES..ARENA_TICK_CODES).contains(&code)
 }
 
@@ -194,14 +197,14 @@ impl ArenaTick {
     pub fn write_json(&self, out: &mut String) {
         out.push_str("{\"t\":\"tick\"");
         number(out, "n", self.tick.into());
-        push_codes(out, &self.codes, is_tick_code);
+        push_codes(out, &self.codes, arena_is_tick_code);
         number(out, "r", self.random.into());
         out.push('}');
     }
 
     pub fn from_fields(f: &Fields) -> Option<ArenaTick> {
         let tick = whole(f.str("n")?).filter(|n| *n < ARENA_ROUND_TICKS)?;
-        Some(ArenaTick { tick, codes: codes_of(f.str("i")?, is_tick_code)?, random: whole(f.str("r")?)? })
+        Some(ArenaTick { tick, codes: codes_of(f.str("i")?, arena_is_tick_code)?, random: whole(f.str("r")?)? })
     }
 }
 
@@ -301,7 +304,7 @@ impl<'a> ArenaLog<'a> {
     }
 
     pub fn push(log: &mut Vec<u8>, tick: &ArenaTick) {
-        let bits = tick.codes.iter().rev().fold(0u32, |bits, &code| bits << 6 | u32::from(if is_tick_code(code) { code } else { 0 }));
+        let bits = tick.codes.iter().rev().fold(0u32, |bits, &code| bits << 6 | u32::from(if arena_is_tick_code(code) { code } else { 0 }));
         log.extend(&bits.to_le_bytes()[..3]);
         log.extend(tick.random.to_le_bytes());
     }
@@ -325,7 +328,7 @@ impl<'a> ArenaLog<'a> {
         }
         let Some((&[ARENA_LOG_VERSION, players, hash @ ..], ticks)) = bytes.split_first_chunk::<LOG_HEAD>() else { return Err(ArenaLogError::Malformed) };
         let log = ArenaLog { players, hash: u64::from_le_bytes(hash), ticks };
-        let seated = |tick: ArenaTick| tick.codes.iter().zip(0u8..).all(|(code, seat)| if seat < players { is_tick_code(*code) } else { *code == 0 });
+        let seated = |tick: ArenaTick| tick.codes.iter().zip(0u8..).all(|(code, seat)| if seat < players { arena_is_tick_code(*code) } else { *code == 0 });
         if !(2..=ARENA_SEATS as u8).contains(&players) || ticks.len() % LOG_TICK != 0 || !log.ticks().all(seated) {
             return Err(ArenaLogError::Malformed);
         }

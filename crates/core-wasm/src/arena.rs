@@ -1,10 +1,78 @@
 use super::set_out;
-use arcade_core::arena::{judge, replay, Verdict};
+use arcade_core::arena::{judge, replay, Refused, Round, Verdict};
 use arcade_core::hand_points;
 use std::cell::RefCell;
 
+const NO_ROUND: i32 = -9;
+
 thread_local! {
     static AR_IN: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static ROUNDS: RefCell<Vec<Option<Round>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn with_round<R>(h: u32, f: impl FnOnce(&mut Round) -> R) -> Option<R> {
+    ROUNDS.with(|rounds| rounds.borrow_mut().get_mut(h as usize).and_then(|slot| slot.as_mut()).map(f))
+}
+
+/// A round of `players` seats for a room to step a tick at a time
+/// (`arcade_core::arena::Round`, the judge's own steps): its handle, or
+/// `u32::MAX` unless 2 to 4 seats play. A trap in the module loses every
+/// handle; the room then makes a new one and steps it again from its log.
+#[no_mangle]
+pub extern "C" fn ar_new(players: u32) -> u32 {
+    let Some(round) = u8::try_from(players).ok().and_then(Round::new) else { return u32::MAX };
+    ROUNDS.with(|rounds| {
+        let mut rounds = rounds.borrow_mut();
+        let free = rounds.iter().position(|slot| slot.is_none());
+        match free.and_then(|i| rounds.get_mut(i)) {
+            Some(slot) => *slot = Some(round),
+            None => rounds.push(Some(round)),
+        }
+        free.unwrap_or(rounds.len().saturating_sub(1)) as u32
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn ar_free(h: u32) {
+    ROUNDS.with(|rounds| {
+        if let Some(slot) = rounds.borrow_mut().get_mut(h as usize) {
+            *slot = None;
+        }
+    });
+}
+
+/// Plays one tick of round `h`: `codes` holds each seat's code of the tick
+/// in 6 bits from seat 0, as a log does, and `random` is the tick's
+/// number. 0 while the round goes on and 1 once it is over (it then stays
+/// as it is); minus `Refused::Malformed` for a tick a log may not hold,
+/// which changes nothing; -9 for no such round.
+#[no_mangle]
+pub extern "C" fn ar_step(h: u32, codes: u32, random: u32) -> i32 {
+    let step = |round: &mut Round| {
+        if codes >> 24 != 0 {
+            return -(Refused::Malformed as i32);
+        }
+        match round.step([0, 6, 12, 18].map(|shift| (codes >> shift & 63) as u8), random) {
+            Ok(()) => i32::from(round.over()),
+            Err(refused) => -(refused as i32),
+        }
+    };
+    with_round(h, step).unwrap_or(NO_ROUND)
+}
+
+fn state_json(round: &Round) -> String {
+    let [a, b, c, d] = round.verdict().map_or([0; 4], |v| v.ranks);
+    format!(r#"{{"tick":{},"over":{},"hash":"{:016x}","ranks":[{a},{b},{c},{d}],"bots":{}}}"#, round.tick(), round.over(), round.hash(), round.bots())
+}
+
+/// Round `h` as it stands, as JSON in the output buffer: the ticks played,
+/// whether it is over, the hash of its state in 16 hex digits (what a
+/// client in step reports), each seat's place once it is over (0 before),
+/// and a mask of the seats a bot has played while their robot stood. Its
+/// length, or -9 for no such round.
+#[no_mangle]
+pub extern "C" fn ar_state(h: u32) -> i32 {
+    with_round(h, |round| set_out(state_json(round)) as i32).unwrap_or(NO_ROUND)
 }
 
 /// Where `ar_judge` reads a round's log, in the module's memory: room for
@@ -71,8 +139,49 @@ pub mod parity {
     use super::*;
     use arcade_core::arena::{bots_log, two_keys_log, Level, EASY, NORMAL};
     use cards::Rng;
-    use proto::{ARENA_BOT_TAKES, ARENA_LOG_MAX, ARENA_PERSON_TAKES};
+    use proto::{arena_is_input, ArenaLog, ARENA_BOT_TAKES, ARENA_LOG_MAX, ARENA_PERSON_TAKES, ARENA_TICK_CODES};
     use std::fmt::Write;
+
+    const STEPS_EVERY: usize = 240;
+
+    fn packed(codes: [u8; 4]) -> u32 {
+        codes.iter().rev().fold(0, |bits, code| bits << 6 | u32::from(*code))
+    }
+
+    fn state(h: u32) -> String {
+        with_round(h, |round| state_json(round)).unwrap_or_default()
+    }
+
+    /// A round's log stepped through `ar_step`: its `steps` rows, the state
+    /// before the first tick, after every `STEPS_EVERY` and at the end, and
+    /// its `refusals` rows, what `ar_step` answers a tick that is not the
+    /// log's after 5 ticks and half way.
+    fn stepped(round: usize, log: &[u8], steps: &mut Vec<String>, refusals: &mut Vec<String>) {
+        let Ok(read) = ArenaLog::parse(log) else { return };
+        let (players, ticks) = (u32::from(read.players), read.ticks().collect::<Vec<_>>());
+        let pair = (1..ARENA_TICK_CODES).find(|code| !arena_is_input(*code)).unwrap_or(0);
+        let idle = if players < 4 { 1 << (6 * players) } else { 0 };
+        let tries = [0, 1, 26, u32::from(pair), u32::from(ARENA_BOT_TAKES), u32::from(ARENA_PERSON_TAKES), u32::from(ARENA_TICK_CODES), 63, idle, 1 << 24, u32::from(ARENA_PERSON_TAKES) << 6, 1 << 6];
+        let h = ar_new(players);
+        steps.push(format!("[{round},0,{}]", proto::json_string(&state(h))));
+        for (i, tick) in ticks.iter().enumerate() {
+            if i == 5 || i == ticks.len() / 2 {
+                for codes in tries {
+                    let other = ar_new(players);
+                    ticks.iter().take(i).for_each(|t| {
+                        ar_step(other, packed(t.codes), t.random);
+                    });
+                    refusals.push(format!("[{round},{i},{codes},{},{}]", tick.random, ar_step(other, codes, tick.random)));
+                    ar_free(other);
+                }
+            }
+            ar_step(h, packed(tick.codes), tick.random);
+            if (i + 1) % STEPS_EVERY == 0 || i + 1 == ticks.len() {
+                steps.push(format!("[{round},{},{}]", i + 1, proto::json_string(&state(h))));
+            }
+        }
+        ar_free(h);
+    }
 
     /// A round's log with the byte at `at` xored with `xor` when it is in
     /// the log, then cut or padded with zeros to `len` bytes.
@@ -97,6 +206,10 @@ pub mod parity {
     /// that round's log [`changed`]: the judge's JSON, or its refusal code.
     /// `points`: `[ranks, own, packed]` as `ar_points` takes and gives
     /// them.
+    /// `steps`: `[round, ticks, state]`, `ar_state` after that round's
+    /// first `ticks` ticks went through `ar_step`.
+    /// `refusals`: `[round, ticks, codes, random, answer]`, what `ar_step`
+    /// answers `codes` and `random` after that many ticks of the round.
     pub fn fixture() -> String {
         let levels = [NORMAL, EASY, NORMAL, EASY];
         let swaps = [(300, 1, ARENA_BOT_TAKES + 1), (500, 2, ARENA_BOT_TAKES), (700, 1, ARENA_PERSON_TAKES)];
@@ -125,7 +238,11 @@ pub mod parity {
                 format!("[{ranks},{own},{}]", ar_points(ranks, own))
             })
             .collect();
-        let _ = write!(o, "{}\n]}}\n", points.join(","));
+        let (mut steps, mut refusals) = (Vec::new(), Vec::new());
+        for (round, log) in rounds.iter().enumerate() {
+            stepped(round, log, &mut steps, &mut refusals);
+        }
+        let _ = write!(o, "{}\n],\"steps\":[\n{}\n],\"refusals\":[\n{}\n]}}\n", points.join(","), steps.join(",\n"), refusals.join(","));
         o
     }
 }

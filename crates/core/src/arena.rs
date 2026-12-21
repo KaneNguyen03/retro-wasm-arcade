@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use arena::bot::{play_round, Bot, LEVELS};
 pub use arena::bot::{Level, EASY, NORMAL};
 use arena::{Arena, Event, Input, ASSEMBLY_HALL, DOWN, LEFT, RIGHT, SEATS, UP};
-use proto::{arena_code, arena_input, ArenaLog, ArenaLogError, ArenaTick, ARENA_BOT_TAKES, ARENA_PERSON_TAKES};
+use proto::{arena_code, arena_input, arena_is_tick_code, ArenaLog, ArenaLogError, ArenaTick, ARENA_BOT_TAKES, ARENA_PERSON_TAKES};
 
 /// Why the judge refuses a log. The number is the code `ar_judge` of
 /// `crates/core-wasm` returns, negated.
@@ -63,23 +63,85 @@ fn inputs(arena: &Arena, tick: &ArenaTick, bots: &mut [Option<Bot>; SEATS], play
     Some(inputs)
 }
 
+/// A round a tick at a time: what the judge plays a log with, and what a
+/// room steps as it sends each tick, so the room's own arena is the
+/// judge's (`docs/adr/0011`, amended 2026-12-21).
+pub struct Round {
+    arena: Arena,
+    bots: [Option<Bot>; SEATS],
+    played: u8,
+    ranks: Option<[u8; SEATS]>,
+    events: Vec<Event>,
+}
+
+impl Round {
+    /// A round of `players` seats from seat 0, or none unless 2 to 4 play.
+    pub fn new(players: u8) -> Option<Round> {
+        let round = || Round { arena: Arena::new(&ASSEMBLY_HALL, players), bots: [None; SEATS], played: 0, ranks: None, events: Vec::new() };
+        (2..=SEATS as u8).contains(&players).then(round)
+    }
+
+    /// Plays one tick: each seat's code in it, and the tick's random
+    /// number. Refuses, changing nothing, what a log may not hold: a code
+    /// that is none of a tick's, any but 0 for a seat that does not play, a
+    /// bot for a seat a bot plays, a person taking back a seat no bot
+    /// plays, an input for a seat a bot plays. A round that is over stays
+    /// as it is.
+    pub fn step(&mut self, codes: [u8; SEATS], random: u32) -> Result<(), Refused> {
+        if self.arena.over {
+            return Ok(());
+        }
+        let playing = self.arena.players;
+        if !codes.iter().zip(0u8..).all(|(code, seat)| if seat < playing { arena_is_tick_code(*code) } else { *code == 0 }) {
+            return Err(Refused::Malformed);
+        }
+        let (mut bots, mut played) = (self.bots, self.played);
+        let tick = ArenaTick { tick: self.arena.tick, codes, random };
+        let inputs = inputs(&self.arena, &tick, &mut bots, &mut played).ok_or(Refused::Malformed)?;
+        (self.bots, self.played) = (bots, played);
+        self.events.clear();
+        self.arena.step(&inputs, random, &mut self.events);
+        self.ranks = self.events.iter().find_map(|e| if let Event::End { ranks } = e { Some(*ranks) } else { None });
+        Ok(())
+    }
+
+    pub fn over(&self) -> bool {
+        self.arena.over
+    }
+
+    /// The ticks played.
+    pub fn tick(&self) -> u32 {
+        self.arena.tick
+    }
+
+    /// `Arena::hash` of the state now: what a client in step reports.
+    pub fn hash(&self) -> u64 {
+        self.arena.hash()
+    }
+
+    /// The seats a bot has played while their robot stood (bit s for seat s).
+    pub fn bots(&self) -> u8 {
+        self.played
+    }
+
+    /// The round's verdict, once it is over.
+    pub fn verdict(&self) -> Option<Verdict> {
+        self.ranks.map(|ranks| Verdict { ranks, ticks: self.arena.tick, hash: self.arena.hash(), bots: self.played })
+    }
+}
+
 fn play(log: &ArenaLog, strict: bool) -> Result<Verdict, Refused> {
-    let mut arena = Arena::new(&ASSEMBLY_HALL, log.players);
-    let (mut bots, mut played, mut events, mut ranks) = ([None; SEATS], 0, Vec::new(), None);
+    let mut round = Round::new(log.players).ok_or(Refused::Malformed)?;
     for tick in log.ticks() {
-        if arena.over {
+        if round.over() {
             if strict {
                 return Err(Refused::NotReproducible);
             }
             break;
         }
-        let inputs = inputs(&arena, &tick, &mut bots, &mut played).ok_or(Refused::Malformed)?;
-        events.clear();
-        arena.step(&inputs, tick.random, &mut events);
-        ranks = events.iter().find_map(|e| if let Event::End { ranks } = e { Some(*ranks) } else { None });
+        round.step(tick.codes, tick.random)?;
     }
-    let ranks = ranks.ok_or(Refused::Unfinished)?;
-    Ok(Verdict { ranks, ticks: arena.tick, hash: arena.hash(), bots: played })
+    round.verdict().ok_or(Refused::Unfinished)
 }
 
 fn read(log: &[u8]) -> Result<ArenaLog<'_>, Refused> {
