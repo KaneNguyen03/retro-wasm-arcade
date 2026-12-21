@@ -1,6 +1,6 @@
 # 0011. The bomb arena runs in lockstep, with the server as the clock
 
-- Status: Accepted; amended 2026-12-20 (the wire, the judge and the send window, below) and 2026-12-21 (the room steps the arena, below)
+- Status: Accepted; amended 2026-12-20 (the wire, the judge and the send window, below) and 2026-12-21 (the room steps the arena, and what the room does with a client out of step, below)
 - Date: 2026-12-17
 - Source: the PRs that add `crates/arena` (Bomb Factory, the simulation); the room and the client that carry this out are later PRs
 
@@ -166,3 +166,13 @@ rooms; nothing of it is built yet): **the room steps the arena itself.**
   stepping the arena adds about 0.4 ms; a stretch in which only the
   5-second hash reports come in is about 18 ms. So the trial measures a
   mostly idle round, not only a whole-log judge call.
+
+Amended 2026-12-21 (the room, PR 4: `services/arena`). A client that is
+out of step is not dropped, as the Decision first said ("one that still
+differs is dropped"). The room's own arena, stepped a tick at a time,
+decides the round, so a client's hash changes nothing whichever way it
+goes: the room tells the seat (`{"t":"step","k":tick}`) and lets it play
+on. Dropping it would hand an honest player's glitch to a bot. Sending the
+log to a client that asks for it, so it can step again, is the client's
+part (PR 7).
+

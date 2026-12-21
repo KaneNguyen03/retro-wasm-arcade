@@ -114,9 +114,19 @@ fn a_room_steps_the_judges_round_and_a_refused_tick_changes_nothing() {
     for tick in read.ticks() {
         let before = (round.tick(), round.hash(), round.bots());
         let bot_plays = (301..=700).contains(&tick.tick);
-        let refused = [[ARENA_TICK_CODES, 0, 0, 0], [6, 0, 0, 0], [0, if bot_plays { 1 } else { ARENA_PERSON_TAKES }, 0, 0], [0, if bot_plays { TAKES } else { 0 }, ARENA_PERSON_TAKES, 0], [TAKES, 0, ARENA_PERSON_TAKES, 0]];
-        for codes in refused {
-            assert_eq!(round.step(codes, tick.random), Err(Refused::Malformed), "tick {} {codes:?}", tick.tick);
+        let mut refused = vec![
+            ("a code that is none of a tick's", [ARENA_TICK_CODES, 0, 0, 0]),
+            ("a same-axis pair", [6, 0, 0, 0]),
+            ("a person taking back a seat no bot plays", [0, 0, ARENA_PERSON_TAKES, 0]),
+            ("one bad code among good ones", [TAKES, 0, ARENA_PERSON_TAKES, 0]),
+        ];
+        if bot_plays {
+            refused.extend([("an input for a seat a bot plays", [0, 1, 0, 0]), ("a bot for a seat a bot plays", [0, TAKES, 0, 0])]);
+        } else {
+            refused.push(("a person taking back seat 1 while no bot plays it", [0, ARENA_PERSON_TAKES, 0, 0]));
+        }
+        for (why, codes) in refused {
+            assert_eq!(round.step(codes, tick.random), Err(Refused::Malformed), "tick {}: {why}", tick.tick);
         }
         assert_eq!((round.tick(), round.hash(), round.bots()), before, "a refused tick changes nothing");
         assert_eq!([round.verdict().is_none(), !round.over()], [true, true]);

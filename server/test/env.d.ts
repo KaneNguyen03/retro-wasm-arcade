@@ -18,6 +18,8 @@ declare global {
       TEST_MIGRATIONS: D1Migration[];
       TEST_CLOCK: string;
       WIRE: Fetcher;
+      FAKE_PLATFORM: Fetcher;
+      ARENA_ROOMS: DurableObjectNamespace;
       WIRE_ALL: string;
       FUZZ_SEED: string;
       FUZZ_TABLES: string;

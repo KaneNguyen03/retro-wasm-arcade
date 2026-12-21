@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { inputJson, isInput, isTickCode, readInput, readTick, tickJson } from "../../services/arena/src/wire";
+import wire from "./fixtures/arena-wire.json";
+
+const samples = wire as { sent: Record<string, unknown>[]; refused: Record<string, unknown>[]; mistyped: Record<string, unknown>[] };
+const raw = (m: Record<string, unknown>) => JSON.stringify(m);
+
+describe("the room's TypeScript reader is as strict as proto's writer", () => {
+  it("reads every sent sample, of each kind, and writes it back byte for byte", () => {
+    expect(samples.sent.length).toBe(6);
+    for (const m of samples.sent) {
+      const text = raw(m);
+      if (m.t === "in") {
+        const input = readInput(text);
+        expect([input !== null, input && inputJson(input), readTick(text)], text).toEqual([true, text, null]);
+      } else {
+        const tick = readTick(text);
+        expect([tick !== null, tick && tickJson(tick), readInput(text)], text).toEqual([true, text, null]);
+      }
+    }
+  });
+
+  it("refuses every refused sample, and every mistyped one, a number sent as a string among them", () => {
+    expect([samples.refused.length, samples.mistyped.length]).toEqual([24, 2]);
+    for (const m of [...samples.refused, ...samples.mistyped]) {
+      expect([readInput(raw(m)), readTick(raw(m))], raw(m)).toEqual([null, null]);
+    }
+    expect(samples.mistyped.map(raw)).toEqual(['{"t":"in","i":"","k":"100","h":"0123456789abcdef"}', '{"t":"tick","n":"17","i":"00000000","r":0}']);
+  });
+
+  it("refuses a same-axis pair and every code no honest client writes, and anything not written exactly as the writer writes it", () => {
+    const codes = Array.from({ length: 64 }, (_, c) => c);
+    expect(codes.filter(isInput).length).toBe(26);
+    expect(codes.filter(isTickCode).length).toBe(29);
+    for (const code of codes) {
+      const text = `{"t":"in","i":"${String(code).padStart(2, "0").repeat(4)}"}`;
+      expect(readInput(text) !== null, text).toBe(isInput(code));
+    }
+    for (const text of ['{"t":"in","i":"06060606"}', '{"t":"in", "i":"01010101"}', '{"i":"01010101","t":"in"}', '{"t":"in","i":"01010101","x":1}', '{"t":"in","i":"01010101","k":1}', `{"t":"in","i":"${"0".repeat(200)}"}`, "[]", "null", "not json"]) {
+      expect(readInput(text), text).toBeNull();
+    }
+    for (const text of ['{"t":"tick", "n":0,"i":"00000000","r":0}', '{"n":0,"t":"tick","i":"00000000","r":0}', '{"t":"tick","n":0,"i":"00000000","r":0,"x":1}', '{"t":"tick","n":0.0,"i":"00000000","r":0}']) {
+      expect(readTick(text), text).toBeNull();
+    }
+    expect(tickJson({ n: 3, codes: [99, 6, 50, 52], random: 1 })).toBe('{"t":"tick","n":3,"i":"00005052","r":1}');
+  });
+});

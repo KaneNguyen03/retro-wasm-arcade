@@ -152,10 +152,6 @@ pub mod parity {
         with_round(h, |round| state_json(round)).unwrap_or_default()
     }
 
-    /// A round's log stepped through `ar_step`: its `steps` rows, the state
-    /// before the first tick, after every `STEPS_EVERY` and at the end, and
-    /// its `refusals` rows, what `ar_step` answers a tick that is not the
-    /// log's after 5 ticks and half way.
     fn stepped(round: usize, log: &[u8], steps: &mut Vec<String>, refusals: &mut Vec<String>) {
         let Ok(read) = ArenaLog::parse(log) else { return };
         let (players, ticks) = (u32::from(read.players), read.ticks().collect::<Vec<_>>());
@@ -165,7 +161,7 @@ pub mod parity {
         let h = ar_new(players);
         steps.push(format!("[{round},0,{}]", proto::json_string(&state(h))));
         for (i, tick) in ticks.iter().enumerate() {
-            if i == 5 || i == ticks.len() / 2 {
+            if i == 5 || i == 450 || i == ticks.len() / 2 {
                 for codes in tries {
                     let other = ar_new(players);
                     ticks.iter().take(i).for_each(|t| {

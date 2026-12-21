@@ -51,16 +51,20 @@ export interface Exports {
 let module: WebAssembly.Module = coreWasm;
 let instance: Exports | null = null;
 let generation = 0;
+let rounds = 0;
+
+function lose(): void {
+  instance = null;
+  generation += 1;
+  rounds = 0;
+}
 
 /** Throws the module away after a trap (a panic in the rules), so one bad hand cannot break every table in this isolate. */
 export function guarded<T>(f: () => T): T {
   try {
     return f();
   } catch (e) {
-    if (e instanceof WebAssembly.RuntimeError) {
-      instance = null;
-      generation += 1;
-    }
+    if (e instanceof WebAssembly.RuntimeError) lose();
     throw e;
   }
 }
@@ -94,8 +98,7 @@ export function readOut(len: number): string {
 /** Loads `m` in place of core.wasm from the next call on (tests only; the architecture check refuses it elsewhere). */
 export function useModule(m: WebAssembly.Module): void {
   module = m;
-  instance = null;
-  generation += 1;
+  lose();
 }
 
 /**
@@ -129,6 +132,11 @@ export interface ArenaState {
   bots: number;
 }
 
+/** The most ticks `ArenaRound.replay` plays in one call: about 20 µs a tick in the wasm with four bots, so about 4 ms, under half of a 10 ms CPU budget before the event's own work. */
+export const ARENA_REPLAY_MOST = 200;
+/** The most rounds held in one module instance. A room evicted mid-round never frees its round; the next round past this throws the module away as a trap does, so every room steps its round again from its own log and the leaked ones are gone. */
+export const ARENA_ROUNDS_MOST = 64;
+
 /**
  * A bomb arena round that a room steps a tick at a time as it sends each
  * tick: the judge's own steps (crates/core `arena::Round`), held in the
@@ -136,8 +144,8 @@ export interface ArenaState {
  * (docs/adr/0011, amended 2026-12-21). A trap anywhere in the isolate
  * throws the module away and every handle with it (`guarded`): the round
  * is then `lost`, steps no more, and its room makes a new one and plays its
- * own log into it again with `replay`, a few hundred ticks an event, never
- * a whole round in one call.
+ * own log into it again with `replay`, at most `ARENA_REPLAY_MOST` ticks a
+ * call, never a whole round in one.
  */
 export class ArenaRound {
   private h: number;
@@ -145,10 +153,12 @@ export class ArenaRound {
 
   /** A round of `players` seats from seat 0: 2 to 4. */
   constructor(readonly players: number) {
+    if (rounds >= ARENA_ROUNDS_MOST) lose();
     const h = guarded(() => core().ar_new(players)) >>> 0;
     if (h === 0xffffffff) throw new RangeError(`not 2 to 4 seats: ${players}`);
     this.h = h;
     this.generation = generation;
+    rounds += 1;
   }
 
   /** Whether a trap has taken this round's handle: it then belongs to another round, or to none. */
@@ -164,22 +174,29 @@ export class ArenaRound {
     return answer < 0 ? null : answer === 1;
   }
 
-  /** Plays up to `most` of the ticks a room logged as (codes, random) pairs in `log`, from the round's own tick on, and returns the ticks it has played then. */
-  replay(log: Uint32Array, ticks: number, most: number): number {
+  /** Plays the ticks a room logged as (codes, random) pairs in `log`, from the round's own tick on, up to the first `ticks` and at most `ARENA_REPLAY_MOST` of them, and returns the ticks it has played then. A tick the round refuses throws: the log is not this round's. */
+  replay(log: Uint32Array, ticks: number): number {
     const from = this.state().tick;
-    const to = Math.min(ticks, from + most);
-    for (let tick = from; tick < to; tick++) this.step(log[2 * tick], log[2 * tick + 1]);
-    return to;
+    const to = Math.min(ticks, log.length >> 1, from + ARENA_REPLAY_MOST);
+    for (let tick = from; tick < to; tick++) {
+      if (this.step(log[2 * tick], log[2 * tick + 1]) === null) throw new Error(`the log's tick ${tick} is refused`);
+    }
+    return Math.max(from, to);
   }
 
   state(): ArenaState {
     if (this.lost) throw new Error("the round was lost with its module");
-    return JSON.parse(readOut(guarded(() => core().ar_state(this.h)))) as ArenaState;
+    const len = guarded(() => core().ar_state(this.h));
+    if (len < 0) throw new Error("no such round: it was freed");
+    return JSON.parse(readOut(len)) as ArenaState;
   }
 
   /** Gives the handle back, for the next round to take; a lost round has none to give. This round steps no more. */
   free(): void {
-    if (!this.lost) guarded(() => core().ar_free(this.h));
+    if (!this.lost && this.h !== 0xffffffff) {
+      guarded(() => core().ar_free(this.h));
+      rounds -= 1;
+    }
     this.h = 0xffffffff;
   }
 }

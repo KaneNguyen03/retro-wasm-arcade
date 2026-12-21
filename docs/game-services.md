@@ -3,9 +3,10 @@
 How the platform and a game service speak to each other
 ([ADR 0013](adr/0013-game-hub-platform-and-game-services.md)).
 
-**This is a design. Nothing here is built.** No game service exists, and the
-platform has none of these calls yet. The first service, the bomb arena, is
-written against this page. The platform facts it rests on were measured on
+**Built, and not yet reachable.** The platform's side of the calls (PRs 2
+and 3: `server/src/services/`) and the first game service's room, the bomb
+arena's (PR 4: `services/arena`, "The arena's room", below), are built and
+tested; no route reaches either yet (PR 6), and neither is deployed. The platform facts it rests on were measured on
 the PoC on 2026-12-20 ("Measured, and still open", below): the socket's
 route and a round's awake time are settled. Two questions are not: how the
 daily limit counts socket messages, and whether a room's calls to the
@@ -429,7 +430,7 @@ client's `held()` is split from `heading()` for that.
 
 **The cap bounds requests only because the room enforces it**:
 Cloudflare counts every incoming message, used or not. So the room
-(`services/arena`, PR 4):
+(`services/arena`, built in PR 4, "The arena's room" below):
 
 - closes a seat's socket on a message past its cap, and limits its
   comebacks. The one message of the round's end is let through past the
@@ -546,6 +547,36 @@ what it did not use, as Lantern Quays' meter does
 - The PoC holds none (`ARENA_REQUESTS_DAY` 0 in its `wrangler.toml`)
   until the trial takes a part of its 3,000.
 
+### The arena's room
+
+`services/arena`: a Worker of its own with one Durable Object class,
+`ArenaRoom`, and no D1, secret, address, route, cron or vars
+(`services/arena/wrangler.toml`). It reaches the platform only through its
+`PLATFORM` service binding (the platform's `ArenaCalls` entrypoint, which
+PR 6 builds): a POST to `https://platform/open`, `/seats`, `/result` or
+`/revoked` with the call's JSON, answered with the contract's JSON.
+
+| | What the room does |
+| --- | --- |
+| Seats | By one-use ticket: the platform asks `/admit` (account, nickname, key hash, address hash, the room's code, and `create` for its host), and the page opens `/socket` with the ticket within 60 s. Before the socket opens the room asks `revoked`, and refuses it if the key is revoked (401) or the platform does not answer (503). Four seats; the host is the account that made the room, then the next seated. A ticket is a storage write |
+| Asleep | No timer in the waiting room or on the results: the sockets hibernate. A socket there may send 30 messages a minute, then it is closed (4008): only a start means anything there |
+| Start | The host's `{"t":"start","bots":n}`: the seated people in seat order, then `n` bots, 2 to 4 seats. The room sends `open` with that layout (a bot is `null`) and counts from there. `revoked` and `daily_hands` close the seats named (4003, 4005); `daily_limit` and no answer are told to the room, which waits |
+| The wait after `ok` | A countdown of 60 ticks (3 s), then tick 0. The round ends within 123 s of the `ok`, inside the 130 s the platform holds and its midnight guard allows. An eviction voids the round, so the wait has no longer path |
+| The clock | A timer in memory, a tick every 50 ms. Each tick: each seat's code, a random number, the packet to every socket, the log in memory (8 bytes a tick), and one step of the room's own arena (`ArenaRound`, the judge's steps) |
+| Inputs | Read by `services/arena/src/wire.ts`, exactly as proto's writer writes them, or not at all. A message's codes play one a tick from the next tick, and no sooner than one window after the previous message's began; the last code holds between messages |
+| The cap | A seat's message past 600 closes its socket (4008); once the seat has sent 600, it plays code 0 after its last codes, never its last code. After the round's last tick one end message (its hash) is let through and does not count |
+| A dropped seat | A bot takes it from the next tick (code 50 + its level), for the rest of the round. A comeback during the round is refused: the person sits again for the next round. `own` is false if the bot played while the seat's robot stood (the judge's mask) |
+| Out of step | A client that reports a hash the room's arena did not have at that tick is told (`{"t":"step","k":tick}`) and plays on. The room's arena decides the round, so a client's word cannot change it, and dropping the seat would hand an honest player's glitch to a bot |
+| A lost arena | A trap throws the module away with every room's arena in the isolate. Each room steps a new one from its own log, at most 200 ticks an event (`ARENA_REPLAY_MOST`), while its clock goes on; the round is not voided. More than 64 rounds never freed in one module (rooms evicted mid-round) throw the module away the same way |
+| The end | The room's arena ends the round: `{"t":"over"}`, 40 ticks (2 s) for the end messages, then the places from that arena. The result is saved in storage, then sent. A permanent answer deletes it; any other is tried again on an alarm, 30 s after, twice as long after each failure, at most 6 hours apart, until 7 days after `open` was sent |
+| `used` | Every request the room receives from the start on, counted before anything is refused: the start, each message, each socket upgrade and close, each admit and each alarm |
+| Seat reports | On every seat taken or left, when the room empties (`closed`), and again 20 minutes after the last report while anyone sits, on an alarm |
+
+`server/test/arena-room.test.ts` runs the room in its own Worker beside
+the platform's test Worker (two Workers in one suite), against a fake
+platform that answers each call as a test asks. Each round's result there
+is held to the judge's verdict on the log every client was sent.
+
 ### Still open
 
 - **The 20 to 1 count.** The owner chose not to ask Cloudflare; budgets
@@ -559,11 +590,20 @@ what it did not use, as Lantern Quays' meter does
   table, and the owner's word on what such a share does to players behind
   one shared address. **The arena must not be switched on before that
   lands.**
-- **A room's storage writes** are not registered, so `open` holds none:
-  PR 4 registers them with the room's design.
+- **A room's storage writes** are not registered, so `open` holds none.
+  As PR 4 built the room they are a ticket each, a seat report's time
+  and the saved result: few, and a later PR registers them.
 - **What `seats` costs the lobby**, a request and a storage write a call,
-  is counted by nothing: PR 4 has the room count each call among its
-  round's 30 others, or registers more.
+  is counted by nothing: the room's `used` counts only its own requests.
+- **For PR 5:** each client's hash reports checked against the room's own
+  arena past telling the seat; the judge on a log that left the room,
+  sealed and signed with an HMAC under a Worker secret (the room has no
+  secret today); and the check, end to end, that a dropped seat's rank
+  has `own` false.
+- **For PR 10:** measure a mostly idle round's CPU, not only a whole-log
+  judge call: sending the ticks cost about 3.3 ms a second in the PoC and
+  stepping the arena adds about 0.4 ms; a quiet 5-second stretch is about
+  18 ms (ADR 0011).
 - **An address's share of the arena** (`arena:ip:<hash>`, with its own
   cap) in `holdRound`'s shares: without it four guest accounts from one
   address can fill the arena's day. A blocker for the PR that routes
@@ -588,7 +628,8 @@ above:
   60,000, so that the stops sum to the account's 100,000;
 - the address's share of the arena, before `open` is routed;
 - a room's storage writes registered and held, and what `seats` costs
-  the lobby counted (PR 4);
+  the lobby counted;
+- the room's hash checks and its sealed log (PR 5);
 - what the PoC trial measures (PR 10): a Durable Object's CPU limit on
   the Free plan.
 
