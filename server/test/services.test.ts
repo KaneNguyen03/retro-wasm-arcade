@@ -80,6 +80,17 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     expect(await Promise.all(who.map((s) => share(s.account)))).toEqual([3660, 3660, 2430, 2430]);
   });
 
+  it("lays the round out as sent: bots are null seats, held for nobody, and the same key with its bots moved is refused", async () => {
+    const who = await people(2);
+    const call = { room: "room-1", round: roundKey(), seats: [who[0], null, who[1], null] };
+    expect(await open(env, GAME, call, NOW)).toEqual({ answer: "ok" });
+    expect(await all("SELECT seats FROM service_rounds")).toEqual([{ seats: JSON.stringify([who[0].account, null, who[1].account, null]) }]);
+    expect((await meter())!.arena_requests).toBe(1230);
+    expect(await open(env, GAME, { ...call, seats: [who[0], who[1], null, null] }, NOW)).toEqual({ answer: "bad_request" });
+    expect(await open(env, GAME, call, NOW)).toEqual({ answer: "ok" });
+    for (const seats of [[who[0], null, null, null, null], [null, null], [null]]) expect(await open(env, GAME, { room: "room-1", round: roundKey(), seats }, NOW)).toEqual({ answer: "bad_request" });
+  });
+
   it("a second open for the same round is answered as open and holds nothing more; the same key with another room or other seats is refused", async () => {
     const who = await people(3);
     const call = body(who);

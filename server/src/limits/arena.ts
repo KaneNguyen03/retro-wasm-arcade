@@ -1,4 +1,4 @@
-import { ARENA_ROUND_AWAKE_MS, ARENA_ROUND_OTHER_REQUESTS, ARENA_SEAT_MESSAGES, DAY_MS } from "../gen/proto";
+import { ARENA_HASH_EVERY, ARENA_ROUND_AWAKE_MS, ARENA_ROUND_OTHER_REQUESTS, ARENA_SEAT_MESSAGES, DAY_MS } from "../gen/proto";
 import { utcDayOf } from "../shared/time";
 import { TABLE_LIMITS } from "./budgets";
 import { shareWindow } from "./tables";
@@ -55,6 +55,34 @@ export function holdRound(
       ),
     ],
     full: db.prepare(full).bind(...fullBinds),
+  };
+}
+
+/**
+ * The give-back of a round's hold, for a batch of its own after the round's
+ * credit, so that no fault here undoes or blocks points. The day the hold
+ * was counted on (`arena_holds.day`, whatever the day is now) and the share
+ * of each of `accounts` lose what the round did not use, and the hold goes.
+ * `used` is the room's own count of the requests it took. It is charged as
+ * a whole number, no lower than the floor (each seat's hash reports over
+ * `ticks`, and the round's other requests) and no higher than the hold, so
+ * what is given back is from 0 to the hold less that floor. Every statement
+ * acts only while the hold is there, so it happens once: each reads the
+ * hold's day from it, and the hold goes last. The awake time stays held.
+ * `rows`: the D1 rows the statements write at most, for the caller's tally
+ * (the day's row, each share, the hold).
+ */
+export function giveBack(db: D1Database, o: { ref: string; accounts: string[]; used: number; ticks: number }): { statements: D1PreparedStatement[]; rows: number } {
+  const unused = "(SELECT requests - MIN(requests, MAX(seats * ?2 + ?3, CAST(?4 AS INTEGER) + (?4 > CAST(?4 AS INTEGER)))) FROM arena_holds WHERE ref = ?1)";
+  const day = "(SELECT day FROM arena_holds WHERE ref = ?1)";
+  const binds = [o.ref, Math.floor(o.ticks / ARENA_HASH_EVERY), ARENA_ROUND_OTHER_REQUESTS, o.used];
+  return {
+    statements: [
+      db.prepare(`UPDATE table_writes SET arena_requests = MAX(0, arena_requests - ${unused}) WHERE day = ${day}`).bind(...binds),
+      ...o.accounts.map((a) => db.prepare(`UPDATE rate_limits SET count = MAX(0, count - ${unused}) WHERE key = ?5 AND window_start = ${day} * 24`).bind(...binds, `arena:${a}`)),
+      db.prepare("DELETE FROM arena_holds WHERE ref = ?").bind(o.ref),
+    ],
+    rows: o.accounts.length + 2,
   };
 }
 

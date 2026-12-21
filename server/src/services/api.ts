@@ -1,2 +1,2 @@
-export { cleanupRounds, open, revoked, ROUND_KEPT_MS, seats, SERVICES } from "./calls";
-export type { Opened } from "./calls";
+export { cleanupRounds, open, result, revoked, ROUND_KEPT_MS, seats, SERVICES } from "./calls";
+export type { Opened, Settled } from "./calls";
