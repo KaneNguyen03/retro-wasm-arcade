@@ -79,6 +79,7 @@
   var googleLinked = false;
   var lastTotal = 0;
   var memory = {};
+  var sentWith = new WeakMap();
 
   function load(key) {
     try {
@@ -185,11 +186,14 @@
   // What every authorised answer tells us about the account.
   function observe(path, r, used) {
     var d = r.data;
+    var gone = load("net.account");
+    if (!gone || gone.key !== used) {
+      return;
+    }
     // Only the server's explicit "key_revoked" (a well-formed key it does not
     // know, or no longer accepts) forgets the stored account; any other 401,
     // a proxy error or a timeout leaves it alone.
-    var gone = load("net.account");
-    if (r.status === 401 && d && d.error === "key_revoked" && gone && gone.key === used) {
+    if (r.status === 401 && d && d.error === "key_revoked") {
       // The key is gone (signed out, or revoked by a new recovery code on
       // another device): start again with a new guest account. The old
       // entry, with its recovery code, is kept under "net.lost", so ENTER
@@ -254,10 +258,16 @@
   function authorised(path, body) {
     return account().then(function (acct) {
       return send(path, body, acct.key).then(function (r) {
+        sentWith.set(r, acct.key);
         observe(path, r, acct.key);
         return r;
       });
     });
+  }
+
+  function stillHolds(r) {
+    var acct = load("net.account");
+    return Boolean(acct && acct.key && acct.key === sentWith.get(r));
   }
 
   function flatten(value, prefix, out) {
@@ -327,7 +337,7 @@
             save("net.replaced", current);
           }
           switchAccount({ id: r.data.id, key: r.data.key, recovery: r.data.recovery });
-          observe("/v1/recover", r);
+          observe("/v1/recover", r, r.data.key);
         } else {
           window.arcadeSheet.notice(r.status === 429 ? say(lang, "Too many tries. Wait an hour.", "Thử quá nhiều lần. Hãy đợi một giờ.") : say(lang, "That code was not recognised.", "Mã không đúng."));
         }
@@ -416,8 +426,10 @@
     };
     authorised("/v1/google/link", JSON.stringify({ idToken: idToken })).then(function (r) {
       if (r.status === 200 && r.data && r.data.status === "linked") {
-        googleLinked = true;
-        changes += 1;
+        if (stillHolds(r)) {
+          googleLinked = true;
+          changes += 1;
+        }
       } else if (r.status === 200 && r.data && r.data.status === "other_account") {
         var other = r.data.other;
         var current = r.data.current;
@@ -432,6 +444,9 @@
           }
           authorised("/v1/google/link", JSON.stringify({ idToken: idToken, "switch": true })).then(function (s) {
             if (s.status === 200 && s.data && s.data.status === "switched") {
+              if (!stillHolds(s)) {
+                return;
+              }
               var guest = load("net.account");
               if (guest && !googleLinked) {
                 save("net.guest", guest);

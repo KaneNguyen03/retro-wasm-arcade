@@ -246,3 +246,60 @@ test("a storage event from another storage area, or for another key, changes not
   assert.deepStrictEqual(p.writes, []);
   assert.strictEqual(p.stored("net.account").key, key("a"));
 });
+
+const otherAccount = { status: "other_account", other: { nickname: "Lan", total: 50 }, current: { total: 10 } };
+
+test("an answer for a key this tab has replaced takes nothing from it: not Google, not the total, not the name", async () => {
+  const names = [];
+  const titles = [];
+  const confirm = async (title) => (titles.push(title), titles.length === 1);
+  const p = page(storeOf({ "net.account": acct("a", "AAAA-BBBB") }), { confirm }, { nickname: () => "", setNickname: (n) => names.push(n) });
+  const stale = p.net.authorised("POST", "/v1/me", "");
+  p.env.arcade_net_action(2, 0);
+  await p.answer("/v1/recover", 200, { id: "B", key: key("b"), recovery: "BBBB-CCCC" });
+  await p.answer("/v1/me", 200, { id: "A", google: true, total: 999, nickname: "Old" });
+  await stale;
+  assert.strictEqual(p.env.arcade_net_flags() & 4, 0);
+  assert.deepStrictEqual(names, []);
+  assert.notStrictEqual(p.stored("net.nick"), "Old");
+  p.env.arcade_net_action(2, 0);
+  await ticks();
+  assert.match(titles[1], /\(0 points\)/);
+});
+
+test("a recovered account's own answer is taken: its name comes to this device", async () => {
+  const names = [];
+  const p = page(storeOf({ "net.account": acct("a", "AAAA-BBBB") }), {}, { nickname: () => "", setNickname: (n) => names.push(n) });
+  p.env.arcade_net_action(2, 0);
+  await p.answer("/v1/recover", 200, { id: "B", key: key("b"), recovery: "BBBB-CCCC", nickname: "Lan" });
+  assert.strictEqual(p.stored("net.nick"), "Lan");
+  assert.deepStrictEqual(names, ["Lan"]);
+});
+
+test("a 'linked' answer after another tab changed the account marks nothing as signed in with Google", async () => {
+  const store = storeOf({ "net.account": acct("a", "AAAA-BBBB") });
+  const [one, two] = [page(store), page(store)];
+  await one.signInWithGoogle();
+  two.env.arcade_net_action(2, 0);
+  await two.answer("/v1/recover", 200, { id: "B", key: key("b"), recovery: "BBBB-CCCC" });
+  await ticks();
+  const changes = one.env.arcade_net_account_changes();
+  await one.answer("/v1/google/link", 200, { status: "linked" });
+  assert.strictEqual(one.env.arcade_net_flags() & 4, 0);
+  assert.strictEqual(one.env.arcade_net_account_changes(), changes);
+});
+
+test("a late 'switched' answer after another tab changed the account stores nothing", async () => {
+  const store = storeOf({ "net.account": acct("g", "GGGG-HHHH") });
+  const [one, two] = [page(store), page(store)];
+  await one.signInWithGoogle();
+  await one.answer("/v1/google/link", 200, otherAccount);
+  two.env.arcade_net_action(2, 0);
+  await two.answer("/v1/recover", 200, { id: "B", key: key("b"), recovery: "BBBB-CCCC" });
+  await ticks();
+  const writes = one.writes.length;
+  await one.answer("/v1/google/link", 200, { status: "switched", id: "L", key: key("l") });
+  assert.strictEqual(one.writes.length, writes);
+  assert.strictEqual(one.stored("net.account").key, key("b"));
+  assert.strictEqual(one.stored("net.guest"), null);
+});
