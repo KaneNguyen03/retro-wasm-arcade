@@ -29,9 +29,10 @@ export async function tableAddressKey(env: Env, req: Request, now: number): Prom
   return (await sha256((row ? row.value : "") + tableAddress(req))).slice(0, 32);
 }
 
-export async function dailyCap(env: Env, account: string, ipKey: string, now: number): Promise<HttpError | null> {
+/** Accounts linked to Google count only against their own caps (the owner's rule, item 76): their address's hands cap and share are a guest's. */
+export async function dailyCap(env: Env, account: string, guest: boolean, ipKey: string, now: number): Promise<HttpError | null> {
   const [counts, all, open] = await env.DB.batch<Record<string, number | string>>([
-    env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account, `ip:${ipKey}`),
+    env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account, guest ? `ip:${ipKey}` : ""),
     env.DB.prepare("SELECT writes, d1_rows, requests FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
     env.DB.prepare("SELECT COUNT(*) AS holds FROM table_holds WHERE at > ?").bind(now - TABLE_LIMITS.holdLastsMs),
   ]);
@@ -42,10 +43,77 @@ export async function dailyCap(env: Env, account: string, ipKey: string, now: nu
   if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > budgets.writes || day.d1_rows + dealRows(2) > budgets.d1Rows || day.requests >= budgets.requests) {
     return tablesFull();
   }
-  if (hands.some((h) => h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
-    return new HttpError(429, "daily_hands", "that is all the hands for today");
-  }
+  if (hands.some((h) => h.account_id === account && h.hands >= TABLE_LIMITS.handsPerAccountDay)) return new HttpError(429, "daily_hands", "that is all the hands for today");
+  if (hands.some((h) => h.account_id !== account && h.hands >= TABLE_LIMITS.handsPerAddressDay)) return sharesSpent(env, guest);
   return null;
+}
+
+/** The refusal for a spent share or a guest address's hands: one that tells a guest to sign in where Google sign-in is on and lifts it. */
+export function sharesSpent(env: Env, guest: boolean): HttpError {
+  return new HttpError(429, guest && env.GOOGLE_CLIENT_ID ? "guest_share" : "daily_hands", "that is all the hands for today");
+}
+
+export interface Shares {
+  guestShare: number;
+  signedInShare: number;
+  addressShare: number;
+}
+
+/** An account's share of the tables' requests in a Vietnam day (`tableBudgets`: 2,000 for a guest, 5,000 linked to Google). */
+export function requestsCap(shares: Shares, guest: boolean): number {
+  return guest ? shares.guestShare : shares.signedInShare;
+}
+
+/**
+ * Whether a join or comeback is refused by its account's share, or a
+ * guest's address's, before any lobby or table is asked: "refused" once
+ * either is spent. A comeback (a resume, or a room code, which may be a
+ * seated player's) is "over" while each spent row is within its own margin
+ * (`TABLE_LIMITS.requestsComebackMargin` for the account's,
+ * `requestsAddressComebackMargin` for the address's, which its guests
+ * share): let through to the table, which takes back only a player in the
+ * hand in play.
+ */
+export async function requestsSpent(env: Env, account: string, guest: boolean, ipKey: string, now: number, comeback: boolean): Promise<"ok" | "over" | "refused"> {
+  const shares = tableBudgets(env);
+  const rows = (
+    await env.DB.prepare("SELECT account_id, requests FROM table_hands WHERE day = ? AND account_id IN (?, ?)")
+      .bind(dayOf(now), account, guest ? `ip:${ipKey}` : "")
+      .all<{ account_id: string; requests: number }>()
+  ).results;
+  const past = (mine: boolean) => Math.max(0, ...rows.filter((r) => (r.account_id === account) === mine).map((r) => r.requests - (mine ? requestsCap(shares, guest) : shares.addressShare) + 1));
+  const [own, address] = [past(true), past(false)];
+  if (!comeback) return own + address === 0 ? "ok" : "refused";
+  if (own > TABLE_LIMITS.requestsComebackMargin || address > TABLE_LIMITS.requestsAddressComebackMargin) return "refused";
+  return own + address > 0 ? "over" : "ok";
+}
+
+/**
+ * Takes `n` from the share of an account on its Vietnam `day` and, for a
+ * guest, of its address on the day its key is salted with, both or neither,
+ * only while neither is spent (`requestsCap`, `Shares.addressShare`). The
+ * first statement returns a row when the take happened; each writes one row.
+ */
+export function takeRequests(db: D1Database, day: number, who: { account: string; guest: boolean; ipKey: string | null }, n: number, shares: Shares): D1PreparedStatement[] {
+  const address = who.guest && who.ipKey ? `ip:${who.ipKey}` : "";
+  const take = (when: string) =>
+    db.prepare(`INSERT INTO table_hands (account_id, day, hands, requests) SELECT ?, ?, 0, ? WHERE ${when} ON CONFLICT(account_id, day) DO UPDATE SET requests = requests + excluded.requests RETURNING requests`);
+  return [
+    take("NOT EXISTS (SELECT 1 FROM table_hands WHERE day = ? AND ((account_id = ? AND requests >= ?) OR (account_id = ? AND requests >= ?)))").bind(
+      who.account, day, n, day, who.account, requestsCap(shares, who.guest), address, shares.addressShare,
+    ),
+    ...(address ? [take("changes() > 0").bind(address, day, n)] : []),
+  ];
+}
+
+/** What a table owes the shares and has not yet written (`TableState.owed`: its joins' and comebacks' costs), as a bill's statements, one row each. */
+export function owedRequests(db: D1Database, owed: Record<string, number>): D1PreparedStatement[] {
+  return Object.entries(owed)
+    .filter(([, n]) => n > 0)
+    .map(([k, n]) => {
+      const [day, key] = [Number(k.slice(0, k.indexOf("|"))), k.slice(k.indexOf("|") + 1)];
+      return db.prepare("INSERT INTO table_hands (account_id, day, hands, requests) VALUES (?, ?, 0, ?) ON CONFLICT(account_id, day) DO UPDATE SET requests = requests + excluded.requests").bind(key, day, n);
+    });
 }
 
 export function tablesFull(): HttpError {
@@ -77,7 +145,7 @@ export function shareWindow(now: number): number {
 export function charge(
   db: D1Database,
   releases: string[],
-  charges: { keys: string[]; hands: number; day: number; awakeMs?: number; window?: number; hold?: string; accounts?: string[] }[],
+  charges: { keys: string[]; hands: number; day: number; keyDays?: Record<string, number>; awakeMs?: number; window?: number; hold?: string; accounts?: string[]; requests?: number; requestKeys?: string[] }[],
 ): D1PreparedStatement[] {
   return [
     ...charges.flatMap((c) =>
@@ -90,23 +158,21 @@ export function charge(
           ),
     ),
     ...releases.map((ref) => db.prepare("DELETE FROM table_holds WHERE ref = ?").bind(ref)),
-    ...charges.flatMap((c) => (c.awakeMs === undefined || c.hands > 0 ? c.keys.map((k) => db.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(c.hands, k, c.day)) : [])),
+    ...charges.flatMap((c) => (c.awakeMs === undefined || c.hands > 0 ? (c.hands > 0 || !c.requests ? c.keys.map((k) => db.prepare("UPDATE table_hands SET hands = hands + ? WHERE account_id = ? AND day = ?").bind(c.hands, k, c.keyDays?.[k] ?? c.day)) : []) : [])),
+    ...charges.flatMap((c) => (c.requests ? (c.requestKeys ?? []).map((k) => db.prepare("UPDATE table_hands SET requests = requests + ? WHERE account_id = ? AND day = ?").bind(c.requests, k, c.keyDays?.[k] ?? c.day)) : [])),
   ];
 }
 
 /** The start of the hold of a game whose awake time is metered (Lantern Quays): a deal counts the games in play by it. */
 export const AWAKE_HOLD = "q:";
 
-/** A bill's row for a UTC day. `awakeMs`: milliseconds ended Lantern Quays games kept the table awake, as it estimates them; without any, the statement is the one every card table sends. */
-export function tally(db: D1Database, day: number, writes: number, rows: number, requests: number, awakeMs = 0): D1PreparedStatement {
-  if (awakeMs <= 0) {
-    return db.prepare(
-      "INSERT INTO table_writes (day, writes, d1_rows, requests) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests RETURNING day, writes, requests",
-    ).bind(day, writes, rows, requests);
-  }
-  return db.prepare(
-    "INSERT INTO table_writes (day, writes, d1_rows, requests, quays_ms) VALUES (?, ?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests, quays_ms = quays_ms + excluded.quays_ms RETURNING day, writes, requests",
-  ).bind(day, writes, rows, requests, awakeMs);
+/** A bill's row for a UTC day. `awakeMs`: milliseconds ended Lantern Quays games kept the table awake, as it estimates them; `stray`: socket calls whose ticket failed and messages no line counts, recorded outside the requests. Without either, the statement is the one every card table sends. */
+export function tally(db: D1Database, day: number, writes: number, rows: number, requests: number, awakeMs = 0, stray = { calls: 0, messages: 0 }): D1PreparedStatement {
+  const more = [...(awakeMs > 0 ? [["quays_ms", awakeMs] as const] : []), ...(stray.calls > 0 ? [["stray", stray.calls] as const] : []), ...(stray.messages > 0 ? [["stray_messages", stray.messages] as const] : [])];
+  const columns = ["writes", "d1_rows", "requests", ...more.map(([c]) => c)];
+  return db
+    .prepare(`INSERT INTO table_writes (day, ${columns.join(", ")}) VALUES (?, ${columns.map(() => "?").join(", ")}) ON CONFLICT(day) DO UPDATE SET ${columns.map((c) => `${c} = ${c} + excluded.${c}`).join(", ")} RETURNING day, writes, requests`)
+    .bind(day, writes, rows, requests, ...more.map(([, n]) => n));
 }
 
 /**
@@ -127,6 +193,10 @@ export function reserve(
     utc: number;
     hold: string;
     keys: string[];
+    /** The Vietnam day each key is counted on, when not `day`: an address key's is the day it is salted with. */
+    keyDays?: Record<string, number>;
+    /** What the deal takes from each key's share of the tables' requests (`TABLE_LIMITS.requestsPerHand`); none for a key it leaves out. */
+    requests?: Record<string, number>;
     now: number;
     cost: number;
     mine: { writes: number; rows: number };
@@ -152,8 +222,8 @@ export function reserve(
     db.prepare("INSERT INTO table_holds (ref, at) SELECT ?, ? WHERE changes() > 0").bind(hold, now),
     ...keys.map((k) =>
       db.prepare(
-        "INSERT INTO table_hands (account_id, day, hands) SELECT ?, ?, 1 WHERE changes() > 0 ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1",
-      ).bind(k, day),
+        "INSERT INTO table_hands (account_id, day, hands, requests) SELECT ?, ?, 1, ? WHERE changes() > 0 ON CONFLICT(account_id, day) DO UPDATE SET hands = hands + 1, requests = requests + excluded.requests",
+      ).bind(k, deal.keyDays?.[k] ?? day, deal.requests?.[k] ?? 0),
     ),
     ...players.map((p) =>
       db
@@ -163,7 +233,7 @@ export function reserve(
         .bind(shareKey(p.account), window, awakeMs, hold, now, day, p.account, TABLE_LIMITS.handsPerAccountDay, p.ip ? `ip:${p.ip}` : "", TABLE_LIMITS.handsPerAddressDay),
     ),
     db.prepare("SELECT ref FROM table_holds WHERE ref = ?").bind(hold),
-    db.prepare(`SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (${keys.map(() => "?").join(", ")})`).bind(day, ...keys),
+    db.prepare(`SELECT account_id, hands, requests FROM table_hands WHERE ${keys.map(() => "(account_id = ? AND day = ?)").join(" OR ")}`).bind(...keys.flatMap((k) => [k, deal.keyDays?.[k] ?? day])),
     ...(awakeMs === undefined || !shares.length ? [] : [db.prepare(full).bind(...shares, window, awakeMs, TABLE_LIMITS.quaysAwakeMsPerAccountDay)]),
   ];
 }

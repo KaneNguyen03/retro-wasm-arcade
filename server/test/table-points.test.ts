@@ -7,7 +7,7 @@ import { CALL, CHECK, Hand } from "../src/tables/rules";
 import { dayOf, utcDayOf, weekOf, weekStart } from "../src/shared/time";
 import { call, DAY, play } from "./helpers";
 import { D1_WRITES } from "./quota-texts";
-import { alarmNow, clock, dailyStop, drained, patch, seeds, settle, snapshot, vars, writes } from "./seams";
+import { alarmNow, clock, dailyStop, drained, patch, rekeyed, seeds, settle, snapshot, vars, writes } from "./seams";
 import { evict } from "./connection-helpers";
 import { advance, banked, deal, plainDeals, Player, playOut, privateRoom, refusal, skew, until } from "./tables-helpers";
 
@@ -219,6 +219,7 @@ describe("online Tiến lên hands earn weekly points", () => {
     expect((await banked(guest.id)).total, "the other seat banks at once").toBe(sum(first, 1));
     expect((await snapshot(host.table, (v) => v.state!.credits ?? [])).map((c) => c.key)).toEqual([key]);
     await skew(host.table, DAY);
+    await rekeyed(host.table);
     const second = await handUntil([host, guest], () => true, false);
     const b = await banked(host.id);
     const all = 10 + sum(first, 0) + sum(second, 0);
@@ -273,11 +274,13 @@ describe("online Tiến lên hands earn weekly points", () => {
     const [host, guest] = await twoPeople();
     const monday = weekStart(weekOf(await nowOf(host.table)) + 1);
     await skew(host.table, monday - 15 * 60_000 - (await nowOf(host.table)));
+    await rekeyed(host.table);
     let failing = true;
     await failCredits(host.table, "D1_ERROR: network connection lost", () => failing);
     const first = await handUntil([host, guest], () => true);
     expect(await nowOf(host.table), "the first hand ended before midnight").toBeLessThan(monday);
     await skew(host.table, 30 * 60_000);
+    await rekeyed(host.table);
     failing = false;
     const second = await handUntil([host, guest], () => true, false);
     const weeks = (await env.DB.prepare("SELECT week, points FROM weekly WHERE account_id = ?").bind(host.id).all<{ week: number; points: number }>()).results;
@@ -601,6 +604,7 @@ describe("online Tiến lên hands earn weekly points", () => {
   it("counts the rows a bank writes in the tables' D1 tally, as D1 counts them", async () => {
     const [host, guest] = await twoPeople();
     await skew(host.table, 100 * DAY);
+    await rekeyed(host.table);
     const day = utcDayOf(await nowOf(host.table));
     const written = { rows: 0 };
     await vars(host.table, (e) => {
@@ -621,7 +625,7 @@ describe("online Tiến lên hands earn weekly points", () => {
       };
     });
     const counted = async () => (await env.DB.prepare("SELECT d1_rows FROM table_writes WHERE day = ?").bind(day).first<{ d1_rows: number }>())?.d1_rows ?? 0;
-    const before = await counted();
+    const before = (await counted()) + (await snapshot(host.table, (v) => v.shareRows));
     const times = [0, 0];
     const played = await handUntil([host, guest], (e) => {
       times[0] += e[0] > 0 ? 1 : 0;

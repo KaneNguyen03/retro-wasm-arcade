@@ -29,6 +29,8 @@ async function seated(path: string, body: unknown): Promise<Player> {
 const room = () => seated("/v1/tables/rooms", { room: "beginner" });
 const counted = (table: string) => snapshot(table, (v) => v.state!.requestUnits ?? 0);
 const tableDay = (table: string) => snapshot(table, (v) => utcDayOf(v.now));
+const strayCalls = async (day: number) => (await env.DB.prepare("SELECT stray FROM table_writes WHERE day = ?").bind(day).first<{ stray: number }>())?.stray ?? 0;
+const strayMessages = async (day: number) => (await env.DB.prepare("SELECT stray_messages FROM table_writes WHERE day = ?").bind(day).first<{ stray_messages: number }>())?.stray_messages ?? 0;
 
 async function zeroed(table: string): Promise<void> {
   await patch(
@@ -109,13 +111,13 @@ describe("what a table counts", () => {
     const p = await room();
     const day = await tableDay(p.table);
     await zeroed(p.table);
-    await pings(p, 200);
+    await pings(p, 20);
     await evict(p.table);
-    await pings(p, 199);
+    await pings(p, 19);
     await patch(
       p.table,
       (st) => {
-        st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 401;
+        st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 41;
       },
       true,
     );
@@ -134,17 +136,39 @@ describe("what a table counts", () => {
     expect(await tableRequests(day)).toBe(TABLE_LIMITS.requestsBilledEvery);
   });
 
-  it("a socket that closes hands its messages to the table, which keeps them through an eviction", async () => {
+  it("a socket that closes hands its messages and its close to the table, which keeps them through an eviction", async () => {
     const p = await room();
     await zeroed(p.table);
     await pings(p, 30);
     await drop(p);
-    expect(await counted(p.table)).toBe(30);
+    expect(await counted(p.table)).toBe(30 + UNIT);
     await evict(p.table);
-    expect(await counted(p.table)).toBe(30);
+    expect(await counted(p.table)).toBe(30 + UNIT);
   });
 
-  it("a socket that closes while another is open at the table hands its messages to it, so an eviction loses none", async () => {
+  it("a hand's messages count one each: every move a player sends, and every ping", async () => {
+    const [host, guest] = await privateRoom(1);
+    open.push(host, guest);
+    const day = await tableDay(host.table);
+    await deal(host, { t: "start" });
+    const total = async () => (await tableRequests(day)) + (await snapshot(host.table, (v) => (v.state!.requestUnits ?? 0) + v.carried));
+    const costs: number[] = [];
+    for (let tries = 0; tries < 40 && costs.length < 4; tries++) {
+      for (const p of [host, guest]) {
+        const before = await total();
+        if (!(await p.act())) continue;
+        await until(async () => (await total()) !== before, "the move counted");
+        await drained(host.table);
+        if ((await snapshot(host.table, (v) => v.state!.phase)) === "playing") costs.push((await total()) - before);
+      }
+    }
+    const before = await total();
+    await pings(guest, 4);
+    await drained(host.table);
+    expect([UNIT, costs.length >= 4, new Set(costs), (await total()) - before]).toEqual([1, true, new Set([1]), 4]);
+  });
+
+  it("a socket that closes while another is open at the table hands its messages and its close to it, so an eviction loses none", async () => {
     const [host, guest] = await privateRoom(1);
     open.push(host, guest);
     const day = await tableDay(host.table);
@@ -152,7 +176,7 @@ describe("what a table counts", () => {
     await drop(guest);
     await evict(host.table);
     await patch(host.table, (st) => {
-      st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 31;
+      st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 31 - UNIT;
     });
     await pings(host, 1);
     await until(async () => (await tableRequests(day)) > 0, "the bill");
@@ -161,7 +185,7 @@ describe("what a table counts", () => {
 });
 
 describe("what is spent before a table is asked", () => {
-  it("messages from a peer that never answers the server's close still bill", async () => {
+  it("what a peer sent before the server's close bills; what it sends after is not counted, and is recorded when its socket goes", async () => {
     const p = await room();
     const day = await tableDay(p.table);
     const { ws, closedWith, pongs } = await halfOpen(p);
@@ -169,17 +193,29 @@ describe("what is spent before a table is asked", () => {
     await until(() => pongs() === 9, "9 pongs");
     ws.send("x".repeat(SOCKET_LIMITS.maxBytes + 1));
     await until(() => closedWith() !== 0, "the close");
-    await drained(p.table);
-    expect(closedWith()).toBe(4009);
+    for (let i = 0; i < 5; i++) ws.send(JSON.stringify({ t: "ping" }));
+    await until(async () => (await snapshot(p.table, (v) => v.stray)) === 5, "5 messages after the close");
+    expect([closedWith(), pongs()]).toEqual([4009, 9]);
     await patch(p.table, (st) => {
-      st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 10 - UNIT;
+      st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - 10 - 2 * UNIT;
     });
     expect((await resumeCall(p)).status).toBe(200);
-    expect(await tableRequests(day)).toBe(TABLE_LIMITS.requestsBilledEvery);
+    expect([await tableRequests(day), await strayMessages(day)]).toEqual([TABLE_LIMITS.requestsBilledEvery, 0]);
     ws.close();
+    await until(async () => (await snapshot(p.table, (v) => v.stray)) === 5 && (await snapshot(p.table, (v) => (v.state!.requestUnits ?? 0) + v.carried)) === UNIT, "its close, counted");
+    await patch(p.table, (st) => {
+      st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - UNIT;
+    });
+    expect((await resumeCall(p)).status).toBe(200);
+    expect([await tableRequests(day), await strayMessages(day)]).toEqual([2 * TABLE_LIMITS.requestsBilledEvery, 5]);
+    await patch(p.table, (st) => {
+      st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - UNIT;
+    });
+    expect((await resumeCall(p)).status).toBe(200);
+    expect([await tableRequests(day), await strayMessages(day)]).toEqual([3 * TABLE_LIMITS.requestsBilledEvery, 5]);
   });
 
-  it("messages from a peer that never answers still bill after its table has closed, and so does what it carries when it finally goes", async () => {
+  it("what a peer sends after its table has closed is not counted, and is recorded, with its close counted, when its socket goes", async () => {
     const p = await room();
     const day = await tableDay(p.table);
     const { ws } = await halfOpen(p);
@@ -188,13 +224,29 @@ describe("what is spent before a table is asked", () => {
     await advance(p.table, CLOCK.idleClose + 1);
     await until(async () => (await snapshot(p.table, (v) => v.state)) === null, "the table closed");
     const before = await tableRequests(day);
-    for (let i = 0; i < TABLE_LIMITS.requestsBilledEvery * UNIT; i++) ws.send("{}");
-    await until(async () => (await tableRequests(day)) > before, "the bill");
-    expect(await tableRequests(day)).toBe(before + TABLE_LIMITS.requestsBilledEvery);
-    for (let i = 0; i < (TABLE_LIMITS.requestsBilledEvery - 1) * UNIT; i++) ws.send("{}");
+    const flood = 2 * TABLE_LIMITS.requestsBilledEvery;
+    for (let i = 0; i < flood; i++) ws.send("{}");
+    await until(async () => (await snapshot(p.table, (v) => v.stray)) === flood, "the flood");
+    expect([await tableRequests(day), await strayMessages(day)]).toEqual([before, 0]);
     ws.close();
-    await until(async () => (await tableRequests(day)) > before + TABLE_LIMITS.requestsBilledEvery, "the departing socket's bill");
-    expect(await tableRequests(day)).toBe(before + 2 * TABLE_LIMITS.requestsBilledEvery - 1);
+    await until(async () => (await strayMessages(day)) > 0, "the departing socket's bill");
+    expect([await tableRequests(day), await strayMessages(day)]).toEqual([before + UNIT, flood]);
+  });
+
+  it("a socket call whose ticket fails is not counted, and is recorded as stray at the table's next bill", async () => {
+    const p = await room();
+    const day = await tableDay(p.table);
+    await zeroed(p.table);
+    for (let i = 0; i < 2; i++) {
+      const r = await handle(new Request(`http://api.test/v1/tables/${p.table}/socket?ticket=${"a".repeat(32)}`, { headers: { upgrade: "websocket", "cf-connecting-ip": freshIp() } }), env, NOW);
+      expect(r.status).toBe(403);
+    }
+    expect([await counted(p.table), await snapshot(p.table, (v) => v.strayCalls)]).toEqual([0, 2]);
+    await patch(p.table, (st) => {
+      st.requestUnits = TABLE_LIMITS.requestsBilledEvery * UNIT - UNIT;
+    });
+    expect((await resumeCall(p)).status).toBe(200);
+    expect([await tableRequests(day), await strayCalls(day)]).toEqual([TABLE_LIMITS.requestsBilledEvery, 2]);
   });
 
   it("a quick join asks the lobby once, and an account already at two tables is refused at that one call", async () => {
@@ -236,9 +288,9 @@ describe("the request line and the stop", () => {
   });
 
   it("the Worker reads a deployment's own request lines (the PoC's vars)", async () => {
-    const poc = { TABLE_REQUESTS_DAY: "2500", TABLE_REQUESTS_STOP_DAY: "3000" };
+    const poc = { TABLE_REQUESTS_DAY: "2800", TABLE_REQUESTS_STOP_DAY: "3000" };
     const host = await room();
-    await setTableRequests(utcDayOf(NOW), 2_500);
+    await setTableRequests(utcDayOf(NOW), 2_800);
     const q = await Player.make();
     const refused = await call("POST", "/v1/tables/rooms", { key: q.key, body: { room: "beginner" }, now: NOW, env: poc });
     expect([refused.status, refused.data.error]).toEqual([429, "tables_full"]);
@@ -250,7 +302,7 @@ describe("the request line and the stop", () => {
 
   it("past the line a table already playing deals on", async () => {
     const p = await room();
-    await setTableRequests(await tableDay(p.table), TABLE_LIMITS.requestsAllTablesDay + 5_000);
+    await setTableRequests(await tableDay(p.table), TABLE_LIMITS.requestsAllTablesDay);
     await deal(p, { t: "start" });
     expect(p.closedWith).toBeNull();
     expect(await snapshot(p.table, (v) => v.state!.phase)).toBe("playing");
@@ -280,7 +332,7 @@ describe("the request line and the stop", () => {
     await deal(p, { t: "start" });
     expect(p.closedWith).toBe(4006);
     expect(await tableRequests(day)).toBeGreaterThanOrEqual(TABLE_LIMITS.requestsStopDay);
-    expect((await handsOn(vnDay)).get(p.id)).toBeUndefined();
+    expect((await handsOn(vnDay)).get(p.id) ?? 0).toBe(0);
     expect(await snapshot(p.table, (v) => v.state!.hands)).toBe(0);
   });
 });

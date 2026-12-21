@@ -26,6 +26,11 @@ done
 
 cd "$(dirname "$0")/../server"
 
+if grep -q REQUEST_SPLIT wrangler.toml; then
+  echo "deploy-api: server/wrangler.toml sets REQUEST_SPLIT. The split of the account's requests is chosen in code (REQUEST_SPLIT in server/src/limits/budgets.ts), not by a variable. Nothing was deployed." >&2
+  exit 1
+fi
+
 . ../scripts/deploy-api-d1.sh
 d1_deploy_config deploy-api D1_DATABASE_ID D1_DATABASE_ID_POC 00000000-0000-0000-0000-000000000000 neon-arcade 'docs/backend.md, "Provisioning and deploy"'
 

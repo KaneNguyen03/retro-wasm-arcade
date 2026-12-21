@@ -158,7 +158,7 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-export const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state ?? null, (k, v) => (k === "writes" || k === "unbilled" || k === "requestUnits" || k === "alarmAt" ? undefined : v)));
+export const withoutCounts = (state: unknown) => JSON.parse(JSON.stringify(state ?? null, (k, v) => (k === "writes" || k === "requests" || k === "owed" || k === "unbilled" || k === "requestUnits" || k === "alarmAt" ? undefined : v)));
 
 export async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
   for (let i = 0; i < 500; i++) {

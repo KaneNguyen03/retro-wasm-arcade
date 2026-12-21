@@ -406,7 +406,8 @@ impl Picker {
     pub fn waiting(&self, p: &Palette, text: &str, warn: bool, back: &str, press: &Press) {
         let (pen, w, h) = self.pen(p, self.friends);
         pen.tile(w, h, 1.0, p.line, p.s1);
-        pen.para(&[(text, if warn { p.amber } else { p.text_mid })], w / 2.0, h / 2.0 - 4.0, w - 32.0, 2, 0.5);
+        let rows = crate::ui::wrap(text, (w - 32.0) * self.k, |t| width(t, 13.0 * self.k)).len().min(3) as f32;
+        pen.para(&[(text, if warn { p.amber } else { p.text_mid })], w / 2.0, h / 2.0 - 4.0 - (rows - 1.0) * LINE / 2.0, w - 32.0, 3, 0.5);
         kit::button(self.tiles[0], back, kit::Kind::Secondary, true, press.depth(self.tiles[0]), self.k);
     }
 }

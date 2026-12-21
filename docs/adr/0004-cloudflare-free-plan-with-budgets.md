@@ -56,10 +56,25 @@ Cloudflare account, the PoC's included) are counted by the tables and billed
 in the same `table_writes` row. A held socket spends them without any Worker
 request, so per-address limits alone let two addresses spend the day. Past
 80,000 the Worker seats nobody new; at 90,000 the hard stop above (the PoC:
-2,500 and 3,000). The request count is an estimate, not a bound: some paths
-are not counted, and units can be lost on an eviction (`docs/online-tables.md`,
-"Durable Object requests"). Two addresses of unused joins reach the 80,000
-line in about 19 hours and close new seats for the rest of the UTC day.
+2,500 and 3,000). Amended 2026-12-21 (item 76): the tables count every
+socket message as one request, not 20, under one of two named splits of the
+account's 100,000 (`REQUEST_SPLITS`): before the bomb arena is switched on,
+the tables' line and stop stay 80,000 and 90,000 and the arena has none; at
+switch-on they are 30,000 and 34,000 and the arena 60,000. The PoC's are
+2,800 and 3,000, and each split's stops, with the PoC's and what is kept
+back, sum to 100,000 at most. Daily shares of those requests, per account
+(2,000 for a guest, 5,000 linked to Google) and per address for guests only
+(30,000 before switch-on, 10,000 at it), keep one address of 20 guest
+accounts under the tables' line in a UTC day, which touches two Vietnam
+days (of 50 accounts, just under it before switch-on, past the stop at
+switch-on: recomputed then); the owner
+chose that a Google-linked account counts only against its own share and
+hands, so a class on one school address is not cut off. They cannot keep an
+abuser with many addresses, or several Google accounts, from the stop, nor
+a client that floods a socket from Cloudflare's own 100,000. The request
+count is an estimate, not a bound: some paths are not counted, and units
+can be lost on an eviction (`docs/online-tables.md`, "Durable Object
+requests").
 Clarified 2026-12-08 (PR #60): the 7,000 left is a margin nothing meters,
 not a limit; both deployments fit the storage-write quota only while the
 lobbies and the unbilled writes stay within it.

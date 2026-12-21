@@ -506,7 +506,8 @@ what it did not use, as Lantern Quays' meter does
   its one batch. It refuses when the day's held and counted requests
   would pass 48,000 (`TABLE_LIMITS.arenaRequestsDay`), or its awake time
   21,875 s (`arenaAwakeMsDay`: 2,800 GB-s of the arena's 3,500, at 128
-  MB), when the batch's own rows have no room under the tables' D1 row
+  MB): both from the split at switch-on, and 0 before it, so production
+  opens no round today (`REQUEST_SPLITS`, below); when the batch's own rows have no room under the tables' D1 row
   line, or when the round could still run at 00:00 UTC (opened less than
   130 s before it): a hold is counted on the day of its `open`, and a
   round that spilled into the next day would spend that day's quota
@@ -600,15 +601,19 @@ bots, the room closing) through the platform's real `open`, `seats`,
 
 - **The 20 to 1 count.** The owner chose not to ask Cloudflare; budgets
   count every message as one request.
-- **The card tables still count 20 messages as one request,** and their
-  own line and stop (80,000 and 90,000 a day) leave no room for the
-  arena's 60,000: with the PoC's 3,000 the stops come to 153,000, not the
-  account's 100,000. Counting the tables 1 to 1, with lines that make
-  room, is parked on the branch `tables-count-1-to-1`: it needs daily
-  shares for each account and address so that a flood cannot stop every
-  table, and the owner's word on what such a share does to players behind
-  one shared address. **The arena must not be switched on before that
-  lands.**
+- **The card tables count every message as one request,** in two named
+  splits of the account's 100,000 (`REQUEST_SPLITS` in
+  `server/src/limits/budgets.ts`): before switch-on, which production
+  runs, the tables' line 80,000 and stop 90,000 and the arena 0 (requests
+  and awake time); at switch-on, the tables' 30,000 and 34,000 and the
+  arena 60,000 (its line 48,000). Each split's stops sum to 100,000 at
+  most (`server/test/wrangler-config.test.ts`). Daily shares for each
+  account and guest address keep one address of guests under the tables'
+  line in either (`docs/online-tables.md`, "What one abuser can still
+  do"). **Switching the arena on means choosing the split:** moving
+  `REQUEST_SPLIT` to `REQUEST_SPLITS.atSwitchOn`, which brings the guest
+  address share down to 10,000 with the line, or another split the owner
+  sets from real numbers, held to the same test.
 - **A room's storage writes** are not registered, so `open` holds none.
   As PR 4 built the room they are: for an admit, the ticket and the
   alarm (and the room's record when it is made); for a socket, the
@@ -677,8 +682,9 @@ bots, the room closing) through the platform's real `open`, `seats`,
 PR 11 of the sequence switches the arena on. Before it, from the list
 above:
 
-- the card tables counted 1 to 1 under lines that leave the arena its
-  60,000, so that the stops sum to the account's 100,000;
+- the split chosen: `REQUEST_SPLIT` set to the switch-on split (the card
+  tables' 30,000 and 34,000, the arena's 60,000), so that the stops sum to
+  the account's 100,000;
 - the address's share of the arena, awake time given back and shared by
   account, and `result` charging above the hold, before `open` is routed
   (PR 6);
@@ -710,10 +716,8 @@ What does settle it:
 
 Never by running the account towards the limit: a spent day stops every
 live table. The answer bears on the card tables too: their own count
-takes 20 messages as one request (`TABLE_LIMITS.messagesPerRequest`), and
-`docs/online-tables.md` (lines 41 and 1671) and `docs/backend.md` (lines
-67 and 1185) state 20:1 as the free plan's count. That is this open
-question, not changed here.
+counts each message as one request (`TABLE_LIMITS.messagesPerRequest` 1),
+as the owner decided, so the answer could only show them counting high.
 
 ### Limits a room is written within
 

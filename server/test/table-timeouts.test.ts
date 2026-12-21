@@ -368,6 +368,21 @@ describe("awaited I/O in the table's event queue gives up in time", () => {
     expect((await tableWrites(utc)) - before + end.unbilled - start.unbilled).toBe(5);
   });
 
+  it("what an admit owes the shares is kept over a timed-out event, and written with the next bill", async () => {
+    const p = await Player.make();
+    await p.join("/v1/tables/rooms", { room: "beginner" });
+    await plainDeals(p.table);
+    const stranger = await Player.make();
+    expect((await call("POST", TABLE_RESUME_PATH, { key: stranger.key, body: { table: p.table }, now: NOW })).status).toBe(404);
+    await stall(p.table, () => true);
+    p.send({ t: "start" });
+    await until(async () => (await internals(p.table, (t: any) => t.recovered)) === false, "the event giving up");
+    await unstall(p.table);
+    await internals(p.table, (t: any) => t.exclusive(() => t.bill(true), () => undefined));
+    const row = await env.DB.prepare("SELECT requests FROM table_hands WHERE account_id = ? AND day = ?").bind(stranger.id, dayOf(NOW)).first<{ requests: number }>();
+    expect(row?.requests).toBe(7);
+  });
+
   it("a START while D1 is stuck gives up like any event: the table goes back to what it saved and answers", async () => {
     const p = await Player.make();
     await p.join("/v1/tables/rooms", { room: "beginner" });

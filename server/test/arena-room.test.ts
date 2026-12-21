@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env as production } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { judgeArena } from "../src/core";
 import { ARENA_BOT_TAKES, ARENA_SEAT_MESSAGES, CLOSE_DAILY_HANDS, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../src/gen/proto";
@@ -15,6 +15,7 @@ const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
 const HASH = '{"t":"in","i":"","k":1,"h":"0000000000000000"}';
 let made = 0;
 const fresh = (prefix: string) => `${prefix}${String(++made).padStart(4, "0")}`.padEnd(22, "x");
+const env = { ...production, REQUEST_SPLIT: "at-switch-on" };
 const room = (code: string) => env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code));
 const control = (path: string, body?: unknown) => env.FAKE_PLATFORM.fetch(`https://fake${path}`, body === undefined ? undefined : { method: "POST", body: JSON.stringify(body) });
 const program = (call: string, scope: string, ...answers: unknown[]) => control("/program", { call, scope, answers });

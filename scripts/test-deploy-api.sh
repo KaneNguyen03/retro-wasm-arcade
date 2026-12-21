@@ -112,6 +112,9 @@ deploy=fail run "a failed Worker deploy fails the script" "$ID" 1 "$ALL"
 expect_line "a failed Worker deploy shows wrangler's output" "deploy failed (fake)"
 deploy=quiet run "a log without the lines" "$ID" 0 "$ALL"
 expect_line "a log without the lines says so" "deploy-api: no upload size or startup time in the wrangler log"
+edit='$a\
+REQUEST_SPLIT = "at-switch-on"' run "a tracked config that sets REQUEST_SPLIT: nothing reaches wrangler" "$ID" 1 ""
+expect_line "a config that sets REQUEST_SPLIT says so" "deploy-api: server/wrangler.toml sets REQUEST_SPLIT. The split of the account's requests is chosen in code (REQUEST_SPLIT in server/src/limits/budgets.ts), not by a variable. Nothing was deployed."
 
 script=deploy-api-poc.sh name=deploy-api-poc var=D1_DATABASE_ID_POC other_var=D1_DATABASE_ID placeholder=00000000-0000-0000-0000-000000000001 database=neon-arcade-poc wrong=neon-arcade
 LIST="d1 list --json --env poc --config CONFIG"

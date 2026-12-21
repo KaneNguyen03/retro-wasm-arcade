@@ -166,6 +166,7 @@
   "TlErrTooFast": "Too many taps: wait a moment",
   "TlErrTablesFull": "The tables are full until 7:00 Vietnam time",
   "TlErrDailyHands": "You've played today's hands, come back tomorrow",
+  "TlErrGuestShare": "No hands left today for guests: sign in with Google to play on, or come back tomorrow",
   "ChatTitle": "Chat",
   "ChatSend": "Send",
   "ChatTurnOff": "Chat off",

@@ -20,7 +20,7 @@ export function openRows(seats: number): number {
  * A round's hold on the bomb arena's meter, for `open`'s one batch: the
  * day's row takes the round's most (`roundHold`) and the batch's rows only
  * when the day has room for them (`budgets.arenaRequests`,
- * `TABLE_LIMITS.arenaAwakeMsDay`, `budgets.d1Rows`), the round can end
+ * `budgets.arenaAwakeMs`, `budgets.d1Rows`), the round can end
  * before the UTC day does (its most is the day's own), each of `accounts`
  * has room for it in their share (`TABLE_LIMITS.arenaRequestsPerAccountDay`),
  * and the caller's own condition `when` holds. Then the hold `ref` is
@@ -30,7 +30,7 @@ export function openRows(seats: number): number {
  */
 export function holdRound(
   db: D1Database,
-  o: { now: number; ref: string; accounts: string[]; budgets: { arenaRequests: number; d1Rows: number }; when: { sql: string; binds: (string | number)[] } },
+  o: { now: number; ref: string; accounts: string[]; budgets: { arenaRequests: number; arenaAwakeMs: number; d1Rows: number }; when: { sql: string; binds: (string | number)[] } },
 ): { statements: D1PreparedStatement[]; full: D1PreparedStatement } {
   const { requests, awakeMs } = roundHold(o.accounts.length);
   const [day, window, rows] = [utcDayOf(o.now), shareWindow(o.now), openRows(o.accounts.length)];
@@ -44,7 +44,7 @@ export function holdRound(
         .prepare(
           `UPDATE table_writes SET arena_requests = arena_requests + ?, arena_ms = arena_ms + ?, d1_rows = d1_rows + ? WHERE day = ? AND arena_requests + ? <= ? AND arena_ms + ? <= ? AND d1_rows + ? <= ? AND ? < ? AND NOT EXISTS (${full}) AND ${o.when.sql}`,
         )
-        .bind(requests, awakeMs, rows, day, requests, o.budgets.arenaRequests, awakeMs, TABLE_LIMITS.arenaAwakeMsDay, rows, o.budgets.d1Rows, o.now + awakeMs, (day + 1) * DAY_MS, ...fullBinds, ...o.when.binds),
+        .bind(requests, awakeMs, rows, day, requests, o.budgets.arenaRequests, awakeMs, o.budgets.arenaAwakeMs, rows, o.budgets.d1Rows, o.now + awakeMs, (day + 1) * DAY_MS, ...fullBinds, ...o.when.binds),
       db.prepare("INSERT INTO arena_holds (ref, day, requests, awake_ms, seats) SELECT ?, ?, ?, ?, ? WHERE changes() > 0").bind(o.ref, day, requests, awakeMs, o.accounts.length),
       ...shares.map((key) =>
         db

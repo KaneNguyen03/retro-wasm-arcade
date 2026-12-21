@@ -1,13 +1,15 @@
-import { env } from "cloudflare:test";
+import { env as production } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { cleanUp } from "../src/index";
 import { openRows, roundHold } from "../src/limits/arena";
-import { TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
+import { REQUEST_SPLITS, TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
 import { open, revoked, ROUND_KEPT_MS, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
 import { utcDayOf } from "../src/shared/time";
 import { DAY, newAccount, NOW } from "./helpers";
 
+const env = { ...production, REQUEST_SPLIT: "at-switch-on" };
+const switchedOn = tableBudgets(env);
 const GAME = "bomb_factory";
 const DAY_OF = utcDayOf(NOW);
 const WINDOW = DAY_OF * 24;
@@ -117,7 +119,7 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     await fill(who[1].account);
     await env.DB.prepare("DELETE FROM device_keys WHERE hash = ?").bind(who[0].key).run();
     expect(await open(env, GAME, body(who), NOW)).toEqual({ answer: "revoked", seats: [who[0].account] });
-    await spent("arena_requests", tableBudgets({}).arenaRequests);
+    await spent("arena_requests", switchedOn.arenaRequests);
     expect(await open(env, GAME, body(who.slice(1)), NOW)).toEqual({ answer: "daily_hands", seats: [who[1].account] });
     expect(await open(env, GAME, body(who.slice(2)), NOW)).toEqual({ answer: "daily_limit" });
   });
@@ -132,8 +134,8 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
   });
 
   it("the day's lines refuse at the right number, and a refusal writes nothing", async () => {
-    const line = tableBudgets({}).arenaRequests;
-    expect([line, TABLE_LIMITS.arenaRequestsPerAccountDay, TABLE_LIMITS.arenaAwakeMsDay]).toEqual([48_000, 12_000, 21_875_000]);
+    const line = switchedOn.arenaRequests;
+    expect([line, TABLE_LIMITS.arenaRequestsPerAccountDay, switchedOn.arenaAwakeMs]).toEqual([48_000, 12_000, 21_875_000]);
     await spent("arena_requests", line - 2430 + 1);
     expect(await open(env, GAME, body(await people(4)), NOW)).toEqual({ answer: "daily_limit" });
     await spent("arena_requests", line - 2430);
@@ -144,12 +146,12 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     expect(await written()).toEqual(full);
 
     await spent("arena_requests", 0);
-    await spent("arena_ms", TABLE_LIMITS.arenaAwakeMsDay - 130_000 + 1);
+    await spent("arena_ms", switchedOn.arenaAwakeMs - 130_000 + 1);
     expect(await open(env, GAME, body(await people(2)), NOW)).toEqual({ answer: "daily_limit" });
-    await spent("arena_ms", TABLE_LIMITS.arenaAwakeMsDay - 130_000);
+    await spent("arena_ms", switchedOn.arenaAwakeMs - 130_000);
     expect((await open(env, GAME, body(await people(2)), NOW)).answer).toBe("ok");
 
-    expect((await meter())!.arena_ms).toBe(TABLE_LIMITS.arenaAwakeMsDay);
+    expect((await meter())!.arena_ms).toBe(switchedOn.arenaAwakeMs);
 
     await spent("arena_ms", 0);
     await spent("d1_rows", TABLE_LIMITS.d1RowsAllTablesDay - openRows(2) + 1);
@@ -165,7 +167,9 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     expect((await open(poc, GAME, body(await people(4)), NOW)).answer).toBe("ok");
     expect(await open(poc, GAME, body(await people(2)), NOW)).toEqual({ answer: "daily_limit" });
     expect(await open({ ...env, ARENA_REQUESTS_DAY: "0" }, GAME, body(await people(2)), NOW + DAY)).toEqual({ answer: "daily_limit" });
-    expect(tableBudgets({ ARENA_REQUESTS_DAY: "999999" }).arenaRequests).toBe(48_000);
+    expect(tableBudgets({ ARENA_REQUESTS_DAY: "999999", REQUEST_SPLIT: "at-switch-on" }).arenaRequests).toBe(48_000);
+    expect([switchedOn.arenaAwakeMs, REQUEST_SPLITS.beforeSwitchOn.arenaRequests]).toEqual([21_875_000, 0]);
+    expect(await open(production, GAME, body(await people(2)), NOW + 2 * DAY)).toEqual({ answer: "daily_limit" });
   });
 
   it("each account has a quarter of the line a UTC day: past it its seat is named and nothing is held", async () => {

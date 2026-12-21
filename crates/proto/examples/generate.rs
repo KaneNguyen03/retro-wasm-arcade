@@ -64,6 +64,7 @@ fn constants() -> Vec<(&'static str, String)> {
         number(CLOSE_REMOVED),
         number(CLOSE_DAILY_HANDS),
         number(CLOSE_TABLES_FULL),
+        number(CLOSE_GUEST_SHARE),
         number(CLOSE_TOO_MANY),
         number(CLOSE_TOO_LARGE),
         number(VN_OFFSET_MS),
