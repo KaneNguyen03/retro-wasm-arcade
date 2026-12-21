@@ -69,8 +69,8 @@ against it.
   the id of a card game or of a game that only has score runs;
 - a round key that is not 16 to 32 characters of `A-Z`, `a-z`, `0-9`, `-`
   and `_`;
-- more seats, or more ranks, than the game has seats; in `result`, more
-  ranks than the round's `open` had seats;
+- more seats, or more ranks, than the game has seats; no person among
+  them;
 - the same account twice in one message;
 - a place that is not a whole number from 1 to the number of seats.
 
@@ -90,7 +90,7 @@ Before a round starts, once per round.
 | --- | --- |
 | `room` | The room's id |
 | `round` | A random key the room makes and saves before the round starts. Never the room's code |
-| `seats` | Per human seat: the account id, the key's hash, the address's hash |
+| `seats` | Every seat of the round, people and bots, in seat order: for a person, the account id, the key's hash and the address's hash; for a bot, `null`. A bot that takes a dropped person's seat during the round is still that person's seat |
 
 The room does not say how long the round may last or what it may cost:
 the platform counts the game's registered most. A room that could choose a
@@ -100,8 +100,9 @@ The platform, in **one D1 batch**, and **only when the whole reservation
 is made**, that is when the day has room for the round and no seat's key
 is revoked:
 
-- **stores the round**: the game, the round key, its seats' accounts and
-  the time on the platform's own clock (opened-at). The row is kept at
+- **stores the round**: the game, the round key, its seats in seat order
+  (each person's account, `null` for a bot) and the time on the
+  platform's own clock (opened-at). The row is kept at
   least as long as `hand_points` rows are (`HAND_POINTS_KEPT_MS`, 8 days).
   It is what ties a later `result` to this `open`;
 - **holds the round's whole cost now** ("The meter: contract v2", below):
@@ -166,7 +167,7 @@ calls.
 | --- | --- |
 | `room` | The room's id |
 | `round` | The round key given to `open` |
-| `ranks` | Per seat that played, in seat order: a person's account id, the place it finished in, and `own`; for a bot, the place alone. Every account the round was opened with, once |
+| `ranks` | Exactly the seats `open` laid out, in the same order: for a person's seat, its account, its place and `own`; for a bot's, the place alone |
 | `used` | What the round cost, as the room counted it: `requests`, its count of incoming messages and socket upgrades |
 
 Not sent: the game's id, a time, points, coins, totals, a day or a week.
@@ -175,7 +176,9 @@ Not sent: the game's id, a time, points, coins, totals, a day or a week.
 routes to it yet). Places are 1 the best, shared when even, as the arena
 gives them (`arena::Event::End`): each place is 1 more than the number of
 places better than it, so 1, 1, 3, 4 is a round and 1, 1, 2, 3 is not.
-Bots are seats: a person ahead of two bots earns for both.
+Bots are seats: a person ahead of two bots earns for both, and only the
+bots `open` named can be ranked, so a round of one person cannot be
+reported with bots behind it.
 
 **Ranks come from the judge's replay** of the round's log in the room
 ([ADR 0011](adr/0011-arena-lockstep-with-a-server-clock.md)), never from
@@ -203,14 +206,19 @@ The platform:
   credit's: the `hand_points` row that makes a second copy bank nothing
   is kept 8 days (`HAND_POINTS_KEPT_MS`), so no credit is banked after its
   row could be gone, and the room retries for up to 7 days;
-- **credits only the seats that were opened, all of them, and in the
-  room that opened them.** A rank for an account not among the round's
-  stored seats, an opened account missing or reported as a bot, another
-  room, or places the game cannot end in, refuse the whole message
-  (`bad_result`);
-- **computes the points** from the places, by the rule registered for that
-  game on the platform, and never from a number the room sent. A seat with
-  `own` false gets none;
+- **credits only the seats that were opened, all of them, where `open`
+  put them, and in the room that opened them.** Ranks that are not the
+  stored seats one for one (a person where a bot was, a bot where a person
+  was, a seat more or less), another room, or places the game cannot end
+  in, refuse the whole message (`bad_result`);
+- **claims the round's one outcome.** The first copy that fits the round
+  stores its ranks on the round's row (`service_rounds.ranks`, migration
+  `0012`), and only while none are stored; every copy, racing or later,
+  then reads the stored ranks back and banks those, never its own. Two
+  copies sent at once with other places bank one outcome;
+- **computes the points** from the stored places, by the rule registered
+  for that game on the platform, and never from a number the room sent. A
+  seat with `own` false gets none;
 - **credits them once, in the existing `bank()` batch**: per seat the
   `hand_points` row with the account's daily cap applied in the statement,
   the account and the week only when that row is new, then the rows in the
@@ -221,7 +229,8 @@ The platform:
   ("The meter: contract v2", below), and marks the round settled
   (`service_rounds.settled_at`, migration `0012`). A settled round, or
   one whose credit is banked, is answered with what it banked and
-  nothing more is written, even when a later copy names other places.
+  nothing more is written, even when a later copy names other places,
+  and even past the 7 days.
 
 **Why the count is made at `open` and never settled** (v1; for the arena
 the hold and give-back of contract v2 replace it, below). A count that waited
@@ -229,13 +238,13 @@ for `result` would miss every round whose result came late or never, for
 all three numbers. Counted at `open`, at the most, the day's row can only
 be too high: for awake time, requests, storage writes and D1 rows alike.
 
-**Between the two batches.** If the first commits and the second does not,
-the points are banked and the hold stays counted in full; the answer is
-still `ok`. A result sent again credits nothing and gives back then. If
-the first batch fails, nothing is banked, and the room sends it again. A
-round nobody earned in has no credit batch: if its second batch fails, a
-later copy with other places could still bank. That needs a D1 failure
-and a room that changes its places.
+**Between the batches.** If the credit fails, `result` fails: nothing is
+banked or given back and the round is not settled, but its outcome stays
+claimed, and the copy the room sends again banks that outcome. **If the
+give-back fails, the answer is still `ok`**: the room deletes its saved
+result and never sends it again, so the hold stays counted in full for its
+day. That errs on the safe side and is meant. A copy sent anyway before
+the round is settled gives back then.
 
 **A round with no result**, voided by a deploy or by a room lost for good,
 needs no call. Its cost was counted at `open`, nobody is credited, and its
@@ -247,12 +256,13 @@ row is cleaned up with the `hand_points` rows of its age.
 | --- | --- | --- |
 | `ok`, with what each account banked | Banked now, or by an earlier copy of this result | deletes its saved result |
 | `unknown_round`, `too_old`, `bad_result`, `bad_request` | Permanent: sending it again cannot change it | deletes its saved result, and logs it |
-| `daily_limit`, any other error, no answer | Not now | **keeps its saved result** and tries again on an alarm, no sooner than the retry floor above allows, for up to 7 days from the round's start |
+| Any error, no answer | Not now | **keeps its saved result** and tries again on an alarm, no sooner than the retry floor above allows, for up to 7 days from its `open`'s answer, so that no retry lands on `too_old` |
 
-**A repeated result credits nothing more.** The `hand_points` key makes the
-second insert a no-op, and the account and the week change only for a new
-row. The answer to a repeat is what the first one banked, so a room whose
-first answer was lost learns the truth.
+**A repeated result credits nothing more.** The claimed ranks make every
+copy bank the same outcome, the `hand_points` key makes a second insert a
+no-op, and the account and the week change only for a new row. The answer
+to a repeat is what the first one banked, so a room whose first answer was
+lost learns the truth.
 
 ### `revoked`: is a key still good (read only)
 
@@ -272,8 +282,9 @@ digits.
   domains.
 - `result` adds no money code: it ends in the `bank()` that online card
   hands already use, with that batch's statements and order unchanged, and
-  `server/test/credit-batches.test.ts` keeps pinning it. The room's
-  measurement is recorded in a batch of its own, after it.
+  `server/test/credit-batches.test.ts` keeps pinning it. The meter's
+  give-back is a batch of its own, after it, and can neither undo nor
+  block it.
 - **Coins are not in contract v1.** No call names them. Table stakes stay
   off and stay inside the platform's card code.
 - The worst a faulty game service can do with points: have its own game's
@@ -299,8 +310,9 @@ digits.
 | What | Its key |
 | --- | --- |
 | A round's row, its usage and its counts (`open`) | The game and the round key: the round's row |
+| A round's outcome (`result`) | The round's row: its `ranks`, stored by the first copy that fits, only while none are |
 | A round's points (`result`) | `hand_points (hand, account_id)`, with `hand` = game id, `:`, round key |
-| A round's measurement (`result`) | The round's row: written once, while it has none |
+| A round's give-back (`result`) | Its `arena_holds` row: every statement reads the hold, and the batch deletes it last; then `service_rounds.settled_at`, set in the same batch, sends no copy to it again |
 | A seat report (`seats`) | None needed: it replaces what the lobby held for that room |
 
 ## Measured, and still open
@@ -550,7 +562,6 @@ what it did not use, as Lantern Quays' meter does
   cap) in `holdRound`'s shares: without it four guest accounts from one
   address can fill the arena's day. A blocker for the PR that routes
   `open`.
-
 - **A Durable Object's CPU limit on the Free plan**, above.
 - **A client that predicts its own robot** hides the delay: ADR 0011's
   fallback, for after the phone trial.

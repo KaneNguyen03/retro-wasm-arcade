@@ -4,8 +4,8 @@ import { ARENA_ROUND_TICKS, ARENA_TICK_MS, DAILY_POINTS } from "../src/gen/proto
 import { bank, CREDIT_LASTS_MS } from "../src/runs/points";
 import { open, result } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
-import { dayOf, utcDayOf } from "../src/shared/time";
-import { DAY, newAccount, NOW } from "./helpers";
+import { dayOf, utcDayOf, weekOf } from "../src/shared/time";
+import { DAY, HOUR, MONDAY, newAccount, NOW } from "./helpers";
 import { banked } from "./tables-helpers";
 
 const GAME = "bomb_factory";
@@ -17,17 +17,20 @@ type Rank = { account?: string; place: number; own?: boolean };
 let made = 0;
 const roundKey = () => `result-${String(++made).padStart(6, "0")}-key`;
 
-async function opened(n: number, at = NOW): Promise<{ accounts: string[]; round: string }> {
+async function opened(n: number, at = NOW, bots = 0): Promise<{ accounts: string[]; round: string; keys: string[] }> {
   const accounts: string[] = [];
-  const seats = [];
+  const keys: string[] = [];
+  const seats: ({ account: string; key: string; address: string } | null)[] = [];
   for (let i = 0; i < n; i++) {
     const a = await newAccount();
     accounts.push(a.id);
-    seats.push({ account: a.id, key: await sha256(a.key), address: "ab".repeat(16) });
+    keys.push(await sha256(a.key));
+    seats.push({ account: a.id, key: keys[i], address: "ab".repeat(16) });
   }
+  for (let i = 0; i < bots; i++) seats.push(null);
   const round = roundKey();
   expect(await open(env, GAME, { room: "room-1", round, seats }, at)).toEqual({ answer: "ok" });
-  return { accounts, round };
+  return { accounts, round, keys };
 }
 
 const people = (accounts: string[], places: number[], own: boolean[] = places.map(() => true)): Rank[] => accounts.map((account, i) => ({ account, place: places[i], own: own[i] }));
@@ -83,13 +86,12 @@ beforeEach(async () => {
 });
 
 describe("migration 0012", () => {
-  it("adds settled_at to the rounds already opened, empty", async () => {
+  it("adds settled_at and ranks to the rounds already opened, empty", async () => {
     const migration = env.TEST_MIGRATIONS.find((m) => m.name.startsWith("0012_"))!;
-    expect(migration.queries.map((q) => q.trim())).toEqual(["ALTER TABLE service_rounds ADD COLUMN settled_at INTEGER;"]);
-    await env.DB.prepare("ALTER TABLE service_rounds DROP COLUMN settled_at").run();
+    await env.DB.batch(["ALTER TABLE service_rounds DROP COLUMN settled_at", "ALTER TABLE service_rounds DROP COLUMN ranks"].map((q) => env.DB.prepare(q)));
     await env.DB.prepare("INSERT INTO service_rounds (game, round, room, seats, opened_at, hold) VALUES (?, 'an-older-round-key', 'room-0', '[]', ?, 'old')").bind(GAME, NOW).run();
     await env.DB.batch(migration.queries.map((q) => env.DB.prepare(q)));
-    expect(await all("SELECT round, settled_at FROM service_rounds")).toEqual([{ round: "an-older-round-key", settled_at: null }]);
+    expect(await all("SELECT * FROM service_rounds")).toEqual([{ game: GAME, round: "an-older-round-key", room: "room-0", seats: "[]", opened_at: NOW, hold: "old", settled_at: null, ranks: null }]);
   });
 });
 
@@ -109,17 +111,55 @@ describe("result: a game service reports how a round ended, and its seats are cr
   });
 
   it("a person's points count under the day's cap of 1,000, as any other points do", async () => {
-    const { accounts, round } = await opened(2);
+    const { accounts, round } = await opened(2, NOW, 2);
     await env.DB.prepare("UPDATE accounts SET day = ?, day_points = ? WHERE id = ?").bind(dayOf(NOW), DAILY_POINTS - 5, accounts[0]).run();
     const answer = await result(env, GAME, report(round, [...people(accounts, [1, 2]), { place: 3 }, { place: 4 }]), NOW + ROUND_MS);
     expect(answer).toEqual({ answer: "ok", banked: { [accounts[0]]: 5, [accounts[1]]: 6 } });
     expect(await banked(accounts[0])).toMatchObject({ dayPoints: DAILY_POINTS, rows: [{ earned: 23, points: 5 }] });
   });
 
-  it("bots are seats too: a person ahead of two bots earns for both, and a bot earns nothing", async () => {
-    const { accounts, round } = await opened(2);
-    const ranks = [{ account: accounts[0], place: 1, own: true }, { place: 2 }, { account: accounts[1], place: 3, own: true }, { place: 4 }];
+  it("bots are the seats open named: a person ahead of two bots earns for both, and a bot earns nothing", async () => {
+    const { accounts, round } = await opened(2, NOW, 2);
+    const ranks = [{ account: accounts[0], place: 1, own: true }, { account: accounts[1], place: 3, own: true }, { place: 2 }, { place: 4 }];
     expect(await result(env, GAME, report(round, ranks), NOW + ROUND_MS)).toEqual({ answer: "ok", banked: { [accounts[0]]: 23, [accounts[1]]: 3 } });
+  });
+
+  it("a round opened for one person cannot be reported with bots behind it, nor its bots moved", async () => {
+    const solo = await opened(1);
+    const pair = await opened(1, NOW, 1);
+    const before = await everything();
+    expect(await result(env, GAME, report(solo.round, [{ account: solo.accounts[0], place: 1, own: true }, { place: 2 }, { place: 3 }, { place: 4 }]), NOW + ROUND_MS)).toEqual({ answer: "bad_result" });
+    expect(await result(env, GAME, report(pair.round, [{ place: 2 }, { account: pair.accounts[0], place: 1, own: true }]), NOW + ROUND_MS)).toEqual({ answer: "bad_result" });
+    expect(await everything()).toEqual(before);
+    expect(await result(env, GAME, report(solo.round, [{ account: solo.accounts[0], place: 1, own: true }]), NOW + ROUND_MS)).toEqual({ answer: "ok", banked: {} });
+  });
+
+  it("two copies that race with other places bank one outcome: the round's most at most, the same for both", async () => {
+    const { accounts, round } = await opened(4);
+    const answers = await Promise.all([
+      result(env, GAME, report(round, people(accounts, [1, 2, 3, 4])), NOW + ROUND_MS),
+      result(env, GAME, report(round, people(accounts, [4, 3, 2, 1])), NOW + ROUND_MS),
+    ]);
+    const totals = await Promise.all(accounts.map(async (a) => (await banked(a)).total));
+    expect(answers[0]).toEqual(answers[1]);
+    expect(totals.reduce((n, t) => n + t, 0)).toBe(32);
+    expect([[23, 6, 3, 0], [0, 3, 6, 23]]).toContainEqual(totals);
+  });
+
+  it("a copy with every own false that races one with own true also banks one outcome", async () => {
+    const { accounts, round } = await opened(2);
+    const answers = await Promise.all([
+      result(env, GAME, report(round, people(accounts, [1, 2], [false, false])), NOW + ROUND_MS),
+      result(env, GAME, report(round, people(accounts, [1, 2], [true, true])), NOW + ROUND_MS),
+    ]);
+    expect(answers[0]).toEqual(answers[1]);
+    expect([{}, { [accounts[0]]: 18 }]).toContainEqual((answers[0] as { banked: Record<string, number> }).banked);
+  });
+
+  it("points go to the account a seat was opened for, though its key was revoked since", async () => {
+    const { accounts, round, keys } = await opened(2);
+    await env.DB.prepare("DELETE FROM device_keys WHERE hash = ?").bind(keys[0]).run();
+    expect(await result(env, GAME, report(round, people(accounts, [1, 2])), NOW + ROUND_MS)).toEqual({ answer: "ok", banked: { [accounts[0]]: 18 } });
   });
 
   it("a seat whose own is false banks nothing, and the others are credited", async () => {
@@ -144,6 +184,36 @@ describe("result: a game service reports how a round ended, and its seats are cr
     const after = await everything();
     expect(await result(env, GAME, report(round, people(accounts, [1, 2])), NOW + ROUND_MS)).toEqual({ answer: "ok", banked: {} });
     expect(await everything()).toEqual(after);
+  });
+
+  it("a banked round answers what it banked even after 7 days; one that banked nothing and never settled is too old", async () => {
+    const paid = await opened(2);
+    const first = await result(env, GAME, report(paid.round, people(paid.accounts, [1, 2])), NOW + ROUND_MS);
+    await env.DB.prepare("UPDATE service_rounds SET settled_at = NULL").run();
+    expect(await result(env, GAME, report(paid.round, people(paid.accounts, [1, 2])), NOW + CREDIT_LASTS_MS + 1)).toEqual(first);
+    const nothing = await opened(2);
+    expect(await result(env, GAME, report(nothing.round, people(nothing.accounts, [1, 2])), NOW + CREDIT_LASTS_MS + 1)).toEqual({ answer: "too_old" });
+  });
+
+  it("when bank()'s batch fails, result fails: nothing banked, nothing given back, not settled; the next copy banks the outcome the first claimed", async () => {
+    const { accounts, round } = await opened(2);
+    const failing = recording(env.DB, (sql) => sql.some((q) => q.startsWith("INSERT INTO hand_points")));
+    await expect(result({ ...env, DB: failing.db }, GAME, report(round, people(accounts, [1, 2]), { requests: 100 }), NOW + ROUND_MS)).rejects.toThrow(/network/);
+    expect([(await banked(accounts[0])).total, await meter(), await holds(), (await all("SELECT settled_at FROM service_rounds"))[0]]).toEqual([0, 1_230, 1, { settled_at: null }]);
+    expect(await result(env, GAME, report(round, people(accounts, [2, 1]), { requests: 100 }), NOW + ROUND_MS)).toEqual({ answer: "ok", banked: { [accounts[0]]: 18 } });
+    expect([await meter(), await holds()]).toEqual([100, 0]);
+  });
+
+  it("a retry across the week's reset banks once, in the week it is banked in, as any credit does", async () => {
+    const sunday = MONDAY + 7 * DAY - 2 * HOUR;
+    const { accounts, round } = await opened(2, sunday);
+    const failing = recording(env.DB, (sql) => sql.some((q) => q.startsWith("INSERT INTO hand_points")));
+    await expect(result({ ...env, DB: failing.db }, GAME, report(round, people(accounts, [1, 2])), sunday + ROUND_MS)).rejects.toThrow();
+    const monday = MONDAY + 7 * DAY + HOUR;
+    expect(weekOf(monday)).toBe(weekOf(sunday) + 1);
+    expect(await result(env, GAME, report(round, people(accounts, [1, 2])), monday)).toEqual({ answer: "ok", banked: { [accounts[0]]: 18 } });
+    expect(await result(env, GAME, report(round, people(accounts, [1, 2])), monday + HOUR)).toEqual({ answer: "ok", banked: { [accounts[0]]: 18 } });
+    expect(await all("SELECT week, points FROM weekly WHERE account_id = ?", accounts[0])).toEqual([{ week: weekOf(monday), points: 18 }]);
   });
 
   it("refuses, writing nothing: a round never opened, one too old, seats or a room that are not the round's, and places the game cannot end in", async () => {
@@ -220,8 +290,11 @@ describe("result gives back what a round did not use (contract v2), in a batch o
   it("its floor counts the hash reports of the round as long as the platform's own clock says it ran, and the 30 others", async () => {
     const { accounts, round } = await opened(2);
     await result(env, GAME, report(round, people(accounts, [1, 2])), NOW + 30_000);
-    expect(await meter()).toBe(2 * hashes(30_000) + 30);
-    expect(2 * hashes(30_000) + 30).toBe(42);
+    expect(await meter()).toBe(42);
+    const early = await opened(2);
+    await env.DB.prepare("UPDATE table_writes SET arena_requests = 1230").run();
+    await result(env, GAME, report(early.round, people(early.accounts, [1, 2])), NOW - 1_000);
+    expect(await meter()).toBe(30);
     const late = await opened(2);
     await env.DB.prepare("UPDATE table_writes SET arena_requests = 1230").run();
     await result(env, GAME, report(late.round, people(late.accounts, [1, 2])), NOW + 6 * 60 * 60_000);
@@ -233,6 +306,14 @@ describe("result gives back what a round did not use (contract v2), in a batch o
     await env.DB.prepare("UPDATE table_writes SET arena_requests = 10").run();
     await result(env, GAME, report(round, people(accounts, [1, 2, 3, 4])), NOW + ROUND_MS);
     expect([await meter(), await share(accounts[0])]).toEqual([0, 4 * 24 + 30]);
+  });
+
+  it("gives back nothing once the hold is gone, though the round was never settled, and settles it", async () => {
+    const { accounts, round } = await opened(2);
+    await env.DB.prepare("DELETE FROM arena_holds").run();
+    await result(env, GAME, report(round, people(accounts, [1, 2]), { requests: 0 }), NOW + ROUND_MS);
+    expect([await meter(), await share(accounts[0]), await share(accounts[1])]).toEqual([1_230, 1_230, 1_230]);
+    expect((await all("SELECT settled_at FROM service_rounds"))[0]).toEqual({ settled_at: NOW + ROUND_MS });
   });
 
   it("gives back once: a second copy, and a copy after the hold is gone, give back nothing more", async () => {
