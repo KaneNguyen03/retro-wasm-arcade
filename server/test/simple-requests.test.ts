@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { handle, LIMITS } from "../src/index";
 import { googleNonce, GoogleJwk, KeySource } from "../src/auth/google";
 import { RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
-import { call, CallOptions, freshIp, MINUTE, newAccount, NOW } from "./helpers";
+import { call, CallOptions, freshIp, MINUTE, newAccount, NOW, play } from "./helpers";
 import { plainDeals, Player, settle } from "./tables-helpers";
 
 const body = (method: string, path: string, opts: CallOptions = {}) => call(method, path, { ...opts, form: "body" });
@@ -57,6 +57,25 @@ async function secondKey(recovery: string): Promise<string> {
   return r.data.key;
 }
 
+const KEYED: [string, unknown][] = [
+  ["/v1/me", {}],
+  ["/v1/me/nickname", { nickname: "Lan" }],
+  ["/v1/me/recovery", {}],
+  ["/v1/google/nonce", {}],
+  ["/v1/google/link", { idToken: "x" }],
+  ["/v1/signout", {}],
+  ["/v1/coins", {}],
+  ["/v1/coins/daily", {}],
+  ["/v1/runs", { game: "hook_miner" }],
+  ["/v1/tables/quick", { room: "beginner" }],
+  ["/v1/tables/rooms", { room: "beginner" }],
+  ["/v1/tables/rooms/ABCDEFGH", {}],
+  ["/v1/tables/p-beginner-AAAAAAAAAAAAAAAA/resume", {}],
+  [RUN_FINISH_PATH, { ticket: "A".repeat(22), score: 1 }],
+  [TABLE_JOIN_PATH, { code: "ABCDEFGH" }],
+  [TABLE_RESUME_PATH, { table: "p-beginner-AAAAAAAAAAAAAAAA" }],
+];
+
 const writeRows = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM rate_limits WHERE key LIKE 'write:%'").first<{ n: number }>())!.n;
 
 describe("the key in the body", () => {
@@ -87,24 +106,6 @@ describe("the key in the body", () => {
   });
 
   it("a key that is missing, malformed, too long, not a string or revoked is refused on every keyed route", async () => {
-    const routes: [string, unknown][] = [
-      ["/v1/me", {}],
-      ["/v1/me/nickname", { nickname: "Lan" }],
-      ["/v1/me/recovery", {}],
-      ["/v1/google/nonce", {}],
-      ["/v1/google/link", { idToken: "x" }],
-      ["/v1/signout", {}],
-      ["/v1/coins", {}],
-      ["/v1/coins/daily", {}],
-      ["/v1/runs", { game: "hook_miner" }],
-      ["/v1/tables/quick", { room: "beginner" }],
-      ["/v1/tables/rooms", { room: "beginner" }],
-      ["/v1/tables/rooms/ABCDEFGH", {}],
-      ["/v1/tables/p-beginner-AAAAAAAAAAAAAAAA/resume", {}],
-      [RUN_FINISH_PATH, { ticket: "A".repeat(22), score: 1 }],
-      [TABLE_JOIN_PATH, { code: "ABCDEFGH" }],
-      [TABLE_RESUME_PATH, { table: "p-beginner-AAAAAAAAAAAAAAAA" }],
-    ];
     const gone = await revoked();
     const cases: [string, unknown, string][] = [
       ["missing", undefined, "unauthorized"],
@@ -113,7 +114,7 @@ describe("the key in the body", () => {
       ["not a string", 42, "unauthorized"],
       ["revoked", gone, "key_revoked"],
     ];
-    for (const [path, extra] of routes) {
+    for (const [path, extra] of KEYED) {
       for (const [what, key, error] of cases) {
         const sent = await body("POST", path, { body: JSON.stringify({ ...(extra as object), key }) });
         expect([sent.status, sent.data.error], `${what} key, ${path}`).toEqual([401, error]);
@@ -306,5 +307,87 @@ describe("the body itself", () => {
     }
     const deep = `${'{"a":'.repeat(300)}1${"}".repeat(300)}`;
     expect((await call("POST", "/v1/me", { form: "body", body: deep })).data.error).toBe("unauthorized");
+  });
+});
+
+describe("the old forms are refused", () => {
+  it("a valid or revoked key in the Authorization header alone is no key on every keyed route: 401 unauthorized, never key_revoked", async () => {
+    const [a, gone] = [await newAccount(), await revoked()];
+    for (const [path, extra] of KEYED) {
+      for (const key of [a.key, gone]) {
+        const r = await call("POST", path, { key, body: extra, form: "header" });
+        expect([r.status, r.data.error], path).toEqual([401, "unauthorized"]);
+      }
+    }
+  });
+
+  it("a key in the header and another in the body: the body's is the one read", async () => {
+    const [a, b] = [await newAccount(), await newAccount()];
+    const r = await call("POST", "/v1/me", { key: a.key, body: { key: b.key }, form: "header" });
+    expect([r.status, r.data.id]).toEqual([200, b.id]);
+  });
+
+  it("POST /v1/leaderboard with the key in the header alone answers the anonymous board", async () => {
+    const a = await newAccount();
+    expect((await play(a.key, "hook_miner", 400)).status).toBe(200);
+    const later = NOW + 2 * MINUTE;
+    const anonymous = await call("POST", "/v1/leaderboard", { key: a.key, form: "header", now: later });
+    expect([anonymous.status, anonymous.data.me]).toEqual([200, null]);
+    expect((await body("POST", "/v1/leaderboard", { key: a.key, now: later })).data.me).not.toBeNull();
+  });
+
+  it("GET /v1/me, /v1/leaderboard, /v1/google/nonce and /v1/coins are 404 not_found", async () => {
+    const a = await newAccount();
+    for (const path of ["/v1/me", "/v1/leaderboard", "/v1/google/nonce", "/v1/coins"]) {
+      const r = await call("GET", path, { key: a.key });
+      expect([r.status, r.data.error], path).toEqual([404, "not_found"]);
+    }
+  });
+
+  it("PUT /v1/me/nickname is 404 not_found, with the key in the header or the body, and the name stays", async () => {
+    const a = await newAccount();
+    for (const form of ["header", "body"] as const) {
+      const r = await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Lan" }, form });
+      expect([r.status, r.data.error], form).toEqual([404, "not_found"]);
+    }
+    expect((await body("POST", "/v1/me", { key: a.key })).data.nickname).toBe("");
+  });
+
+  it("a finish with a live ticket in the path and the key in the body is 404 not_found and spends nothing; /v1/runs/finish then takes the ticket once", async () => {
+    const a = await newAccount();
+    const ticket = (await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" } })).data.ticket;
+    const result = { score: 400, seconds: 60 };
+    const old = await body("POST", `/v1/runs/${ticket}/finish`, { key: a.key, body: result, now: NOW + MINUTE });
+    expect([old.status, old.data.error]).toEqual([404, "not_found"]);
+    expect((await body("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket, ...result }, now: NOW + MINUTE })).status).toBe(200);
+    const again = await body("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket, ...result }, now: NOW + MINUTE });
+    expect([again.status, again.data.error]).toEqual([409, "ticket_used"]);
+  });
+
+  it("a join by code or a resume by table id in the path, with the key in the body, is 404 not_found and seats no one; with no key it is 401 first", async () => {
+    const host = await Player.make();
+    await host.join("/v1/tables/rooms", { room: "beginner" });
+    const guest = await Player.make();
+    const join = await body("POST", `/v1/tables/rooms/${host.state.code}`, { key: guest.key });
+    expect([join.status, join.data.error]).toEqual([404, "not_found"]);
+    const back = await body("POST", `/v1/tables/${host.table}/resume`, { key: host.key });
+    expect([back.status, back.data.error]).toEqual([404, "not_found"]);
+    const seat = await body("POST", TABLE_RESUME_PATH, { key: guest.key, body: { table: host.table } });
+    expect([seat.status, seat.data.error]).toEqual([404, "not_seated"]);
+    for (const path of [`/v1/tables/rooms/${host.state.code}`, `/v1/tables/${host.table}/resume`]) {
+      const r = await body("POST", path);
+      expect([r.status, r.data.error], path).toEqual([401, "unauthorized"]);
+    }
+  });
+
+  it("sign-out and a new recovery code with the key in the header alone are 401, and every key still works", async () => {
+    const a = await newAccount();
+    await env.DB.prepare("UPDATE accounts SET google_sub = 'sub-header-out' WHERE id = ?").bind(a.id).run();
+    const other = await secondKey(a.recovery);
+    for (const path of ["/v1/signout", "/v1/me/recovery"]) {
+      const r = await call("POST", path, { key: a.key, form: "header" });
+      expect([r.status, r.data.error], path).toEqual([401, "unauthorized"]);
+    }
+    for (const key of [a.key, other]) expect((await body("POST", "/v1/me", { key })).data.id).toBe(a.id);
   });
 });
