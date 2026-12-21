@@ -122,7 +122,7 @@ describe("online Tiến lên hands earn weekly points", () => {
     const accounts = (await env.DB.prepare("SELECT account_id FROM hand_points WHERE hand = ?").bind(key).all<{ account_id: string }>()).results;
     const earners = [host, guest].filter((_, seat) => earned[seat] > 0).map((p) => p.id);
     expect(accounts.map((r) => r.account_id).sort()).toEqual(earners.sort());
-    const me = await call("GET", "/v1/me", { key: host.key, now: await nowOf(host.table) });
+    const me = await call("POST", "/v1/me", { key: host.key, now: await nowOf(host.table) });
     expect([me.data.total, me.data.week, me.data.today]).toEqual([sum(played, 0), sum(played, 0), sum(played, 0)]);
   });
 

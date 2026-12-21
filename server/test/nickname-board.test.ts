@@ -27,10 +27,10 @@ describe("a nickname change makes this isolate's board stale, as the router asks
     const now = t + 2 * HOUR;
     const a = await newAccount(t);
     await play(a.key, "hook_miner", 900, { start: t, seconds: 60 });
-    const rename = (nickname: string, how: "fail" | (() => Promise<unknown>) | null = null) => call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname }, now, env: { DB: watched(how).db } });
+    const rename = (nickname: string, how: "fail" | (() => Promise<unknown>) | null = null) => call("POST", "/v1/me/nickname", { key: a.key, body: { nickname }, now, env: { DB: watched(how).db } });
     const view = async () => {
       const w = watched();
-      const board = await call("GET", "/v1/leaderboard", { key: a.key, now, env: { DB: w.db } });
+      const board = await call("POST", "/v1/leaderboard", { key: a.key, now, env: { DB: w.db } });
       return { fills: w.fills(), names: (board.data.top as { nickname: string }[]).map((r) => r.nickname) };
     };
 

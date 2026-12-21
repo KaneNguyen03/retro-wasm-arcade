@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { CLOSE_DAILY_HANDS, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_MANY } from "../src/gen/proto";
+import { CLOSE_DAILY_HANDS, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_MANY, RUN_FINISH_PATH } from "../src/gen/proto";
 import { CLOCK, PRACTICE, ROOMS, SOCKET_LIMITS } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CALL, CHECK, FOLD, RULES } from "../src/tables/rules";
@@ -108,36 +108,36 @@ describe("accounts", () => {
   it("made without sign-up; me, nickname, recovery, a new code, sign-out; refusals", async () => {
     expect((await call("GET", "/v1/health")).status).toBe(200);
     const a = await newAccount();
-    expect((await call("GET", "/v1/me", { key: a.key })).status).toBe(200);
-    expect((await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "  Minh  Châu " } })).status).toBe(200);
-    expect((await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "   " } })).status).toBe(400);
-    expect((await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: 5 } })).status).toBe(400);
+    expect((await call("POST", "/v1/me", { key: a.key })).status).toBe(200);
+    expect((await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: "  Minh  Châu " } })).status).toBe(200);
+    expect((await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: "   " } })).status).toBe(400);
+    expect((await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: 5 } })).status).toBe(400);
     const other = await call("POST", "/v1/recover", { body: { code: a.recovery.toLowerCase().replace(/-/g, " ") } });
     expect(other.status).toBe(200);
     expect((await call("POST", "/v1/recover", { body: { code: "short" } })).status).toBe(404);
     expect((await call("POST", "/v1/me/recovery", { key: other.data.key })).status).toBe(200);
     expect((await call("POST", "/v1/recover", { body: { code: a.recovery } })).status).toBe(404);
     expect((await call("POST", "/v1/signout", { key: other.data.key })).status).toBe(409);
-    expect((await call("GET", "/v1/me")).status).toBe(401);
-    expect((await call("GET", "/v1/me", { key: a.key })).status).toBe(401);
-    expect((await call("GET", "/v1/me", { key: "nak_" + "A".repeat(43) })).status).toBe(401);
+    expect((await call("POST", "/v1/me")).status).toBe(401);
+    expect((await call("POST", "/v1/me", { key: a.key })).status).toBe(401);
+    expect((await call("POST", "/v1/me", { key: "nak_" + "A".repeat(43) })).status).toBe(401);
   });
 });
 
 describe("runs", () => {
   it("a ticket and a finish, refused finishes, the weekly board", async () => {
     const a = await newAccount();
-    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Lan" } });
+    await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: "Lan" } });
     const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" } });
     expect(t.status).toBe(201);
-    const finish = (ticket: string, body: unknown, at: number) => call("POST", `/v1/runs/${ticket}/finish`, { key: a.key, body, now: NOW + at });
+    const finish = (ticket: string, body: object, at: number) => call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket, ...body }, now: NOW + at });
     expect((await finish(t.data.ticket, { score: 1200, won: false, seconds: 90 }, 90_000)).status).toBe(200);
     expect((await finish(t.data.ticket, { score: 1200, won: false, seconds: 90 }, 91_000)).status).not.toBe(200);
     expect((await call("POST", "/v1/runs", { key: a.key, body: { game: "chess" } })).status).toBe(400);
     const fast = await call("POST", "/v1/runs", { key: a.key, body: { game: "link_tiles" }, now: NOW + 100_000 });
     await finish(fast.data.ticket, { score: 999_999, won: false, seconds: 2 }, 102_000);
-    expect((await call("GET", "/v1/leaderboard", { now: NOW + 200_000 })).status).toBe(200);
-    expect((await call("GET", "/v1/leaderboard", { key: a.key, now: NOW + 200_000 })).status).toBe(200);
+    expect((await call("POST", "/v1/leaderboard", { now: NOW + 200_000 })).status).toBe(200);
+    expect((await call("POST", "/v1/leaderboard", { key: a.key, now: NOW + 200_000 })).status).toBe(200);
   });
 });
 
@@ -309,7 +309,7 @@ describe("tiến lên", () => {
     expect(refused(leader, from)).toEqual(["pass: cannot_pass_lead", "play: not_in_hand", "play: not_a_combination", "play: must_include_lowest"]);
     await skew(host.table, 10_000);
     const third = await Player.make();
-    expect((await call("PUT", "/v1/me/nickname", { key: third.key, body: { nickname: "Mai" } })).status).toBe(200);
+    expect((await call("POST", "/v1/me/nickname", { key: third.key, body: { nickname: "Mai" } })).status).toBe(200);
     expect(await third.join(`/v1/tables/rooms/${host.state.code}`)).toMatchObject({ status: 200, data: { seat: -1, waiting: 2 } });
     expect([third.state.you, third.state.waiting, third.state.seats[2].next]).toEqual([-1, 2, "Mai"]);
     third.send({ t: "sticker", id: 0 });

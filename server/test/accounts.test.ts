@@ -10,7 +10,7 @@ describe("accounts", () => {
     expect(a.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(a.key).toMatch(/^nak_[A-Za-z0-9_-]{43}$/);
     expect(a.recovery).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$/);
-    const me = await call("GET", "/v1/me", { key: a.key });
+    const me = await call("POST", "/v1/me", { key: a.key });
     expect(me.status).toBe(200);
     expect(me.data).toMatchObject({ id: a.id, nickname: "", total: 0, week: 0, runs: 0, today: 0, dailyCap: LIMITS.dailyPoints });
   });
@@ -28,9 +28,9 @@ describe("accounts", () => {
   });
 
   it("refuse a missing, malformed or unknown key, and say key_revoked only for an unknown one", async () => {
-    expect((await call("GET", "/v1/me")).data.error).toBe("unauthorized");
-    expect((await call("GET", "/v1/me", { key: "nope" })).data.error).toBe("unauthorized");
-    const unknown = await call("GET", "/v1/me", { key: "nak_" + "A".repeat(43) });
+    expect((await call("POST", "/v1/me")).data.error).toBe("unauthorized");
+    expect((await call("POST", "/v1/me", { key: "nope" })).data.error).toBe("unauthorized");
+    const unknown = await call("POST", "/v1/me", { key: "nak_" + "A".repeat(43) });
     expect(unknown.status).toBe(401);
     expect(unknown.data.error).toBe("key_revoked");
   });
@@ -82,28 +82,28 @@ describe("accounts", () => {
 describe("nicknames", () => {
   it("are cleaned by the game's rule and kept to 16 characters", async () => {
     const a = await newAccount();
-    let res = await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "  Tiến   Lê 🎮!" } });
+    let res = await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: "  Tiến   Lê 🎮!" } });
     expect(res.status).toBe(200);
     expect(res.data.nickname).toBe("Tiến Lê");
-    res = await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "ỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨ" } });
+    res = await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: "ỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨỨ" } });
     expect([...res.data.nickname].length).toBe(16);
     // Decomposed input is composed first (NFC), as on the page.
-    res = await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Lê" } });
+    res = await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: "Lê" } });
     expect(res.data.nickname).toBe("Lê");
-    expect((await call("GET", "/v1/me", { key: a.key })).data.nickname).toBe("Lê");
+    expect((await call("POST", "/v1/me", { key: a.key })).data.nickname).toBe("Lê");
   });
 
   it("refuse empty names, wrong types and obvious abuse", async () => {
     const a = await newAccount();
-    expect((await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "🎮🎮" } })).status).toBe(400);
-    expect((await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: 42 } })).status).toBe(400);
-    expect((await call("PUT", "/v1/me/nickname", { key: a.key, body: "not json" })).status).toBe(400);
+    expect((await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: "🎮🎮" } })).status).toBe(400);
+    expect((await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: 42 } })).status).toBe(400);
+    expect((await call("POST", "/v1/me/nickname", { key: a.key, body: "not json" })).status).toBe(400);
     for (const bad of ["FuCk you", "sh1t", "Admin", "đ.m.m", "Địt mẹ"]) {
-      expect((await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: bad } })).status, bad).toBe(422);
+      expect((await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: bad } })).status, bad).toBe(422);
     }
     // Ordinary Vietnamese words that fold to something rude are allowed.
     for (const ok of ["Các Bạn", "Lớn Lên", "Buổi Sáng", "Edit Master"]) {
-      expect((await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: ok } })).status, ok).toBe(200);
+      expect((await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: ok } })).status, ok).toBe(200);
     }
   });
 
@@ -111,25 +111,25 @@ describe("nicknames", () => {
     const a = await newAccount();
     const now = MONDAY + 2 * HOUR;
     for (let i = 0; i < LIMITS.nicknameChangesPerDay; i++) {
-      expect((await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: `Name ${i}` }, now })).status).toBe(200);
+      expect((await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: `Name ${i}` }, now })).status).toBe(200);
     }
-    expect((await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "One more" }, now })).status).toBe(429);
-    expect((await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "One more" }, now: now + DAY })).status).toBe(200);
+    expect((await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: "One more" }, now })).status).toBe(429);
+    expect((await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: "One more" }, now: now + DAY })).status).toBe(200);
   });
 });
 
 describe("recovery", () => {
   it("lets another device join the account; the first keeps working", async () => {
     const a = await newAccount();
-    await call("PUT", "/v1/me/nickname", { key: a.key, body: { nickname: "Mover" } });
+    await call("POST", "/v1/me/nickname", { key: a.key, body: { nickname: "Mover" } });
     // Typed in lower case without dashes, with O for 0 and l for 1.
     const typed = a.recovery.toLowerCase().replace(/-/g, " ").replace(/0/g, "o").replace(/1/g, "l");
     const res = await call("POST", "/v1/recover", { body: { code: typed } });
     expect(res.status).toBe(200);
     expect(res.data).toMatchObject({ id: a.id, nickname: "Mover", recovery: a.recovery });
     expect(res.data.key).not.toBe(a.key);
-    expect((await call("GET", "/v1/me", { key: res.data.key })).data.id).toBe(a.id);
-    expect((await call("GET", "/v1/me", { key: a.key })).data.id).toBe(a.id);
+    expect((await call("POST", "/v1/me", { key: res.data.key })).data.id).toBe(a.id);
+    expect((await call("POST", "/v1/me", { key: a.key })).data.id).toBe(a.id);
   });
 
   it("refuses unknown codes and limits guesses per address", async () => {
@@ -146,12 +146,12 @@ describe("recovery", () => {
     const a = await newAccount();
     // Someone else joined with the code (it leaked).
     const intruder = await call("POST", "/v1/recover", { body: { code: a.recovery } });
-    expect((await call("GET", "/v1/me", { key: intruder.data.key })).status).toBe(200);
+    expect((await call("POST", "/v1/me", { key: intruder.data.key })).status).toBe(200);
     const res = await call("POST", "/v1/me/recovery", { key: a.key });
     expect(res.status).toBe(200);
     expect(res.data.recovery).not.toBe(a.recovery);
-    expect((await call("GET", "/v1/me", { key: intruder.data.key })).status).toBe(401);
-    expect((await call("GET", "/v1/me", { key: a.key })).status).toBe(200);
+    expect((await call("POST", "/v1/me", { key: intruder.data.key })).status).toBe(401);
+    expect((await call("POST", "/v1/me", { key: a.key })).status).toBe(200);
     expect((await call("POST", "/v1/recover", { body: { code: a.recovery } })).status).toBe(404);
     expect((await call("POST", "/v1/recover", { body: { code: res.data.recovery } })).status).toBe(200);
   });
@@ -163,9 +163,9 @@ describe("recovery", () => {
       const res = await call("POST", "/v1/recover", { body: { code: a.recovery }, now: MONDAY + 11 * HOUR + i });
       keys.push(res.data.key);
     }
-    expect((await call("GET", "/v1/me", { key: keys[0] })).status).toBe(401);
+    expect((await call("POST", "/v1/me", { key: keys[0] })).status).toBe(401);
     for (const key of keys.slice(1)) {
-      expect((await call("GET", "/v1/me", { key })).status).toBe(200);
+      expect((await call("POST", "/v1/me", { key })).status).toBe(200);
     }
   });
 });

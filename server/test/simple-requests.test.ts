@@ -78,7 +78,7 @@ describe("the key in the body", () => {
     expect([coins.status, coins.data.coins, coins.data.dailyClaimed]).toEqual([200, 0, false]);
     const ticket = await ask("POST", "/v1/runs", { body: { game: "hook_miner" } });
     expect(ticket.status).toBe(201);
-    const run = await ask("POST", `/v1/runs/${ticket.data.ticket}/finish`, { body: { score: 400, seconds: 60 }, now: NOW + MINUTE });
+    const run = await ask("POST", RUN_FINISH_PATH, { body: { ticket: ticket.data.ticket, score: 400, seconds: 60 }, now: NOW + MINUTE });
     expect([run.status, run.data.points > 0, run.data.id]).toEqual([200, true, a.id]);
     const board = await ask("POST", "/v1/leaderboard", { now: NOW + MINUTE });
     expect(board.data.me).toEqual({ rank: 1, points: run.data.points });
@@ -165,7 +165,7 @@ describe("the key in the body", () => {
     expect(JSON.parse(forms({ nickname: "Evil" })[1][1])).toMatchObject({ key: a.key, nickname: "Evil" });
     expect(db.sql).toEqual([]);
     expect((await body("POST", "/v1/me", { key: a.key })).data.nickname).toBe("");
-    expect((await body("POST", `/v1/runs/${ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
+    expect((await body("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket, score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
   });
 
   it("an allowed origin reads the answer to a simple request: the CORS header is set without a preflight", async () => {
@@ -268,7 +268,7 @@ describe("reads in the body form", () => {
   it("a keyed top-50 viewer's board has its row and writes no write-limiter row", async () => {
     const a = await newAccount();
     const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" } });
-    const run = await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: NOW + MINUTE });
+    const run = await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t.data.ticket, score: 400, seconds: 60 }, now: NOW + MINUTE });
     const before = await writeRows();
     const board = await body("POST", "/v1/leaderboard", { key: a.key, now: NOW + MINUTE });
     expect(board.status).toBe(200);
@@ -280,7 +280,7 @@ describe("reads in the body form", () => {
   it("POST /v1/me and a top-50 viewer's POST /v1/leaderboard count on the per-minute read limit, as their GET forms do", async () => {
     const a = await newAccount();
     const t = await call("POST", "/v1/runs", { key: a.key, body: { game: "hook_miner" } });
-    expect((await call("POST", `/v1/runs/${t.data.ticket}/finish`, { key: a.key, body: { score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
+    expect((await call("POST", RUN_FINISH_PATH, { key: a.key, body: { ticket: t.data.ticket, score: 400, seconds: 60 }, now: NOW + MINUTE })).status).toBe(200);
     const ip = freshIp();
     const now = NOW + 30 * MINUTE;
     expect((await body("POST", "/v1/leaderboard", { key: a.key, now })).data.top.some((r: { me: boolean }) => r.me)).toBe(true);

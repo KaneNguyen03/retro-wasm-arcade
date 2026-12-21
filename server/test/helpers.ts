@@ -1,6 +1,7 @@
 // Calls the API in-process with a chosen clock, address and origin.
 import { env } from "cloudflare:test";
 import { Deps, Env, handle } from "../src/index";
+import { RUN_FINISH_PATH } from "../src/gen/proto";
 import { wireHttp } from "./wire";
 
 /** Monday 30 November 2026, 00:00 in Vietnam (Sunday 17:00 UTC). */
@@ -69,9 +70,9 @@ export async function play(key: string, game: string, score: number, opts: { sta
   const ip = opts.ip ?? freshIp();
   const t = await call("POST", "/v1/runs", { key, body: { game }, now: start, ip });
   if (t.status !== 201) throw new Error(`ticket: ${t.status} ${JSON.stringify(t.data)}`);
-  return call("POST", `/v1/runs/${t.data.ticket}/finish`, {
+  return call("POST", RUN_FINISH_PATH, {
     key,
-    body: { score, won: opts.won ?? false, seconds },
+    body: { ticket: t.data.ticket, score, won: opts.won ?? false, seconds },
     now: start + seconds * 1000,
     ip,
   });
