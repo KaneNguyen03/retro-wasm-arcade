@@ -43,9 +43,39 @@ export async function dailyCap(env: Env, account: string, ipKey: string, now: nu
     return tablesFull();
   }
   if (hands.some((h) => h.hands >= (h.account_id === account ? TABLE_LIMITS.handsPerAccountDay : TABLE_LIMITS.handsPerAddressDay))) {
-    return new HttpError(429, "daily_hands", "that is all the hands for today");
+    return dailyHands();
   }
   return null;
+}
+
+export function dailyHands(): HttpError {
+  return new HttpError(429, "daily_hands", "that is all the hands for today");
+}
+
+/** Refuses a join or a comeback whose account or address has no room left in its share of the tables' requests (`takeRequests`), before any lobby or table is asked. */
+export async function requestsSpent(env: Env, account: string, ipKey: string, now: number): Promise<HttpError | null> {
+  const row = await env.DB.prepare("SELECT 1 AS spent FROM table_hands WHERE day = ? AND ((account_id = ? AND requests + ? > ?) OR (account_id = ? AND requests + ? > ?)) LIMIT 1")
+    .bind(dayOf(now), account, TABLE_LIMITS.requestsPerJoin, TABLE_LIMITS.requestsPerAccountDay, `ip:${ipKey}`, TABLE_LIMITS.requestsPerJoin, TABLE_LIMITS.requestsPerAddressDay)
+    .first();
+  return row ? dailyHands() : null;
+}
+
+/**
+ * Takes `n` requests from the Vietnam day's share of an account and of its
+ * address key, both or neither (`TABLE_LIMITS.requestsPerAccountDay`,
+ * `requestsPerAddressDay`). The first statement returns a row only when
+ * they were taken; each writes one row.
+ */
+export function takeRequests(db: D1Database, day: number, account: string, ip: string | null, n: number): D1PreparedStatement[] {
+  const address = ip ? `ip:${ip}` : "";
+  const take = (when: string) =>
+    db.prepare(`INSERT INTO table_hands (account_id, day, hands, requests) SELECT ?, ?, 0, ? WHERE ${when} ON CONFLICT(account_id, day) DO UPDATE SET requests = requests + excluded.requests RETURNING requests`);
+  return [
+    take("NOT EXISTS (SELECT 1 FROM table_hands WHERE day = ? AND ((account_id = ? AND requests + ? > ?) OR (account_id = ? AND requests + ? > ?)))").bind(
+      account, day, n, day, account, n, TABLE_LIMITS.requestsPerAccountDay, address, n, TABLE_LIMITS.requestsPerAddressDay,
+    ),
+    ...(ip ? [take("changes() > 0").bind(address, day, n)] : []),
+  ];
 }
 
 export function tablesFull(): HttpError {
@@ -62,6 +92,10 @@ export async function tablesStopped(env: Env, now: number): Promise<boolean> {
 export function shareKey(account: string): string {
   return `quays:${account}`;
 }
+
+/** How a day's share in `rate_limits` takes more: a new window starts it again, and an older one (a table whose clock lags) changes nothing. */
+export const SHARE_UPSERT =
+  "ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = excluded.window_start THEN count + excluded.count WHEN window_start < excluded.window_start THEN excluded.count ELSE count END, window_start = MAX(window_start, excluded.window_start)";
 
 /** The `rate_limits` window of the Lantern Quays shares at `now`: its UTC day, numbered in hours as the other day windows are. */
 export function shareWindow(now: number): number {
@@ -97,16 +131,13 @@ export function charge(
 /** The start of the hold of a game whose awake time is metered (Lantern Quays): a deal counts the games in play by it. */
 export const AWAKE_HOLD = "q:";
 
-/** A bill's row for a UTC day. `awakeMs`: milliseconds ended Lantern Quays games kept the table awake, as it estimates them; without any, the statement is the one every card table sends. */
-export function tally(db: D1Database, day: number, writes: number, rows: number, requests: number, awakeMs = 0): D1PreparedStatement {
-  if (awakeMs <= 0) {
-    return db.prepare(
-      "INSERT INTO table_writes (day, writes, d1_rows, requests) VALUES (?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests RETURNING day, writes, requests",
-    ).bind(day, writes, rows, requests);
-  }
-  return db.prepare(
-    "INSERT INTO table_writes (day, writes, d1_rows, requests, quays_ms) VALUES (?, ?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests, quays_ms = quays_ms + excluded.quays_ms RETURNING day, writes, requests",
-  ).bind(day, writes, rows, requests, awakeMs);
+/** A bill's row for a UTC day. `awakeMs`: milliseconds ended Lantern Quays games kept the table awake, as it estimates them; `stray`: messages from sockets the table was closing, which no line counts. Without either, the statement is the one every card table sends. */
+export function tally(db: D1Database, day: number, writes: number, rows: number, requests: number, awakeMs = 0, stray = 0): D1PreparedStatement {
+  const more = [...(awakeMs > 0 ? [["quays_ms", awakeMs] as const] : []), ...(stray > 0 ? [["stray_messages", stray] as const] : [])];
+  const columns = ["writes", "d1_rows", "requests", ...more.map(([c]) => c)];
+  return db
+    .prepare(`INSERT INTO table_writes (day, ${columns.join(", ")}) VALUES (?, ${columns.map(() => "?").join(", ")}) ON CONFLICT(day) DO UPDATE SET ${columns.map((c) => `${c} = ${c} + excluded.${c}`).join(", ")} RETURNING day, writes, requests`)
+    .bind(day, writes, rows, requests, ...more.map(([, n]) => n));
 }
 
 /**
@@ -158,7 +189,7 @@ export function reserve(
     ...players.map((p) =>
       db
         .prepare(
-          "INSERT INTO rate_limits (key, window_start, count) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM table_holds WHERE ref = ? AND at = ?) AND NOT EXISTS (SELECT 1 FROM table_hands WHERE day = ? AND ((account_id = ? AND hands > ?) OR (account_id = ? AND hands > ?))) ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = excluded.window_start THEN count + excluded.count ELSE excluded.count END, window_start = excluded.window_start",
+          `INSERT INTO rate_limits (key, window_start, count) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM table_holds WHERE ref = ? AND at = ?) AND NOT EXISTS (SELECT 1 FROM table_hands WHERE day = ? AND ((account_id = ? AND hands > ?) OR (account_id = ? AND hands > ?))) ${SHARE_UPSERT}`,
         )
         .bind(shareKey(p.account), window, awakeMs, hold, now, day, p.account, TABLE_LIMITS.handsPerAccountDay, p.ip ? `ip:${p.ip}` : "", TABLE_LIMITS.handsPerAddressDay),
     ),

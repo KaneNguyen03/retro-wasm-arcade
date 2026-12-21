@@ -803,7 +803,7 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
       };
       return { DB: new Proxy(db, { get }) };
     });
-    const before = await tableRows(day);
+    const before = (await tableRows(day)) + (await snapshot(p.table, (v) => v.shareRows));
     await deal(p, { t: "start" });
     expect((await playOut(p.table, [p])).phase).toBe("results");
     await deal(p, { t: "again" });

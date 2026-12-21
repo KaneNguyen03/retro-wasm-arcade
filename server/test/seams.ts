@@ -1,6 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import type { Env } from "../src/index";
 import type { CardTable, TableState } from "../src/tables/table";
+import { dayOf } from "../src/shared/time";
 
 /** Lets the table's messages arrive. */
 export async function settle(ms = 30): Promise<void> {
@@ -24,6 +25,9 @@ interface Snapshot {
   hand: (seat?: number) => any;
   viewFor: (account: string) => any;
   openSockets: (account: string) => number;
+  carried: number;
+  stray: number;
+  shareRows: number;
   traffic: (account: string) => Record<string, number | boolean> | null;
   actions: number;
 }
@@ -57,7 +61,7 @@ function clockOf(t: any): Clock {
   };
 }
 
-/** Runs `f` on a copy of the table's state, its clock, write count and actions this minute; `alarm`, `stored`, `hand`, `viewFor`, `openSockets` and `traffic` (an account's message counts this window, across its sockets) work only while `f` runs. */
+/** Runs `f` on a copy of the table's state, its clock, write count, the requests its open sockets carry unbilled (`carried`), the messages it has not counted and not yet recorded (`stray`), the D1 rows of share takes its next bill counts (`shareRows`) and actions this minute; `alarm`, `stored`, `hand`, `viewFor`, `openSockets` and `traffic` (an account's message counts this window, across its sockets) work only while `f` runs. */
 export function snapshot<R>(table: string, f: (v: Snapshot) => R | Promise<R>): Promise<R> {
   return inside(table, (t: any) =>
     f({
@@ -69,6 +73,9 @@ export function snapshot<R>(table: string, f: (v: Snapshot) => R | Promise<R>): 
       hand: (seat = 0) => t.live().view(seat),
       viewFor: (account) => t.viewFor(account),
       openSockets: (account) => t.ctx.getWebSockets(account).filter((w: WebSocket) => w.readyState === WebSocket.OPEN).length,
+      carried: t.carrying().reduce((n: number, x: { meta: { units: number } }) => n + x.meta.units, 0),
+      shareRows: t.shareRows,
+      stray: t.stray + t.ctx.getWebSockets().reduce((n: number, w: WebSocket) => n + ((w.deserializeAttachment() as { stray?: number } | null)?.stray ?? 0), 0),
       traffic: (account) => {
         const record = t.traffic.get(account);
         return record ? { ...record } : null;
@@ -245,5 +252,15 @@ export function closeOfStandIn(table: string, account: string, units: number): P
   return inside(table, async (t: any) => {
     const { ws } = standIn({ account, name: "", keyHash: "", ipKey: "", units });
     await t.webSocketClose(ws);
+  });
+}
+
+/** Moves every open socket's join day to the table's own Vietnam day, as a comeback would after the table's clock moved on by days. */
+export function joinedToday(table: string): Promise<void> {
+  return inside(table, (t: any) => {
+    for (const ws of t.ctx.getWebSockets() as WebSocket[]) {
+      const meta = ws.deserializeAttachment() as Record<string, unknown> | null;
+      if (meta) ws.serializeAttachment({ ...meta, day: dayOf(t.now()) });
+    }
   });
 }

@@ -960,7 +960,7 @@ describe("re-check fixes", () => {
     const ipKey = await snapshot(a.table, (v) => v.state!.seats.find((x) => x.kind === "human")!.ipKey);
     expect(ipKey).toMatch(/^[0-9a-f]{32}$/);
     const day = dayOf(NOW);
-    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1000)").bind(`ip:${ipKey}`, day).run();
+    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1000) ON CONFLICT(account_id, day) DO UPDATE SET hands = excluded.hands").bind(`ip:${ipKey}`, day).run();
     a.send({ t: "start" });
     await settle(60);
     expect(a.closedWith).toBe(4005);

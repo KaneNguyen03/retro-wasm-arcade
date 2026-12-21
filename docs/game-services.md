@@ -111,8 +111,8 @@ is revoked:
   round that never reports stays counted in full, and `result` gives back
   what a round did not use. A room's storage writes are not registered
   yet, so nothing counts them ("Still open");
-- takes the round's requests from each seat's account's share of the day:
-  12,000, a quarter of production's line.
+- takes the round's requests from each seat's account's share of the day,
+  a quarter of the game's line.
 
 | Answer | Meaning | What it leaves |
 | --- | --- | --- |
@@ -508,16 +508,8 @@ what it did not use, as Lantern Quays' meter does
 ### Still open
 
 - **The 20 to 1 count.** The owner chose not to ask Cloudflare; budgets
-  count every message as one request.
-- **The card tables still count 20 messages as one request,** and their
-  own line and stop (80,000 and 90,000 a day) leave no room for the
-  arena's 60,000: with the PoC's 3,000 the stops come to 153,000, not the
-  account's 100,000. Counting the tables 1 to 1, with lines that make
-  room, is parked on the branch `tables-count-1-to-1`: it needs daily
-  shares for each account and address so that a flood cannot stop every
-  table, and the owner's word on what such a share does to players behind
-  one shared address. **The arena must not be switched on before that
-  lands.**
+  count every message as one request, the card tables' too since
+  2026-12-21.
 - **A room's storage writes** are not registered, so `open` holds none:
   PR 4 registers them with the room's design.
 - **What `seats` costs the lobby**, a request and a storage write a call,
@@ -529,16 +521,6 @@ what it did not use, as Lantern Quays' meter does
   cap) in `holdRound`'s shares: without it four guest accounts from one
   address can fill the arena's day. A blocker for the PR that routes
   `open`.
-
-**What blocks the switch-on** (PR 11 of the sequence), from this list:
-
-- the card tables counted 1 to 1 under lines that leave the arena its
-  60,000, so that the stops sum to the account's 100,000;
-- the address's share of the arena, before `open` is routed;
-- a room's storage writes registered and held, and what `seats` costs
-  the lobby counted (PR 4);
-- what the PoC trial measures (PR 10): a Durable Object's CPU limit on
-  the Free plan.
 - **A Durable Object's CPU limit on the Free plan**, above.
 - **A client that predicts its own robot** hides the delay: ADR 0011's
   fallback, for after the phone trial.
@@ -568,11 +550,10 @@ What does settle it:
   WebSocket messages, as billing does?"
 
 Never by running the account towards the limit: a spent day stops every
-live table. The answer bears on the card tables too: their own count
-takes 20 messages as one request (`TABLE_LIMITS.messagesPerRequest`), and
-`docs/online-tables.md` (lines 41 and 1671) and `docs/backend.md` (lines
-67 and 1185) state 20:1 as the free plan's count. That is this open
-question, not changed here.
+live table. The answer bears on the card tables too: since 2026-12-21
+their own count takes every message as one request, as the arena's does
+(`TABLE_LIMITS.messagesPerRequest` is 1), and a "yes" would let both
+lines be raised.
 
 ### Limits a room is written within
 

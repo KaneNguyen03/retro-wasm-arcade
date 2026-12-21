@@ -75,31 +75,63 @@ export const TABLE_LIMITS = {
   /** Durable Object requests at all tables and the lobby in a UTC day, as
    *  the tables count and bill them (`TableState.requestUnits`, then
    *  `table_writes.requests`): every request a table serves or alarm it
-   *  runs, every call to the lobby made for it or by it, and its incoming
-   *  socket messages at `messagesPerRequest` to a request. Past it the
-   *  Worker seats nobody new (`tables_full`); comebacks to a seat still
-   *  held go on, and tables already playing deal on. The free plan's
-   *  100,000 a day are the Cloudflare account's, the PoC's included. */
-  requestsAllTablesDay: 80_000,
+   *  runs, every call to the lobby made for it or by it, each socket that
+   *  closes, and the incoming messages of its open sockets at
+   *  `messagesPerRequest` to a request (what a socket the server is closing
+   *  still sends is `table_writes.stray_messages`, outside this line and the
+   *  stop). Past it the Worker seats nobody new (`tables_full`); comebacks
+   *  to a seat still held go on, and tables already playing deal on. The
+   *  free plan's 100,000 a day are the Cloudflare account's: the card
+   *  tables, the lobby and Lantern Quays have 34,000 of them, the bomb arena
+   *  60,000 (of which its `open` holds and counts `arenaRequestsDay`), the
+   *  PoC 3,000, and 3,000 are kept back. The busiest day of the first nine
+   *  counted 1,876. */
+  requestsAllTablesDay: 30_000,
   /** The hard stop for requests: a table whose bill finds this many acts
-   *  as at `writesStopDay`, and the Worker refuses comebacks. The 10,000
-   *  left, less the PoC's stop (3,000), are for what no table counts (a
-   *  call to a table that holds nothing; a lobby call refused before a
+   *  as at `writesStopDay`, and the Worker refuses comebacks. The 4,000
+   *  above the line and the 3,000 kept back are for what no table counts
+   *  (a call to a table that holds nothing; a lobby call refused before a
    *  table is asked) and for what tables have not billed or have lost. */
-  requestsStopDay: 90_000,
+  requestsStopDay: 34_000,
   /** A table bills the requests it counted on their own once this many
    *  wait, and saves (only a table whose requests come without writes gets
-   *  there: at most a D1 row and a storage write per this many). */
+   *  there: at most a D1 row and a storage write per this many, so 680 of
+   *  each in a day at the stop). */
   requestsBilledEvery: 50,
-  /** Incoming WebSocket messages Cloudflare bills as one request
-   *  (https://developers.cloudflare.com/durable-objects/platform/pricing/). */
-  messagesPerRequest: 20,
+  /** Incoming WebSocket messages counted as one request: each one. Billing
+   *  takes 20 as one
+   *  (https://developers.cloudflare.com/durable-objects/platform/pricing/),
+   *  but no page says the free plan's daily limit does, and Cloudflare's
+   *  analytics show every message (`docs/game-services.md`, "What settles
+   *  the count"). */
+  messagesPerRequest: 1,
+  /** Each account's share of the requests the tables count, in a Vietnam
+   *  day (`table_hands.requests`, beside its hands). A table takes from it,
+   *  and from the share of the account's address key, before it counts:
+   *  `requestsPerJoin` for every join or comeback it is asked for, and
+   *  `requestsTakenEvery` at a time for the messages of each open socket. A
+   *  socket that finds no room is closed with 4005, and the Worker refuses
+   *  the account's joins and comebacks before any table is asked. Guest
+   *  accounts are free, so the address's share is what bounds one address:
+   *  about 25,700 counted requests in a UTC day at most, under
+   *  `requestsAllTablesDay` (`docs/online-tables.md`, "What one abuser can
+   *  still do"). */
+  requestsPerAccountDay: 3_000,
+  /** The share of each address key (IPv4, or an IPv6 /56), the same way:
+   *  one address cannot bring the tables to `requestsAllTablesDay`. A class
+   *  of 20 on one school address has room for about 170 hands of four. */
+  requestsPerAddressDay: 10_000,
+  /** What a join or a comeback takes from the shares: about what an unused
+   *  quick join costs (the lobby, the admit, reports, the table's alarms
+   *  until it closes, the socket's close). */
+  requestsPerJoin: 7,
+  /** A socket's messages are taken from the shares this many at a time: one
+   *  D1 batch of two rows for each. */
+  requestsTakenEvery: 20,
   /** The bomb arena: the Durable Object requests its rounds may hold and
-   *  use in a UTC day, 80% of the 60,000 the owner gave it. `open` holds a
-   *  round's most (`roundHold`) and refuses a round that would pass it;
-   *  `result` gives back what the round did not use. The tables' own line
-   *  and stop above do not make room for it yet, so the arena is not
-   *  switched on before they do (`docs/game-services.md`, "Still open"). */
+   *  use in a UTC day, 80% of its 60,000. `open` holds a round's most
+   *  (`roundHold`) and refuses a round that would pass it; `result` gives
+   *  back what the round did not use. */
   arenaRequestsDay: 48_000,
   /** The bomb arena: each account's share of the requests held and counted
    *  in a UTC day, held at `open` for each person's seat: a quarter of

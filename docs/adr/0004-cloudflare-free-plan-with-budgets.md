@@ -78,6 +78,23 @@ voided at that read, its stakes refunded once, and a settlement the stop
 cut short is retried. Storage-size
 errors, which do not reset at 00:00 UTC, stay errors (`docs/backend.md`,
 "The daily limit").
+Amended 2026-12-21 (Bomb Factory online, PR 2): every incoming socket
+message and every socket that closes is counted as one request, not 20
+messages as one: billing takes 20 as one, but no page says the daily limit
+does (`docs/game-services.md`, "What settles the count"). The account's
+100,000 are shared out by their stops: the card tables, the lobby and
+Lantern Quays 34,000 (nobody new is seated past 30,000), the bomb arena
+60,000 (its `open` refuses a round past 48,000 held and counted), the PoC
+3,000 (2,800 and 3,000; no arena round) and 3,000 kept back. The busiest
+day of the first nine counted 1,876. What a socket sends after the server
+has closed it is recorded (`stray_messages`), not counted: nothing can cut
+it off, and counting it would let one client stop every table. Each
+account (3,000) and each address (10,000) has a share of the counted
+requests a Vietnam day, taken before a table counts; past it the socket is
+closed with 4005 and the Worker refuses its joins, so one address is
+counted at most about 25,700 times in a UTC day, under the line; a class
+of 20 on one school address gets about 170 hands of four an evening
+(`docs/online-tables.md`, "What one abuser can still do").
 
 ## Consequences
 

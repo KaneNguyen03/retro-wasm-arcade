@@ -1,10 +1,7 @@
 import { ARENA_ROUND_AWAKE_MS, ARENA_ROUND_OTHER_REQUESTS, ARENA_SEAT_MESSAGES, DAY_MS } from "../gen/proto";
 import { utcDayOf } from "../shared/time";
 import { TABLE_LIMITS } from "./budgets";
-import { shareWindow } from "./tables";
-
-const SHARE_UPSERT =
-  "ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = excluded.window_start THEN count + excluded.count WHEN window_start < excluded.window_start THEN excluded.count ELSE count END, window_start = MAX(window_start, excluded.window_start)";
+import { SHARE_UPSERT, shareWindow } from "./tables";
 
 /** What a bomb arena round opened with `seats` people holds of the day's meter: each seat's cap on messages and the round's other requests, and the longest a round keeps its room awake. */
 export function roundHold(seats: number): { requests: number; awakeMs: number } {

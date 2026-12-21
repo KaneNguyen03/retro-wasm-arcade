@@ -51,11 +51,18 @@ describe("server/wrangler.toml: production and the PoC share one account's daily
       TABLE_D1_ROWS_DAY: "1500",
       TABLE_WRITES_DAY: "2500",
       TABLE_WRITES_STOP_DAY: "3000",
-      TABLE_REQUESTS_DAY: "2500",
+      TABLE_REQUESTS_DAY: "2800",
       TABLE_REQUESTS_STOP_DAY: "3000",
       ARENA_REQUESTS_DAY: "0",
     });
-    expect(tableBudgets(poc)).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_500, requestsStop: 3_000, arenaRequests: 0 });
+    expect(tableBudgets(poc)).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_800, requestsStop: 3_000, arenaRequests: 0 });
+  });
+
+  it("production's request lines and the stops of everything on the account fit the free plan's 100,000 a day", () => {
+    const production = tableBudgets({});
+    expect([production.requests, production.requestsStop, production.arenaRequests]).toEqual([30_000, 34_000, 48_000]);
+    const pocStop = Number(one("env.poc.vars").TABLE_REQUESTS_STOP_DAY);
+    expect(production.requestsStop + production.arenaRequests / 0.8 + pocStop + 3_000).toBeLessThanOrEqual(100_000);
   });
 
   it("both bind the same names, the PoC to its own database", () => {

@@ -52,14 +52,16 @@ beforeEach(async () => {
 });
 
 describe("migration 0011 on a database with a day already written", () => {
-  it("only adds: the day's row keeps its counts, the arena's start at 0, and the two tables are empty", async () => {
+  it("only adds: the day's rows keep their counts, the new columns start at 0, and the two tables are empty", async () => {
     const migration = env.TEST_MIGRATIONS.find((m) => m.name.startsWith("0011_"))!;
-    expect(migration.queries.every((q) => /^\s*(ALTER TABLE table_writes ADD COLUMN arena_\w+ INTEGER NOT NULL DEFAULT 0|CREATE TABLE (arena_holds|service_rounds) \()/.test(q))).toBe(true);
-    const undo = ["DROP TABLE arena_holds", "DROP TABLE service_rounds", "ALTER TABLE table_writes DROP COLUMN arena_requests", "ALTER TABLE table_writes DROP COLUMN arena_ms"];
+    expect(migration.queries.every((q) => /^\s*(ALTER TABLE (table_writes|table_hands) ADD COLUMN \w+ INTEGER NOT NULL DEFAULT 0|CREATE TABLE (arena_holds|service_rounds) \()/.test(q))).toBe(true);
+    const undo = ["DROP TABLE arena_holds", "DROP TABLE service_rounds", ...["arena_requests", "arena_ms", "stray_messages"].map((c) => `ALTER TABLE table_writes DROP COLUMN ${c}`), "ALTER TABLE table_hands DROP COLUMN requests"];
     await env.DB.batch(undo.map((q) => env.DB.prepare(q)));
     await env.DB.prepare("INSERT INTO table_writes (day, writes, hands, d1_rows, requests, quays_ms) VALUES (?, 4321, 12, 99, 1876, 7000)").bind(DAY_OF).run();
+    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES ('ip:old', ?, 40)").bind(DAY_OF).run();
     await env.DB.batch(migration.queries.map((q) => env.DB.prepare(q)));
-    expect(await env.DB.prepare("SELECT * FROM table_writes WHERE day = ?").bind(DAY_OF).first()).toMatchObject({ day: DAY_OF, writes: 4321, hands: 12, d1_rows: 99, requests: 1876, quays_ms: 7000, arena_requests: 0, arena_ms: 0 });
+    expect(await env.DB.prepare("SELECT * FROM table_writes WHERE day = ?").bind(DAY_OF).first()).toMatchObject({ day: DAY_OF, writes: 4321, hands: 12, d1_rows: 99, requests: 1876, quays_ms: 7000, arena_requests: 0, arena_ms: 0, stray_messages: 0 });
+    expect(await env.DB.prepare("SELECT * FROM table_hands WHERE account_id = 'ip:old'").first()).toEqual({ account_id: "ip:old", day: DAY_OF, hands: 40, requests: 0 });
     expect([await all("SELECT * FROM arena_holds"), await all("SELECT * FROM service_rounds")]).toEqual([[], []]);
     expect((await open(env, GAME, body(await people(2)), NOW)).answer).toBe("ok");
   });

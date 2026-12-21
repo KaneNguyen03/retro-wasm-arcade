@@ -1,7 +1,7 @@
 import type { Env } from "../index";
 import { requireAccount } from "../auth/api";
 import { CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../gen/proto";
-import { countIp, dailyCap, dailyLimitOf, limitIp, overIpLimit, tableAddressKey, tablesFull, tablesStopped } from "../limits/api";
+import { countIp, dailyCap, dailyHands, dailyLimitOf, limitIp, overIpLimit, requestsSpent, tableAddressKey, tablesFull, tablesStopped } from "../limits/api";
 import { LIMITS } from "../shared/config";
 import { sha256 } from "../shared/crypto";
 import { dailyLimitReached, HttpError, json } from "../shared/http";
@@ -93,6 +93,8 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
   // daily hands cap per address.
   const keyHash = await sha256(key);
   const ipKey = await tableAddressKey(env, req, now);
+  const spent = await requestsSpent(env, account.id, ipKey, now);
+  if (spent) throw spent;
   const capped = resume !== null ? null : joinsSpent ? new HttpError(429, "rate_limited", "too many table requests from this address; try again later") : await dailyCap(env, account.id, ipKey, now);
   if (capped && room === null) throw capped;
   if ((resume !== null || capped) && (await tablesStopped(env, now))) throw tablesFull();
@@ -118,7 +120,7 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
         return null;
       });
       if (r?.status === 200) return joined(env, r.data);
-      if (r?.status === 429) throw tablesFull();
+      if (r?.status === 429) throw r.data.error === "daily_hands" ? dailyHands() : tablesFull();
       exclude.push(pick.table);
     }
     if (limited === tries) throw dailyLimitReached();
@@ -160,7 +162,7 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
     // The room's tier is the host's choice; the table keeps it, so any value does here.
     const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey, lobby: 1 });
     if (r.status === 200) return joined(env, r.data);
-    if (r.status === 429) throw r.data.error === "daily_hands" ? new HttpError(429, "daily_hands", "that is all the hands for today") : tablesFull();
+    if (r.status === 429) throw r.data.error === "daily_hands" ? dailyHands() : tablesFull();
     if (r.status === 503) throw tableBusy();
     if (r.status === 404) await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     const err = String(r.data.error ?? "table_error");
@@ -176,7 +178,7 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
       if (!r.data.reused) await countIp(env, req, "table", now);
       return joined(env, r.data);
     }
-    if (r.status === 429) throw tablesFull();
+    if (r.status === 429) throw r.data.error === "daily_hands" ? dailyHands() : tablesFull();
     if (r.status === 503) throw tableBusy();
     throw new HttpError(404, "not_seated", "you no longer have a seat at this table");
   }

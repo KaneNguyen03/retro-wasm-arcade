@@ -303,7 +303,9 @@ reviews:
         rate limits (account counters stay with their owners), the tables' budgets and billing. A shared library,
         never a service: its statement builders return statements for the caller's batch. The only writer of
         table_writes, table_holds, table_hands, arena_holds, rate_limits and meta. Flag a second counter, a budget raised
-        without the PR saying so, and a write per request that is not counted. The bomb arena's meter (arena.ts)
+        without the PR saying so, and a write per request that is not counted. Each account's and address's share of
+        the tables' requests (takeRequests) is taken before a table counts, both or neither: flag a count that can
+        pass a share, or a message counted from a socket the server is closing. The bomb arena's meter (arena.ts)
         holds a round's registered most in the day's own row at open: flag a hold that a failed batch could leave
         behind, a give-back not clamped in SQL or possible twice, and a hold reference a caller could choose.
 

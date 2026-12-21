@@ -7,7 +7,7 @@ import { CALL, CHECK, Hand } from "../src/tables/rules";
 import { dayOf, utcDayOf, weekOf, weekStart } from "../src/shared/time";
 import { call, DAY, play } from "./helpers";
 import { D1_WRITES } from "./quota-texts";
-import { alarmNow, clock, dailyStop, drained, patch, seeds, settle, snapshot, vars, writes } from "./seams";
+import { alarmNow, clock, dailyStop, drained, joinedToday, patch, seeds, settle, snapshot, vars, writes } from "./seams";
 import { evict } from "./connection-helpers";
 import { advance, banked, deal, plainDeals, Player, playOut, privateRoom, refusal, skew, until } from "./tables-helpers";
 
@@ -273,6 +273,7 @@ describe("online Tiến lên hands earn weekly points", () => {
     const [host, guest] = await twoPeople();
     const monday = weekStart(weekOf(await nowOf(host.table)) + 1);
     await skew(host.table, monday - 15 * 60_000 - (await nowOf(host.table)));
+    await joinedToday(host.table);
     let failing = true;
     await failCredits(host.table, "D1_ERROR: network connection lost", () => failing);
     const first = await handUntil([host, guest], () => true);
@@ -601,6 +602,7 @@ describe("online Tiến lên hands earn weekly points", () => {
   it("counts the rows a bank writes in the tables' D1 tally, as D1 counts them", async () => {
     const [host, guest] = await twoPeople();
     await skew(host.table, 100 * DAY);
+    await joinedToday(host.table);
     const day = utcDayOf(await nowOf(host.table));
     const written = { rows: 0 };
     await vars(host.table, (e) => {
@@ -621,7 +623,7 @@ describe("online Tiến lên hands earn weekly points", () => {
       };
     });
     const counted = async () => (await env.DB.prepare("SELECT d1_rows FROM table_writes WHERE day = ?").bind(day).first<{ d1_rows: number }>())?.d1_rows ?? 0;
-    const before = await counted();
+    const before = (await counted()) + (await snapshot(host.table, (v) => v.shareRows));
     const times = [0, 0];
     const played = await handUntil([host, guest], (e) => {
       times[0] += e[0] > 0 ? 1 : 0;

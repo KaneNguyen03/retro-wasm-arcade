@@ -53,7 +53,7 @@ async function setShare(account: string, window: number, count: number): Promise
 }
 
 async function pastHands(account: string, at: number): Promise<void> {
-  await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, ?)").bind(account, dayOf(at), TABLE_LIMITS.handsPerAccountDay).run();
+  await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, ?) ON CONFLICT(account_id, day) DO UPDATE SET hands = excluded.hands").bind(account, dayOf(at), TABLE_LIMITS.handsPerAccountDay).run();
 }
 
 async function holds(): Promise<string[]> {
@@ -206,7 +206,10 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     const order = end[0].map(([sql]) => sql);
     expect(order.lastIndexOf(GIVE_BACK)).toBeLessThan(order.indexOf(RELEASE));
     const today = end[0].find(([sql]) => sql.includes("quays_ms = quays_ms + excluded.quays_ms"))!;
-    expect(today[1][2]).toBe(end[0].length);
+    const before = batches.slice(0, batches.indexOf(end[0]));
+    const lastBill = before.map((batch) => batch.some(([sql]) => sql.startsWith("INSERT INTO table_writes (day, writes"))).lastIndexOf(true);
+    const takes = before.slice(lastBill + 1).filter((batch) => batch.some(([sql]) => sql.startsWith("INSERT INTO table_hands (account_id, day, hands, requests)")));
+    expect(today[1][2]).toBe(end[0].length + takes.reduce((n, batch) => n + batch.length, 0));
     const rows = (await env.DB.prepare("SELECT key FROM rate_limits WHERE key LIKE ?").bind(shareKey("") + "%").all<{ key: string }>()).results.map((r) => r.key);
     expect(rows.sort()).toEqual([shareKey(a.id), shareKey(b.id)].sort());
   });

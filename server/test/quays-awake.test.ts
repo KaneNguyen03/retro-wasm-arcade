@@ -53,7 +53,7 @@ async function holds(): Promise<string[]> {
 }
 
 async function counted(): Promise<number> {
-  return (await env.DB.prepare("SELECT COUNT(*) AS n FROM table_hands").first<{ n: number }>())!.n;
+  return (await env.DB.prepare("SELECT COUNT(*) AS n FROM table_hands WHERE hands > 0").first<{ n: number }>())!.n;
 }
 
 async function money(players: Player[]): Promise<unknown[]> {

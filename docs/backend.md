@@ -63,15 +63,17 @@ What Cloudflare's documentation said on 2026-11-28:
   Free "Only Durable Objects with SQLite storage backend are available" (the
   key-value backend is Paid only). Free limits: 100,000 requests a day,
   13,000 GB-s of duration a day, 5 million rows read and 100,000 rows
-  written a day, 5 GB stored in all, 100 classes. Incoming WebSocket
-  messages count as requests at 20:1; outgoing messages and protocol pings
-  are free; objects idle under the WebSocket Hibernation API are not billed
+  written a day, 5 GB stored in all, 100 classes. Billing takes 20 incoming
+  WebSocket messages as one request; no page says the free plan's daily
+  limit does, so this server counts every message as one
+  (`docs/game-services.md`, "What settles the count"); outgoing messages
+  and protocol pings are free; objects idle under the WebSocket Hibernation API are not billed
   for duration. The limits page is inconsistent about storage per object on
   Free (10 GB in its table, 1 GB in its FAQ); a card table needs kilobytes.
   These limits are the Cloudflare account's: production and the PoC share
   them. The tables count the Durable Object requests they cause and seat
-  nobody new past 80,000 a day (`docs/online-tables.md`, "Durable Object
-  requests").
+  nobody new past 30,000 a day; the bomb arena's rounds have 60,000 of
+  their own (`docs/online-tables.md`, "Durable Object requests").
 - **This server uses no Durable Object yet.** Accounts, points and the board
   need no coordination beyond what D1 statements give, so they are plain
   Worker requests. Durable Objects come with the card tables.
@@ -661,7 +663,9 @@ may name it (`scripts/guardrails.sh`, with `ALLOW_LOCALHOST`).
 `rank_rows` and `rank_writes` to their `table_writes`, and
 `0010_quays_awake.sql` adds `quays_ms`, Lantern Quays' awake time, and
 `0011_arena_meter.sql` adds `arena_requests` and `arena_ms`, what the bomb
-arena's rounds hold and use of the day, with the two tables below). Times in ms since 1970 UTC; days and
+arena's rounds hold and use of the day, and `stray_messages`, what sockets
+sent that no line counts, with the two tables below, and `requests` to
+`table_hands`, each account's and address's share of the tables' requests). Times in ms since 1970 UTC; days and
 weeks numbered on the Vietnam clock.
 
 | Table | Holds |
@@ -1191,9 +1195,10 @@ into this, without changing what exists:
   SQLite storage, so a table survives an eviction and a reconnect. It uses
   the **WebSocket Hibernation API** (`ctx.acceptWebSocket`), so an idle
   table costs no duration, and an **alarm** for turn timers and for bots.
-  Incoming WebSocket messages count at 20:1 against the 100,000 requests a
-  day; outgoing ones are free: a 4-player hand of about 50 moves is a few
-  requests.
+  Each incoming WebSocket message is counted as one of the 100,000
+  requests a day (billing takes 20 as one; nothing says the daily limit
+  does); outgoing ones are free: a 4-player hand of about 50 moves is
+  about 50 requests and its joins and alarms.
 - **The rules come from the game's own Rust crate** (the `crates/cards`
   workspace crate being written alongside, with no macroquad dependency),
   compiled to `wasm32-unknown-unknown` and imported by the Worker as a
