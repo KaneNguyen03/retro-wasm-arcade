@@ -528,3 +528,12 @@ fn the_shutdown_takes_crates_pickups_and_canisters_with_it_and_stops_beams() {
     assert_eq!([(0, 3), (0, 4), (0, 5)].map(|cell| arena.tile(cell)), [Tile::Shut; 3], "the crate and the pickup went with the floor");
     assert!(!arena.is_hot((0, 1)) && arena.is_hot((1, 1)));
 }
+
+#[test]
+fn the_heading_takes_the_key_held_across_where_the_key_pressed_last_is_blocked() {
+    let arena = Arena::new(&ASSEMBLY_HALL, 2);
+    assert_eq!(arena.seats[0].y / TILE, 0, "seat 0 starts on the top edge: up is blocked");
+    assert_eq!([arena.heading(0, UP, RIGHT), arena.heading(0, UP, LEFT), arena.heading(0, UP, 0)], [RIGHT, LEFT, UP]);
+    assert_eq!(arena.heading(0, UP, DOWN), UP, "a key held on the same axis is ignored");
+    assert_eq!(arena.heading(0, RIGHT, UP), RIGHT, "the key pressed last wins where it moves");
+}

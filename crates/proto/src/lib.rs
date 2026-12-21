@@ -5,7 +5,10 @@
 //! message the client sends to a table ([`ClientMsg`]) with its one writer,
 //! the one reader of what the page hands over from a table ([`Fields`]), and
 //! a table's `state` read from it: what every game says ([`TableView`]),
-//! then Tiến lên's part ([`TienLenView`]) or Poker's ([`PokerView`]).
+//! then Tiến lên's part ([`TienLenView`]) or Poker's ([`PokerView`]); and
+//! the bomb arena online: its registered values, what a client and a room
+//! send each other ([`ArenaInput`], [`ArenaTick`]) and a round's log
+//! ([`ArenaLog`]).
 //!
 //! The client uses this crate. `scripts/gen-proto.sh` writes the same values
 //! to `server/src/gen/proto.ts` and `web/arcade_proto.js` (the example
@@ -17,6 +20,8 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+mod arena;
+pub use arena::*;
 mod client_msg;
 pub use client_msg::{json_string, ClientMsg};
 mod fields;

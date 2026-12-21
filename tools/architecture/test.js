@@ -84,6 +84,7 @@ try {
   run("pass", "core-wasm depends on proto", ({ meta }) => addDep(meta, "core-wasm", "proto"));
   run("fail", "arcade-core gains a third-party crate", ({ meta }) => addDep(meta, "arcade-core", "libm"));
   run("fail", "arcade-core depends on the rules engine", ({ meta }) => addDep(meta, "arcade-core", "cards"));
+  run("pass", "arcade-core depends on the arena simulation", ({ meta }) => addDep(meta, "arcade-core", "arena"));
   run("fail", "arcade-core depends on core-wasm", ({ meta }) => addDep(meta, "arcade-core", "core-wasm"));
   run("fail", "the client depends on arcade-core", ({ meta }) => addDep(meta, "retro-wasm-arcade", "arcade-core"));
   run("fail", "cards depends on arcade-core", ({ meta }) => addDep(meta, "cards", "arcade-core"));

@@ -18,10 +18,10 @@ every Jenkins build.
 | Rules engine | `crates/cards` | Rust, `no_std` + `alloc`, depends on `rng` only | Cards, the seeded deck (the generator is `rng`'s, re-exported), the `Game` trait and `Settlement`, Tiến lên, Texas Hold'em, Solitaire (Klondike) and Xì dách rules, the bots. Pure: same seed and moves, same game. |
 | Property rules | `crates/quays` | Rust, `no_std`, depends only on `proto` | Lantern Quays turns, holdings, income, ranking, bots and public replay ([ADR 0012](adr/0012-private-market-replay.md)). |
 | Seeded generator | `crates/rng` | Rust, `no_std`, no dependencies | `Rng`, SplitMix64: the same seed gives the same numbers on every platform. The card rules and the arena both draw from it, so it lives in neither. |
-| Arena simulation | `crates/arena` | Rust, `no_std` + `alloc`, depends on `rng` only | The Bomb Factory round as a simulation in whole numbers: the map, movement with its corner assist, canisters, beams and chains, crates and pickups, knockouts, overtime, the shutdown that switches the floor off ring by ring, and the end, the events of each tick and a hash of the state; the danger forecast (when a beam will next cover each tile or a ring is about to go) and the computer players built on it (`bot`: Easy and Normal, a function of the state, the tick's number and two remembered values; no generator or clock of its own). Deterministic: the same map, inputs and number per tick give the same state on every machine ([ADR 0011](adr/0011-arena-lockstep-with-a-server-clock.md)). The client's Bomb Factory (`src/games/bomb_factory.rs`) steps it against bots; the server does not link it. |
-| Server wasm boundary | `crates/core-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` and `quays` (numbers in, JSON out through one buffer, tables addressed by handle), `proto`'s points rule and Vietnam day and week, and `arcade-core`'s judge, stake payouts (the payouts' numbers are written into one input area, `st_in_ptr`) and a finished hand's weekly points (`tl_points`, from the rounds and chops it counts per table as moves are applied), that the server loads. No rule of its own. |
+| Arena simulation | `crates/arena` | Rust, `no_std` + `alloc`, depends on `rng` only | The Bomb Factory round as a simulation in whole numbers: the map, movement with its corner assist, canisters, beams and chains, crates and pickups, knockouts, overtime, the shutdown that switches the floor off ring by ring, and the end, the events of each tick and a hash of the state; the danger forecast (when a beam will next cover each tile or a ring is about to go) and the computer players built on it (`bot`: Easy and Normal, a function of the state, the tick's number and two remembered values; no generator or clock of its own). Deterministic: the same map, inputs and number per tick give the same state on every machine ([ADR 0011](adr/0011-arena-lockstep-with-a-server-clock.md)). The client's Bomb Factory (`src/games/bomb_factory.rs`) steps it against bots; the server's wasm links it through `crates/core`, whose judge plays a round's log again. |
+| Server wasm boundary | `crates/core-wasm` | Rust, `cdylib` for `wasm32-unknown-unknown` | A C-like interface over `cards` and `quays` (numbers in, JSON out through one buffer, tables addressed by handle), `proto`'s points rule and Vietnam day and week, and `arcade-core`'s judge, stake payouts (the payouts' numbers are written into one input area, `st_in_ptr`), a finished hand's weekly points (`tl_points`, from the rounds and chops it counts per table as moves are applied) and the judge of a bomb arena round and its points (`ar_judge` on a log that `judgeArena` in `server/src/core.ts`, the one writer, puts at `ar_in_ptr`; `ar_points`), that the server loads. The arena's room will load the same module to judge; the platform needs only `ar_points`. No rule of its own. |
 | Shared constants | `crates/proto` | Rust, `no_std` + `alloc`, no dependencies | What the client, the server and the page must agree on, defined once: limits, lists, the letters the fonts draw, Poker move codes, room codes, the paths of the routes that carry their id in the body (`RUN_FINISH_PATH`, `TABLE_JOIN_PATH`, `TABLE_RESUME_PATH`), the close codes of a table's socket and its refusals (as the enums `CloseCode` and `Refusal`), every message a client sends to a table (`ClientMsg`) and the one writer that turns it into JSON (`ClientMsg::write_json`; the client writes every frame through it), the one reader of what the page hands over from a table (`Fields`: the JSON flattened into `key=value` lines by `web/arcade_net.js`), a table's `state` read from those lines (`TableView`, what every game says, then `TienLenView`, Tiến lên's part, `PokerView` for Poker or `QuaysView` for Lantern Quays), the client's nickname rule (`clean_nickname`; the server and the page keep their own copies, see `docs/backend.md`), the ids of the games that earn points, the shortest run that scores (`MIN_RUN_SECONDS`, which `crates/core` and the client's finish both use), offline Tiến lên's place, round and chop points and room multipliers with the score they make (`tien_len_score`, which `crates/core` and the offline game use) and the most a win at the deal scores (`TIEN_LEN_QUICK_WIN_SCORE`, which `crates/core` uses), the points rule (`points_for`) and its daily cap (`DAILY_POINTS`) and the Vietnam day and week (`day_of`, `week_of`, `week_start`). The client uses the crate; the server and the page read files generated from it (see "Generated files"). |
-| Server decisions | `crates/core` (package `arcade-core`: a crate named `core` would hide Rust's own) | Rust, `no_std`, depends on `proto` only | What the server decides in Rust: each game's limits (`GAME_RULES`, in the order of `proto::GAME_IDS`, held to it by a test), the judge of a run's result (`judge`, its refusals the enum `Refused`), the coins each staked player gets back from a hand (`settle::payouts`: fixed arrays of 6, no allocator, the arithmetic of the TypeScript it replaced), and the weekly points each seat of a finished online hand earns (`hand_points::tien_len`). Only the server uses it, through `crates/core-wasm`. |
+| Server decisions | `crates/core` (package `arcade-core`: a crate named `core` would hide Rust's own) | Rust, `no_std` + `alloc`, depends on `proto` and `arena` only | What the server decides in Rust: each game's limits (`GAME_RULES`, in the order of `proto::GAME_IDS`, held to it by a test), the judge of a run's result (`judge`, its refusals the enum `Refused`), the coins each staked player gets back from a hand (`settle::payouts`: fixed arrays of 6, no allocator, the arithmetic of the TypeScript it replaced), the weekly points each seat of a finished online hand earns (`hand_points::tien_len`), and for the bomb arena online the judge that plays a round's log again with `crates/arena` to each seat's place (`arena::judge`, its refusals the enum `arena::Refused`; no bytes make it panic) and the points from those places (`hand_points::arena`). Only the server uses it, through `crates/core-wasm`. |
 | Client | `src/` (crate `retro-wasm-arcade`) | Rust on macroquad 0.4, `wasm32-unknown-unknown` | The lobby and nine games in one binary (an unlisted game, `ArcadeGame::listed`, would be in the build but not the lobby; none is today). Details below. |
 | JS plugins | `web/` | Plain JavaScript, no bundler | macroquad's loader (`gl.js`, vendored), the page (`index.html`) and one plugin per bridge: storage, audio, device, hooks (tests only), net (HTTPS), tables (WebSocket); `arcade_sheet.js`, the page's dialogs, which the plugins call (no bridge; the browser's `alert`, `confirm` and `prompt` are refused by `scripts/guardrails.sh`); and `arcade_proto.js`, generated from `crates/proto`. |
 | Site headers | `cloudflare/_headers` | Cloudflare Pages headers file | Security headers (`nosniff`, `Referrer-Policy`); `scripts/deploy.sh` copies it into `dist/`. |
@@ -230,7 +230,7 @@ flowchart TD
   quays --> proto
   cards --> rng
   arena --> rng
-  acore --> proto
+  acore --> proto & arena
   client --> mq & proto
   games -- "debt" --> lobby
   online -- "debt" --> lobby
@@ -314,7 +314,8 @@ Rust (from `cargo metadata --no-deps`, offline):
   **(checked)**
 - `crates/arena` depends on `rng` only, and `crates/arena/src` obeys every
   source rule of `crates/cards/src` above. **(checked)** The client depends
-  on it (Bomb Factory, `src/games/bomb_factory.rs`); the server does not.
+  on it (Bomb Factory, `src/games/bomb_factory.rs`), and so does
+  `crates/core`, for the judge of an online round.
   Its own rules are clippy lints denied in its `lib.rs` (arithmetic
   that wraps or saturates, no index that can panic, no `unsafe`) and
   `crates/arena/tests/determinism.rs`, which reads its source: no float, no
@@ -327,9 +328,9 @@ Rust (from `cargo metadata --no-deps`, offline):
 - `crates/core-wasm` depends on `cards`, `proto`, `quays` and `arcade-core` only,
   so nothing the client needs (macroquad and its tree) reaches the server's
   wasm. **(checked)**
-- `crates/core` (package `arcade-core`) depends on `proto` only, and
-  `crates/core/src` obeys every source rule of `crates/cards/src` above.
-  **(checked)**
+- `crates/core` (package `arcade-core`) depends on `proto` and `arena`
+  only, and `crates/core/src` obeys every source rule of `crates/cards/src`
+  above. **(checked)** It never depends on `cards`, `quays` or `core-wasm`.
 - `crates/proto` has no dependencies either (no third-party crate, no other
   workspace crate), and `crates/proto/src` obeys every source rule of
   `crates/cards/src` above: the library root, `#![no_std]` first, no build
@@ -408,7 +409,7 @@ load scripts only from our own origin and name only allow-listed hosts
 ## Generated files
 
 `scripts/gen-proto.sh` (the example `generate` of `crates/proto`) writes
-four committed files from the crate
+five committed files from the crate
 ([ADR 0007](adr/0007-rust-core-thin-typescript-shell.md)):
 
 - `server/src/gen/proto.ts`: the constants;
@@ -418,7 +419,11 @@ four committed files from the crate
   scores, with and without each bonus;
 - `server/test/fixtures/time.json`: `proto::day_of`, `proto::week_of` and
   `proto::week_start` at a grid of times (around Vietnam midnights, spread
-  over the years, and at the edges of their domain, |ms| < 2^43).
+  over the years, and at the edges of their domain, |ms| < 2^43);
+- `server/test/fixtures/arena-wire.json`: the bomb arena's messages as
+  `proto::ArenaInput` and `proto::ArenaTick` write them. The arena's
+  registered values (`ARENA_*`: the send window, a seat's cap, a round's
+  most) go to `server/src/gen/proto.ts` only: the page does not read them.
 
 `scripts/gen-proto.sh --check` writes nothing and fails when one of them
 differs from what the crate generates; the `lint` step runs it. A shared

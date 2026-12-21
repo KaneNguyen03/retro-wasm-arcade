@@ -137,14 +137,14 @@ impl ClientMsg<'_> {
 }
 
 #[inline]
-fn key(out: &mut String, name: &str) {
+pub(crate) fn key(out: &mut String, name: &str) {
     out.push_str(",\"");
     out.push_str(name);
     out.push_str("\":");
 }
 
 #[inline]
-fn number(out: &mut String, name: &str, n: u64) {
+pub(crate) fn number(out: &mut String, name: &str, n: u64) {
     key(out, name);
     digits(out, n);
 }

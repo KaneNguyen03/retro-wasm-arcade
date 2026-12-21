@@ -1,6 +1,6 @@
 # 0011. The bomb arena runs in lockstep, with the server as the clock
 
-- Status: Accepted
+- Status: Accepted; amended 2026-12-20 (the wire, the judge and the send window, below) and 2026-12-21 (the room steps the arena, below)
 - Date: 2026-12-17
 - Source: the PRs that add `crates/arena` (Bomb Factory, the simulation); the room and the client that carry this out are later PRs
 
@@ -22,7 +22,8 @@ signalling, and nobody keeps the players honest).
 
 Lockstep. Every client runs the same simulation, `crates/arena`: the same
 map, the same inputs and the same number per tick give the same state. The
-room's Durable Object steps no rules while a round runs. It is the clock:
+room's Durable Object steps no rules while a round runs (amended
+2026-12-21: it steps a reference arena, below). It is the clock:
 every 50 ms it sends every client one packet with the tick, each seat's
 input for that tick and the tick's random number, which decides what a
 broken crate leaves behind. A client sends its input only when it changes (a
@@ -85,8 +86,83 @@ is awake, below, is the same.
   So the server's wasm must link this crate before online rounds open.
 - A seat whose player drops out is played by a bot (`arena::bot`), which
   every client runs from the log: the room adds the tick, the seat and the
-  level to it and still steps no rules. A bot's chance comes from the tick,
+  level to it (and since 2026-12-21 runs that bot in its own arena too). A
+  bot's chance comes from the tick,
   the tick's number and its seat, all of which the log has, and what it
   remembers starts at that tick, so the judge's replay gets the same moves.
 - We revisit this if the delay is too much on real phones, or if clients
   fall out of step in play for reasons the tests do not show.
+
+Amended 2026-12-20 (the first pull request of the online rooms): the wire,
+the judge and the round's registered values exist, and nothing calls them
+yet (`docs/game-services.md`, "The registered round").
+
+- **A client sends at most one message every 4 ticks**, not one for each
+  change: it holds its codes for a window of 4 ticks and sends them
+  together, only when one differs from the last it sent
+  (`proto::ArenaSender`). The room plays them one a tick from the
+  message's arrival and then holds the last. So every input reaches the
+  simulation 3 ticks, 150 ms, later than "a round trip plus a tick"
+  (the delay at each window: `docs/game-services.md`, "The registered
+  round"). The reason for a window at all is the free plan: socket
+  messages are budgeted one request each.
+- **A room takes 600 messages from a seat in a round**, one a window
+  (`proto::ARENA_SEAT_MESSAGES`), so a round holds 2,430 requests
+  (`ARENA_ROUND_REQUESTS`) until its result gives back what it did not
+  use. Over 3,000 rounds of the bots a seat sends 202 on average and 441
+  at most (`crates/core/tests/arena.rs`, which `scripts/check.sh` runs).
+- **The two-key assist is the simulation's** (`Arena::heading`): a code
+  carries the direction pressed last and the one still held, and the
+  heading is chosen on the state of the tick it is played in, the same
+  offline, on every client and in the judge.
+- **The hash report rides with the inputs**: every 100 ticks and at the
+  end, in the next message the client sends, or in one of its own.
+- **A bot that takes a seat is in the log**: a code of its tick names it
+  and its level, the seat has code 0 while it plays, and another code
+  gives the seat back. Every client runs that bot, and so does the judge,
+  so a round in which a phone dropped can still be judged.
+- **The log** is `proto::ArenaLog`: the seats that play, then each tick's
+  four codes and its number, 7 bytes a tick, with the hash of the state
+  the round ended in. **The judge** is `arcade_core::arena::judge`, in the
+  server's wasm as `ar_judge`, which the room loads: it plays the log
+  again with `crates/arena`, and refuses one that is malformed, too long,
+  not finished, that goes on past the round's end or that does not end in
+  the state it names. `arena::replay` plays it to the round's end and
+  ignores what follows, for a room that has lost its own arena (2026-12-21,
+  below).
+- **The end hash is no authenticator**: anyone can seal a log. The room
+  decides with its own arena, and treats a client whose hash differs as
+  out of step, never as a reason to void the round. A log that
+  leaves the room is cut at the round's end, sealed with the verdict's
+  hash and signed with an HMAC under a Worker secret.
+
+Amended 2026-12-21 (the reviews of the first pull request of the online
+rooms; nothing of it is built yet): **the room steps the arena itself.**
+
+- **The room holds a reference arena** in the rules wasm (a handle, as a
+  card table has) and steps it a tick at a time as it sends each tick,
+  with the codes it sends and the bots of the seats a bot plays. Its
+  state at the round's end is the verdict, and a client's hash is
+  compared with it. No event carries more than a few ticks of it, about
+  20 µs a tick in the wasm with four bots, so the room does not depend on
+  how much CPU an event may use on the free plan, which Cloudflare's docs
+  leave open (`docs/game-services.md`, "Where the judge runs").
+  `arena::replay` is only for a lost arena.
+- **A lost arena never voids an intact round.** A room's arena lives in
+  the module instance every room in the isolate shares, so a trap makes
+  `guarded()` drop all their handles. Re-stepping each round from its log
+  in one event could pass a 10 ms limit and void them all: whoever found
+  a trap could void every round in the isolate. So a lost arena is
+  stepped again from the log a few hundred ticks an event, never in one
+  call.
+- **The end hash past the cap.** A seat that used all of its 600 messages
+  sends the hash of the round's end as its 601st (`ArenaSender::end`): the
+  room lets exactly one end message through past the cap without closing
+  the socket. It counts among the round's 30 other requests.
+- **What the phone trial measures** (PR 10). The CPU risk on the free
+  plan is the quiet stretches, not the judge: the CPU allowance is reset
+  by each incoming message, so the timer's work between messages adds up.
+  Sending the ticks cost about 3.3 ms of CPU a second in the PoC, and
+  stepping the arena adds about 0.4 ms; a stretch in which only the
+  5-second hash reports come in is about 18 ms. So the trial measures a
+  mostly idle round, not only a whole-log judge call.

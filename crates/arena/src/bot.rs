@@ -8,10 +8,10 @@
 //! every machine, and a bot can take a seat over at any tick.
 //!
 //! That memory is not in [`Arena::hash`]: it follows from the log. Online
-//! the room steps no rules, so it only adds to the log the tick from which
-//! a seat is a bot's and the [`Level`]; every client, and the judge's
-//! replay, then starts that seat's [`Bot::new`] at that tick and feeds its
-//! input in as it would a player's.
+//! the room adds to the log the tick from which a seat is a bot's and the
+//! [`Level`]; every client, the room's own arena and the judge's replay
+//! then start that seat's [`Bot::new`] at that tick and feed its input in
+//! as they would a player's.
 //!
 //! Each tick, in this order:
 //!
@@ -74,6 +74,12 @@ pub fn golden_round() -> Arena {
 /// A whole round of bots at `levels`, one a seat from seat 0, drawing one
 /// number a tick from a generator seeded with `seed`.
 pub fn round_of_bots(levels: &[Level], seed: u64) -> Arena {
+    play_round(levels, seed, |_, _, _| {})
+}
+
+/// [`round_of_bots`], with `each` shown the arena before every tick, the
+/// bots' inputs for it, which it may change, and the tick's number.
+pub fn play_round(levels: &[Level], seed: u64, mut each: impl FnMut(&Arena, &mut [Input; SEATS], u32)) -> Arena {
     let mut arena = Arena::new(&ASSEMBLY_HALL, levels.len().min(SEATS) as u8);
     let mut bots: Vec<Bot> = levels.iter().map(|level| Bot::new(*level)).collect();
     let (mut rng, mut events) = (Rng::new(seed), Vec::new());
@@ -83,6 +89,7 @@ pub fn round_of_bots(levels: &[Level], seed: u64) -> Arena {
         for ((input, bot), seat) in inputs.iter_mut().zip(&mut bots).zip(0u8..) {
             *input = bot.input(&arena, seat, random);
         }
+        each(&arena, &mut inputs, random);
         events.clear();
         arena.step(&inputs, random, &mut events);
     }
@@ -121,6 +128,8 @@ pub const EASY: Level = Level { notice: 24, late: 12, rest: 80, chains: 2, pause
 /// Sees every canister and every chain, and plants whenever it is worth it,
 /// bar one tick in eight.
 pub const NORMAL: Level = Level { notice: NEVER, late: 0, rest: 0, chains: 1, pause: 8 };
+/// The levels by number, as an online room names the bot it seats.
+pub const LEVELS: [Level; 2] = [EASY, NORMAL];
 
 /// One seat's computer player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -356,22 +356,19 @@ impl BombFactory {
         self.plant |= input.action_pressed;
     }
 
-    fn heading(&self) -> u8 {
+    fn held(&self) -> u8 {
         let (x, y) = self.axis;
-        if x == 0 || y == 0 || self.arena.moves(0, self.dir) {
-            return self.dir;
-        }
-        let held = match self.dir {
+        match self.dir {
+            _ if x == 0 || y == 0 => 0,
             LEFT | RIGHT if y < 0 => UP,
             LEFT | RIGHT => DOWN,
             _ if x < 0 => LEFT,
             _ => RIGHT,
-        };
-        if self.arena.moves(0, held) {
-            held
-        } else {
-            self.dir
         }
+    }
+
+    fn heading(&self) -> u8 {
+        self.arena.heading(0, self.dir, self.held())
     }
 
     fn name_of(&self, seat: u8) -> &str {

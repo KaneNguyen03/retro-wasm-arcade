@@ -1,0 +1,342 @@
+use crate::client_msg::{key, number};
+use crate::Fields;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+/// The bomb arena online (`docs/adr/0011`, `docs/game-services.md`): what
+/// its room, its clients and the platform agree on. The simulation's own
+/// numbers are `crates/arena`'s; `crates/core/tests/arena.rs` holds these
+/// to them.
+pub const ARENA_SEATS: usize = 4;
+pub const ARENA_TICK_MS: u32 = 50;
+pub const ARENA_ROUND_TICKS: u32 = 2_400;
+/// The send window: a client sends at most one message every this many
+/// ticks, with its code for each of them, and the room plays them one a
+/// tick from the message's arrival. So every input reaches the
+/// simulation this many ticks less one late, 150 ms, besides the trip to
+/// the room and back (`docs/game-services.md`, "The registered round").
+pub const ARENA_SEND_WINDOW: usize = 4;
+/// A client reports the hash of its state every this many ticks, and once
+/// when the round ends.
+pub const ARENA_HASH_EVERY: u32 = 100;
+/// The messages a room takes from one seat in a round: the window's own
+/// ceiling, one a window, so it never binds an honest client however a
+/// person plays. Cloudflare counts every incoming message, used or not, so
+/// the cap bounds requests only because the room enforces it: it closes a
+/// seat's socket on a message past its cap, but for the one message of the
+/// round's end ([`ArenaSender::end`]), and limits its comebacks; it
+/// paces a seat to one message a window (a message's codes start no sooner
+/// than one window after the previous message's started, so a client that
+/// sends each change at once gains no lead); and past the cap it plays the
+/// seat's code 0, not its last code, since a held direction walks a robot
+/// onto floor that is switched off. Over 3,000 rounds of the bots a seat
+/// sends 441 at most (`crates/core/tests/arena.rs`).
+pub const ARENA_SEAT_MESSAGES: u32 = ARENA_ROUND_TICKS / ARENA_SEND_WINDOW as u32;
+/// A round's other requests to its room: each seat's socket opened,
+/// admitted and closed, its start, its hash of the round's end
+/// ([`ArenaSender::end`], one message after the round that does not count
+/// against the cap), and a few comebacks.
+pub const ARENA_ROUND_OTHER_REQUESTS: u32 = 30;
+/// The most Durable Object requests a round costs, each message counted as
+/// one: what the platform holds when it opens a round, until the round's
+/// result gives back what it did not use.
+pub const ARENA_ROUND_REQUESTS: u32 = ARENA_SEATS as u32 * ARENA_SEAT_MESSAGES + ARENA_ROUND_OTHER_REQUESTS;
+/// The longest a round keeps its room awake: the round, and ten seconds for
+/// its countdown and its judge.
+pub const ARENA_ROUND_AWAKE_MS: u32 = ARENA_ROUND_TICKS * ARENA_TICK_MS + 10_000;
+/// A seat's score from an online round by how many seats it finished ahead
+/// of; `points_for` turns it into points, with the win bonus for a first
+/// place nobody shares (`arcade_core::hand_points::arena`).
+pub const ARENA_BEAT_SCORE: [u32; ARENA_SEATS] = [0, 60, 150, 300];
+
+/// A client's codes are below this: the direction it pressed last (0 to 4,
+/// as `arena::Input::dir`), 5 times the one it still holds on the other
+/// axis (0 for none), and 25 more when it plants. A pair on one axis, or a
+/// direction held with none pressed, is no code: 26 of the 50 are codes
+/// ([`arena_is_input`]). `arena::Arena::heading` turns the two directions
+/// into the one it walks, on the state of that tick. An online client
+/// sends this raw pair, never a direction resolved on its own state, which
+/// is ticks behind the room's.
+pub const ARENA_INPUT_CODES: u8 = 50;
+/// In a room's tick and its log, a seat's code may also be this plus a
+/// bot's level (`arena::bot::LEVELS`): from this tick that bot plays the
+/// seat, which has code 0 in the ticks after it...
+pub const ARENA_BOT_TAKES: u8 = 50;
+/// ...until this code: the person plays the seat again from this tick, with
+/// no input in it.
+pub const ARENA_PERSON_TAKES: u8 = 52;
+/// A room's codes are below this. A code that is not one is written as 0,
+/// and a message or a log that has one is not read.
+pub const ARENA_TICK_CODES: u8 = 53;
+
+fn crossed(dir: u8, also: u8) -> bool {
+    let across = |d: u8| d == 3 || d == 4;
+    let along = |d: u8| d == 1 || d == 2;
+    (across(dir) && along(also)) || (along(dir) && across(also))
+}
+
+/// Whether `code` is a client's code: below [`ARENA_INPUT_CODES`], and the
+/// direction held, if any, on the other axis from the one pressed.
+#[inline]
+pub fn arena_is_input(code: u8) -> bool {
+    let held = code / 5 % 5;
+    code < ARENA_INPUT_CODES && (held == 0 || crossed(code % 5, held))
+}
+
+fn is_tick_code(code: u8) -> bool {
+    arena_is_input(code) || (ARENA_BOT_TAKES..ARENA_TICK_CODES).contains(&code)
+}
+
+/// The code of one tick's input. A direction that is not one is 0, and so
+/// is one held on the same axis as the one pressed.
+#[inline]
+pub fn arena_code(dir: u8, also: u8, plant: bool) -> u8 {
+    let dir = if dir <= 4 { dir } else { 0 };
+    let also = if crossed(dir, also) { also } else { 0 };
+    dir + 5 * also + if plant { 25 } else { 0 }
+}
+
+/// The direction pressed last, the one still held and the plant of an
+/// input's code; any other code reads as no input.
+#[inline]
+pub fn arena_input(code: u8) -> (u8, u8, bool) {
+    if arena_is_input(code) {
+        (code % 5, code / 5 % 5, code >= 25)
+    } else {
+        (0, 0, false)
+    }
+}
+
+fn whole(text: &str) -> Option<u32> {
+    let canonical = !text.is_empty() && text.len() <= 10 && text.bytes().all(|b| b.is_ascii_digit()) && (text == "0" || !text.starts_with('0'));
+    canonical.then(|| text.parse().ok()).flatten()
+}
+
+fn codes_of<const N: usize>(text: &str, ok: fn(u8) -> bool) -> Option<[u8; N]> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 2 * N {
+        return None;
+    }
+    let mut codes = [0; N];
+    for (code, pair) in codes.iter_mut().zip(bytes.chunks(2)) {
+        *code = match pair {
+            [tens @ b'0'..=b'9', ones @ b'0'..=b'9'] => (tens - b'0') * 10 + (ones - b'0'),
+            _ => return None,
+        };
+        if !ok(*code) {
+            return None;
+        }
+    }
+    Some(codes)
+}
+
+fn push_codes(out: &mut String, codes: &[u8], ok: fn(u8) -> bool) {
+    key(out, "i");
+    out.push('"');
+    for &code in codes {
+        let code = if ok(code) { code } else { 0 };
+        out.push(char::from(b'0' + code / 10));
+        out.push(char::from(b'0' + code % 10));
+    }
+    out.push('"');
+}
+
+/// What a seat's client sends in a round, `{"t":"in","i":"04040424"}`: two
+/// digits for each tick of its window, or none when it only reports its
+/// hash, which comes as `"k"`, the ticks it has played (1 to a round's),
+/// and `"h"`, its `Arena::hash` then in 16 lower-case hex digits. A message
+/// that [`ArenaSender`] does not write is not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArenaInput {
+    pub codes: Option<[u8; ARENA_SEND_WINDOW]>,
+    pub hash: Option<(u32, u64)>,
+}
+
+impl ArenaInput {
+    pub fn write_json(&self, out: &mut String) {
+        out.push_str("{\"t\":\"in\"");
+        push_codes(out, self.codes.as_ref().map_or(&[], |c| &c[..]), arena_is_input);
+        if let Some((tick, hash)) = self.hash {
+            number(out, "k", tick.into());
+            key(out, "h");
+            out.push('"');
+            out.extend((0..16).rev().map(|i| char::from(b"0123456789abcdef"[(hash >> (4 * i)) as usize & 15])));
+            out.push('"');
+        }
+        out.push('}');
+    }
+
+    pub fn from_fields(f: &Fields) -> Option<ArenaInput> {
+        let i = f.str("i")?;
+        let codes = if i.is_empty() { None } else { Some(codes_of(i, arena_is_input)?) };
+        let hex = |h: &str| (h.len() == 16 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).then(|| u64::from_str_radix(h, 16).ok()).flatten();
+        let hash = match (f.str("k"), f.str("h")) {
+            (None, None) => None,
+            (Some(tick), Some(h)) => Some((whole(tick).filter(|t| (1..=ARENA_ROUND_TICKS).contains(t))?, hex(h)?)),
+            _ => return None,
+        };
+        (codes.is_some() || hash.is_some()).then_some(ArenaInput { codes, hash })
+    }
+}
+
+/// The room's packet for one tick, `{"t":"tick","n":17,"i":"00045000","r":7}`:
+/// the tick, two digits for each seat's code in it and the tick's random
+/// number. Every client steps its `Arena` with exactly this, and the room's
+/// log is these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArenaTick {
+    pub tick: u32,
+    pub codes: [u8; ARENA_SEATS],
+    pub random: u32,
+}
+
+impl ArenaTick {
+    pub fn write_json(&self, out: &mut String) {
+        out.push_str("{\"t\":\"tick\"");
+        number(out, "n", self.tick.into());
+        push_codes(out, &self.codes, is_tick_code);
+        number(out, "r", self.random.into());
+        out.push('}');
+    }
+
+    pub fn from_fields(f: &Fields) -> Option<ArenaTick> {
+        let tick = whole(f.str("n")?).filter(|n| *n < ARENA_ROUND_TICKS)?;
+        Some(ArenaTick { tick, codes: codes_of(f.str("i")?, is_tick_code)?, random: whole(f.str("r")?)? })
+    }
+}
+
+/// A client's side of the send window: one code a tick in, and at the end
+/// of each window the message to send, if a code in it differs from the
+/// last one sent or a hash waits to be reported. It stops at its cap,
+/// which one message a window cannot reach in a round.
+#[derive(Clone, Debug)]
+pub struct ArenaSender {
+    window: [u8; ARENA_SEND_WINDOW],
+    filled: usize,
+    held: u8,
+    hash: Option<(u32, u64)>,
+    sent: u32,
+    cap: u32,
+}
+
+impl Default for ArenaSender {
+    fn default() -> ArenaSender {
+        ArenaSender::with_cap(ARENA_SEAT_MESSAGES)
+    }
+}
+
+impl ArenaSender {
+    /// A sender that stops after `cap` messages.
+    pub fn with_cap(cap: u32) -> ArenaSender {
+        ArenaSender { window: [0; ARENA_SEND_WINDOW], filled: 0, held: 0, hash: None, sent: 0, cap }
+    }
+
+    /// A hash to report with the next message: `tick` from 1 to a round's.
+    pub fn report(&mut self, tick: u32, hash: u64) {
+        if (1..=ARENA_ROUND_TICKS).contains(&tick) {
+            self.hash = Some((tick, hash));
+        }
+    }
+
+    /// The message of the round's end, after its last tick: its hash, which
+    /// counts among the round's other requests, not against the cap.
+    pub fn end(&mut self, tick: u32, hash: u64) -> Option<ArenaInput> {
+        (1..=ARENA_ROUND_TICKS).contains(&tick).then_some(ArenaInput { codes: None, hash: Some((tick, hash)) })
+    }
+
+    pub fn tick(&mut self, code: u8) -> Option<ArenaInput> {
+        if let Some(slot) = self.window.get_mut(self.filled) {
+            *slot = if arena_is_input(code) { code } else { 0 };
+        }
+        self.filled += 1;
+        if self.filled < ARENA_SEND_WINDOW {
+            return None;
+        }
+        self.filled = 0;
+        let changed = self.window.iter().any(|c| *c != self.held);
+        self.held = self.window[ARENA_SEND_WINDOW - 1];
+        let hash = self.hash.take();
+        if (!changed && hash.is_none()) || self.sent >= self.cap {
+            return None;
+        }
+        self.sent += 1;
+        Some(ArenaInput { codes: changed.then_some(self.window), hash })
+    }
+}
+
+const LOG_HEAD: usize = 10;
+const LOG_TICK: usize = 7;
+/// The first byte of a round's log.
+pub const ARENA_LOG_VERSION: u8 = 1;
+/// The longest log, in bytes: a round that runs to the clock.
+pub const ARENA_LOG_MAX: usize = LOG_HEAD + LOG_TICK * ARENA_ROUND_TICKS as usize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArenaLogError {
+    Malformed,
+    TooLong,
+}
+
+/// A round as its room logs it and its judge replays it: the version, the
+/// seats that play (2 to 4, from seat 0), the hash of the state the round
+/// is said to end in (8 bytes, little-endian), then 7 bytes a tick in
+/// order: the four codes in 6 bits each from seat 0, 3 bytes
+/// little-endian, and the tick's random number, 4. A bot that takes a
+/// seat, and the person who takes it back, are codes of their tick
+/// ([`ARENA_BOT_TAKES`], [`ARENA_PERSON_TAKES`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArenaLog<'a> {
+    pub players: u8,
+    pub hash: u64,
+    ticks: &'a [u8],
+}
+
+impl<'a> ArenaLog<'a> {
+    /// A log of no ticks, for [`ArenaLog::push`].
+    pub fn start(players: u8) -> Vec<u8> {
+        let mut log = Vec::with_capacity(ARENA_LOG_MAX);
+        log.extend([ARENA_LOG_VERSION, players]);
+        log.extend([0; 8]);
+        log
+    }
+
+    pub fn push(log: &mut Vec<u8>, tick: &ArenaTick) {
+        let bits = tick.codes.iter().rev().fold(0u32, |bits, &code| bits << 6 | u32::from(if is_tick_code(code) { code } else { 0 }));
+        log.extend(&bits.to_le_bytes()[..3]);
+        log.extend(tick.random.to_le_bytes());
+    }
+
+    /// Writes the hash the round ended in. Anyone can seal a log: the hash
+    /// says which round it claims to be, it does not say who wrote it. The
+    /// room decides with the arena it steps itself; a log
+    /// that leaves the room is cut at the round's end, sealed with the
+    /// verdict's hash and signed with an HMAC under a Worker secret.
+    pub fn seal(log: &mut [u8], hash: u64) {
+        if let Some(slot) = log.get_mut(2..LOG_HEAD) {
+            slot.copy_from_slice(&hash.to_le_bytes());
+        }
+    }
+
+    /// The log, if it is one: no code out of range, and none but 0 for a
+    /// seat that does not play.
+    pub fn parse(bytes: &'a [u8]) -> Result<ArenaLog<'a>, ArenaLogError> {
+        if bytes.len() > ARENA_LOG_MAX {
+            return Err(ArenaLogError::TooLong);
+        }
+        let Some((&[ARENA_LOG_VERSION, players, hash @ ..], ticks)) = bytes.split_first_chunk::<LOG_HEAD>() else { return Err(ArenaLogError::Malformed) };
+        let log = ArenaLog { players, hash: u64::from_le_bytes(hash), ticks };
+        let seated = |tick: ArenaTick| tick.codes.iter().zip(0u8..).all(|(code, seat)| if seat < players { is_tick_code(*code) } else { *code == 0 });
+        if !(2..=ARENA_SEATS as u8).contains(&players) || ticks.len() % LOG_TICK != 0 || !log.ticks().all(seated) {
+            return Err(ArenaLogError::Malformed);
+        }
+        Ok(log)
+    }
+
+    pub fn ticks(&self) -> impl Iterator<Item = ArenaTick> + 'a {
+        let (ticks, _) = self.ticks.as_chunks::<LOG_TICK>();
+        ticks.iter().zip(0u32..).map(|(&[a, b, c, r0, r1, r2, r3], tick)| {
+            let bits = u32::from_le_bytes([a, b, c, 0]);
+            ArenaTick { tick, codes: [0, 6, 12, 18].map(|shift| (bits >> shift & 63) as u8), random: u32::from_le_bytes([r0, r1, r2, r3]) }
+        })
+    }
+}

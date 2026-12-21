@@ -1,7 +1,8 @@
 import coreWasm from "./core.wasm";
+import { ARENA_LOG_MAX } from "./gen/proto";
 
 /** The interface version this file speaks; crates/core-wasm ABI_VERSION. */
-export const ABI = 14;
+export const ABI = 15;
 
 /** What the server's one WebAssembly module (crates/core-wasm) exports. */
 export interface Exports {
@@ -38,6 +39,9 @@ export interface Exports {
   pk_view(h: number, seat: number): number;
   st_in_ptr(): number;
   st_payouts(seats: number, staked: number, unit: number): number;
+  ar_in_ptr(len: number): number;
+  ar_judge(sealed: number): number;
+  ar_points(ranks: number, own: number): number;
 }
 
 let module: WebAssembly.Module = coreWasm;
@@ -88,4 +92,26 @@ export function useModule(m: WebAssembly.Module): void {
   module = m;
   instance = null;
   generation += 1;
+}
+
+/**
+ * The judge of a bomb arena round (crates/core `arena::judge`; with `sealed`
+ * false `arena::replay`) on `log`: its JSON verdict, or minus the refusal's
+ * code. The one writer of a log into the module, all at once inside
+ * `guarded`: a log longer than `ARENA_LOG_MAX` + 1 bytes is cut there, so it
+ * still reads as too long, and the module is never handed more bytes than it
+ * made room for. Only the arena's room calls it: a whole round costs tens of
+ * milliseconds of CPU, and the routing Worker never calls it
+ * (docs/game-services.md, "Where the judge runs").
+ */
+export function judgeArena(log: Uint8Array, sealed: boolean): string | number {
+  return guarded(() => {
+    const ex = core();
+    const cut = log.subarray(0, ARENA_LOG_MAX + 1);
+    const at = ex.ar_in_ptr(cut.length);
+    if (at === 0) return -2;
+    new Uint8Array(ex.memory.buffer, at, cut.length).set(cut);
+    const answer = ex.ar_judge(sealed ? 1 : 0);
+    return answer < 0 ? answer : readOut(answer);
+  });
 }
