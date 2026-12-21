@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import config from "../wrangler.toml?raw";
 import arenaConfig from "../../services/arena/wrangler.toml?raw";
-import { tableBudgets } from "../src/limits/budgets";
+import { REQUEST_SPLIT, REQUEST_SPLITS, TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
 
-const BUDGETS = ["TABLE_D1_ROWS_DAY", "TABLE_WRITES_DAY", "TABLE_WRITES_STOP_DAY", "TABLE_REQUESTS_DAY", "TABLE_REQUESTS_STOP_DAY", "ARENA_REQUESTS_DAY"];
+const BUDGETS = ["TABLE_D1_ROWS_DAY", "TABLE_WRITES_DAY", "TABLE_WRITES_STOP_DAY", "TABLE_REQUESTS_DAY", "TABLE_REQUESTS_STOP_DAY", "TABLE_REQUESTS_GUEST_DAY", "TABLE_REQUESTS_SIGNED_IN_DAY", "TABLE_REQUESTS_ADDRESS_DAY", "ARENA_REQUESTS_DAY"];
 
 function sections(toml: string): Map<string, Record<string, string>[]> {
   const out = new Map<string, Record<string, string>[]>();
@@ -52,11 +52,32 @@ describe("server/wrangler.toml: production and the PoC share one account's daily
       TABLE_D1_ROWS_DAY: "1500",
       TABLE_WRITES_DAY: "2500",
       TABLE_WRITES_STOP_DAY: "3000",
-      TABLE_REQUESTS_DAY: "2500",
+      TABLE_REQUESTS_DAY: "2800",
       TABLE_REQUESTS_STOP_DAY: "3000",
+      TABLE_REQUESTS_GUEST_DAY: "600",
+      TABLE_REQUESTS_SIGNED_IN_DAY: "700",
+      TABLE_REQUESTS_ADDRESS_DAY: "1200",
       ARENA_REQUESTS_DAY: "0",
     });
-    expect(tableBudgets(poc)).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_500, requestsStop: 3_000, arenaRequests: 0 });
+    const budgets = tableBudgets(poc);
+    expect(budgets).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_800, requestsStop: 3_000, guestShare: 600, signedInShare: 700, addressShare: 1_200, arenaRequests: 0, arenaAwakeMs: 0 });
+    for (const most of [2 * 2 * budgets.guestShare, 2 * budgets.addressShare, 2 * 2 * budgets.signedInShare]) expect(most).toBeLessThanOrEqual(budgets.requests);
+  });
+
+  it("each split of the account's 100,000 Durable Object requests a day sums to it at most, and one address of guests of 20 accounts, on two Vietnam days each overrun and past its comeback margin, stays under the tables' line", () => {
+    expect(REQUEST_SPLITS).toEqual({
+      beforeSwitchOn: { tablesLine: 80_000, tablesStop: 90_000, addressShare: 30_000, arenaRequests: 0, arenaAwakeMs: 0, keptBack: 7_000 },
+      atSwitchOn: { tablesLine: 30_000, tablesStop: 34_000, addressShare: 10_000, arenaRequests: 48_000, arenaAwakeMs: 21_875_000, keptBack: 3_000 },
+    });
+    expect(REQUEST_SPLIT).toBe(REQUEST_SPLITS.beforeSwitchOn);
+    const idleExtra = 23 - TABLE_LIMITS.requestsPerHand;
+    const overrun = 40 * (TABLE_LIMITS.requestsTakenEvery + TABLE_LIMITS.requestsPerHand + idleExtra + TABLE_LIMITS.requestsBilledEvery);
+    for (const [name, split] of Object.entries(REQUEST_SPLITS)) {
+      expect(split.tablesStop + split.arenaRequests / 0.8 + tableBudgets(one("env.poc.vars")).requestsStop + split.keptBack, name).toBeLessThanOrEqual(100_000);
+      expect(2 * (split.addressShare + overrun + TABLE_LIMITS.requestsAddressComebackMargin), name).toBeLessThan(split.tablesLine);
+      expect(tableBudgets(name === "atSwitchOn" ? { REQUEST_SPLIT: "at-switch-on" } : {}), name).toMatchObject({ requests: split.tablesLine, requestsStop: split.tablesStop, addressShare: split.addressShare, arenaRequests: split.arenaRequests, arenaAwakeMs: split.arenaAwakeMs });
+    }
+    expect(config).not.toContain("REQUEST_SPLIT");
   });
 
   it("both bind the same names, the PoC to its own database", () => {

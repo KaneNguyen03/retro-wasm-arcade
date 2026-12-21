@@ -33,6 +33,7 @@ export const CLOSE_SIGNED_OUT = 4003;
 export const CLOSE_REMOVED = 4004;
 export const CLOSE_DAILY_HANDS = 4005;
 export const CLOSE_TABLES_FULL = 4006;
+export const CLOSE_GUEST_SHARE = 4007;
 export const CLOSE_TOO_MANY = 4008;
 export const CLOSE_TOO_LARGE = 4009;
 export const VN_OFFSET_MS = 25200000;

@@ -6,7 +6,7 @@ import { charge, reserve, shareKey, shareWindow } from "../src/limits/tables";
 import { dayOf, utcDayOf } from "../src/shared/time";
 import { ACCOUNT_LIMITS, CLOCK } from "../src/tables/config";
 import { call, NOW } from "./helpers";
-import { clock, internals, snapshot, vars } from "./seams";
+import { clock, internals, rekeyed, snapshot, vars } from "./seams";
 import { deal, plainDeals, Player, skew, until } from "./tables-helpers";
 
 const GAME = CLOCK.handMax;
@@ -53,7 +53,7 @@ async function setShare(account: string, window: number, count: number): Promise
 }
 
 async function pastHands(account: string, at: number): Promise<void> {
-  await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, ?)").bind(account, dayOf(at), TABLE_LIMITS.handsPerAccountDay).run();
+  await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, ?) ON CONFLICT(account_id, day) DO UPDATE SET hands = excluded.hands").bind(account, dayOf(at), TABLE_LIMITS.handsPerAccountDay).run();
 }
 
 async function holds(): Promise<string[]> {
@@ -179,7 +179,9 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     await until(() => b.closedWith !== null, "the player past the share is closed");
     expect((await b.join(TABLE_JOIN_PATH, { code, ...QUAYS })).status).toBe(429);
     await skew(a.table, 180_000);
-    expect((await b.join(TABLE_JOIN_PATH, { code, ...QUAYS })).status).toBe(200);
+    const back = await call("POST", TABLE_JOIN_PATH, { key: b.key, body: { code, ...QUAYS }, now: at + 180_000 });
+    expect(back.status).toBe(200);
+    await b.connect(back.data.ticket);
   });
 
   it("one millisecond lower, the player is dealt in", async () => {
@@ -206,7 +208,10 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     const order = end[0].map(([sql]) => sql);
     expect(order.lastIndexOf(GIVE_BACK)).toBeLessThan(order.indexOf(RELEASE));
     const today = end[0].find(([sql]) => sql.includes("quays_ms = quays_ms + excluded.quays_ms"))!;
-    expect(today[1][2]).toBe(end[0].length);
+    const earlier = batches.slice(0, batches.indexOf(end[0]));
+    const lastBill = earlier.map((batch) => batch.some(([sql]) => sql.startsWith("INSERT INTO table_writes"))).lastIndexOf(true);
+    const takes = earlier.slice(lastBill + 1).flat().filter(([sql]) => sql.startsWith("INSERT INTO table_hands (account_id, day, hands, requests) SELECT ?, ?, 0, ?")).length;
+    expect(today[1][2]).toBe(end[0].length + takes);
     const rows = (await env.DB.prepare("SELECT key FROM rate_limits WHERE key LIKE ?").bind(shareKey("") + "%").all<{ key: string }>()).results.map((r) => r.key);
     expect(rows.sort()).toEqual([shareKey(a.id), shareKey(b.id)].sort());
   });
@@ -258,6 +263,7 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     expect(dayOf(before)).toBe(dayOf(midnight + 30_000));
     await setShare(b.id, shareWindow(before), SHARE);
     await skew(a.table, 90_000);
+    await rekeyed(a.table);
     await deal(a, START);
     expect([b.closedWith, await share(b.id)]).toEqual([null, { window: (utcDayOf(midnight) * DAY_MS) / 3_600_000, count: GAME }]);
   });

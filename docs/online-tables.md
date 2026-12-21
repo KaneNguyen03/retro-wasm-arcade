@@ -37,9 +37,10 @@ Limits, "Use WebSockets"):
   do not accrue during hibernation", and objects that are "idle and eligible
   for hibernation are not billed for duration". In-memory state is reset on
   hibernation, so everything a table needs is in its storage (below).
-- **Free limits:** 100,000 Durable Object requests a day (a WebSocket's
-  incoming messages count 20:1; outgoing messages and protocol pings are
-  free), 13,000 GB-s of duration a day, 5 million rows read and 100,000
+- **Free limits:** 100,000 Durable Object requests a day (billing counts
+  a WebSocket's incoming messages 20:1, but the tables count each one, as
+  the owner decided, since no page says the daily limit takes 20 as one;
+  outgoing messages and protocol pings are free), 13,000 GB-s of duration a day, 5 million rows read and 100,000
   written a day, 5 GB stored per account (1 GB per object by the FAQ, 10 GB by
   the table: a table needs a few kilobytes), 100 classes, 30 s of CPU per
   request or message. Past any limit, operations of that kind fail until
@@ -56,7 +57,7 @@ Limits, "Use WebSockets"):
 | Resource | Per hand of four, about | So a day of the free plan holds about |
 | --- | --- | --- |
 | Rows written (table storage: a save per player move and per run of bot moves, and alarms) | about 80 | 1,200 hands |
-| Requests (joins, 1/20 per incoming move or reaction, an alarm per timed-out move and now and then one that runs early; bot moves go by timer) | 40 to 60 | 1,700 hands |
+| Requests (joins, 1 per incoming move, ping or reaction, an alarm per timed-out move and now and then one that runs early; bot moves go by timer) | about 100 for four people (65 messages and 9 alarm runs measured); about 25 for one player and bots | 3,200 hands of one player and bots under the tables' 80,000 (1,200 under switch-on's 30,000) |
 | Duration (128 MB while awake; an object with a move due every second may stay awake for the whole hand) | up to 25 GB-s | 500 hands |
 | Duration, a Lantern Quays game (up to 20 minutes; the table counts it from the deal to the end: "Awake time" under "Lantern Quays private rooms") | up to about 154 GB-s | 15 games of the longest length under the game's line of 2,400 GB-s; 84 would use the whole day's 13,000 |
 
@@ -543,46 +544,64 @@ move a lot cost more (each move of a person is a save), so:
       the tables for the rest of the UTC day, though not the quota
       ([#45](https://github.com/KaneNguyen03/retro-wasm-arcade/issues/45)).
   - **Durable Object requests, in the same row.** The free plan's 100,000
-    a day go on every call to a table or the lobby, every alarm, and
-    incoming socket messages at 20 to a request. A socket held open costs
-    no Worker request at all, and an unused quick join sets off about 7
-    (the lobby, the admit, reports and the table's alarms until it
-    closes), so the per-address limits alone let two addresses spend the
-    day.
-    - Each table counts what it causes in socket messages
-      (`TableState.requestUnits`, `messagesPerRequest`): 20 for each call
-      it serves (admit, socket) and each alarm, 20 for each call to the
-      lobby made by it (report, check) or by the Worker for its admit (the
-      admit's `lobby`), and 1 for each incoming message.
+    a day go on every call to a table or the lobby, every alarm, and every
+    incoming socket message, counted one to one (`messagesPerRequest` 1).
+    A socket held open costs no Worker request at all, and an unused quick
+    join sets off about 7 (the lobby, the admit, the socket's open and
+    close, reports and the table's alarms until it closes).
+    - Each table counts what it causes (`TableState.requestUnits`): 1 for
+      each call it serves (an admit; a socket call once its ticket checks
+      out) and each alarm, 1 for each call to the lobby made by it
+      (report, check) or by the Worker for its admit (the admit's `lobby`),
+      1 for each message of an open socket at a table that holds state,
+      and 1 for each socket that closes.
+    - Not counted, only recorded in the same row when the table next
+      bills: a socket call whose ticket fails (`table_writes.stray`), and a
+      message from a socket that is not open (the server is closing it, and
+      a peer that never answers the close can keep sending) or at a table
+      that holds nothing (`stray_messages`, billed when the socket goes).
+      Counting them would let a made-up ticket, or a client that ignores
+      the close, walk the count to the stop; recording them keeps them in
+      view. Both records are best effort: a table that holds nothing never
+      bills, so what a made-up ticket costs there is not recorded at all,
+      and a table evicted before its next bill loses what it had not
+      billed.
     - A socket keeps its own messages in its attachment (no storage write,
       kept through hibernation and evictions) until a bill takes them.
-      When it closes, they go to another open socket at the table, or to
-      the table's state, saved with the close. A socket the server has
-      closed is billed too until its close completes, even after its table
-      has closed and holds nothing (such a table keeps its count in memory
-      and bills the whole requests a departing socket carried at once; a
-      remainder under 20 units stays in memory and can be lost on an
-      eviction): a peer that never
-      answers the close can keep sending, and the table counts those
-      messages but cannot cut them off.
+      When it closes, they and its close go to another open socket at the
+      table, or to the table's state, saved with the close.
     - Whole requests go with the table's bills, in the same `table_writes`
       row (`requests`, migration `0007`), so they cost no extra row. A
       table whose requests come without writes bills them once 50 wait
       (`requestsBilledEvery`) and saves what it billed: one D1 row and one
       storage write per 50 requests billed this way, about 1,800 of each
-      for the 90,000 up to the stop. Only calls and messages with nothing
-      else going on bill this way, and calls that keep coming to a stopped
-      table (made-up tickets) keep billing past it.
-    - `requestsAllTablesDay` = 80,000: the Worker seats nobody new
+      for the 90,000 up to the stop (680 at switch-on's 34,000). Only calls
+      and messages with nothing else going on bill this way.
+    - `requestsAllTablesDay`: the Worker seats nobody new past it
       (`tables_full`: a quick join, a new room, a room code from someone
       without a seat there). A comeback to a seat still held goes on, and
       tables already playing deal on.
-    - `requestsStopDay` = 90,000: the hard stop above, found the same way
-      by a table's bill. A deal whose own batch bills the count to the stop
-      is refused as full (4006) and charges no player a hand.
-    - Not counted, in practice: a call to a table that holds nothing (a
-      made-up ticket; counted in that object's memory only, so calls spread
-      over many table names never reach a bill), and a lobby call refused
+    - `requestsStopDay`: the hard stop above, found the same way by a
+      table's bill. A deal whose own batch bills the count to the stop is
+      refused as full (4006) and charges no player a hand.
+    - **Two named splits** of the account's 100,000 (`REQUEST_SPLITS` in
+      `server/src/limits/budgets.ts`). Before the bomb arena is switched on
+      (production today): the tables' line 80,000 and stop 90,000, the
+      arena 0 (its awake line too), the PoC's tables 3,000 and 7,000 kept
+      back. At switch-on: 30,000 and 34,000, the arena 60,000 (its rounds'
+      line 48,000), the PoC's 3,000 and 3,000 kept back. Each sums to
+      100,000 at most, and in each one address of guests of 20 accounts, on
+      two Vietnam days each overrun and past its comeback margin, stays
+      under the tables' line
+      (`server/test/wrangler-config.test.ts`; "What one abuser can still
+      do", below). Which split runs when the arena is switched on is the
+      owner's choice with real numbers; the guest address share must then
+      come down with the line (10,000 at 30,000). The PoC's tables have
+      their own lines (`TABLE_REQUESTS_DAY` 2,800, `TABLE_REQUESTS_STOP_DAY`
+      3,000) and shares (600 a guest, 700 linked to Google, 1,200 a guest
+      address: two guests or one address make at most 2,400 in a UTC day).
+    - Not counted, in practice: a call to a table that holds nothing, and
+      a lobby call refused
       before a table is asked (an account
       already at two tables, or hosting two rooms: the lobby refuses at the
       first call, `/assign` for a quick join, `/check` for a room). Each
@@ -590,25 +609,172 @@ move a lot cost more (each move of a person is a save), so:
       own 100,000 a day run out with them; no table can guard those.
     - Counted, but lost if the table is evicted before its next save or
       bill: events that change nothing at a table that holds state (a
-      made-up ticket, a ticket handed back again, an alarm with nothing to
-      do): about one bill period at a time while events end normally and
-      bills go through, more while D1 refuses bills or events time out
-      (a timed-out event skips its bill). Saving each would cost a storage
-      write per request. With repeated evictions these add up, so the
-      margin below is an estimate, not a bound.
-    - The PoC's tables have their own lines (`TABLE_REQUESTS_DAY` 2,500,
-      `TABLE_REQUESTS_STOP_DAY` 3,000), so the 10,000 left below
-      Cloudflare's 100,000 are about 7,000 for what no table counts, what
-      it loses this way and what tables have not billed yet.
-    - What one abuser can still do: unused quick joins cost about 50,000
-      counted requests a day from one address (300 an hour, about 7 each),
-      so two addresses reach the 80,000 line in about 19 hours, and N
-      addresses in about 38/N. From then on nobody new is seated at any
-      table until 00:00 UTC (07:00 in Vietnam); tables already playing go
-      on. The Worker then refuses a quick join or a new room before any
-      lobby or table call; a room code still asks the lobby and the table
-      whether the player holds a seat there (two requests) before it
-      answers `tables_full`.
+      ticket handed back again, an alarm with nothing to do): about one
+      bill period at a time while events end normally and bills go
+      through, more while D1 refuses bills or events time out (a timed-out
+      event skips its bill). Saving each would cost a storage write per
+      request. With repeated evictions these add up, so the margin above is
+      an estimate, not a bound. In memory the same way, and lost the same
+      way: the D1 rows of share takes not yet billed (the D1 tally reads
+      low by them), the stray records (best effort: a made-up ticket at a
+      table that holds nothing is never recorded), and what a table owes
+      the shares for joins since its last bill (`TableState.owed`).
+    - **Daily shares** (`table_hands.requests`, beside the hands, on the
+      Vietnam day): each account has its own, 2,000 for a guest and 5,000
+      for an account linked to Google, and guests also share one per
+      address key, 30,000 before the arena is switched on: 30 guests on one
+      school address have about 30 hands each alone with bots (about 31 a
+      hand: 21 messages and the deal's 10) or 50 at tables of four (about
+      74 a table's hand: 4 × 16 messages and the address's 10). An account
+      linked to Google takes nothing from its address's share, nor from its
+      address's hands for the day (`handsPerAddressDay`): its own 150 hands
+      a day stay (the owner's rule, item 76). What takes from them:
+      - a socket's messages, `requestsTakenEvery` (20) at a time: at its
+        open, then each time they run out, before any is counted;
+      - any join or comeback the table counted something for,
+        `requestsPerJoin` (7) at least, written with the table's next bill
+        (`TableState.owed`, kept over an event that times out) rather than
+        a D1 batch for each; a wrong room code at a table that holds
+        nothing takes nothing;
+      - a deal, `requestsPerHand` (10) for each person it deals in and once
+        for each guest address, and at the hand's end what its alarm runs
+        and lobby reports made beyond that (a hand with an idle player runs
+        up to 23 alarms: `write-budget-clock.test.ts`).
+
+      Counted at the table and taken from no share: the alarm that ends
+      the results screen, a table's alarms while it waits for players or
+      closes, and each socket's close.
+    - **Where the shares refuse:** a share is spent when its count reaches
+      its cap, for all three: the Worker refuses a join, the next deal does
+      not deal the player in, and a socket's take finds no room. A take is
+      allowed while the count is under the cap, so it may pass it by one
+      take (20 for a socket, 10 for a deal). A socket whose take finds no
+      room is closed unless its player is in the hand in play, which plays
+      out: its messages after that are recorded as `stray_messages`, not
+      counted, and its next message after the hand closes it.
+      - **What the player is told:** a guest stopped by its own share, its
+        address's share or its address's hands, where Google sign-in is on,
+        gets `guest_share` (close 4007): "No hands left today for guests:
+        sign in with Google to play on, or come back tomorrow", "Đã hết lượt
+        hôm nay cho khách: hãy đăng nhập bằng Google để chơi tiếp, hoặc quay
+        lại vào ngày mai". Signing in lifts all three. The Tiến lên error
+        screen wraps it (four lines at full size, 16.8 px on a 320-px
+        phone), and Poker's entry panel gives it three lines. Everyone else
+        gets `daily_hands` (close 4005), "You've played today's hands, come
+        back tomorrow": an account linked to Google at its own share, any
+        player at 150 hands, a Lantern Quays player out of awake time, and
+        every guest on the PoC, where Google sign-in is off.
+      - **Comebacks:** a comeback (a resume, or a room code, which may be a
+        seated player's: the page reloads by code) past a spent share is let
+        through to the table while each spent row is within its own margin:
+        `requestsComebackMargin` (70) for the account's,
+        `requestsAddressComebackMargin` (500) for the address's, which every
+        guest there shares and which the other tables' refused deals (10
+        each) and comebacks (7 each) also fill. The table takes back only a
+        player in the hand in play. So a phone that slept does not lose its
+        hand, even when its address was spent by others: no honest player
+        is cut mid-hand by a share.
+      - A player who links Google while seated stays a guest on that socket
+        until their next comeback, which reads the flag again.
+    - **One UTC day touches two Vietnam days,** 17:00 UTC being midnight in
+      Vietnam. An address key is salted with the Vietnam day of the join
+      that made it, by the Worker's clock, and the admit carries that day
+      to the table (`AdmitRequest.ipDay`), so a join timed across midnight
+      cannot file yesterday's key on today's row. Everything counted under
+      the key stays on that day: a socket's takes, and a deal's count of
+      the seat's address, which keeps that day with the key (`Seat.ipDay`).
+      A socket or seat whose key is from a day older than the UTC day takes
+      and is dealt nothing: the socket is closed with 1013, so the page
+      comes back with today's key, and a deal closes such a seat with 1013
+      and leaves it out. So in one UTC day an account or address draws on
+      two daily rows at most, never three. A spent socket past midnight in
+      Vietnam is closed with 1013 too, and so is a guest at a deal past
+      midnight whose only reason to be left out is its address's row from
+      the day before: today's row is fresh.
+      - **What the player sees** when a deal closes the seat with 1013: the
+        seat is given up, so the page's comeback is answered 404 and it
+        shows "seat lost"; a quick join or the room's code seats the player
+        again, with today's key. It happens to a guest seated with no
+        comeback since before midnight in Vietnam, at the first deal after
+        00:00 UTC (07:00 in Vietnam), and to one whose address's row was
+        spent the day before. A socket closed with 1013 by its own message
+        keeps its seat: its comeback salts today's key.
+    - **What a take costs:** a D1 batch of a row (an account linked to
+      Google) or two (a guest: its account and its address) at a socket's
+      open and on every 20th message; a join's cost is a row per account
+      and address in the table's next bill. All count in the tables' D1
+      tally. One address of guests writes at most about 3,000 rows a
+      Vietnam day for its messages (30,000 / 20 × 2), so four addresses at
+      full tilt could bring the D1 rows to their 25,000 line, where deals
+      stop. A D1 that fails or gives no answer in 5 s refuses nothing: the
+      message waits up to 5 s and goes on, so a hand in play sees at most a
+      5-second pause on one move in 20, never a lost move or a close.
+    - **What one abuser can still do**, in one UTC day (two Vietnam days),
+      before the arena is switched on (line 80,000, stop 90,000):
+      - one guest account: 2 × 2,000 = 4,000, and on each Vietnam day its
+        comeback margin (70) and at most a take, a hand's floor and its
+        idle extra past it at each of its two tables;
+      - one address of guests, any number of accounts: the address's share
+        binds them all, 2 × 30,000 = 60,000. Each Vietnam day's row is
+        overrun once it runs out, by a socket's take, a deal's floor, an
+        idle hand's extra and a bill's owed joins at each table (93), and
+        its comebacks by up to its margin (500). With the 20 accounts an
+        address may make in an hour, at two tables each: 40 × 93 = 3,720 a
+        row, so 2 × (30,000 + 3,720 + 500) = 68,440, under the line. An
+        address may make 50 accounts in a day: 100 × 93 = 9,300 a row, so
+        2 × (30,000 + 9,300 + 500) = 79,600, just under it;
+      - that address and accounts linked to Google: each adds up to 10,000
+        (2 × 5,000) outside the address's share, so with 20 accounts at the
+        address two reach the line and three the stop;
+      - several addresses: 30,000 each in a Vietnam day, so three reach the
+        stop within one Vietnam day and two across 17:00 UTC. Many addresses
+        are cheap: mobile data gives a new one on reconnecting, and an IPv6
+        /48 holds 256 keys of a /56. The shares keep the stop from one
+        address, not from an abuser who has many;
+      - accounts linked to Google alone: 5,000 each in a Vietnam day, 10,000
+        in a UTC day: eighteen reach the stop within one Vietnam day, nine
+        across 17:00 UTC. Each needs its own real Google account (one game
+        account per Google account);
+      - at the message rate a socket may keep (12 every 10 s), 20 accounts
+        at two tables each spend an address's 30,000 in about 10 minutes;
+      - **lock out the guests who share its address:** one abuser on a
+        school Wi-Fi or a carrier's shared address (CGNAT) can spend that
+        address's share in minutes; every guest there is then refused at
+        their next deal, join or comeback that is not to a hand in play,
+        until midnight in Vietnam, and told to sign in with Google: players
+        signed in are not affected. That is the way out to tell a class.
+      - At switch-on (line 30,000, stop 34,000, a guest address 10,000):
+        one address of 20 guest accounts counts 2 × (10,000 + 3,720 + 500)
+        = 28,440, under the line, and with one account linked to Google past
+        the stop; of 50 accounts, 2 × (10,000 + 9,300 + 500) = 39,600, past
+        the stop. Three addresses with their overrun reach the stop within
+        one Vietnam day (four without) and two across 17:00 UTC; accounts
+        linked to Google alone, seven in one Vietnam day or four across
+        17:00 UTC. A class of 30 guests on one address is out in about an
+        hour of everyone playing. These figures are recomputed with real
+        numbers when the arena is switched on (PR 11).
+    - **What the shares protect, and what they cannot:** they keep **our
+      own stop** (which shuts every card table until 00:00 UTC) out of
+      reach of one address of guests and of any one account. They cannot
+      protect **Cloudflare's own 100,000 a day** against a client that
+      floods a socket: once its share is spent its messages are not
+      counted, but they are real requests. A socket in a hand in play may
+      send up to 12 every 10 s until the hand ends (at most 20 minutes,
+      about 1,440), and one that ignores the server's close can keep
+      sending. The shares only make that visible (`stray_messages`) and
+      refuse the account and address their next deal, join and comeback.
+    - **Still open (the next PR):**
+      - a reconnect costs 27 from the account and 27 from the address (the
+        join's 7 and the new socket's take of 20); keeping the closing
+        socket's unused take on the seat would make it 7, so a phone that
+        sleeps often does not run a guest out early;
+      - a 1013 close at a deal gives the seat up, so a guest seated all
+        night sees "seat lost" after 07:00 in Vietnam and joins again;
+      - a join whose own commit bills the table takes nothing;
+      - a guest who links Google while seated counts as a guest until their
+        next comeback;
+      - taking the heartbeat out of the count, if Cloudflare's limit leaves
+        auto-answered messages out (`setWebSocketAutoResponse`).
   - **The deploy day:** migration `0005` seeds today's row from the old
     count at all tables (`table_hands`, key `"all"`: hands times 80, on both
     Vietnam days the UTC day touches), so a deploy in the middle of a day
@@ -1668,9 +1834,10 @@ between people who talk; the caps above bound what collusion can move.
 | Address keys | the tables count hands by a hash of the address with a salt made fresh each day; the daily clean-up deletes the day-old counts and salts, so an old key cannot be turned back into an address |
 | Hands per account | 150 a day (Vietnam clock); past it the player gets no new seat (429 `daily_hands`) and is closed out at the next deal (4005); the hand in play can still be resumed |
 | Lantern Quays awake time per account | a quarter of the game's line a day (UTC day); past it the player is closed out at the start (4005) and that room refuses them until 00:00 UTC (429 `daily_hands`): "Awake time" |
-| Hands per address | 1,000 a day for all players from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT). No hand is dealt to bots alone |
+| Hands per address | 1,000 a day for the guests from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT); accounts linked to Google count only their own 150. No hand is dealt to bots alone |
 | Writes and D1 rows at all tables | 80,000 storage writes and 25,000 D1 rows a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; a deal needs room for 80 more writes beside the billed ones and every hand in play's hold of 80, and for the D1 rows of a deal of one player, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time"); past 80,000 tables bill at every event; at 90,000 billed (the hard stop) a table ends its hand, closes every socket with 4006 and admits nobody until 00:00 UTC, and the Worker refuses resumes; the other 10,000 of the free plan's 100,000 are room for the lobby and for writes not yet billed |
-| Durable Object requests at all tables | 80,000 a UTC day as the tables count them (calls, alarms, lobby calls, incoming socket messages at 20 to one): past it the Worker seats nobody new (`tables_full`), while comebacks to a seat still held and tables already playing go on; at 90,000 the hard stop above. The rest of the account's 100,000 (about 7,000 with the PoC's stop) is for what no table counts. Two addresses of unused quick joins reach the line in about 19 hours |
+| Durable Object requests at all tables | 80,000 a UTC day as the tables count them (calls, alarms, lobby calls, socket opens and closes, and every incoming socket message) before the bomb arena is switched on, 30,000 at switch-on: past it the Worker seats nobody new (`tables_full`), while comebacks to a seat still held and tables already playing go on; at 90,000 (34,000 at switch-on) the hard stop above. With the arena's 0 (60,000 at switch-on), the PoC's 3,000 and 7,000 kept back (3,000 at switch-on), the stops sum to the account's 100,000. Made-up tickets and messages from sockets that are not open are recorded where a table holds state, not counted |
+| Daily shares of those requests | per Vietnam day (`table_hands.requests`): 2,000 per guest account, 5,000 per account linked to Google, and 30,000 per address for its guests together (10,000 at switch-on); accounts linked to Google take nothing from their address's share or hands. Taken 20 at a time by a socket, at least 7 by a join or comeback the table counted, and 10 per person and guest address by a deal, plus a hand's extra alarms and reports. Spent: the Worker refuses joins, the next deal closes the player, and a spent socket outside a hand is closed: a guest is told to sign in with Google (429 `guest_share`, close 4007) where that lifts the share, everyone else `daily_hands` (4005); a hand in play plays out, its messages recorded, not counted; a comeback to it, by resume or room code, passes while the account's row is within 70 of its share and the address's within 500 |
 | New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
 
 ## Tests
@@ -1811,14 +1978,18 @@ against the same daily limits as production. The PoC's tables therefore
 have lines of their own, set in its `wrangler.toml` vars and read by
 `tableBudgets`: deals stop at 2,500 storage writes (`TABLE_WRITES_DAY`),
 the hard stop is at 3,000 (`TABLE_WRITES_STOP_DAY`) and deals stop at
-1,500 D1 rows (`TABLE_D1_ROWS_DAY`); new seats stop at 2,500 Durable
+1,500 D1 rows (`TABLE_D1_ROWS_DAY`); new seats stop at 2,800 Durable
 Object requests (`TABLE_REQUESTS_DAY`) and their hard stop is at 3,000
-(`TABLE_REQUESTS_STOP_DAY`). The bomb arena opens no round there
+(`TABLE_REQUESTS_STOP_DAY`); a guest's share is 600
+(`TABLE_REQUESTS_GUEST_DAY`), an account linked to Google's 700
+(`TABLE_REQUESTS_SIGNED_IN_DAY`) and a guest address's 1,200
+(`TABLE_REQUESTS_ADDRESS_DAY`), so two guests or one address count at most
+2,400 in a UTC day, under the line. The bomb arena opens no round there
 (`ARENA_REQUESTS_DAY` 0; `docs/game-services.md`, "The meter"). A var set to anything but a positive
 whole number stops the PoC's tables instead of lifting their budget, no
 var goes above production's line, and no line sits above its stop. A var
 left out would give the PoC production's lines, so
-`scripts/deploy-api-poc.sh` refuses to deploy unless all six are in
+`scripts/deploy-api-poc.sh` refuses to deploy unless all nine are in
 `[env.poc.vars]`. So the PoC's tables bill at most about 3,000 of the
 account's 100,000 storage writes, out of production's 10,000 margin (above),
 and write about 2,500 D1 rows a day at worst; open rooms can hold more

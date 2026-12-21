@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env as production } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ARENA_ROUND_TICKS, ARENA_TICK_MS, DAILY_POINTS } from "../src/gen/proto";
 import { bank, CREDIT_LASTS_MS } from "../src/runs/points";
@@ -7,6 +7,8 @@ import { sha256 } from "../src/shared/crypto";
 import { dayOf, utcDayOf, weekOf } from "../src/shared/time";
 import { DAY, HOUR, MONDAY, newAccount, NOW } from "./helpers";
 import { banked } from "./tables-helpers";
+
+const env = { ...production, REQUEST_SPLIT: "at-switch-on" };
 
 const GAME = "bomb_factory";
 const ROUND_MS = ARENA_ROUND_TICKS * ARENA_TICK_MS;

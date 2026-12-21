@@ -166,6 +166,7 @@
   "TlErrTooFast": "Bấm nhanh quá: đợi một chút",
   "TlErrTablesFull": "Các bàn đã kín đến 7 giờ sáng",
   "TlErrDailyHands": "Hôm nay bạn đã chơi đủ số ván, mai quay lại nha",
+  "TlErrGuestShare": "Đã hết lượt hôm nay cho khách: hãy đăng nhập bằng Google để chơi tiếp, hoặc quay lại vào ngày mai",
   "ChatTitle": "Trò chuyện",
   "ChatSend": "Gửi",
   "ChatTurnOff": "Tắt chat",

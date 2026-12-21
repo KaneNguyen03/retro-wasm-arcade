@@ -52,6 +52,12 @@ export interface Env {
   TABLE_REQUESTS_STOP_DAY?: string;
   /** The Durable Object requests the bomb arena's rounds may hold and use in a UTC day, when not TABLE_LIMITS.arenaRequestsDay (see tableBudgets). */
   ARENA_REQUESTS_DAY?: string;
+  /** Each guest account's, each Google-linked account's and each guest address's share of the tables' requests in a Vietnam day, when not TABLE_LIMITS' (the PoC's smaller ones; see tableBudgets). */
+  TABLE_REQUESTS_GUEST_DAY?: string;
+  TABLE_REQUESTS_SIGNED_IN_DAY?: string;
+  TABLE_REQUESTS_ADDRESS_DAY?: string;
+  /** "at-switch-on" runs `REQUEST_SPLITS.atSwitchOn` instead of production's split: for tests of the bomb arena only; no deployment sets it (`server/test/wrangler-config.test.ts`). */
+  REQUEST_SPLIT?: string;
 }
 
 /** What `handle` may be given instead of the real thing, in tests. */

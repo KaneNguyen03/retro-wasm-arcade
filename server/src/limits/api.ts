@@ -4,4 +4,6 @@ export { dailyLimitOf, quotaResetAt } from "./quota";
 export { countIp, ipHashOf, limitIp, limitReads, overIpLimit } from "./rate";
 export { countRankAddress, rankBudget, reserveRank, settleRank, uncountRankAddress } from "./rank";
 export type { FreshCondition } from "./rank";
-export { AWAKE_HOLD, charge, cleanupLimits, dailyCap, reserve, shareKey, shareWindow, tableAddress, tableAddressKey, tablesFull, tablesStopped, tally, tallyRows } from "./tables";
+export type { Shares } from "./tables";
+export { AWAKE_HOLD, charge, cleanupLimits, dailyCap, owedRequests, requestsCap, requestsSpent, sharesSpent,
+  reserve, shareKey, shareWindow, tableAddress, tableAddressKey, tablesFull, tablesStopped, takeRequests, tally, tallyRows } from "./tables";

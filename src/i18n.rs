@@ -409,7 +409,7 @@ strings! {
     TlPrivateRoom TlShareHint TlErrUnknownRoom TlErrFull TlErrBusy TlErrTableBusy TlErrUnreachable TlErrSeatLost
     TlErrReplaced TlErrOther TlReactNice TlReactHurry TlReactGg TlReactOops TlPlayedForYou TlRemove TlAddBot
     TlNeedTwo TlPointsPerUnit TlPointsShort PkStartChips PkBlinds TlSetupHint TlSitDown TlErrNoName TlErrRemoved
-    TlErrTooManyTables TlErrTooManyRooms TlErrWrongGame TlErrClosed TlErrTooFast TlErrTablesFull TlErrDailyHands
+    TlErrTooManyTables TlErrTooManyRooms TlErrWrongGame TlErrClosed TlErrTooFast TlErrTablesFull TlErrDailyHands TlErrGuestShare
     ChatTitle ChatSend ChatTurnOff ChatTurnOn ChatIsOff ChatNothingYet ChatSlow ChatTooLong ChatEmpty ChatEmoji
     ChatNotSeated ChatMute ChatUnmute FunTitle FunTurnOff FunTurnOn FunIsOff FunThrowAt FunLost FunHurry FunEasy
     FunIsThatAll FunLucky FunWatch FunTomato FunEgg FunSlipper FunBalloon FunFlower FunHeart FunBomb TlRules TlSetup

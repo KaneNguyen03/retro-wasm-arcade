@@ -428,6 +428,7 @@ describe("tickets, origins and the join limit", () => {
 
   it("the resume bucket refuses the 301st resume from one address in an hour", async () => {
     const [h, g] = await privateRoom(1);
+    await env.DB.prepare("UPDATE accounts SET google_sub = 'sub-resume-bucket' WHERE id = ?").bind(g.id).run();
     await drop(g);
     const ip = "203.0.113.161";
     for (let i = 0; i < 300; i++) expect((await resumeCall(g, ip)).status).toBe(200);
@@ -438,6 +439,7 @@ describe("tickets, origins and the join limit", () => {
 
   it("a comeback that needs a new ticket also counts as a join, without ever being refused for it", async () => {
     const [h, g] = await privateRoom(1);
+    await env.DB.prepare("UPDATE accounts SET google_sub = 'sub-comeback-join' WHERE id = ?").bind(g.id).run();
     const ip = "203.0.113.163";
     for (let i = 0; i < 150; i++) expect((await call("POST", "/v1/tables/quick", { key: g.key, body: { room: "casino" }, now: NOW, ip })).status).toBe(400);
     for (let i = 0; i < 150; i++) {

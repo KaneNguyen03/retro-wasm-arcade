@@ -961,17 +961,17 @@ describe("re-check fixes", () => {
     const ipKey = await snapshot(a.table, (v) => v.state!.seats.find((x) => x.kind === "human")!.ipKey);
     expect(ipKey).toMatch(/^[0-9a-f]{32}$/);
     const day = dayOf(NOW);
-    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1000)").bind(`ip:${ipKey}`, day).run();
+    await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands) VALUES (?, ?, 1000) ON CONFLICT(account_id, day) DO UPDATE SET hands = 1000").bind(`ip:${ipKey}`, day).run();
     a.send({ t: "start" });
     await settle(60);
-    expect(a.closedWith).toBe(4005);
+    expect(a.closedWith).toBe(4007);
     // No hand of bots alone was dealt.
     expect(await snapshot(a.table, (v) => v.state!.phase)).toBe("waiting");
     expect(await snapshot(a.table, (v) => v.state!.seats.every((x) => x.kind === "empty"))).toBe(true);
     // And another account from that address gets no seat today.
     const join = await call("POST", `/v1/tables/rooms`, { key: b.key, body: { room: "beginner" }, ip });
     expect(join.status).toBe(429);
-    expect(join.data.error).toBe("daily_hands");
+    expect(join.data.error).toBe("guest_share");
   });
 });
 

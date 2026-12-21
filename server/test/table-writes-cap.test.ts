@@ -9,7 +9,7 @@ import { FOLD } from "../src/tables/rules";
 import { dayOf, utcDayOf, VN_OFFSET_MS } from "../src/shared/time";
 import { alarmOf, billed, drop, evict, handsOn, meterOf, resume, resumeCall, setHands, setTableWrites, storedOf, tableHands, tableRows, tableWrites, tableWritesSentBy } from "./connection-helpers";
 import { call, DAY, MINUTE, NOW } from "./helpers";
-import { clock, drained, internals, patch, snapshot, timers, vars } from "./seams";
+import { clock, drained, internals, patch, rekeyed, snapshot, timers, vars } from "./seams";
 import { advance, deal, joinedTables, plainDeals, Player, playOut, settle, skew, stubOf, until, withoutCounts } from "./tables-helpers";
 
 const nextVietnamMidnight = (dayOf(NOW) + 1) * DAY - VN_OFFSET_MS;
@@ -258,6 +258,7 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     expect(new Set(sent.map((x) => x.day))).toEqual(new Set([day, day + 1]));
     expect(billed(sent.filter((x) => x.day === day + 1))).toBeGreaterThan(0);
     await setTableWrites(day, CAP, TABLE_LIMITS.d1RowsAllTablesDay);
+    await rekeyed(p.table);
     await deal(p, { t: "again" });
     expect((await p.latest()).hand.n).toBe(2);
     expect(await tableHands(day + 1)).toBe(1);
@@ -804,7 +805,7 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
       };
       return { DB: new Proxy(db, { get }) };
     });
-    const before = await tableRows(day);
+    const before = (await tableRows(day)) + (await snapshot(p.table, (v) => v.shareRows));
     await deal(p, { t: "start" });
     expect((await playOut(p.table, [p])).phase).toBe("results");
     await deal(p, { t: "again" });
@@ -825,6 +826,7 @@ describe("the cap at all tables counts every storage write on Cloudflare's day (
     await internals(p.table, (t) => t.exclusive(() => t.bill(true)));
     expect(await snapshot(p.table, (v) => v.state!.stop)).toBe(day);
     await skew(p.table, nextUtcMidnight - (await snapshot(p.table, (v) => v.now)) + MINUTE);
+    await rekeyed(p.table);
     await deal(p, { t: "start" });
     expect(await snapshot(p.table, (v) => v.state!.phase)).toBe("playing");
     p.close();

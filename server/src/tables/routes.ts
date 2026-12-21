@@ -1,9 +1,10 @@
 import type { Env } from "../index";
 import { requireAccount } from "../auth/api";
 import { CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../gen/proto";
-import { countIp, dailyCap, dailyLimitOf, limitIp, overIpLimit, tableAddressKey, tablesFull, tablesStopped } from "../limits/api";
+import { countIp, dailyCap, dailyLimitOf, limitIp, overIpLimit, requestsSpent, sharesSpent, tableAddressKey, tablesFull, tablesStopped } from "../limits/api";
 import { LIMITS } from "../shared/config";
 import { sha256 } from "../shared/crypto";
+import { dayOf } from "../shared/time";
 import { dailyLimitReached, HttpError, json } from "../shared/http";
 import { gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink } from "./config";
 import type { AdmitRequest } from "./table";
@@ -91,7 +92,11 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
   // daily hands cap per address.
   const keyHash = await sha256(key);
   const ipKey = await tableAddressKey(env, req, now);
-  const capped = resume !== null ? null : joinsSpent ? new HttpError(429, "rate_limited", "too many table requests from this address; try again later") : await dailyCap(env, account.id, ipKey, now);
+  const ipDay = dayOf(now);
+  const guest = account.google_sub === null;
+  const share = await requestsSpent(env, account.id, guest, ipKey, now, resume !== null || room !== null);
+  if (share === "refused") throw sharesSpent(env, guest);
+  const capped = (resume !== null ? null : joinsSpent ? new HttpError(429, "rate_limited", "too many table requests from this address; try again later") : await dailyCap(env, account.id, guest, ipKey, now)) ?? (share === "over" && room !== null ? sharesSpent(env, guest) : null);
   if (capped && room === null) throw capped;
   if ((resume !== null || capped) && (await tablesStopped(env, now))) throw tablesFull();
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
@@ -110,7 +115,7 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
       const pick = (await (await lobby.fetch("https://lobby/assign", { method: "POST", body: JSON.stringify({ room: b.room, game, account: account.id, exclude, ip: ipKey }) })).json()) as { table: string; error?: string; checked?: boolean };
       if (pick.error) throw new HttpError(409, pick.error, "you are already at two tables");
       if (!pick.checked) await allowed(pick.table);
-      const r = await admit(env, { account: account.id, name, kind: "public", game, room: b.room, table: pick.table, keyHash, ipKey, lobby: pick.checked ? 1 : 2 }).catch((e: unknown) => {
+      const r = await admit(env, { account: account.id, name, kind: "public", game, room: b.room, table: pick.table, keyHash, ipKey, ipDay, guest, lobby: pick.checked ? 1 : 2 }).catch((e: unknown) => {
         if (!(e instanceof HttpError && e.code === "daily_limit")) throw e;
         limited += 1;
         return null;
@@ -128,7 +133,7 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
     await limitIp(env, req, "room", LIMITS.roomsPerIpHour, now);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = newRoomCode();
-      const r = await admit(env, { account: account.id, name, kind: "private", game, size: b.seats === undefined ? undefined : Number(b.seats), room: b.room, table: `r-${code}`, code, create: true, keyHash, ipKey, lobby: attempt === 0 ? 1 : 0 });
+      const r = await admit(env, { account: account.id, name, kind: "private", game, size: b.seats === undefined ? undefined : Number(b.seats), room: b.room, table: `r-${code}`, code, create: true, keyHash, ipKey, ipDay, guest, lobby: attempt === 0 ? 1 : 0 });
       if (r.status === 200) return joined(env, r.data);
       if (r.status !== 409) throw new HttpError(r.status, String(r.data.error ?? "table_error"));
     }
@@ -146,7 +151,7 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
     }
     await allowed(`r-${code}`);
     if (capped) {
-      const back = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, resumeOnly: true, keyHash, ipKey, lobby: 1 });
+      const back = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, resumeOnly: true, keyHash, ipKey, ipDay, guest, overShare: share === "over", lobby: 1 });
       if (back.status === 200) {
         if (joinsSpent && !back.data.reused) await countIp(env, req, "table", now);
         return joined(env, back.data);
@@ -156,9 +161,9 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
       throw capped;
     }
     // The room's tier is the host's choice; the table keeps it, so any value does here.
-    const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey, lobby: 1 });
+    const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey, ipDay, guest, lobby: 1 });
     if (r.status === 200) return joined(env, r.data);
-    if (r.status === 429) throw r.data.error === "daily_hands" ? new HttpError(429, "daily_hands", "that is all the hands for today") : tablesFull();
+    if (r.status === 429) throw r.data.error === "daily_hands" || r.data.error === "guest_share" ? new HttpError(429, String(r.data.error), "that is all the hands for today") : tablesFull();
     if (r.status === 503) throw tableBusy();
     if (r.status === 404) await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     const err = String(r.data.error ?? "table_error");
@@ -169,12 +174,12 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
     const kind = id.startsWith("r-") ? "private" : "public";
     const roomId = kind === "public" ? id.split("-")[1] : "standard";
     if (!isRoom(roomId)) throw new HttpError(404, "not_seated");
-    const r = await admit(env, { account: account.id, name, kind, game: gameOfId(id) ?? undefined, room: roomId, table: id, code: kind === "private" ? id.slice(2) : null, resumeOnly: true, keyHash, ipKey });
+    const r = await admit(env, { account: account.id, name, kind, game: gameOfId(id) ?? undefined, room: roomId, table: id, code: kind === "private" ? id.slice(2) : null, resumeOnly: true, keyHash, ipKey, ipDay, guest, overShare: share === "over" });
     if (r.status === 200) {
       if (!r.data.reused) await countIp(env, req, "table", now);
       return joined(env, r.data);
     }
-    if (r.status === 429) throw tablesFull();
+    if (r.status === 429) throw r.data.error === "daily_hands" || r.data.error === "guest_share" ? new HttpError(429, String(r.data.error), "that is all the hands for today") : tablesFull();
     if (r.status === 503) throw tableBusy();
     throw new HttpError(404, "not_seated", "you no longer have a seat at this table");
   }

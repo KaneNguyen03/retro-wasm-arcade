@@ -275,6 +275,10 @@ pub const CLOSE_SIGNED_OUT: u16 = 4003;
 pub const CLOSE_REMOVED: u16 = 4004;
 pub const CLOSE_DAILY_HANDS: u16 = 4005;
 pub const CLOSE_TABLES_FULL: u16 = 4006;
+/// For good too: a guest's share of the day's requests, or its address's
+/// share or hands, is used up, where signing in with Google lets them play
+/// on (an account linked to Google has its own and none of its address's).
+pub const CLOSE_GUEST_SHARE: u16 = 4007;
 /// Too many messages, or one too large: the page waits, then reconnects.
 pub const CLOSE_TOO_MANY: u16 = 4008;
 pub const CLOSE_TOO_LARGE: u16 = 4009;
@@ -290,6 +294,7 @@ pub enum CloseCode {
     Removed,
     DailyHands,
     TablesFull,
+    GuestShare,
     TooMany,
     TooLarge,
     Unknown(u16),
@@ -297,7 +302,7 @@ pub enum CloseCode {
 
 impl CloseCode {
     /// Every code this crate knows, in the order of their numbers.
-    pub const KNOWN: [CloseCode; 9] = [
+    pub const KNOWN: [CloseCode; 10] = [
         CloseCode::NoTable,
         CloseCode::Replaced,
         CloseCode::TableClosed,
@@ -305,6 +310,7 @@ impl CloseCode {
         CloseCode::Removed,
         CloseCode::DailyHands,
         CloseCode::TablesFull,
+        CloseCode::GuestShare,
         CloseCode::TooMany,
         CloseCode::TooLarge,
     ];
@@ -320,6 +326,7 @@ impl From<u16> for CloseCode {
             CLOSE_REMOVED => CloseCode::Removed,
             CLOSE_DAILY_HANDS => CloseCode::DailyHands,
             CLOSE_TABLES_FULL => CloseCode::TablesFull,
+            CLOSE_GUEST_SHARE => CloseCode::GuestShare,
             CLOSE_TOO_MANY => CloseCode::TooMany,
             CLOSE_TOO_LARGE => CloseCode::TooLarge,
             other => CloseCode::Unknown(other),
@@ -337,6 +344,7 @@ impl From<CloseCode> for u16 {
             CloseCode::Removed => CLOSE_REMOVED,
             CloseCode::DailyHands => CLOSE_DAILY_HANDS,
             CloseCode::TablesFull => CLOSE_TABLES_FULL,
+            CloseCode::GuestShare => CLOSE_GUEST_SHARE,
             CloseCode::TooMany => CLOSE_TOO_MANY,
             CloseCode::TooLarge => CLOSE_TOO_LARGE,
             CloseCode::Unknown(other) => other,
@@ -431,6 +439,7 @@ refusals! {
     ExpectedWebsocket = "expected_websocket",
     RateLimited = "rate_limited",
     DailyHands = "daily_hands",
+    GuestShare = "guest_share",
     TablesFull = "tables_full",
     TooFast = "too_fast",
     DailyLimit = "daily_limit",
@@ -574,7 +583,7 @@ mod tests {
 
     #[test]
     fn table_close_codes_are_distinct_and_left_to_applications() {
-        let codes = [CLOSE_NO_TABLE, CLOSE_REPLACED, CLOSE_TABLE_CLOSED, CLOSE_SIGNED_OUT, CLOSE_REMOVED, CLOSE_DAILY_HANDS, CLOSE_TABLES_FULL, CLOSE_TOO_MANY, CLOSE_TOO_LARGE];
+        let codes = [CLOSE_NO_TABLE, CLOSE_REPLACED, CLOSE_TABLE_CLOSED, CLOSE_SIGNED_OUT, CLOSE_REMOVED, CLOSE_DAILY_HANDS, CLOSE_TABLES_FULL, CLOSE_GUEST_SHARE, CLOSE_TOO_MANY, CLOSE_TOO_LARGE];
         for (i, c) in codes.iter().enumerate() {
             assert!((4000..5000).contains(c) && !codes[..i].contains(c), "{c}");
         }
@@ -584,12 +593,12 @@ mod tests {
     #[test]
     fn close_codes_keep_their_numbers_and_unknown_ones_are_kept() {
         use CloseCode::*;
-        let known = [(NoTable, 4000), (Replaced, 4001), (TableClosed, 4002), (SignedOut, 4003), (Removed, 4004), (DailyHands, 4005), (TablesFull, 4006), (TooMany, 4008), (TooLarge, 4009)];
+        let known = [(NoTable, 4000), (Replaced, 4001), (TableClosed, 4002), (SignedOut, 4003), (Removed, 4004), (DailyHands, 4005), (TablesFull, 4006), (GuestShare, 4007), (TooMany, 4008), (TooLarge, 4009)];
         assert_eq!(CloseCode::KNOWN.map(|c| (c, u16::from(c))), known);
         for (code, number) in known {
             assert_eq!(CloseCode::from(number), code);
         }
-        for code in [0, 1000, 1006, 3999, 4007, 4010, 4999, u16::MAX] {
+        for code in [0, 1000, 1006, 3999, 4010, 4011, 4999, u16::MAX] {
             assert_eq!(CloseCode::from(code), CloseCode::Unknown(code));
             assert_eq!(u16::from(CloseCode::from(code)), code);
         }
@@ -609,7 +618,7 @@ mod tests {
             (EmojiUnsupported, "emoji_unsupported"), (FunOff, "fun_off"), (TableFull, "table_full"), (TooManyTables, "too_many_tables"), (TooManyRooms, "too_many_rooms"),
             (NotFound, "not_found"), (BadRequest, "bad_request"), (UnknownRoom, "unknown_room"), (RoomExists, "room_exists"),
             (WrongGame, "wrong_game"), (Removed, "removed"), (BadTicket, "bad_ticket"), (KeyRevoked, "key_revoked"),
-            (ExpectedWebsocket, "expected_websocket"), (RateLimited, "rate_limited"), (DailyHands, "daily_hands"), (TablesFull, "tables_full"),
+            (ExpectedWebsocket, "expected_websocket"), (RateLimited, "rate_limited"), (DailyHands, "daily_hands"), (GuestShare, "guest_share"), (TablesFull, "tables_full"),
             (TooFast, "too_fast"), (DailyLimit, "daily_limit"),
         ];
         let listed: Vec<(Refusal, &str)> = Refusal::KNOWN.iter().map(|&r| (r, r.into())).collect();

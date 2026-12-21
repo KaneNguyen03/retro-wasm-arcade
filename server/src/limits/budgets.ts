@@ -1,4 +1,25 @@
 /**
+ * How the Cloudflare account's 100,000 Durable Object requests a day are
+ * split, in two named settings. Before the bomb arena is switched on, the
+ * card tables, the lobby and Lantern Quays have the whole account and the
+ * arena none; at switch-on the arena takes 60,000 (its rounds hold at most
+ * 80% of it). Which split runs when the arena is switched on is the owner's
+ * choice, with real numbers (`docs/game-services.md`). In each, the tables'
+ * stop, the arena's 60,000 or none, the PoC's 3,000 and what is kept back
+ * sum to 100,000 at most, and one address of guests of 20 accounts, drawing
+ * on two Vietnam days' shares, each overrun and past its comeback margin,
+ * stays under the tables' line (`wrangler-config.test.ts`; recomputed at the
+ * switch-on, PR 11).
+ */
+export const REQUEST_SPLITS = {
+  beforeSwitchOn: { tablesLine: 80_000, tablesStop: 90_000, addressShare: 30_000, arenaRequests: 0, arenaAwakeMs: 0, keptBack: 7_000 },
+  atSwitchOn: { tablesLine: 30_000, tablesStop: 34_000, addressShare: 10_000, arenaRequests: 48_000, arenaAwakeMs: 21_875_000, keptBack: 3_000 },
+} as const;
+
+/** The split production runs (the arena is not switched on yet). */
+export const REQUEST_SPLIT = REQUEST_SPLITS.beforeSwitchOn;
+
+/**
  * Per table: actions other than moves (play again, start, remove, leave) per
  * minute, from all its sockets together. Each may cost a storage write; this
  * caps them at 30 a minute whatever the clients do (moves are paced by the
@@ -75,42 +96,99 @@ export const TABLE_LIMITS = {
   /** Durable Object requests at all tables and the lobby in a UTC day, as
    *  the tables count and bill them (`TableState.requestUnits`, then
    *  `table_writes.requests`): every request a table serves or alarm it
-   *  runs, every call to the lobby made for it or by it, and its incoming
-   *  socket messages at `messagesPerRequest` to a request. Past it the
-   *  Worker seats nobody new (`tables_full`); comebacks to a seat still
-   *  held go on, and tables already playing deal on. The free plan's
-   *  100,000 a day are the Cloudflare account's, the PoC's included. */
-  requestsAllTablesDay: 80_000,
+   *  runs, every call to the lobby made for it or by it, each socket that
+   *  opens or closes, and every message of an open socket at a table that
+   *  holds state. What no line counts is recorded beside it: a socket call
+   *  whose ticket fails (`table_writes.stray`), and messages from a socket
+   *  that is not open or at a table that holds nothing
+   *  (`table_writes.stray_messages`). Past it the Worker seats nobody new
+   *  (`tables_full`); comebacks to a seat still held go on, and tables
+   *  already playing deal on. Production's, from `REQUEST_SPLIT`. The
+   *  busiest day of the first nine counted 1,876. */
+  requestsAllTablesDay: REQUEST_SPLIT.tablesLine,
   /** The hard stop for requests: a table whose bill finds this many acts
-   *  as at `writesStopDay`, and the Worker refuses comebacks. The 10,000
-   *  left, less the PoC's stop (3,000), are for what no table counts (a
-   *  call to a table that holds nothing; a lobby call refused before a
-   *  table is asked) and for what tables have not billed or have lost. */
-  requestsStopDay: 90_000,
+   *  as at `writesStopDay`, and the Worker refuses comebacks. What is above
+   *  the line and kept back is for what no table counts and for what tables
+   *  have not billed or have lost. */
+  requestsStopDay: REQUEST_SPLIT.tablesStop,
   /** A table bills the requests it counted on their own once this many
    *  wait, and saves (only a table whose requests come without writes gets
    *  there: at most a D1 row and a storage write per this many). */
   requestsBilledEvery: 50,
-  /** Incoming WebSocket messages Cloudflare bills as one request
-   *  (https://developers.cloudflare.com/durable-objects/platform/pricing/). */
-  messagesPerRequest: 20,
+  /** Incoming WebSocket messages counted as one request: each one. Billing
+   *  takes 20 as one
+   *  (https://developers.cloudflare.com/durable-objects/platform/pricing/),
+   *  but no page says the free plan's daily limit does, so the owner
+   *  decided to count every message. */
+  messagesPerRequest: 1,
+  /** Each guest account's share of the requests the tables count, in a
+   *  Vietnam day (`table_hands.requests`, beside its hands): taken
+   *  `requestsTakenEvery` at a time for its sockets' messages,
+   *  `requestsPerHand` at each deal it is dealt into, and what each of its
+   *  joins and comebacks costs (`requestsPerJoin` for one that seats it).
+   *  An evening of 40 hands of Tiến lên with bots is about 1,400 (about 21
+   *  messages and 10 others a hand). Once it is spent the Worker refuses
+   *  its joins (and comebacks, but to a hand it is in) and the next deal
+   *  does not deal it in; a hand in play plays out, its messages after the
+   *  share recorded, not counted. The PoC's is smaller (`tableBudgets`). */
+  requestsPerGuestDay: 2_000,
+  /** The same for an account linked to Google, which needs a real Google
+   *  account: room for the 150 hands a day (`handsPerAccountDay`), and no
+   *  share of its address. */
+  requestsPerSignedInDay: 5_000,
+  /** The share of each address key (IPv4, or an IPv6 /56) for its guest
+   *  accounts together, from the split: 30,000 before the arena is switched
+   *  on, so 30 guests on one school address have about 30 hands each alone
+   *  with bots (about 31 a hand) or 50 at tables of four (about 74 a
+   *  table's hand); accounts linked to Google take nothing from it. Two
+   *  Vietnam days touch a UTC day, so one address of guests counts at most
+   *  twice this, each day's overrun and its comeback margin, under the
+   *  tables' line for 20 accounts (`docs/online-tables.md`, "What one abuser can still do"). */
+  requestsPerAddressDay: REQUEST_SPLIT.addressShare,
+  /** What a join or comeback takes from the shares, at least, when the table
+   *  counted anything for it: about what an unused quick join costs (the
+   *  lobby, the admit, the socket's open and close, reports, the table's
+   *  alarms until it closes). A wrong room code at a table that holds
+   *  nothing takes nothing. The table writes it with its next bill
+   *  (`TableState.owed`), not a D1 batch for each. */
+  requestsPerJoin: 7,
+  /** How far past its account's own spent share the Worker still lets a
+   *  comeback (a resume or a room code) through to the table, which takes
+   *  back only a player in the hand in play: ten comebacks, so a phone that
+   *  slept does not lose its hand. */
+  requestsComebackMargin: 70,
+  /** The same past a guest address's spent share, which its guests share:
+   *  the other tables' refused deals add 10 each to it and their comebacks
+   *  7, so a class keeps its hands in play. It counts in the bound
+   *  (`wrangler-config.test.ts`). */
+  requestsAddressComebackMargin: 500,
+  /** What a deal takes for each person it deals in, and once for each
+   *  address with a guest among them: the hand's alarms (at most 8 with
+   *  bots, 9 for four people, `write-budget-clock.test.ts`) and its lobby
+   *  reports, which no socket carries. */
+  requestsPerHand: 10,
+  /** A socket's messages are taken from the shares this many at a time: at
+   *  its open, then each time they run out. Each take is one D1 batch of a
+   *  row for the account and one for a guest's address; what a socket
+   *  leaves untaken when it closes stays taken. */
+  requestsTakenEvery: 20,
   /** The bomb arena: the Durable Object requests its rounds may hold and
-   *  use in a UTC day, 80% of the 60,000 the owner gave it. `open` holds a
-   *  round's most (`roundHold`) and refuses a round that would pass it;
-   *  `result` gives back what the round did not use. The tables' own line
-   *  and stop above do not make room for it yet, so the arena is not
-   *  switched on before they do (`docs/game-services.md`, "Still open"). */
-  arenaRequestsDay: 48_000,
+   *  use in a UTC day, from the split: none until it is switched on, then
+   *  80% of its 60,000. `open` holds a round's most (`roundHold`) and
+   *  refuses a round that would pass it; `result` gives back what the round
+   *  did not use. */
+  arenaRequestsDay: REQUEST_SPLIT.arenaRequests,
   /** The bomb arena: each account's share of the requests held and counted
-   *  in a UTC day, held at `open` for each person's seat: a quarter of
-   *  production's `arenaRequestsDay`, so four rounds of four at once. Not a
+   *  in a UTC day, held at `open` for each person's seat: a quarter of the
+   *  arena's line at switch-on, so four rounds of four at once. Not a
    *  quarter of a deployment's own line: with the PoC's one round it would
    *  open none. */
   arenaRequestsPerAccountDay: 12_000,
   /** The bomb arena: the milliseconds its rounds may keep rooms awake in a
-   *  UTC day, held and given back like its requests: 80% of its 3,500
-   *  GB-s of the free plan's 13,000, at 128 MB an object awake. */
-  arenaAwakeMsDay: 21_875_000,
+   *  UTC day, held and given back like its requests, from the split: none
+   *  until it is switched on, then 80% of its 3,500 GB-s of the free plan's
+   *  13,000, at 128 MB an object awake. */
+  arenaAwakeMsDay: REQUEST_SPLIT.arenaAwakeMs,
   /** Lantern Quays: the milliseconds its games may keep table objects awake
    *  in a UTC day, as the tables estimate them: a game counts from its deal
    *  to its end, and a game in play as the longest a game may last. A deal
@@ -146,23 +224,43 @@ export function dealRows(keys: number): number {
  * typo stops the tables rather than lift their budget; none goes above
  * production's limit; and a line never sits above its stop.
  */
-export function tableBudgets(vars: { TABLE_WRITES_DAY?: string; TABLE_WRITES_STOP_DAY?: string; TABLE_D1_ROWS_DAY?: string; TABLE_REQUESTS_DAY?: string; TABLE_REQUESTS_STOP_DAY?: string; ARENA_REQUESTS_DAY?: string }): {
+export function tableBudgets(vars: {
+  TABLE_WRITES_DAY?: string;
+  TABLE_WRITES_STOP_DAY?: string;
+  TABLE_D1_ROWS_DAY?: string;
+  TABLE_REQUESTS_DAY?: string;
+  TABLE_REQUESTS_STOP_DAY?: string;
+  TABLE_REQUESTS_GUEST_DAY?: string;
+  TABLE_REQUESTS_SIGNED_IN_DAY?: string;
+  TABLE_REQUESTS_ADDRESS_DAY?: string;
+  ARENA_REQUESTS_DAY?: string;
+  REQUEST_SPLIT?: string;
+}): {
   writes: number;
   stop: number;
   d1Rows: number;
   requests: number;
   requestsStop: number;
+  guestShare: number;
+  signedInShare: number;
+  addressShare: number;
   arenaRequests: number;
+  arenaAwakeMs: number;
 } {
+  const split = vars.REQUEST_SPLIT === "at-switch-on" ? REQUEST_SPLITS.atSwitchOn : REQUEST_SPLIT;
   const stop = budget(vars.TABLE_WRITES_STOP_DAY, TABLE_LIMITS.writesStopDay);
-  const requestsStop = budget(vars.TABLE_REQUESTS_STOP_DAY, TABLE_LIMITS.requestsStopDay);
+  const requestsStop = budget(vars.TABLE_REQUESTS_STOP_DAY, split.tablesStop);
   return {
     writes: Math.min(budget(vars.TABLE_WRITES_DAY, TABLE_LIMITS.writesAllTablesDay), stop),
     stop,
     d1Rows: budget(vars.TABLE_D1_ROWS_DAY, TABLE_LIMITS.d1RowsAllTablesDay),
-    requests: Math.min(budget(vars.TABLE_REQUESTS_DAY, TABLE_LIMITS.requestsAllTablesDay), requestsStop),
+    requests: Math.min(budget(vars.TABLE_REQUESTS_DAY, split.tablesLine), requestsStop),
     requestsStop,
-    arenaRequests: budget(vars.ARENA_REQUESTS_DAY, TABLE_LIMITS.arenaRequestsDay),
+    guestShare: budget(vars.TABLE_REQUESTS_GUEST_DAY, TABLE_LIMITS.requestsPerGuestDay),
+    signedInShare: budget(vars.TABLE_REQUESTS_SIGNED_IN_DAY, TABLE_LIMITS.requestsPerSignedInDay),
+    addressShare: budget(vars.TABLE_REQUESTS_ADDRESS_DAY, split.addressShare),
+    arenaRequests: budget(vars.ARENA_REQUESTS_DAY, split.arenaRequests),
+    arenaAwakeMs: split.arenaAwakeMs,
   };
 }
 
