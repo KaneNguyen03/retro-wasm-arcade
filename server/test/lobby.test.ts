@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH } from "../src/gen/proto";
 import { CLOCK, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, STALE_MS } from "../src/tables/config";
 import { alarmOf, evict, inLobby, meterOf } from "./connection-helpers";
 import { HOUR, MINUTE } from "./helpers";
@@ -305,7 +306,7 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     const host = await quietRoom();
     const tries = await lobbyAnswering(host.table, () => Promise.reject(new Error("lobby down")));
     const guest = await Player.make();
-    expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    expect((await guest.join(TABLE_JOIN_PATH, { code: host.state.code })).status).toBe(200);
     await guestHere(host.table);
     const n = tries.length;
     expect(n).toBeGreaterThan(0);
@@ -323,7 +324,7 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
     await skew(host.table, t0 + LOBBY_REFRESH_MS + 1_000 - (await now(host.table)));
     const tries = await lobbyAnswering(host.table, () => Promise.reject(new Error("lobby down")));
     const guest = await Player.make();
-    expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    expect((await guest.join(TABLE_JOIN_PATH, { code: host.state.code })).status).toBe(200);
     await guestHere(host.table);
     expect(tries).toHaveLength(2);
     const next = (await alarmAt(host.table))! - (await now(host.table));
@@ -353,7 +354,7 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
       return res;
     });
     const guest = await Player.make();
-    expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    expect((await guest.join(TABLE_JOIN_PATH, { code: host.state.code })).status).toBe(200);
     await guestHere(host.table);
     await skew(host.table, 2 * MINUTE);
     answers = true;
@@ -377,7 +378,7 @@ describe("the table tells the lobby again while anyone sits there (#29)", () => 
       throw new Error("the answer was lost");
     });
     const guest = await Player.make();
-    expect((await guest.join(`/v1/tables/rooms/${host.state.code}`)).status).toBe(200);
+    expect((await guest.join(TABLE_JOIN_PATH, { code: host.state.code })).status).toBe(200);
     await guestHere(host.table);
     guest.close();
     await until(async () => (await snapshot(host.table, (v) => v.state!.seats[1].offlineSince)) !== null, "the guest offline");

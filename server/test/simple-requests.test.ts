@@ -234,7 +234,7 @@ describe("what the key does, in the body form", () => {
     await host.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(host.table);
     for (const p of [kept, gone]) {
-      const res = await body("POST", `/v1/tables/rooms/${host.state.code}`, { key: p.key });
+      const res = await body("POST", TABLE_JOIN_PATH, { key: p.key, body: { code: host.state.code } });
       expect(res.status).toBe(200);
       p.table = res.data.table;
       await p.connect(res.data.ticket);

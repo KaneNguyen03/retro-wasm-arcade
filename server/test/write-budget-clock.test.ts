@@ -1,5 +1,6 @@
 import { runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH } from "../src/gen/proto";
 import { AWAY_AFTER, CLOCK } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CALL, CHECK } from "../src/tables/rules";
@@ -94,7 +95,7 @@ class ClockedTable {
     await ps[0].join("/v1/tables/rooms", { room: "standard", game });
     for (let i = 1; i < people; i++) {
       const p = await Player.make();
-      expect((await p.join(`/v1/tables/rooms/${ps[0].state.code}`, { game })).status).toBe(200);
+      expect((await p.join(TABLE_JOIN_PATH, { code: ps[0].state.code, game })).status).toBe(200);
       ps.push(p);
     }
     await plainDeals(ps[0].table);

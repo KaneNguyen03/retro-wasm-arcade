@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { handle } from "../src/index";
-import { CLOSE_REMOVED, CLOSE_TABLES_FULL } from "../src/gen/proto";
+import { CLOSE_REMOVED, CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { quotaResetAt } from "../src/limits/quota";
 import { CLOCK, ROOMS } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
@@ -15,7 +15,7 @@ import { evict } from "./connection-helpers";
 
 const storedOf = (table: string) => snapshot(table, async (v) => JSON.stringify(await v.stored()));
 const nowOf = (table: string) => clock(table, (c) => c.now());
-const resume = (p: Player) => call("POST", `/v1/tables/${p.table}/resume`, { key: p.key, body: {} });
+const resume = (p: Player) => call("POST", TABLE_RESUME_PATH, { key: p.key, body: { table: p.table } });
 
 async function nobodyToHost(): Promise<Player> {
   const [host, guest] = await privateRoom(1);
@@ -124,7 +124,7 @@ describe("a card table past the free plan's daily limit", () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     await deal(a, { t: "start" });
     expect([await coins(a.id), await coins(b.id)]).toEqual([950, 950]);
     const ref = await snapshot(a.table, (v) => v.state!.hand!.ref!);
@@ -168,7 +168,7 @@ describe("a card table past the free plan's daily limit", () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table, true);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     await internals(a.table, (t: any) => {
       t.env = { ...t.env, DB: batchFailing(t.env.DB, (st) => (t.state?.hand?.escrow === "holding" ? env.DB.batch(st).then(() => Promise.reject(new Error("D1 answer lost"))) : env.DB.batch(st))) };
     });
@@ -190,7 +190,7 @@ describe("a card table past the free plan's daily limit", () => {
     const [host] = await privateRoom(1);
     await deal(host, { t: "start" });
     const w = await newAccount();
-    const joined = await call("POST", `/v1/tables/rooms/${host.state.code}`, { key: w.key, body: {} });
+    const joined = await call("POST", TABLE_JOIN_PATH, { key: w.key, body: { code: host.state.code } });
     expect(joined.data.waiting, "waiting for the next hand").toBeGreaterThanOrEqual(0);
     await advance(host.table, CLOCK.handMax + 10);
     await advance(host.table, CLOCK.resultsPrivate + 1_000);
@@ -202,7 +202,7 @@ describe("a card table past the free plan's daily limit", () => {
     for (const seat of [2, 3]) expect(await refusal(host, { t: "seat", seat, bot: -1 }, { skew: 0 })).toBeNull();
     await deal(host, { t: "start" });
     const late = await newAccount();
-    const joined = await call("POST", `/v1/tables/rooms/${host.state.code}`, { key: late.key, body: {} });
+    const joined = await call("POST", TABLE_JOIN_PATH, { key: late.key, body: { code: host.state.code } });
     expect(joined.data.waiting, "waiting for the next hand").toBeGreaterThanOrEqual(0);
     await playOut(host.table, [host, guest]);
     guest.send({ t: "again" });
@@ -216,10 +216,10 @@ describe("a card table past the free plan's daily limit", () => {
   it("hands a private room on when its host is a waiting join whose socket never opened and whose ticket ran out", async () => {
     const room = await nobodyToHost();
     const ghost = await newAccount();
-    expect((await call("POST", `/v1/tables/rooms/${room.state.code}`, { key: ghost.key, body: {} })).data.waiting).toBeGreaterThanOrEqual(0);
+    expect((await call("POST", TABLE_JOIN_PATH, { key: ghost.key, body: { code: room.state.code } })).data.waiting).toBeGreaterThanOrEqual(0);
     expect(await snapshot(room.table, (v) => v.state!.host), "the first to come hosts").toBe(ghost.id);
     const friend = await Player.make();
-    await friend.join(`/v1/tables/rooms/${room.state.code}`);
+    await friend.join(TABLE_JOIN_PATH, { code: room.state.code });
     await advance(room.table, CLOCK.handMax + 10);
     await advance(room.table, CLOCK.resultsPrivate + 1_000);
     expect(await snapshot(room.table, (v) => [v.state!.phase, v.state!.host])).toEqual(["playing", friend.id]);
@@ -228,10 +228,10 @@ describe("a card table past the free plan's daily limit", () => {
   it("hands a private room on when its host leaves while waiting for the next hand", async () => {
     const room = await nobodyToHost();
     const ghost = await Player.make();
-    await ghost.join(`/v1/tables/rooms/${room.state.code}`);
+    await ghost.join(TABLE_JOIN_PATH, { code: room.state.code });
     expect(await snapshot(room.table, (v) => v.state!.host), "the first to come hosts").toBe(ghost.id);
     const friend = await Player.make();
-    await friend.join(`/v1/tables/rooms/${room.state.code}`);
+    await friend.join(TABLE_JOIN_PATH, { code: room.state.code });
     ghost.send({ t: "leave" });
     await until(async () => !(await snapshot(room.table, (v) => v.state!.seats.some((x) => x.next?.account === ghost.id))), "the place given up");
     await advance(room.table, CLOCK.handMax + 10);
@@ -347,7 +347,7 @@ describe("a card table past the free plan's daily limit", () => {
       const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
       await a.join("/v1/tables/rooms", { room: "beginner" });
       await plainDeals(a.table);
-      await b.join(`/v1/tables/rooms/${a.state.code}`);
+      await b.join(TABLE_JOIN_PATH, { code: a.state.code });
       await deal(a, { t: "start" });
       const hand = await snapshot(a.table, (v) => ({ ref: v.state!.hand!.ref!, staked: v.state!.hand!.staked, seats: v.state!.seats.length }));
       await patch(a.table, (st) => {
@@ -380,7 +380,7 @@ describe("a card table past the free plan's daily limit", () => {
     const [a, b] = [await Player.make({ aged: true }), await Player.make({ aged: true })];
     await a.join("/v1/tables/rooms", { room: "beginner" });
     await plainDeals(a.table);
-    await b.join(`/v1/tables/rooms/${a.state.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: a.state.code });
     await deal(a, { t: "start" });
     expect([await coins(a.id), await coins(b.id)]).toEqual([950, 950]);
     const ref = await snapshot(a.table, (v) => v.state!.hand!.ref!);

@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH } from "../src/gen/proto";
 import { handle } from "../src/index";
 import { CLOCK } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
@@ -241,10 +242,10 @@ describe("seats held and given up", () => {
     const host = await beginnerRoom();
     const code = host.state.code;
     const squatter = await Player.make();
-    const j = await call("POST", `/v1/tables/rooms/${code}`, { key: squatter.key, body: {}, now: NOW });
+    const j = await call("POST", TABLE_JOIN_PATH, { key: squatter.key, body: { code }, now: NOW });
     expect(j.status).toBe(200);
     await skew(host.table, CLOCK.ticket - 10_000);
-    const again = await call("POST", `/v1/tables/rooms/${code}`, { key: squatter.key, body: {}, now: NOW });
+    const again = await call("POST", TABLE_JOIN_PATH, { key: squatter.key, body: { code }, now: NOW });
     expect([again.status, again.data.seat]).toEqual([200, j.data.seat]);
     await advance(host.table, 11_000);
     expect((await seatOf(host.table, j.data.seat)).kind).toBe("empty");
@@ -254,7 +255,7 @@ describe("seats held and given up", () => {
     const host = await beginnerRoom();
     await start(host);
     const late = await Player.make();
-    const j = await late.join(`/v1/tables/rooms/${host.state.code}`);
+    const j = await late.join(TABLE_JOIN_PATH, { code: host.state.code });
     expect(j.data.seat).toBe(-1);
     const w = j.data.waiting;
     expect(w).toBeGreaterThan(0);
@@ -288,7 +289,7 @@ describe("seats held and given up", () => {
     const sH = await h.latest();
     expect(sH.seats[1].away).toBe(true);
     expect(sH.host).toBe(true);
-    const r = await g.join(`/v1/tables/rooms/${code}`);
+    const r = await g.join(TABLE_JOIN_PATH, { code });
     expect([r.status, r.data.seat, r.data.waiting]).toEqual([200, 1, -1]);
     expect((await g.latest()).hand.n).toBe(1);
     expect((await seatOf(h.table, 1)).left).toBe(false);
@@ -309,7 +310,7 @@ describe("seats held and given up", () => {
     expect((await host.latest()).seats.map((x: any) => x.kind)).toEqual(["human", "bot", "bot", "empty"]);
     await start(host);
     const late = await Player.make();
-    const j = await late.join(`/v1/tables/rooms/${host.state.code}`);
+    const j = await late.join(TABLE_JOIN_PATH, { code: host.state.code });
     expect([j.data.seat, j.data.waiting]).toEqual([-1, 3]);
     late.close();
     await settle(60);
@@ -346,7 +347,7 @@ describe("refusals", () => {
       expect(JSON.stringify(await movesOf(host.table))).toBe(before);
     }
     const late = await Player.make();
-    await late.join(`/v1/tables/rooms/${host.state.code}`);
+    await late.join(TABLE_JOIN_PATH, { code: host.state.code });
     late.inbox = [];
     late.send({ t: "play", cards: 1, ply: s.hand.ply });
     await settle();
@@ -357,7 +358,7 @@ describe("refusals", () => {
     const a = await Player.make({ aged: true });
     const b = await Player.make({ aged: true });
     const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 2 });
-    await b.join(`/v1/tables/rooms/${r.data.code}`);
+    await b.join(TABLE_JOIN_PATH, { code: r.data.code });
     await seeds(a.table, () => 42n);
     await start(a);
     const s = await a.latest();

@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { CLOCK, SOCKET_LIMITS } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { dayOf, utcDayOf } from "../src/shared/time";
@@ -97,7 +98,7 @@ describe("what a table counts", () => {
     expect(await counted(q.table)).toBe(4 * UNIT);
     await drop(host);
     await zeroed(host.table);
-    expect((await host.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    expect((await host.join(TABLE_RESUME_PATH, { table: host.table })).status).toBe(200);
     expect(await counted(host.table)).toBe(2 * UNIT);
     await zeroed(host.table);
     await advance(host.table, 1_000);
@@ -220,12 +221,12 @@ describe("the request line and the stop", () => {
     for (const [path, body] of [
       ["/v1/tables/quick", { room: "beginner" }],
       ["/v1/tables/rooms", { room: "beginner" }],
-      [`/v1/tables/rooms/${code}`, {}],
+      [TABLE_JOIN_PATH, { code }],
     ] as const) {
       const r = await call("POST", path, { key: q.key, body, now: NOW });
       expect([path, r.status, r.data.error]).toEqual([path, 429, "tables_full"]);
     }
-    expect((await call("POST", `/v1/tables/rooms/${code}`, { key: host.key, body: {}, now: NOW })).status).toBe(200);
+    expect((await call("POST", TABLE_JOIN_PATH, { key: host.key, body: { code }, now: NOW })).status).toBe(200);
     expect((await resumeCall(host)).status).toBe(200);
     await setTableRequests(day, TABLE_LIMITS.requestsAllTablesDay - 1);
     expect((await call("POST", "/v1/tables/rooms", { key: q.key, body: { room: "beginner" }, now: NOW })).status).toBe(200);
@@ -243,7 +244,7 @@ describe("the request line and the stop", () => {
     expect([refused.status, refused.data.error]).toEqual([429, "tables_full"]);
     expect((await call("POST", "/v1/tables/rooms", { key: q.key, body: { room: "beginner" }, now: NOW })).status).toBe(200);
     await setTableRequests(utcDayOf(NOW), 3_000);
-    const back = await call("POST", `/v1/tables/${host.table}/resume`, { key: host.key, body: {}, now: NOW, env: poc });
+    const back = await call("POST", TABLE_RESUME_PATH, { key: host.key, body: { table: host.table }, now: NOW, env: poc });
     expect([back.status, back.data.error]).toEqual([429, "tables_full"]);
   });
 

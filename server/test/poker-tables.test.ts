@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { env, evictDurableObject } from "cloudflare:test";
 import { Player, settle, advance, skew, coins, stubOf } from "./tables-helpers";
 import { CALL, CHECK, FOLD, PokerHand } from "../src/tables/rules";
@@ -12,7 +13,7 @@ async function room(size = 2) {
   const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: size });
   expect(r.status).toBe(200);
   expect(r.data.link).toContain("&g=poker");
-  expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
+  expect((await b.join(TABLE_JOIN_PATH, { code: r.data.code })).status).toBe(200);
   await seeds(a.table, () => 42n);
   a.send({ t: "start" });
   await settle(80);
@@ -54,7 +55,7 @@ describe("Poker uses the shared card table", () => {
     expect(a.inbox.some((m) => m.t === "refused" && m.reason === "bad_input")).toBe(true);
     a.close(); await settle();
     await evictDurableObject(stubOf(b.table));
-    expect((await a.join(`/v1/tables/${b.table}/resume`)).status).toBe(200);
+    expect((await a.join(TABLE_RESUME_PATH, { table: b.table })).status).toBe(200);
     expect(a.state.hand.mine).toBe(own);
     const end = await play(players);
     expect(end.hand.shown.filter((x: number) => x !== 0).length).toBe(2);
@@ -86,7 +87,7 @@ describe("Poker uses the shared card table", () => {
     expect(a.state.seats.filter((s: any) => s.kind === "bot").length).toBe(4);
     const late = await Player.make();
     const code = a.state.code;
-    expect((await late.join(`/v1/tables/rooms/${code}`)).status).toBe(200);
+    expect((await late.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
     expect(late.state.you).toBe(-1);
     expect(late.state.hand.mine).toBe(0);
     const end = await play([a, b]);
@@ -107,7 +108,7 @@ describe("Poker uses the shared card table", () => {
     const host = await Player.make();
     const r = await host.join("/v1/tables/rooms", { room: "standard", game: "poker" });
     const tl = await Player.make();
-    const wrong = await tl.join(`/v1/tables/rooms/${r.data.code}`, { game: "tien_len" });
+    const wrong = await tl.join(TABLE_JOIN_PATH, { code: r.data.code, game: "tien_len" });
     expect(wrong.status).toBe(409);
     expect(wrong.data.error).toBe("wrong_game");
     expect((await tl.join("/v1/tables/quick", { room: "standard", game: "casino" })).status).toBe(400);
@@ -161,7 +162,7 @@ describe("Poker uses the shared card table", () => {
     expect(a.state.phase).toBe("results");
     a.send({ t: "leave" }); await settle(60);
     const c = await Player.make();
-    await c.join(`/v1/tables/rooms/${code}`);
+    await c.join(TABLE_JOIN_PATH, { code });
     expect(c.state.hand.mine).toBe(0);
     expect(c.state.hand.shown).toEqual([0, 0]);
     b.close(); c.close();
@@ -178,7 +179,7 @@ describe("Poker write cost (security review H1)", () => {
       const a = await Player.make();
       const b = await Player.make();
       const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 2 });
-      expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
+      expect((await b.join(TABLE_JOIN_PATH, { code: r.data.code })).status).toBe(200);
       await patch(a.table, (st) => {
         for (const x of st.seats) x.chips = stacks;
       });

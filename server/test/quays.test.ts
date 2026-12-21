@@ -1,5 +1,6 @@
 import { evictDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { TABLE_RESUME_PATH } from "../src/gen/proto";
 import { CLOCK } from "../src/tables/config";
 import { snapshot, stubOf, vars } from "./seams";
 import { advance, banked, coins, deal, plainDeals, Player, refusal, settle, skew, until } from "./tables-helpers";
@@ -87,7 +88,7 @@ describe("Lantern Quays private rooms", () => {
     b.close();
     await settle();
     await evictDurableObject(stubOf(a.table));
-    expect((await b.join("/v1/tables/" + b.table + "/resume")).data.game).toBe(game);
+    expect((await b.join(TABLE_RESUME_PATH, { table: b.table })).data.game).toBe(game);
     expect(await b.latest()).toMatchObject({ you: 1, hand: { choices, rolls, turn: 1 } });
     b.send(quays(3, 1));
     await until(() => b.state.hand?.ply === 6, "a human and the bot move after restoring the room");

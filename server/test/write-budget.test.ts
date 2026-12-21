@@ -4,6 +4,7 @@
 // must stay near Tiến lên.
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH } from "../src/gen/proto";
 import { CLOCK } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { utcDayOf } from "../src/shared/time";
@@ -68,7 +69,7 @@ describe("four people at one Tiến lên table (code re-check B and D)", () => {
   async function fourHumans(): Promise<Player[]> {
     const ps = [await Player.make(), await Player.make(), await Player.make(), await Player.make()];
     const r = await ps[0].join("/v1/tables/rooms", { room: "standard" });
-    for (const p of ps.slice(1)) expect((await p.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
+    for (const p of ps.slice(1)) expect((await p.join(TABLE_JOIN_PATH, { code: r.data.code })).status).toBe(200);
     await plainDeals(ps[0].table);
     await internals(ps[0].table, (t) => {
       t.writes = 0;

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CLOSE_TABLES_FULL, DAY_MS } from "../src/gen/proto";
+import { CLOSE_TABLES_FULL, DAY_MS, TABLE_JOIN_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { AWAKE_HOLD, reserve, tally } from "../src/limits/tables";
 import { utcDayOf } from "../src/shared/time";
@@ -31,7 +31,7 @@ async function room(game = "lantern_quays", people = 2): Promise<Player[]> {
   const all = [host];
   for (let i = 1; i < people; i++) {
     const p = await Player.make({ aged: true });
-    expect((await p.join("/v1/tables/rooms/" + code, { game })).status).toBe(200);
+    expect((await p.join(TABLE_JOIN_PATH, { code, game })).status).toBe(200);
     all.push(p);
   }
   return all;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { evictDurableObject } from "cloudflare:test";
 import { CALL, CHECK, FOLD, PokerHand } from "../src/tables/rules";
 import type { TableState } from "../src/tables/table";
@@ -16,7 +17,7 @@ const states = (p: Player, from = 0) => p.inbox.slice(from).filter((m) => m.t ==
 
 async function reconnect(p: Player, table: string): Promise<Msg> {
   const from = p.inbox.length;
-  expect((await p.join(`/v1/tables/${table}/resume`)).status).toBe(200);
+  expect((await p.join(TABLE_RESUME_PATH, { table })).status).toBe(200);
   for (let i = 0; i < 20 && states(p, from).length === 0; i++) await settle();
   const first = states(p, from)[0];
   expect(first).toBeDefined();
@@ -28,7 +29,7 @@ async function room(size = 2, prep: (st: TableState) => void = () => {}, next: (
   const b = await Player.make({ aged: true });
   const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: size });
   expect(r.status).toBe(200);
-  expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).status).toBe(200);
+  expect((await b.join(TABLE_JOIN_PATH, { code: r.data.code })).status).toBe(200);
   await seeds(a.table, next);
   await patch(a.table, prep);
   a.send({ t: "start" });
@@ -138,7 +139,7 @@ describe("Poker: the button, carried chips and practice amounts", () => {
     const a = await Player.make({ aged: true });
     const b = await Player.make({ aged: true });
     const r = await a.join("/v1/tables/rooms", { room: "beginner", game: "poker", seats: 3 });
-    expect((await b.join(`/v1/tables/rooms/${r.data.code}`)).data.seat).toBe(1);
+    expect((await b.join(TABLE_JOIN_PATH, { code: r.data.code })).data.seat).toBe(1);
     expect((await a.latest()).seats.map((x: Msg) => x.kind)).toEqual(["human", "human", "bot"]);
     await patch(a.table, (st) => {
       st.seats[0].chips = 1800;
@@ -227,7 +228,7 @@ describe("Poker: the end of a hand on every page", () => {
   it("SV-T-13: a contested showdown shows the non-folded hands to every page; a waiting page sees no hole card in play", async () => {
     const [a, b] = await room(3);
     const late = await Player.make();
-    expect((await late.join(`/v1/tables/rooms/${a.state.code}`)).data).toMatchObject({ seat: -1, waiting: 2 });
+    expect((await late.join(TABLE_JOIN_PATH, { code: a.state.code })).data).toMatchObject({ seat: -1, waiting: 2 });
     await play([a, b]);
     const mines = await snapshot(a.table, (v) => [0, 1, 2].map((s) => v.hand(s).mine as number));
     const shown: number[][] = [];

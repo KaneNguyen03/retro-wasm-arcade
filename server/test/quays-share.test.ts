@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CLOSE_DAILY_HANDS, CLOSE_TABLES_FULL, DAY_MS } from "../src/gen/proto";
+import { CLOSE_DAILY_HANDS, CLOSE_TABLES_FULL, DAY_MS, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { charge, reserve, shareKey, shareWindow } from "../src/limits/tables";
 import { dayOf, utcDayOf } from "../src/shared/time";
@@ -149,7 +149,7 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
 
     const back = await b.join(`${ROOMS}/${code}`, QUAYS);
     expect([back.status, back.data.error]).toEqual([429, "daily_hands"]);
-    const resume = await b.join(`/v1/tables/${a.table}/resume`);
+    const resume = await b.join(TABLE_RESUME_PATH, { table: a.table });
     expect([resume.status, resume.data.error]).toEqual([404, "not_seated"]);
     await expect(b.connect(spare.data.ticket)).rejects.toThrow(/socket: 403/);
     expect(await room3()).toEqual(waiting);

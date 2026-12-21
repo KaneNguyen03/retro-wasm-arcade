@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import { CLOSE_TOO_LARGE, DAILY_POINTS } from "../src/gen/proto";
+import { CLOSE_TOO_LARGE, DAILY_POINTS, TABLE_JOIN_PATH } from "../src/gen/proto";
 import { AWAY_AFTER, CLOCK, SOCKET_LIMITS } from "../src/tables/config";
 import { CALL, CHECK, count, FOLD, Hand, PASS } from "../src/tables/rules";
 import type { HandState, TableState } from "../src/tables/table";
@@ -143,7 +143,7 @@ async function open(seed: number, poker: boolean): Promise<Run> {
     setTimeout(run, 0);
   });
   await clock(r.table, (c) => c.hold(Math.ceil(c.now() / 10_000) * 10_000 + 1 - c.skew));
-  for (const g of guests) await g.join(`/v1/tables/rooms/${host.state.code}`);
+  for (const g of guests) await g.join(TABLE_JOIN_PATH, { code: host.state.code });
   const empty = (await host.latest()).seats.findIndex((x: Msg) => x.kind === "empty");
   if (empty >= 0 && rnd() < 0.5) host.send({ t: "seat", seat: empty, bot: 0 });
   if (n > 2 && rnd() < 0.6) r.idle = guests[guests.length - 1];
@@ -230,7 +230,7 @@ async function hostile(r: Run, now: TableState, turn: number): Promise<void> {
       await reconnect(p);
       break;
     case "double_join":
-      expect((await p.join(`/v1/tables/rooms/${s.code}`)).status, "a second join by the room code").toBe(200);
+      expect((await p.join(TABLE_JOIN_PATH, { code: s.code })).status, "a second join by the room code").toBe(200);
       break;
     case "second_tab": {
       const moves = await legal(r, s);
@@ -502,7 +502,7 @@ describe("the bot squad at a table (docs/fuzz.md)", () => {
     const spy = vi.spyOn(crypto, "getRandomValues");
     try {
       await host.join("/v1/tables/rooms", { room: "beginner", seed: "7" });
-      await guest.join(`/v1/tables/rooms/${host.state.code}`, { seed: "7" });
+      await guest.join(TABLE_JOIN_PATH, { code: host.state.code, seed: "7" });
       host.send({ t: "start", seed: "7" });
       await until(async () => (await stateOf(host.table)).phase !== "waiting", "the deal");
       const dealt = (await stateOf(host.table)).hand!.seed;

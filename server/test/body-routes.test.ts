@@ -112,7 +112,7 @@ describe("a private room by its code in the body", () => {
     const p = await Player.make();
     const ip = freshIp();
     for (let i = 0; i < 20; i++) expect(outcome(await joinCode("body", p.key, i % 2 ? 42 : "A".repeat(500), ip))).toEqual([404, "unknown_room"]);
-    expect(outcome(await joinCode("path", p.key, "ABCDEFGH", ip))).toEqual([429, "rate_limited"]);
+    expect(outcome(await joinCode("body", p.key, "ABCDEFGH", ip))).toEqual([429, "rate_limited"]);
   });
 });
 

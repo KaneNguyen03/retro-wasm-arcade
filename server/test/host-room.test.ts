@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { CLOCK } from "../src/tables/config";
 import { call } from "./helpers";
 import { drop } from "./connection-helpers";
@@ -46,7 +47,7 @@ describe("a lone private room that becomes dealable waits again (B-SV-1)", () =>
   it("SV-T-02: a friend who joins after 3+ minutes is not dealt in before their socket opens", async () => {
     const host = await aloneForLong();
     const friend = await Player.make();
-    const r = await call("POST", `/v1/tables/rooms/${host.state.code}`, { key: friend.key, body: {}, now: NOW });
+    const r = await call("POST", TABLE_JOIN_PATH, { key: friend.key, body: { code: host.state.code }, now: NOW });
     expect(r.status).toBe(200);
     expect(r.data.seat).toBe(1);
     const s = await host.latest();
@@ -71,10 +72,10 @@ describe("a seat promised to a player waiting for it (SV-T-04, B-SV-4)", () => {
     await settle(60);
     const code = host.state.code;
     const lateA = await Player.make();
-    expect((await lateA.join(`/v1/tables/rooms/${code}`)).data).toMatchObject({ seat: -1, waiting: 3 });
+    expect((await lateA.join(TABLE_JOIN_PATH, { code })).data).toMatchObject({ seat: -1, waiting: 3 });
     await playOut(host.table, [host]);
     const lateB = await Player.make();
-    const rB = await lateB.join(`/v1/tables/rooms/${code}`);
+    const rB = await lateB.join(TABLE_JOIN_PATH, { code });
     expect(rB.data.seat).toBe(1);
     expect(await snapshot(host.table, (v) => v.state!.seats[3].next?.account ?? null)).toBe(lateA.id);
     host.send({ t: "again" });
@@ -91,12 +92,12 @@ describe("a seat promised to a player waiting for it (SV-T-04, B-SV-4)", () => {
     const host = await hostRoom();
     const guest = await Player.make();
     const code = host.state.code;
-    expect((await guest.join(`/v1/tables/rooms/${code}`)).data.seat).toBe(1);
+    expect((await guest.join(TABLE_JOIN_PATH, { code })).data.seat).toBe(1);
     expect(await refusal(host, { t: "seat", seat: 3, bot: -1 })).toBeNull();
     host.send({ t: "start" });
     await settle(60);
     const lateA = await Player.make();
-    expect((await lateA.join(`/v1/tables/rooms/${code}`)).data).toMatchObject({ seat: -1, waiting: 3 });
+    expect((await lateA.join(TABLE_JOIN_PATH, { code })).data).toMatchObject({ seat: -1, waiting: 3 });
     await playOut(host.table, [host, guest]);
     await patch(host.table, (st) => {
       const bot = st.seats[2];
@@ -148,11 +149,11 @@ describe("kicking a player (SV-T-24)", () => {
     host.send({ t: "start" });
     await settle(60);
     const late = await Player.make();
-    expect((await late.join(`/v1/tables/rooms/${host.state.code}`)).data.waiting).toBe(2);
+    expect((await late.join(TABLE_JOIN_PATH, { code: host.state.code })).data.waiting).toBe(2);
     expect(await refusal(host, { t: "kick", seat: 1 })).toBe("not_now");
     await playOut(host.table, [host, guest]);
     for (const seat of ["1", 1.5, -1, 9, 2]) expect(await refusal(host, { t: "kick", seat })).toBe("bad_seat");
-    const t2 = await call("POST", `/v1/tables/${host.table}/resume`, { key: guest.key, body: {}, now: NOW });
+    const t2 = await call("POST", TABLE_RESUME_PATH, { key: guest.key, body: { table: host.table }, now: NOW });
     expect(t2.status).toBe(200);
     expect(await refusal(host, { t: "kick", seat: 1 })).toBeNull();
     await settle(60);
@@ -223,7 +224,7 @@ describe("the host's room across a reconnect", () => {
     await advance(host.table, CLOCK.resultsPrivate + 1);
     expect(await snapshot(host.table, (v) => [v.state!.phase, v.state!.startRequested])).toEqual(["waiting", true]);
     await skew(host.table, 20_000);
-    expect((await host.join(`/v1/tables/${host.table}/resume`)).status).toBe(200);
+    expect((await host.join(TABLE_RESUME_PATH, { table: host.table })).status).toBe(200);
     const s = await host.latest();
     expect(s.phase).toBe("playing");
     expect(s.hand.n).toBe(2);
@@ -234,7 +235,7 @@ describe("the host's room across a reconnect", () => {
     const h = await hostRoom("standard");
     await heldPractice(h.table);
     const g = await Player.make();
-    expect((await g.join(`/v1/tables/rooms/${h.state.code}`)).data.seat).toBe(1);
+    expect((await g.join(TABLE_JOIN_PATH, { code: h.state.code })).data.seat).toBe(1);
     expect(await refusal(h, { t: "seat", seat: 2, bot: -1 })).toBeNull();
     expect(await refusal(h, { t: "seat", seat: 3, bot: 2 })).toBeNull();
     expect(await refusal(h, { t: "rules", rules: 39 })).toBeNull();
@@ -244,7 +245,7 @@ describe("the host's room across a reconnect", () => {
     expect(gs.seats[0].host).toBe(true);
     await skew(h.table, 30_000);
     const from = h.inbox.length;
-    expect((await h.join(`/v1/tables/${h.table}/resume`)).status).toBe(200);
+    expect((await h.join(TABLE_RESUME_PATH, { table: h.table })).status).toBe(200);
     const s = await stateWhere(h, () => true, from);
     expect(s.phase).toBe("waiting");
     expect(s.host).toBe(true);
@@ -264,7 +265,7 @@ describe("the host's room across a reconnect", () => {
     const h = await hostRoom("standard");
     const old = h.ws!;
     await drop(h);
-    expect((await h.join(`/v1/tables/${h.table}/resume`)).status).toBe(200);
+    expect((await h.join(TABLE_RESUME_PATH, { table: h.table })).status).toBe(200);
     old.dispatchEvent(new CloseEvent("close", { code: 1006 }));
     expect(h.closedWith).toBeNull();
     expect(await refusal(h, { t: "rules", rules: 39 })).toBeNull();
@@ -289,7 +290,7 @@ describe("the host's room across a reconnect", () => {
     await settle(60);
     expect((await g.latest()).phase).toBe("playing");
     expect(await snapshot(h.table, (v) => v.state!.hand!.seated)).toBe(14);
-    const r2 = await h.join(`/v1/tables/${h.table}/resume`);
+    const r2 = await h.join(TABLE_RESUME_PATH, { table: h.table });
     expect(r2.status).toBe(404);
     expect(r2.data.error).toBe("not_seated");
   });

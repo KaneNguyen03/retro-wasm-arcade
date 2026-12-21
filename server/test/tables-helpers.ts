@@ -3,6 +3,7 @@
 // sends. The table's clock is moved with `advance` (its `clockSkew`), and its
 // alarm is run by hand.
 import { env, runDurableObjectAlarm } from "cloudflare:test";
+import { TABLE_JOIN_PATH } from "../src/gen/proto";
 import { handle } from "../src/index";
 import { Hand } from "../src/tables/rules";
 import { call, freshIp, newAccount, NOW } from "./helpers";
@@ -272,7 +273,7 @@ export async function privateRoom(guests = 1): Promise<Player[]> {
   const players = [host];
   for (let i = 0; i < guests; i++) {
     const p = await Player.make();
-    await p.join(`/v1/tables/rooms/${host.state.code}`);
+    await p.join(TABLE_JOIN_PATH, { code: host.state.code });
     players.push(p);
   }
   return players;
