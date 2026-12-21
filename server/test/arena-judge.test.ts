@@ -4,7 +4,7 @@ import { ARENA_LOG_MAX, ARENA_ROUND_TICKS, ARENA_SEATS } from "../src/gen/proto"
 import parity from "./fixtures/arena-parity.json";
 import wire from "./fixtures/arena-wire.json";
 
-const fixture = parity as { rounds: string[]; changes: [number, number, number, number, number, string][]; points: [number, number, number][] };
+const fixture = parity as unknown as { rounds: string[]; changes: [number, number, number, number, number, string][]; points: [number, number, number][] };
 const logs = fixture.rounds.map((hex) => Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16)));
 
 function changed(log: Uint8Array, at: number, xor: number, len: number): Uint8Array {

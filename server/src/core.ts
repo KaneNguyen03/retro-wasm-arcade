@@ -2,7 +2,7 @@ import coreWasm from "./core.wasm";
 import { ARENA_LOG_MAX } from "./gen/proto";
 
 /** The interface version this file speaks; crates/core-wasm ABI_VERSION. */
-export const ABI = 15;
+export const ABI = 16;
 
 /** What the server's one WebAssembly module (crates/core-wasm) exports. */
 export interface Exports {
@@ -42,6 +42,10 @@ export interface Exports {
   ar_in_ptr(len: number): number;
   ar_judge(sealed: number): number;
   ar_points(ranks: number, own: number): number;
+  ar_new(players: number): number;
+  ar_free(h: number): void;
+  ar_step(h: number, codes: number, random: number): number;
+  ar_state(h: number): number;
 }
 
 let module: WebAssembly.Module = coreWasm;
@@ -114,4 +118,68 @@ export function judgeArena(log: Uint8Array, sealed: boolean): string | number {
     const answer = ex.ar_judge(sealed ? 1 : 0);
     return answer < 0 ? answer : readOut(answer);
   });
+}
+
+/** A round as `ArenaRound.state` gives it: the ticks played, whether it is over, the hash of its state (what a client in step reports), each seat's place once it is over, and a mask of the seats a bot has played while their robot stood. */
+export interface ArenaState {
+  tick: number;
+  over: boolean;
+  hash: string;
+  ranks: number[];
+  bots: number;
+}
+
+/**
+ * A bomb arena round that a room steps a tick at a time as it sends each
+ * tick: the judge's own steps (crates/core `arena::Round`), held in the
+ * module by handle, so the room's verdict is the arena it already holds
+ * (docs/adr/0011, amended 2026-12-21). A trap anywhere in the isolate
+ * throws the module away and every handle with it (`guarded`): the round
+ * is then `lost`, steps no more, and its room makes a new one and plays its
+ * own log into it again with `replay`, a few hundred ticks an event, never
+ * a whole round in one call.
+ */
+export class ArenaRound {
+  private h: number;
+  private readonly generation: number;
+
+  /** A round of `players` seats from seat 0: 2 to 4. */
+  constructor(readonly players: number) {
+    const h = guarded(() => core().ar_new(players)) >>> 0;
+    if (h === 0xffffffff) throw new RangeError(`not 2 to 4 seats: ${players}`);
+    this.h = h;
+    this.generation = generation;
+  }
+
+  /** Whether a trap has taken this round's handle: it then belongs to another round, or to none. */
+  get lost(): boolean {
+    return this.generation !== generation;
+  }
+
+  /** Plays one tick, `codes` holding each seat's code in 6 bits from seat 0 as a log does: whether the round is over, or null for a tick a log may not hold, which changes nothing. Throws when the round is lost. */
+  step(codes: number, random: number): boolean | null {
+    if (this.lost) throw new Error("the round was lost with its module");
+    const answer = guarded(() => core().ar_step(this.h, codes >>> 0, random >>> 0));
+    if (answer < -1) throw new Error(`ar_step gave ${answer}`);
+    return answer < 0 ? null : answer === 1;
+  }
+
+  /** Plays up to `most` of the ticks a room logged as (codes, random) pairs in `log`, from the round's own tick on, and returns the ticks it has played then. */
+  replay(log: Uint32Array, ticks: number, most: number): number {
+    const from = this.state().tick;
+    const to = Math.min(ticks, from + most);
+    for (let tick = from; tick < to; tick++) this.step(log[2 * tick], log[2 * tick + 1]);
+    return to;
+  }
+
+  state(): ArenaState {
+    if (this.lost) throw new Error("the round was lost with its module");
+    return JSON.parse(readOut(guarded(() => core().ar_state(this.h)))) as ArenaState;
+  }
+
+  /** Gives the handle back, for the next round to take; a lost round has none to give. This round steps no more. */
+  free(): void {
+    if (!this.lost) guarded(() => core().ar_free(this.h));
+    this.h = 0xffffffff;
+  }
 }

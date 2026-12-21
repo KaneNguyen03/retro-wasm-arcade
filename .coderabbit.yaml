@@ -202,7 +202,8 @@ reviews:
         weekly points of a finished online hand (hand_points::tien_len: who earns, the offline score,
         points_for).
         For the bomb arena online: the judge that plays a round's log again with crates/arena
-        (arena::judge, arena::replay; refusals as arena::Refused) and the points from its places
+        (arena::judge, arena::replay; refusals as arena::Refused), stepped a tick at a time by arena::Round, which a
+        room steps too (a refused tick must change nothing), and the points from its places
         (hand_points::arena). Flag a path through the judge that can panic on any bytes, a log accepted that is
         not one whole round ending in the state it names, and points that crates/core/tests/arena.rs's bounds
         no longer hold.

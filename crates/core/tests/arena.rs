@@ -1,4 +1,4 @@
-use arcade_core::arena::{bots_log, judge, replay, two_keys_log, Refused, Verdict};
+use arcade_core::arena::{bots_log, judge, replay, two_keys_log, Refused, Round, Verdict};
 use arcade_core::hand_points;
 use arena::bot::{play_round, Level, EASY, NORMAL};
 use arena::{Arena, Input, ASSEMBLY_HALL, ROUND_TICKS, SEATS, TICKS_PER_SECOND};
@@ -103,6 +103,31 @@ fn the_judge_steers_a_person_holding_two_keys_as_the_simulation_does() {
     assert_ne!(steered, pressed, "the key held changes the round");
     assert_eq!((judge(&log).map(|v| v.hash), read.hash), (Ok(steered), steered));
     assert!(read.ticks().all(|t| arena_is_input(t.codes[0])));
+}
+
+#[test]
+fn a_room_steps_the_judges_round_and_a_refused_tick_changes_nothing() {
+    let log = early(&FOUR, &[(300, 1, TAKES), (700, 1, ARENA_PERSON_TAKES)]);
+    let read = ArenaLog::parse(&log).unwrap();
+    let mut round = Round::new(read.players).unwrap();
+    assert_eq!([Round::new(1).is_none(), Round::new(5).is_none(), round.over()], [true, true, false]);
+    for tick in read.ticks() {
+        let before = (round.tick(), round.hash(), round.bots());
+        let bot_plays = (301..=700).contains(&tick.tick);
+        let refused = [[ARENA_TICK_CODES, 0, 0, 0], [6, 0, 0, 0], [0, if bot_plays { 1 } else { ARENA_PERSON_TAKES }, 0, 0], [0, if bot_plays { TAKES } else { 0 }, ARENA_PERSON_TAKES, 0], [TAKES, 0, ARENA_PERSON_TAKES, 0]];
+        for codes in refused {
+            assert_eq!(round.step(codes, tick.random), Err(Refused::Malformed), "tick {} {codes:?}", tick.tick);
+        }
+        assert_eq!((round.tick(), round.hash(), round.bots()), before, "a refused tick changes nothing");
+        assert_eq!([round.verdict().is_none(), !round.over()], [true, true]);
+        assert_eq!(round.step(tick.codes, tick.random), Ok(()));
+    }
+    let verdict = round.verdict().unwrap();
+    assert_eq!(Ok(verdict), judge(&log), "the room's own arena ends where the judge's does");
+    assert_eq!(verdict.bots, 0b10, "the seat a bot played, as the judge counts it");
+    assert_eq!((round.step([1, 1, 1, 1], 7), round.verdict()), (Ok(()), Some(verdict)), "a round that is over stays as it is");
+    let mut two = Round::new(2).unwrap();
+    assert_eq!([two.step([1, 1, 1, 0], 0), two.step([1, 1, 0, 0], 0)], [Err(Refused::Malformed), Ok(())], "no code for a seat that does not play");
 }
 
 #[test]

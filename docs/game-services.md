@@ -468,9 +468,15 @@ measured their CPU. So:
   in the wasm with four bots), so no event carries more than a few ticks
   of it, and the verdict at the end is the arena it already holds. A
   whole-log `replay` is then needed only when the room has lost that
-  arena, and an eviction voids the round anyway (ADR 0011). This needs a
-  stepping interface in the wasm (a handle, as the card tables have),
-  which PR 4 adds.
+  arena, and an eviction voids the round anyway (ADR 0011). The stepping
+  interface is built (interface 16: `ar_new`, `ar_step`, `ar_state`,
+  `ar_free`; `ArenaRound` in `server/src/core.ts`). It is the judge's own
+  steps (`arcade_core::arena::Round`, which `judge` and `replay` now play
+  a log with), so the room's arena cannot differ from the judge's. A tick
+  a log may not hold is refused and changes nothing. A trap loses every
+  handle in the isolate: a lost round steps no more, and its room plays
+  its own log into a new one a few hundred ticks an event
+  (`ArenaRound.replay`), never a whole round in one call.
 
 ### The meter: contract v2
 
