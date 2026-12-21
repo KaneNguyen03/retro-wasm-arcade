@@ -35,7 +35,7 @@ const DOMAINS = {
   coins: ["auth", "limits"],
   runs: ["auth", "board", "coins", "limits"],
   tables: ["auth", "runs", "coins", "limits"],
-  services: ["auth", "limits"],
+  services: ["runs", "auth", "limits"],
 };
 const LOOSE = {};
 const SHARED = ["shared/config.ts", "shared/crypto.ts", "shared/http.ts", "shared/time.ts"];

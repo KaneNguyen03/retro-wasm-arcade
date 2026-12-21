@@ -166,10 +166,16 @@ calls.
 | --- | --- |
 | `room` | The room's id |
 | `round` | The round key given to `open` |
-| `ranks` | Per seat the round was opened with: the account id, the place it finished in, and `own` |
-| `used` | What the round cost, as the room counted it: awake milliseconds, requests, storage writes |
+| `ranks` | Per seat that played, in seat order: a person's account id, the place it finished in, and `own`; for a bot, the place alone. Every account the round was opened with, once |
+| `used` | What the round cost, as the room counted it: `requests`, its count of incoming messages and socket upgrades |
 
 Not sent: the game's id, a time, points, coins, totals, a day or a week.
+
+**Built** (PR 3: `result` in `server/src/services/calls.ts`; nothing
+routes to it yet). Places are 1 the best, shared when even, as the arena
+gives them (`arena::Event::End`): each place is 1 more than the number of
+places better than it, so 1, 1, 3, 4 is a round and 1, 1, 2, 3 is not.
+Bots are seats: a person ahead of two bots earns for both.
 
 **Ranks come from the judge's replay** of the round's log in the room
 ([ADR 0011](adr/0011-arena-lockstep-with-a-server-clock.md)), never from
@@ -191,12 +197,16 @@ The platform:
   `open`. No row: `unknown_round`. So a round key made up afterwards, or
   one whose `open` was refused, credits nobody, and no round skips the
   daily count that `open` makes;
-- **refuses a round time in the future, or older than 7 days**
-  (`CREDIT_LASTS_MS`). The time is opened-at, on the platform's own clock,
-  so the room cannot choose it: it is never in the future, and a result
-  that arrives more than 7 days after it gets `too_old`;
-- **credits only the seats that were opened.** A rank for an account that
-  is not among the round's stored seats is refused with the whole message
+- **refuses a round opened more than 7 days ago** (`CREDIT_LASTS_MS`,
+  `too_old`). The age is counted from opened-at, on the platform's own
+  clock, so the room cannot choose it. Seven days is a card hand's
+  credit's: the `hand_points` row that makes a second copy bank nothing
+  is kept 8 days (`HAND_POINTS_KEPT_MS`), so no credit is banked after its
+  row could be gone, and the room retries for up to 7 days;
+- **credits only the seats that were opened, all of them, and in the
+  room that opened them.** A rank for an account not among the round's
+  stored seats, an opened account missing or reported as a bot, another
+  room, or places the game cannot end in, refuse the whole message
   (`bad_result`);
 - **computes the points** from the places, by the rule registered for that
   game on the platform, and never from a number the room sent. A seat with
@@ -206,13 +216,12 @@ The platform:
   the account and the week only when that row is new, then the rows in the
   usage tally. One batch, all or nothing, exactly as an online card hand's.
   The row's key is the game's id, `:` and the round key;
-- **records `used` on the round's row, in a second batch of its own**, as
-  a card table's bill is apart from its `bank()`. Each number is cut to
-  the game's registered most, and it is written once, while the row has
-  none. It is a measurement, so that the owner can set the count against
-  the use. **It changes no counter:** the round was counted at `open`, at
-  the registered most, and v1 gives nothing back. (Contract v2's
-  give-back replaces this for the arena: PR 3, below.)
+- **gives back, in a second batch of its own**, as a card table's bill is
+  apart from its `bank()`, what the round did not use of its hold
+  ("The meter: contract v2", below), and marks the round settled
+  (`service_rounds.settled_at`, migration `0012`). A settled round, or
+  one whose credit is banked, is answered with what it banked and
+  nothing more is written, even when a later copy names other places.
 
 **Why the count is made at `open` and never settled** (v1; for the arena
 the hold and give-back of contract v2 replace it, below). A count that waited
@@ -221,10 +230,12 @@ all three numbers. Counted at `open`, at the most, the day's row can only
 be too high: for awake time, requests, storage writes and D1 rows alike.
 
 **Between the two batches.** If the first commits and the second does not,
-the points are banked and every counter is as `open` left it; only the
-measurement is missing, and the answer is still `ok`. A result sent again
-credits nothing and may record it. If the first batch fails, nothing is
-banked.
+the points are banked and the hold stays counted in full; the answer is
+still `ok`. A result sent again credits nothing and gives back then. If
+the first batch fails, nothing is banked, and the room sends it again. A
+round nobody earned in has no credit batch: if its second batch fails, a
+later copy with other places could still bank. That needs a D1 failure
+and a room that changes its places.
 
 **A round with no result**, voided by a deploy or by a room lost for good,
 needs no call. Its cost was counted at `open`, nobody is credited, and its
@@ -451,10 +462,11 @@ measured their CPU. So:
 
 ### The meter: contract v2
 
-**`open`'s half is built** (PR 2: `server/src/services/`,
+**Built**: `open`'s half in PR 2 (`server/src/services/`,
 `server/src/limits/arena.ts`, migration `0011`), with `seats` and
-`revoked`. Nothing calls them yet: no route, no room, no client. `result`
-and its give-back are PR 3. The meter holds a round's most and gives back
+`revoked`, and `result` with its give-back in PR 3 (`giveBack` in
+`server/src/limits/arena.ts`). Nothing calls them yet: no route, no room,
+no client. The meter holds a round's most and gives back
 what it did not use, as Lantern Quays' meter does
 (`docs/online-tables.md`, "Awake time"):
 
@@ -485,9 +497,20 @@ what it did not use, as Lantern Quays' meter does
   from the room, by its binding. The room counts every incoming message
   and socket upgrade before any refusal, so its count is the server's
   own, not a client's word.
-- **The give-back is clamped in SQL** to a whole number from 0 to the
-  held amount, and never below a floor: the hash reports a round of its
-  length must have had, and the 30 others.
+- **The give-back is clamped in SQL**: the room's count is charged as a
+  whole number (rounded up), no lower than a floor and no higher than the
+  hold, so what goes back is a whole number from 0 to the hold less the
+  floor. A count that is negative, fractional, larger than the hold,
+  missing or not a number is clamped the same way; missing gives nothing
+  back. The floor is the hash reports each person's client must have sent
+  (one every `ARENA_HASH_EVERY` ticks) over as many ticks as the round can
+  have run by the platform's own clock, from `open` to `result`, and the
+  30 others.
+- **It goes back to the hold's own day** (`arena_holds.day`), even when
+  `result` arrives after 00:00 UTC, and to each person's share for that
+  day; a share that has moved on to a later day gets nothing back. The
+  awake time stays held: 130 s a round, so its line (21,875 s, about 168
+  rounds) never binds before the requests do.
 - **It happens once**: its statement runs only while the round's hold is
   there, before the statement that deletes it, in one batch, as
   `table_holds` does.
@@ -500,8 +523,8 @@ what it did not use, as Lantern Quays' meter does
 - At the mean use of a round of four, about 808 requests, the day holds
   about **57 rounds of four** one after another (the last ones still need
   room for a whole hold; 59 by the mean alone); at most 19 can be held at
-  once. An account's share holds 4 rounds of four in a day until PR 3
-  gives shares back.
+  once. An account's share holds 4 rounds of four at once, and about 12 a
+  day at the mean (the last still needs room for a whole hold).
 - The PoC holds none (`ARENA_REQUESTS_DAY` 0 in its `wrangler.toml`)
   until the trial takes a part of its 3,000.
 
@@ -523,22 +546,11 @@ what it did not use, as Lantern Quays' meter does
 - **What `seats` costs the lobby**, a request and a storage write a call,
   is counted by nothing: PR 4 has the room count each call among its
   round's 30 others, or registers more.
-- **Whether a result's give-back also gives each account its share
-  back**, as Lantern Quays does: PR 3.
 - **An address's share of the arena** (`arena:ip:<hash>`, with its own
   cap) in `holdRound`'s shares: without it four guest accounts from one
   address can fill the arena's day. A blocker for the PR that routes
   `open`.
 
-**What blocks the switch-on** (PR 11 of the sequence), from this list:
-
-- the card tables counted 1 to 1 under lines that leave the arena its
-  60,000, so that the stops sum to the account's 100,000;
-- the address's share of the arena, before `open` is routed;
-- a room's storage writes registered and held, and what `seats` costs
-  the lobby counted (PR 4);
-- what the PoC trial measures (PR 10): a Durable Object's CPU limit on
-  the Free plan.
 - **A Durable Object's CPU limit on the Free plan**, above.
 - **A client that predicts its own robot** hides the delay: ADR 0011's
   fallback, for after the phone trial.
@@ -549,6 +561,19 @@ what it did not use, as Lantern Quays' meter does
   would wait 1.5 ticks on average before it is sent and play on arrival,
   against exactly 3 ticks with the window. Measured once, with a test not
   kept; nothing registered changes.
+
+### What blocks the switch-on
+
+PR 11 of the sequence switches the arena on. Before it, from the list
+above:
+
+- the card tables counted 1 to 1 under lines that leave the arena its
+  60,000, so that the stops sum to the account's 100,000;
+- the address's share of the arena, before `open` is routed;
+- a room's storage writes registered and held, and what `seats` costs
+  the lobby counted (PR 4);
+- what the PoC trial measures (PR 10): a Durable Object's CPU limit on
+  the Free plan.
 
 ### What settles the count
 
@@ -638,14 +663,15 @@ settled before the first service is written.
 
 - **Cost between rounds.** A room that stays awake while people sit
   between rounds is counted nowhere: `open` counts a round, not the wait.
-- **The same key with other seats.** An `open` whose key is already
-  stored, but with different seats, has no defined answer.
+- **The same key with other seats.** Settled in PR 2: an `open` whose key
+  is already stored with another room or other seats answers
+  `bad_request`.
 - **A third check for the first service**, beside the two ADR 0013 names:
-  a room test where a dropped seat's rank has `own` false, and a platform
-  test that `own` false banks nothing.
-- **A heading under `result`.** "Refuses a round time in the future, or
-  older than 7 days" names a time the room no longer sends; it should say
-  what is checked now: the age from opened-at.
+  a room test where a dropped seat's rank has `own` false (PR 4), and a
+  platform test that `own` false banks nothing (PR 3,
+  `server/test/service-results.test.ts`).
+- **A heading under `result`.** Settled in PR 3: it says what is checked,
+  the age from opened-at.
 - **`revoked` in ADR 0013.** Its summary of the contract names three calls
   and leaves the fourth out.
 - **`docs/architecture.md`, "Server domains".** "The code moved into them"

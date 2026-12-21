@@ -80,7 +80,7 @@ Every group may use `proto`.
 | `coins/escrow.ts`, `coins/settle.ts` | Stakes: eligibility, pair caps, holds and settlement through `coins/coins.ts` (behind `TABLE_STAKES`, off). The payout arithmetic is `arcade_core::settle::payouts` in the wasm; `settle.ts` turns accounts and caps into numbers for it, and back. |
 | `tables/config.ts` | Rooms, seats, clocks, socket limits. Constants only. |
 | `tables/routes.ts` (`tables/api.ts`) | The table routes: a seat at a public table, a private room opened, joined or resumed (the lobby's checks, then the table's admission and its one-use socket ticket), and a table's socket passed through to its Durable Object. |
-| `services/calls.ts` (`services/api.ts`) | The platform's side of the game-service contract ([`docs/game-services.md`](game-services.md)): the games registered for a service (`SERVICES`), `open` (the door's checks, then one D1 batch: the meter's statements from `limits/arena.ts`, the round's row and the answer's reads), `seats` (passed to the one lobby object) and `revoked` (a read through `auth`'s `isRevoked`). Nothing routes to it yet. |
+| `services/calls.ts` (`services/api.ts`) | The platform's side of the game-service contract ([`docs/game-services.md`](game-services.md)): the games registered for a service (`SERVICES`), `open` (the door's checks, then one D1 batch: the meter's statements from `limits/arena.ts`, the round's row and the answer's reads), `seats` (passed to the one lobby object) and `revoked` (a read through `auth`'s `isRevoked`) and `result` (the points from the places by the game's registered rule, `runs/`' `arenaPoints`, banked by `bank()` in its one batch; then the give-back's statements from `limits/arena.ts` and the round marked settled, in a batch of their own). Nothing routes to it yet. |
 | `tables/deadline.ts` | `within` (an awaited call, or `TimedOut` after a time) and `timedDb` (a D1 handle whose every statement gives up in time): the table's I/O limit. |
 
 ### Server domains (`server/src`)
@@ -103,7 +103,7 @@ budgets split by owner, M8 `time.ts` into `shared/` and `readOut` into
 | --- | --- | --- | --- |
 | shared | `shared/` | HTTP helpers (`shared/http.ts`), the router's limits (`shared/config.ts`), ids and hashes (`shared/crypto.ts`), Vietnam days and weeks (`shared/time.ts`); nothing else | nothing |
 | limits | `limits/` | Quota errors (`limits/quota.ts`), address rate limits (`limits/rate.ts`), the tables' limits and budgets (`limits/budgets.ts`), daily caps and billing (`limits/tables.ts`) and the rank budget (`limits/rank.ts`): the one counter per UTC day. Account counters stay in their owner's rows, checked by their owner against `LIMITS`: runs an hour in `tickets`, nickname changes in `accounts`, and fresh rank counts in `weekly`, whose condition the board hands to `reserveRank` as SQL text, so the count is read in the reservation itself; per-account hands at tables are in `table_hands`, and each account's Lantern Quays share of the day's awake time is a `rate_limits` row, and so is its share of the bomb arena's requests; the arena's held and counted requests and awake time are columns of the day's row, and each round's hold a row of `arena_holds` (`limits/arena.ts`) | `table_writes`, `table_holds`, `table_hands`, `arena_holds`, `rate_limits`, `meta` |
-| services | `services/` | The game-service contract's platform side: the registry, `open`, `seats`, `revoked` (`services/calls.ts`) | `service_rounds` |
+| services | `services/` | The game-service contract's platform side: the registry, `open`, `seats`, `revoked`, and `result`, whose credit is `runs/`' `bank()` in its own batch (`services/calls.ts`) | `service_rounds` |
 | auth | `auth/` | Device keys, recovery, nickname, Google link, sign-out, revocation (`auth/accounts.ts`, `auth/names.ts`, `auth/google.ts`) | `device_keys`; `accounts` (identity: `nickname`, `recovery_hash`, `google_sub`, `nick_day`, `nick_changes`, `created_at`) |
 | board | `board/` | The weekly board, its caches and the rank-view budget (`board/leaderboard.ts`) | `weekly` |
 | coins | `coins/` | Daily bonus, play coins' ledger row, holds, escrow, settlement, refunds (`coins/coins.ts`, `coins/escrow.ts`, `coins/settle.ts`) | the eight `coin_*` tables; `accounts` (`coins`, `coin_day`, `coin_day_loss`, `coin_day_play`) |
@@ -118,7 +118,7 @@ may import them.
 flowchart LR
   router["index.ts (router)"] --> tables & services & runs & board & coins & auth & limits
   tables --> runs & coins & auth & limits
-  services --> auth & limits
+  services --> runs & auth & limits
   runs --> board & coins & auth & limits
   board --> auth & limits
   coins --> auth & limits
@@ -270,7 +270,7 @@ flowchart TD
   shr & rules & config --> gen
   proto -. "generates" .-> gen
   index --> runs & auth & lim & shr & brd & money & troutes & svc & gen
-  svc --> auth & lim & shr & gen
+  svc --> runs & auth & lim & shr & gen
   svc -. "type Env" .-> index
   svc -. "fetch: report" .-> tlobby
   troutes --> table & tlobby & config & auth & lim & shr & gen

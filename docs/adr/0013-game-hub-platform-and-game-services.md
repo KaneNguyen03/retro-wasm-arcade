@@ -1,6 +1,6 @@
 # 0013. A game hub: one platform Worker, and a service per real-time game
 
-- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, below)
+- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, and how a result reaches `bank()`, below)
 - Date: 2026-12-18
 - Source: the owner's decisions of 2026-12-18 on the game-hub plan, after three designs were compared and judged (the one that keeps today's Worker as the platform scored highest on the safety of money and of the free plan); this PR. Replaces the "one Worker" decision of [ADR 0010](0010-modular-monolith-not-microservices.md) and keeps the rest of it.
 
@@ -182,3 +182,11 @@ statements in its deal. Points stay in `runs/`: a result will end in
 `bank()`, and `services/` writes no account, coin or points table.
 Nothing routes to it yet. `docs/architecture.md`, `DOMAINS` and `WRITERS`
 in `tools/architecture/check.js` and `.coderabbit.yaml` say the same.
+
+Amended 2026-12-21 (Bomb Factory online, PR 3). `services/` may also use
+`runs`: `result` takes a round's places, turns them to points by the
+game's rule in `runs/` (`arenaPoints`, the rules wasm's `ar_points`) and
+credits them with `runs/`' `bank()`, the batch an online card hand
+already uses, unchanged. The money invariant above holds as written: the
+credit is that one batch, and the meter's give-back that follows is a
+batch of its own that can neither undo nor block it.
