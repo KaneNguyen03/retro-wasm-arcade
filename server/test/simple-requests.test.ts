@@ -70,7 +70,7 @@ describe("the key in the body", () => {
     };
     const me = await ask("POST", "/v1/me");
     expect([me.status, me.data.id]).toEqual([200, a.id]);
-    expect(me.data).toEqual((await call("GET", "/v1/me", { key: a.key })).data);
+    expect(me.data).toEqual((await call("GET", "/v1/me", { key: a.key, form: "header" })).data);
     expect((await ask("POST", "/v1/me/nickname", { body: { nickname: "Lan" } })).data).toEqual({ nickname: "Lan" });
     expect((await ask("POST", "/v1/me")).data.nickname).toBe("Lan");
     expect((await ask("POST", "/v1/google/nonce")).data.nonce).toBe(await googleNonce(a.key));
@@ -120,7 +120,7 @@ describe("the key in the body", () => {
         const sent = await body("POST", path, { body: JSON.stringify({ ...(extra as object), key }) });
         expect([sent.status, sent.data.error], `${what} key, ${path}`).toEqual([401, error]);
         if (typeof key === "string" || key === undefined) {
-          const header = await call("POST", path, { key: key as string | undefined, body: extra });
+          const header = await call("POST", path, { key: key as string | undefined, body: extra, form: "header" });
           expect([header.status, header.data.error], `${what} key in the header, ${path}`).toEqual([401, error]);
         }
       }
@@ -129,7 +129,7 @@ describe("the key in the body", () => {
 
   it("a well-formed Authorization key wins over the body's; a malformed one falls back to the body's", async () => {
     const [a, b] = [await newAccount(), await newAccount()];
-    expect((await call("POST", "/v1/me", { key: a.key, body: { key: b.key } })).data.id).toBe(a.id);
+    expect((await call("POST", "/v1/me", { key: a.key, body: { key: b.key }, form: "header" })).data.id).toBe(a.id);
     const req = new Request("http://api.test/v1/me", {
       method: "POST",
       headers: { authorization: "Bearer nak_short", "cf-connecting-ip": freshIp() },
@@ -202,7 +202,7 @@ describe("what the key does, in the body form", () => {
   it("Google: the nonce is the key's, a token made for one key fails with another, and a full-size link body fits", async () => {
     const [a, b] = [await newAccount(), await newAccount()];
     const nonce = (await body("POST", "/v1/google/nonce", { key: a.key })).data.nonce;
-    expect(nonce).toBe((await call("GET", "/v1/google/nonce", { key: a.key })).data.nonce);
+    expect(nonce).toBe((await call("GET", "/v1/google/nonce", { key: a.key, form: "header" })).data.nonce);
     expect((await body("POST", "/v1/google/nonce", { key: b.key })).data.nonce).not.toBe(nonce);
     const leaked = await idToken({ sub: "sub-body-leak", nonce });
     const replay = await body("POST", "/v1/google/link", { key: b.key, body: { idToken: leaked }, deps: { googleKeys: keys } });

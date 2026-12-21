@@ -19,13 +19,13 @@ export interface CallOptions {
   origin?: string | null;
   deps?: Deps;
   env?: Partial<Env>;
-  /** "body": the page's simple request, the key in a text/plain JSON body and no `Authorization` header. */
+  /** "body" (the default but for a GET): the page's simple request, the key in a text/plain JSON body and no `Authorization` header; "header": the key as `Authorization: Bearer`. */
   form?: "header" | "body";
   type?: string;
 }
 
 export async function call(method: string, path: string, opts: CallOptions = {}) {
-  const inBody = opts.form === "body";
+  const inBody = (opts.form ?? (method === "GET" ? "header" : "body")) === "body";
   const headers: Record<string, string> = {};
   if (opts.key && !inBody) headers.authorization = `Bearer ${opts.key}`;
   // A fresh address unless one is given, so per-IP limits stay out of the way.
