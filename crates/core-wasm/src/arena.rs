@@ -111,7 +111,8 @@ fn answer(log: &[u8], sealed: bool) -> Result<String, i32> {
 /// `arcade_core::arena::Refused` code. With `sealed` 0 the log is played
 /// up to the round's end whatever hash it names and whatever follows
 /// (`arcade_core::arena::replay`). The room (`services/arena`) loads this
-/// same module to judge; the platform needs only `ar_points`.
+/// same module and steps its round with `ar_step`; no Worker calls this
+/// judge today, and the platform needs only `ar_points`.
 #[no_mangle]
 pub extern "C" fn ar_judge(sealed: u32) -> i32 {
     match AR_IN.with(|b| answer(&b.borrow(), sealed != 0)) {
