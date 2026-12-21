@@ -202,7 +202,7 @@ pub fn goldens(dirs: &[&str]) -> Vec<Golden> {
 pub fn page_flatten(lines: &[&str]) -> Vec<String> {
     const SCRIPT: &str = r#"
 const fs = require("fs"), vm = require("vm");
-const page = { window: { location: { hostname: "", search: "" } }, miniquad_add_plugin() {}, URLSearchParams };
+const page = { window: { location: { hostname: "", search: "" }, addEventListener() {} }, miniquad_add_plugin() {}, URLSearchParams };
 vm.runInNewContext(fs.readFileSync(process.env.ARCADE_NET, "utf8"), page, { filename: process.env.ARCADE_NET });
 const flatten = page.window.arcadeNet.flatten;
 for (const line of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) {

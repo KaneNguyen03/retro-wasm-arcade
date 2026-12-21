@@ -118,14 +118,18 @@ test("the page's simple requests: a key, a ticket, a room code and a table id in
   assert.deepEqual(wireProblems(out), []);
 });
 
-test("a room code typed in lower case in a join body becomes the code's typed placeholder", () => {
+test("a room code typed in lower case in a join body or a /rooms/ path becomes its own code's typed placeholder", () => {
   const out = text([
     { dir: "res", step: 1, route: "POST /v1/tables/rooms", status: 200, payload: JSON.stringify({ code: "ABCD2345" }) },
-    { dir: "req", step: 2, route: "POST /v1/tables/join", payload: JSON.stringify({ key: `nak_${"Ab0".repeat(14)}x`, code: "abcd2345" }) },
+    { dir: "res", step: 2, route: "POST /v1/tables/rooms", status: 200, payload: JSON.stringify({ code: "WXYZ6789" }) },
+    { dir: "req", step: 3, route: "POST /v1/tables/join", payload: JSON.stringify({ key: `nak_${"Ab0".repeat(14)}x`, code: "abcd2345" }) },
+    { dir: "req", step: 4, route: "POST /v1/tables/rooms/wxyz6789", payload: null },
   ]);
   assert.match(out, /"code":"<room:1>"/);
+  assert.match(out, /"code":"<room:2>"/);
   assert.match(out, /"code":"<room:1:typed>"/);
-  assert.ok(!/abcd2345/i.test(out));
+  assert.match(out, /"route":"POST \/v1\/tables\/rooms\/<room:2:typed>"/);
+  assert.ok(!/abcd2345|wxyz6789/i.test(out));
   assert.deepEqual(wireProblems(out), []);
 });
 

@@ -7,16 +7,18 @@
 // hidden whatever GOOGLE_CLIENT_ID says.
 //
 // This file owns the account on this device: the account id, its device key
-// (the bearer token) and its recovery code, in localStorage under
+// and its recovery code, in localStorage under
 // "retro-wasm-arcade:net.account". The wasm never sees the key. Signing in
-// with Google on a second device keeps the guest account it replaces under
-// "net.guest", so signing out goes back to it: no points are dropped.
+// with Google on a second device keeps the guest account it replaces, with
+// its recovery code, so no points are dropped (docs/backend.md, "Google
+// sign-in").
 //
 //   arcade_net_flags()                1 server set, 2 Google set, 4 signed in
 //                                     with Google, 8 an account is stored,
 //                                     16 its recovery code is known here
 //   arcade_net_account_changes()      goes up when the account on this device
-//                                     changes (recovery, Google, sign-out)
+//                                     changes (recovery, Google, sign-out,
+//                                     another tab)
 //   arcade_net_call(method, path, len, body, len) -> handle
 //                                     a POST whatever the method, its JSON body
 //                                     with the device key (made on first use)
@@ -79,6 +81,7 @@
   var googleLinked = false;
   var lastTotal = 0;
   var memory = {};
+  var sentWith = new WeakMap();
 
   function load(key) {
     try {
@@ -110,6 +113,27 @@
     lastTotal = 0;
     changes += 1;
   }
+
+  window.addEventListener("storage", function (e) {
+    try {
+      if (e.storageArea !== window.localStorage) {
+        return;
+      }
+    } catch (err) {
+      return;
+    }
+    var k = e.key;
+    if (k === null) {
+      memory = {};
+    } else if (typeof k === "string" && k.indexOf(PREFIX) === 0) {
+      delete memory[k.slice(PREFIX.length)];
+    }
+    if (k === null || k === PREFIX + "net.account") {
+      googleLinked = false;
+      lastTotal = 0;
+      changes += 1;
+    }
+  });
 
   // fetch with a time limit; resolves to { status, data } or rejects.
   function send(path, body, key) {
@@ -150,6 +174,10 @@
           if (r.status !== 201 || !r.data || !r.data.key) {
             throw new Error("account " + r.status);
           }
+          var meanwhile = load("net.account");
+          if (meanwhile && meanwhile.key) {
+            return meanwhile;
+          }
           var made = { id: r.data.id, key: r.data.key, recovery: r.data.recovery };
           save("net.account", made);
           return made;
@@ -164,19 +192,27 @@
   // What every authorised answer tells us about the account.
   function observe(path, r, used) {
     var d = r.data;
+    var gone = load("net.account");
+    if (!gone || gone.key !== used) {
+      return;
+    }
     // Only the server's explicit "key_revoked" (a well-formed key it does not
     // know, or no longer accepts) forgets the stored account; any other 401,
     // a proxy error or a timeout leaves it alone.
-    var gone = load("net.account");
-    if (r.status === 401 && d && d.error === "key_revoked" && gone && gone.key === used) {
+    var revoked = r.status === 401 && d && d.error === "key_revoked";
+    if (revoked && gone.recovery) {
       // The key is gone (signed out, or revoked by a new recovery code on
       // another device): start again with a new guest account. The old
       // entry, with its recovery code, is kept under "net.lost", so ENTER
       // CODE can still bring the account back.
-      if (gone.recovery) {
-        save("net.lost", gone);
-      }
+      save("net.lost", gone);
       switchAccount(null);
+      return;
+    }
+    if (revoked || (path === "/v1/signout" && r.status === 200)) {
+      switchAccount(load("net.guest"));
+      save("net.guest", null);
+      return;
     }
     if (d && typeof d.google === "boolean") {
       googleLinked = d.google;
@@ -233,10 +269,16 @@
   function authorised(path, body) {
     return account().then(function (acct) {
       return send(path, body, acct.key).then(function (r) {
+        sentWith.set(r, acct.key);
         observe(path, r, acct.key);
         return r;
       });
     });
+  }
+
+  function stillHolds(r) {
+    var acct = load("net.account");
+    return Boolean(acct && acct.key && acct.key === sentWith.get(r));
   }
 
   function flatten(value, prefix, out) {
@@ -281,7 +323,8 @@
         recover(code, lang);
         return;
       }
-      // Always ask, and keep the replaced account under "net.replaced".
+      // Always ask, and keep the replaced account, if it has a code, under
+      // "net.replaced".
       var own = current.recovery
         ? say(lang, "Its own code is " + current.recovery + " (write it down to come back).", "Mã của nó là " + current.recovery + " (ghi lại để quay lại).")
         : say(lang, "It is signed in with Google: sign in again to come back.", "Tài khoản này đăng nhập bằng Google: đăng nhập lại để quay lại.");
@@ -302,11 +345,11 @@
     send("/v1/recover", JSON.stringify({ code: code }), null).then(
       function (r) {
         if (r.status === 200 && r.data && r.data.key) {
-          if (current) {
+          if (current && current.recovery) {
             save("net.replaced", current);
           }
           switchAccount({ id: r.data.id, key: r.data.key, recovery: r.data.recovery });
-          observe("/v1/recover", r);
+          observe("/v1/recover", r, r.data.key);
         } else {
           window.arcadeSheet.notice(r.status === 429 ? say(lang, "Too many tries. Wait an hour.", "Thử quá nhiều lần. Hãy đợi một giờ.") : say(lang, "That code was not recognised.", "Mã không đúng."));
         }
@@ -395,25 +438,45 @@
     };
     authorised("/v1/google/link", JSON.stringify({ idToken: idToken })).then(function (r) {
       if (r.status === 200 && r.data && r.data.status === "linked") {
-        googleLinked = true;
-        changes += 1;
+        if (stillHolds(r)) {
+          googleLinked = true;
+          changes += 1;
+        }
       } else if (r.status === 200 && r.data && r.data.status === "other_account") {
         var other = r.data.other;
         var current = r.data.current;
+        var here = load("net.account");
+        var code = here && here.recovery ? here.recovery : "";
+        var aside = code && load("net.guest") ? code : "";
+        var stays = aside
+          ? say(lang,
+            "Switch to it? The " + current.total + " points on this device stay on this guest account; keep its code, below, to come back. Signing out later brings back your earlier guest account, not this one.",
+            "Chuyển sang tài khoản đó? " + current.total + " điểm trên máy này vẫn ở tài khoản khách này; hãy giữ mã của nó (bên dưới) để quay lại. Sau này, đăng xuất sẽ đưa bạn về tài khoản khách trước đó, không phải tài khoản này.")
+          : !code && current.google
+            ? say(lang,
+              "Switch to it? The " + current.total + " points stay on the Google account you are signed in with now: sign in with it again to come back.",
+              "Chuyển sang tài khoản đó? " + current.total + " điểm vẫn ở tài khoản Google bạn đang đăng nhập: đăng nhập lại bằng tài khoản đó để quay lại.")
+            : say(lang,
+              "Switch to it? The " + current.total + " points on this device stay on its guest account: signing out brings you back to them.",
+              "Chuyển sang tài khoản đó? " + current.total + " điểm trên máy này vẫn ở tài khoản khách: đăng xuất để quay lại.");
         window.arcadeSheet.confirm(
           say(lang, "This Google account already has a game account (" + (other.nickname || "Player") + ", " + other.total + " points).", "Tài khoản Google này đã có tài khoản trò chơi (" + (other.nickname || "Người chơi") + ", " + other.total + " điểm)."),
-          say(lang,
-            "Switch to it? The " + current.total + " points on this device stay on its guest account: signing out brings you back to them.",
-            "Chuyển sang? " + current.total + " điểm trên máy này vẫn ở tài khoản khách: đăng xuất để quay lại.")
+          stays,
+          say(lang, "Switch", "Chuyển tài khoản"),
+          null,
+          { code: aside }
         ).then(function (go) {
           if (!go) {
             return;
           }
           authorised("/v1/google/link", JSON.stringify({ idToken: idToken, "switch": true })).then(function (s) {
             if (s.status === 200 && s.data && s.data.status === "switched") {
+              if (!stillHolds(s)) {
+                return;
+              }
               var guest = load("net.account");
-              if (guest && !googleLinked) {
-                save("net.guest", guest);
+              if (guest.recovery) {
+                save(load("net.guest") ? "net.replaced" : "net.guest", guest);
               }
               switchAccount({ id: s.data.id, key: s.data.key, recovery: "" });
               googleLinked = true;
@@ -441,19 +504,9 @@
       if (!ok) {
         return;
       }
-      authorised("/v1/signout", "").then(
-        function (r) {
-          if (r.status === 200) {
-            // Back to this device's guest account if it had one, else a new one.
-            var guest = load("net.guest");
-            save("net.guest", null);
-            switchAccount(guest);
-          }
-        },
-        function () {
-          window.arcadeSheet.notice(say(lang, "The arcade server cannot be reached.", "Không kết nối được máy chủ."));
-        }
-      );
+      authorised("/v1/signout", "").catch(function () {
+        window.arcadeSheet.notice(say(lang, "The arcade server cannot be reached.", "Không kết nối được máy chủ."));
+      });
     });
   }
 
