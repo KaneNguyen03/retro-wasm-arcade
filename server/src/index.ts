@@ -8,7 +8,8 @@ import { createAccount, googleKeys, googleLink, googleNonce, keyOf, newRecovery,
 import { invalidate, leaderboard } from "./board/api";
 import { claimDaily, CoinError, coinSummary, cleanupCoins, refundStaleHands } from "./coins/api";
 import { cleanupRuns, finishRun, startRun, TICKET } from "./runs/api";
-import { cleanupLimits, dailyLimitOf, limitIp, limitReads, quotaResetAt } from "./limits/api";
+import { cleanupHolds, cleanupLimits, dailyLimitOf, limitIp, limitReads, quotaResetAt } from "./limits/api";
+import { cleanupRounds } from "./services/api";
 import { LIMITS } from "./shared/config";
 import { dailyLimitReached, HttpError, json } from "./shared/http";
 import { tables, tableSocket } from "./tables/api";
@@ -49,6 +50,8 @@ export interface Env {
   TABLE_REQUESTS_DAY?: string;
   /** The hard stop for requests, when not TABLE_LIMITS.requestsStopDay (see tableBudgets). */
   TABLE_REQUESTS_STOP_DAY?: string;
+  /** The Durable Object requests the bomb arena's rounds may hold and use in a UTC day, when not TABLE_LIMITS.arenaRequestsDay (see tableBudgets). */
+  ARENA_REQUESTS_DAY?: string;
 }
 
 /** What `handle` may be given instead of the real thing, in tests. */
@@ -246,6 +249,7 @@ export async function cleanUp(env: Env, now: number): Promise<void> {
   // Stakes of hands that never finished go back to their players.
   await refundStaleHands(env.DB, now);
   await env.DB.batch([...cleanupRuns(env.DB, now), ...cleanupLimits(env.DB, now), ...cleanupCoins(env.DB, now)]);
+  await env.DB.batch([cleanupHolds(env.DB, now), cleanupRounds(env.DB, now)]);
 }
 
 export default {

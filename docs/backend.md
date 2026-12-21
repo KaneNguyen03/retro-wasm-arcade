@@ -659,7 +659,9 @@ may name it (`scripts/guardrails.sh`, with `ALLOW_LOCALHOST`).
 `server/migrations/0001_init.sql`, `0002_coins.sql` and `0008_rank_budget.sql`
 (the tables' own are in `docs/online-tables.md`; the rank budget also adds
 `rank_rows` and `rank_writes` to their `table_writes`, and
-`0010_quays_awake.sql` adds `quays_ms`, Lantern Quays' awake time). Times in ms since 1970 UTC; days and
+`0010_quays_awake.sql` adds `quays_ms`, Lantern Quays' awake time, and
+`0011_arena_meter.sql` adds `arena_requests` and `arena_ms`, what the bomb
+arena's rounds hold and use of the day, with the two tables below). Times in ms since 1970 UTC; days and
 weeks numbered on the Vietnam clock.
 
 | Table | Holds |
@@ -673,7 +675,9 @@ weeks numbered on the Vietnam clock.
 | `coin_ledger` | every coin change: `account_id`, `at`, `reason`, `amount`, `balance_after`, `ref`; append-only (triggers refuse UPDATE and DELETE) |
 | `coin_hands` | one row per table hand with stakes held: `ref`, `tier`, `created_at`, `settles` (CHECK at most 1), `outcome` |
 | `coin_holds` | the stakes of a hand in play: `(ref, account_id)` → `stake` |
-| `rate_limits` | hourly counters keyed by kind and a **salted hash** of the address (never the address); deleted after a day. Also, keyed `quays:` and an account id, that account's Lantern Quays share of the day's awake time: the count is milliseconds and the window the UTC day (`docs/online-tables.md`, "Awake time") |
+| `rate_limits` | hourly counters keyed by kind and a **salted hash** of the address (never the address); deleted after a day. Also, keyed `quays:` and an account id, that account's Lantern Quays share of the day's awake time: the count is milliseconds and the window the UTC day (`docs/online-tables.md`, "Awake time"); and keyed `arena:` and an account id, its share of the bomb arena's requests, counted the same way |
+| `service_rounds` | one per round a game service opened (`0011_arena_meter.sql`): `(game, round)` → `room`, `seats` (the accounts, as JSON), `opened_at` (the platform's clock), `hold` (the reference of its hold on the day's meter, unique); what ties a later `result` to its `open`; deleted after 8 days (`docs/game-services.md`) |
+| `arena_holds` | one per round whose hold may still be given back: `ref` → `day` (UTC), `requests`, `awake_ms`, `seats`; the amounts are already in that day's `table_writes` row; deleted two days on |
 | `meta` | the random salt for address hashes, made on first use |
 
 **Personal data:** none beyond the nickname the player types. No email, no

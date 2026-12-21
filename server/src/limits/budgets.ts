@@ -36,7 +36,8 @@ export const TABLE_LIMITS = {
    *  each deal counts the rows of its own batch (`dealRows`), each bill
    *  the rows of its own (the bill, released holds, charges), and each bank
    *  of a Tiến lên hand's weekly points its own (`CREDIT_ROWS` per person
-   *  who earned, and 1: ./points.ts). A deal needs
+   *  who earned, and 1: ./points.ts), and each bomb arena round the rows
+   *  of its `open` (`openRows`: 8 for four people). A deal needs
    *  room for its rows under this, and a join for a deal of one player.
    *  A hand of one player costs about 7 rows (12 with its weekly points),
    *  six people at six addresses about 17. Deals stop here; the hands
@@ -93,6 +94,23 @@ export const TABLE_LIMITS = {
   /** Incoming WebSocket messages Cloudflare bills as one request
    *  (https://developers.cloudflare.com/durable-objects/platform/pricing/). */
   messagesPerRequest: 20,
+  /** The bomb arena: the Durable Object requests its rounds may hold and
+   *  use in a UTC day, 80% of the 60,000 the owner gave it. `open` holds a
+   *  round's most (`roundHold`) and refuses a round that would pass it;
+   *  `result` gives back what the round did not use. The tables' own line
+   *  and stop above do not make room for it yet, so the arena is not
+   *  switched on before they do (`docs/game-services.md`, "Still open"). */
+  arenaRequestsDay: 48_000,
+  /** The bomb arena: each account's share of the requests held and counted
+   *  in a UTC day, held at `open` for each person's seat: a quarter of
+   *  production's `arenaRequestsDay`, so four rounds of four at once. Not a
+   *  quarter of a deployment's own line: with the PoC's one round it would
+   *  open none. */
+  arenaRequestsPerAccountDay: 12_000,
+  /** The bomb arena: the milliseconds its rounds may keep rooms awake in a
+   *  UTC day, held and given back like its requests: 80% of its 3,500
+   *  GB-s of the free plan's 13,000, at 128 MB an object awake. */
+  arenaAwakeMsDay: 21_875_000,
   /** Lantern Quays: the milliseconds its games may keep table objects awake
    *  in a UTC day, as the tables estimate them: a game counts from its deal
    *  to its end, and a game in play as the longest a game may last. A deal
@@ -121,19 +139,20 @@ export function dealRows(keys: number): number {
 
 /**
  * One deployment's budgets at all tables, from its TABLE_WRITES_DAY,
- * TABLE_WRITES_STOP_DAY, TABLE_D1_ROWS_DAY, TABLE_REQUESTS_DAY and
- * TABLE_REQUESTS_STOP_DAY vars (the PoC sets them small: its quota is the
- * account's). A var left out gives production's limit; one set to anything
- * but a positive whole number gives 0, so a typo stops the tables rather
- * than lift their budget; none goes above production's limit; and a line
- * never sits above its stop.
+ * TABLE_WRITES_STOP_DAY, TABLE_D1_ROWS_DAY, TABLE_REQUESTS_DAY,
+ * TABLE_REQUESTS_STOP_DAY and ARENA_REQUESTS_DAY vars (the PoC sets them
+ * small: its quota is the account's). A var left out gives production's
+ * limit; one set to anything but a positive whole number gives 0, so a
+ * typo stops the tables rather than lift their budget; none goes above
+ * production's limit; and a line never sits above its stop.
  */
-export function tableBudgets(vars: { TABLE_WRITES_DAY?: string; TABLE_WRITES_STOP_DAY?: string; TABLE_D1_ROWS_DAY?: string; TABLE_REQUESTS_DAY?: string; TABLE_REQUESTS_STOP_DAY?: string }): {
+export function tableBudgets(vars: { TABLE_WRITES_DAY?: string; TABLE_WRITES_STOP_DAY?: string; TABLE_D1_ROWS_DAY?: string; TABLE_REQUESTS_DAY?: string; TABLE_REQUESTS_STOP_DAY?: string; ARENA_REQUESTS_DAY?: string }): {
   writes: number;
   stop: number;
   d1Rows: number;
   requests: number;
   requestsStop: number;
+  arenaRequests: number;
 } {
   const stop = budget(vars.TABLE_WRITES_STOP_DAY, TABLE_LIMITS.writesStopDay);
   const requestsStop = budget(vars.TABLE_REQUESTS_STOP_DAY, TABLE_LIMITS.requestsStopDay);
@@ -143,6 +162,7 @@ export function tableBudgets(vars: { TABLE_WRITES_DAY?: string; TABLE_WRITES_STO
     d1Rows: budget(vars.TABLE_D1_ROWS_DAY, TABLE_LIMITS.d1RowsAllTablesDay),
     requests: Math.min(budget(vars.TABLE_REQUESTS_DAY, TABLE_LIMITS.requestsAllTablesDay), requestsStop),
     requestsStop,
+    arenaRequests: budget(vars.ARENA_REQUESTS_DAY, TABLE_LIMITS.arenaRequestsDay),
   };
 }
 

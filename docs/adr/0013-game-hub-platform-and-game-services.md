@@ -1,6 +1,6 @@
 # 0013. A game hub: one platform Worker, and a service per real-time game
 
-- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below)
+- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, below)
 - Date: 2026-12-18
 - Source: the owner's decisions of 2026-12-18 on the game-hub plan, after three designs were compared and judged (the one that keeps today's Worker as the platform scored highest on the safety of money and of the free plan); this PR. Replaces the "one Worker" decision of [ADR 0010](0010-modular-monolith-not-microservices.md) and keeps the rest of it.
 
@@ -169,3 +169,16 @@ open"). Nothing above is rewritten; two things are new.
   ([lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)).
   The decision does not rest on it alone: a fault in a game service still
   cannot reach the platform's money, and each still deploys on its own.
+
+Amended 2026-12-21 (Bomb Factory online, PR 2). The platform's side of the
+contract is a domain of its own, `server/src/services/`: the games
+registered for a service, `open`, `seats` and `revoked`. It may use `auth`
+(is a key revoked) and `limits` (the meter), and it writes one table,
+`service_rounds`. The meter stays where every other daily count is: the
+statements that hold a round's most on the day's row are built by
+`limits/` (`limits/arena.ts`, which owns `arena_holds`), and `open`
+commits them with its own row in one batch, as a table commits `limits/`'
+statements in its deal. Points stay in `runs/`: a result will end in
+`bank()`, and `services/` writes no account, coin or points table.
+Nothing routes to it yet. `docs/architecture.md`, `DOMAINS` and `WRITERS`
+in `tools/architecture/check.js` and `.coderabbit.yaml` say the same.
