@@ -219,10 +219,9 @@ body goes as `text/plain` with the key as `"key"` and no custom header, for
 which a browser sends no CORS preflight. The page sends the body form (plan
 0.9a, PR B). The header form stays for pages loaded before that, until plan
 0.9b removes it with the routes that carry an id in their path. A well-formed `Authorization` key is used first, else the
-body's; a key in the query string is never read. `GET /v1/coins` has no POST
-form and takes the key from the header (a browser sends no body with a GET);
-the page does not call it, and plan 0.9b gives it a POST form before the
-header form goes. Errors
+body's; a key in the query string is never read. `GET /v1/coins` takes the
+key from the header (a browser sends no body with a GET); its POST form,
+added by plan 0.9b, takes it from the body. The page does not call either. Errors
 are `{"error": "<code>", "message": "<text>"}` with the status below. A
 missing or malformed key gets `401 unauthorized`; a well-formed key the
 server does not know (revoked, signed out) gets `401 key_revoked`. After the
@@ -265,7 +264,7 @@ third-party there. Bodies are never logged.
 | `POST /v1/signout` | yes | Ends this device's key. Only for a Google-linked account (409 for a guest account, which would otherwise be lost) |
 | `POST /v1/runs` | yes | `{"game": "<id>"}` → `201 {"ticket", "game", "expiresAt"}` when a run begins |
 | `POST /v1/runs/<ticket>/finish` or `POST /v1/runs/finish` | yes | `{"score", "won", "seconds"}` when it ends, with `"ticket"` added in the second form → `{"points", "earned", "capped", "newBest", ...the /v1/me fields}`; 400 `bad_ticket` when the body's ticket is missing or malformed (checked after the key), 422 `{"error": "<reason>"}` refused (below), 409 `ticket_used` / `ticket_expired` (a ticket is spent once, whichever form spends it), 404 `unknown_ticket` |
-| `GET /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
+| `GET` or `POST /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
 | `POST /v1/coins/daily` | yes | the daily bonus and top-up: `{"bonus", "topup", "coins"}`; 409 `already_claimed` |
 | `GET` or `POST /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points", "fresh"} | null}`: `fresh` is present, and false, only when the rank is the last one told this week rather than a fresh count, and `rank` is then absent when none was told (see "The budget for fresh rank counts") |
 

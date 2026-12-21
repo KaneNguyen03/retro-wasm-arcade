@@ -74,6 +74,8 @@ describe("the key in the body", () => {
     expect((await ask("POST", "/v1/me/nickname", { body: { nickname: "Lan" } })).data).toEqual({ nickname: "Lan" });
     expect((await ask("POST", "/v1/me")).data.nickname).toBe("Lan");
     expect((await ask("POST", "/v1/google/nonce")).data.nonce).toBe(await googleNonce(a.key));
+    const coins = await ask("POST", "/v1/coins");
+    expect([coins.status, coins.data.coins, coins.data.dailyClaimed]).toEqual([200, 0, false]);
     const ticket = await ask("POST", "/v1/runs", { body: { game: "hook_miner" } });
     expect(ticket.status).toBe(201);
     const run = await ask("POST", `/v1/runs/${ticket.data.ticket}/finish`, { body: { score: 400, seconds: 60 }, now: NOW + MINUTE });
@@ -93,6 +95,7 @@ describe("the key in the body", () => {
       ["/v1/google/nonce", {}],
       ["/v1/google/link", { idToken: "x" }],
       ["/v1/signout", {}],
+      ["/v1/coins", {}],
       ["/v1/coins/daily", {}],
       ["/v1/runs", { game: "hook_miner" }],
       ["/v1/runs/AAAAAAAAAAAAAAAAAAAAAA/finish", { score: 1 }],
@@ -250,6 +253,14 @@ describe("reads in the body form", () => {
     const a = await newAccount();
     const db = spy();
     expect((await body("POST", "/v1/me", { key: a.key, env: db.env })).status).toBe(200);
+    expect(db.sql.length).toBeGreaterThan(0);
+    expect(db.writes()).toEqual([]);
+  });
+
+  it("POST /v1/coins writes nothing to D1", async () => {
+    const a = await newAccount();
+    const db = spy();
+    expect((await body("POST", "/v1/coins", { key: a.key, env: db.env })).status).toBe(200);
     expect(db.sql.length).toBeGreaterThan(0);
     expect(db.writes()).toEqual([]);
   });
