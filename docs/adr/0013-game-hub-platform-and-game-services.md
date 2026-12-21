@@ -1,6 +1,6 @@
 # 0013. A game hub: one platform Worker, and a service per real-time game
 
-- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, and how a result reaches `bank()`, below)
+- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, how a result reaches `bank()`, and the first game service with its two checks, below)
 - Date: 2026-12-18
 - Source: the owner's decisions of 2026-12-18 on the game-hub plan, after three designs were compared and judged (the one that keeps today's Worker as the platform scored highest on the safety of money and of the free plan); this PR. Replaces the "one Worker" decision of [ADR 0010](0010-modular-monolith-not-microservices.md) and keeps the rest of it.
 
@@ -190,3 +190,21 @@ credits them with `runs/`' `bank()`, the batch an online card hand
 already uses, unchanged. The money invariant above holds as written: the
 credit is that one batch, and the meter's give-back that follows is a
 batch of its own that can neither undo nor block it.
+
+Amended 2026-12-21 (Bomb Factory online, PR 4). The first game service
+exists: `services/arena`, a Worker of its own with one class,
+`ArenaRoom`, not deployed and reached by no route yet. The two checks the
+Consequences name are built:
+
+- `server/test/wrangler-config.test.ts`: only the platform's config
+  declares `d1_databases`; the service's config declares only its name,
+  its code, its one class and its binding to the platform, with
+  `workers_dev` and `preview_urls` false, and no route, cron, vars or
+  secret;
+- `tools/architecture/check.js`: a service's folder holds no SQL (no SQL
+  text, no object `sql` storage, no `prepare`) and imports only
+  `cloudflare:` modules, its own files and, from `server/src`, `core.ts`
+  and `gen/proto.ts`. From `core.ts` it takes only `ArenaRound`,
+  `ARENA_REPLAY_MOST` and `guarded`, because its room steps the same rules
+  wasm the platform loads, by the one loader; so it never reaches `auth`,
+  `coins`, `runs`, `board` or `limits`.

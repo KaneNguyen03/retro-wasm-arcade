@@ -740,6 +740,56 @@ function checkWeb(root) {
   return errors;
 }
 
+const SERVICES = "services";
+const SERVICE_CORE_NAMES = ["ArenaRound", "ARENA_REPLAY_MOST", "guarded"];
+const SQL_WORD = /\b(SELECT|INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|PRAGMA|ATTACH)\b/;
+
+/**
+ * A game service (docs/adr/0013): no database, so no SQL and no storage
+ * `sql`; from server/src it imports only `core.ts`, the one wasm loader,
+ * for the round its room steps (`ArenaRound`, `ARENA_REPLAY_MOST`, and
+ * `guarded` for its test hook's trap), and the generated constants. So it
+ * never reaches auth, coins, runs, board or limits, or anything that
+ * writes points.
+ */
+function checkServices(root) {
+  const errors = [];
+  const server = path.join(root, SERVER);
+  const homes = fs.existsSync(path.join(root, SERVICES)) ? fs.readdirSync(path.join(root, SERVICES)) : [];
+  for (const service of homes) {
+    const home = path.join(root, SERVICES, service);
+    const { files, symlinks } = walk(home);
+    for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; a game service holds real files only`);
+    for (const file of files) {
+      const shown = posix(path.relative(root, file));
+      const text = fs.readFileSync(file, "utf8");
+      for (const t of tokenize(text)) {
+        if (t.type === "string" && SQL_WORD.test(t.value)) errors.push(`${shown}:${t.line}: SQL in a game service; it has no database (docs/adr/0013)`);
+        if (t.type === "name" && (t.value === "sql" || t.value === "prepare")) errors.push(`${shown}:${t.line}: ${t.value}: a game service has no database, not even its object's SQL storage (docs/adr/0013)`);
+      }
+      for (const imp of imports(text)) {
+        const at = `${shown}:${imp.line} imports "${imp.spec}"`;
+        if (imp.spec === null) {
+          errors.push(`${shown}:${imp.line}: ${imp.kind} with a computed or unreadable source (${imp.raw}); use a plain string literal`);
+          continue;
+        }
+        if (!/^\.\.?\//.test(imp.spec)) {
+          if (!imp.spec.startsWith("cloudflare:")) errors.push(`${at}: a game service imports only cloudflare: modules, its own files and two server files`);
+          continue;
+        }
+        if (!posix(path.relative(home, path.resolve(path.dirname(file), imp.spec))).startsWith("..")) continue;
+        const r = resolveFile(server, file, imp.spec);
+        if (r.rel === WASM_IMPORTER && !imp.typeOnly && !(imp.names && imp.names.every((n) => SERVICE_CORE_NAMES.includes(n)))) {
+          errors.push(`${at}: from ${SERVER}/${WASM_IMPORTER} a game service takes only { ${SERVICE_CORE_NAMES.join(", ")} } (docs/adr/0013)`);
+        } else if (r.rel !== WASM_IMPORTER && r.rel !== GENERATED) {
+          errors.push(`${at}: a game service imports from ${SERVER} only ${WASM_IMPORTER} and ${GENERATED}: never auth, coins, runs, board or limits (docs/adr/0013)`);
+        }
+      }
+    }
+  }
+  return errors;
+}
+
 const FETCHERS = { "src/common.rs": () => true, "src/main.rs": (name) => name === "load_files" };
 
 function checkClientFetches(root) {
@@ -761,7 +811,7 @@ function checkClientFetches(root) {
 
 /** Returns every architecture violation in the tree at `root`, given `cargo metadata --format-version 1 --no-deps` output; an empty list means the layers hold. */
 function check({ root, metadata }) {
-  return [...checkCrates(metadata), ...Object.values(PURE_CRATES).flatMap((dir) => checkPureSource(root, dir)), ...checkServer(root), ...checkWeb(root), ...checkClientFetches(root)];
+  return [...checkCrates(metadata), ...Object.values(PURE_CRATES).flatMap((dir) => checkPureSource(root, dir)), ...checkServer(root), ...checkServices(root), ...checkWeb(root), ...checkClientFetches(root)];
 }
 
 function main() {
@@ -787,7 +837,7 @@ function main() {
     console.log(`architecture: ${errors.length} violation${errors.length === 1 ? "" : "s"} (docs/architecture.md, "Allowed dependencies")`);
     process.exit(1);
   }
-  console.log("architecture: crate layers, the pure crates' sources, server and web imports, the server's domains and table writers, the client's fetches ok");
+  console.log("architecture: crate layers, the pure crates' sources, server and web imports, the server's domains and table writers, the game services' imports and SQL, the client's fetches ok");
 }
 
 module.exports = { check, imports, cycleIn, DEBT, DOMAINS, EXCEPTIONS, LOOSE };

@@ -308,6 +308,18 @@ reviews:
         holds a round's registered most in the day's own row at open: flag a hold that a failed batch could leave
         behind, a give-back not clamped in SQL or possible twice, and a hold reference a caller could choose.
 
+    - path: "services/**"
+      instructions: |
+        A game service (docs/adr/0013, docs/game-services.md, "The arena's room"): its own Worker with one Durable
+        Object class and no D1, secret, address, route, cron or vars. It reaches the platform only through its
+        PLATFORM binding with the contract's calls, and from server/src imports only core.ts (ArenaRound,
+        ARENA_REPLAY_MOST, guarded) and gen/proto.ts; tools/architecture/check.js and
+        server/test/wrangler-config.test.ts hold that. Flag a database or SQL, a secret, a public address, a
+        read of a client's word where the room's own arena decides (places, own, a hash), an input played that
+        proto's writer would not write, a seat that can pass its cap or outpace its window, a request not
+        counted in used, a pending call or a retry that waits on a promise rather than an alarm, and a round
+        whose ArenaRound is never freed.
+
     - path: "server/src/services/**"
       instructions: |
         The platform's side of the game-service contract (docs/game-services.md, docs/adr/0013); a PR here needs

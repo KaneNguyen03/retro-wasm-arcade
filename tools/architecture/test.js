@@ -37,7 +37,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 function run(want, what, mutate, client = false, only = null, must = null) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
-  for (const rel of ["server/src", "server/package.json", "web", ...(client ? ["src"] : []), "crates/arena/src", "crates/quays/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src"]) copy(rel, root);
+  for (const rel of ["server/src", "server/package.json", "services", "web", ...(client ? ["src"] : []), "crates/arena/src", "crates/quays/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src"]) copy(rel, root);
   const meta = structuredClone(realMeta);
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -61,6 +61,14 @@ const prepend = (line) => (t) => line + "\n" + t;
 try {
   run("pass", "the tree as it is", () => {}, true);
 
+  run("fail", "a game service imports the runs domain", ({ edit }) => edit("services/arena/src/room.ts", prepend('import { bank } from "../../../server/src/runs/api";')), false, null, "never auth, coins, runs");
+  run("fail", "a game service imports the coins domain by a path that leaves and comes back", ({ edit }) => edit("services/arena/src/wire.ts", prepend('import "../../arena/../../server/src/coins/api";')), false, null, "never auth, coins, runs");
+  run("fail", "a game service takes the judge from core.ts", ({ edit }) => edit("services/arena/src/room.ts", prepend('import { judgeArena } from "../../../server/src/core";')), false, null, "takes only");
+  run("fail", "a game service holds SQL", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const q = "SELECT 1";\n'), false, null, "SQL in a game service");
+  run("fail", "a game service uses its object's SQL storage", ({ edit }) => edit("services/arena/src/room.ts", (t) => t + "\nexport const k = (s: DurableObjectStorage) => s.sql;\n"), false, null, "not even its object's SQL storage");
+  run("fail", "a game service imports a package", ({ edit }) => edit("services/arena/src/wire.ts", prepend('import { build } from "esbuild";')), false, null, "only cloudflare: modules");
+  run("pass", "a game service imports its own files, core.ts's round and the constants", () => {});
+  run("fail", "the platform takes the room's round from core.ts", ({ write }) => write("server/src/runs/extra.ts", 'import { ArenaRound } from "../core";\nexport const r = ArenaRound;\n'), false, null, "import only { core");
   run("fail", "cards gains a third-party crate", ({ meta }) => addDep(meta, "cards", "getrandom"));
   run("fail", "cards gains a build-dependency", ({ meta }) => addDep(meta, "cards", "cc", { kind: "build" }));
   run("fail", "cards gains an optional wasm-only crate", ({ meta }) => addDep(meta, "cards", "js-sys", { optional: true, target: 'cfg(target_arch = "wasm32")' }));

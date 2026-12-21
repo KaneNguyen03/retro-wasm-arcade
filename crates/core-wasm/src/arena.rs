@@ -111,7 +111,8 @@ fn answer(log: &[u8], sealed: bool) -> Result<String, i32> {
 /// `arcade_core::arena::Refused` code. With `sealed` 0 the log is played
 /// up to the round's end whatever hash it names and whatever follows
 /// (`arcade_core::arena::replay`). The room (`services/arena`) loads this
-/// same module to judge; the platform needs only `ar_points`.
+/// same module and steps its round with `ar_step`; no Worker calls this
+/// judge today, and the platform needs only `ar_points`.
 #[no_mangle]
 pub extern "C" fn ar_judge(sealed: u32) -> i32 {
     match AR_IN.with(|b| answer(&b.borrow(), sealed != 0)) {
@@ -152,10 +153,6 @@ pub mod parity {
         with_round(h, |round| state_json(round)).unwrap_or_default()
     }
 
-    /// A round's log stepped through `ar_step`: its `steps` rows, the state
-    /// before the first tick, after every `STEPS_EVERY` and at the end, and
-    /// its `refusals` rows, what `ar_step` answers a tick that is not the
-    /// log's after 5 ticks and half way.
     fn stepped(round: usize, log: &[u8], steps: &mut Vec<String>, refusals: &mut Vec<String>) {
         let Ok(read) = ArenaLog::parse(log) else { return };
         let (players, ticks) = (u32::from(read.players), read.ticks().collect::<Vec<_>>());
@@ -165,7 +162,7 @@ pub mod parity {
         let h = ar_new(players);
         steps.push(format!("[{round},0,{}]", proto::json_string(&state(h))));
         for (i, tick) in ticks.iter().enumerate() {
-            if i == 5 || i == ticks.len() / 2 {
+            if i == 5 || i == 450 || i == ticks.len() / 2 {
                 for codes in tries {
                     let other = ar_new(players);
                     ticks.iter().take(i).for_each(|t| {

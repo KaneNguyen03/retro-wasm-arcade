@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ABI, ArenaRound, core, coreGeneration, guarded, judgeArena } from "../src/core";
+import { ABI, ARENA_REPLAY_MOST, ARENA_ROUNDS_MOST, ArenaRound, core, coreGeneration, guarded, judgeArena } from "../src/core";
 import { ARENA_LOG_MAX, ARENA_ROUND_TICKS } from "../src/gen/proto";
 import parity from "./fixtures/arena-parity.json";
 
@@ -32,12 +32,12 @@ function trap(): void {
 
 describe("a round stepped a tick at a time in the server's wasm is the crate stepped natively", () => {
   it("is in every state the crate was in, tick for tick, and ends in the judge's verdict", () => {
-    expect([ABI, logs.length, fixture.steps.length, fixture.refusals.length]).toEqual([16, 6, 54, 144]);
+    expect([ABI, logs.length, fixture.steps.length, fixture.refusals.length]).toEqual([16, 6, 54, 216]);
     for (const [index, log] of logs.entries()) {
       const round = fresh(index);
       const ticks = played[index].length / 2;
       for (const [, at, want] of fixture.steps.filter(([r]) => r === index)) {
-        expect(round.replay(played[index], ticks, at - round.state().tick)).toBe(at);
+        while (round.state().tick < at) round.replay(played[index], at);
         expect(round.state(), `round ${index} after ${at} ticks`).toEqual(JSON.parse(want));
       }
       const end = round.state();
@@ -52,7 +52,7 @@ describe("a round stepped a tick at a time in the server's wasm is the crate ste
     const answers = new Set<number>();
     for (const [index, at, codes, random, want] of fixture.refusals) {
       const round = fresh(index);
-      round.replay(played[index], at, at);
+      while (round.state().tick < at) round.replay(played[index], at);
       const before = round.state();
       const got = round.step(codes, random);
       expect(got === null ? -1 : Number(got), `round ${index} after ${at} ticks, codes ${codes}`).toBe(want);
@@ -64,17 +64,48 @@ describe("a round stepped a tick at a time in the server's wasm is the crate ste
     expect([...answers].sort()).toEqual([-1, 0]);
   });
 
-  it("is for 2 to 4 seats, and a handle given back goes to the next round", () => {
+  it("is for 2 to 4 seats; ar_free gives a handle back to the next round, and a freed round steps and reads no more", () => {
     for (const seats of [0, 1, 5, 256, -1]) expect(() => new ArenaRound(seats), `${seats} seats`).toThrow(RangeError);
+    const ex = core();
+    const [h1, h2] = [ex.ar_new(2), ex.ar_new(3)];
+    ex.ar_free(h1);
+    expect([ex.ar_new(4), ex.ar_step(h1, 0, 0) >= -1, ex.ar_state(99_999), ex.ar_step(99_999, 0, 0)]).toEqual([h1, true, -9, -9]);
+    ex.ar_free(h1);
+    ex.ar_free(h1);
+    expect([ex.ar_state(h1), ex.ar_new(2)]).toEqual([-9, h1]);
+    ex.ar_free(h1);
+    ex.ar_free(h2);
     const [a, b] = [new ArenaRound(2), new ArenaRound(4)];
     a.step(1, 1);
     a.free();
     const c = new ArenaRound(3);
     expect(() => a.step(1, 1)).toThrow("ar_step gave -9");
+    expect(() => a.state()).toThrow("no such round: it was freed");
     a.free();
     expect([c.state().tick, b.state().tick, c.players]).toEqual([0, 0, 3]);
     b.free();
     c.free();
+  });
+
+  it("replays at most ARENA_REPLAY_MOST ticks a call, never past the log, and throws on a tick its round refuses", () => {
+    const round = fresh(0);
+    expect([round.replay(played[0], 10_000), round.replay(played[0], 10_000), ARENA_REPLAY_MOST]).toEqual([200, 400, 200]);
+    const short = played[0].slice(0, 2 * 450);
+    while (round.state().tick < 450) round.replay(short, 10_000);
+    expect([round.replay(short, 10_000), round.state().tick]).toEqual([450, 450]);
+    const bad = Uint32Array.from(played[0]);
+    bad[2 * 450] = 1 << 24;
+    expect(() => round.replay(bad, 10_000)).toThrow("the log's tick 450 is refused");
+    expect(round.state().tick).toBe(450);
+    round.free();
+  });
+
+  it("past ARENA_ROUNDS_MOST rounds never freed, the next round throws the module away, so the leaked ones go and every live room steps again", () => {
+    const leaked = Array.from({ length: ARENA_ROUNDS_MOST }, () => new ArenaRound(2));
+    const before = coreGeneration();
+    const next = new ArenaRound(2);
+    expect([coreGeneration(), leaked.every((r) => r.lost), next.lost, next.state().tick]).toEqual([before + 1, true, false, 0]);
+    next.free();
   });
 });
 
@@ -84,7 +115,7 @@ describe("a trap in the module loses every round in the isolate, and none of the
       { index: 0, at: 720, round: fresh(0) },
       { index: 4, at: 480, round: fresh(4) },
     ];
-    for (const room of rooms) room.round.replay(played[room.index], room.at, room.at);
+    for (const room of rooms) while (room.round.state().tick < room.at) room.round.replay(played[room.index], room.at);
     const before = coreGeneration();
     trap();
     expect([coreGeneration(), rooms.map((room) => room.round.lost)]).toEqual([before + 1, [true, true]]);
@@ -98,15 +129,15 @@ describe("a trap in the module loses every round in the isolate, and none of the
     for (const room of again) {
       let events = 0;
       for (let tick = 0; tick < room.at; events++) {
-        const next = room.round.replay(played[room.index], room.at, 300);
-        expect(next - tick).toBeLessThanOrEqual(300);
+        const next = room.round.replay(played[room.index], room.at);
+        expect(next - tick).toBeLessThanOrEqual(ARENA_REPLAY_MOST);
         tick = next;
       }
-      expect(events).toBe(Math.ceil(room.at / 300));
+      expect(events).toBe(Math.ceil(room.at / ARENA_REPLAY_MOST));
       const want = fixture.steps.find(([r, at]) => r === room.index && at === room.at)!;
       expect(room.round.state(), `round ${room.index} stepped again to ${room.at}`).toEqual(JSON.parse(want[2]));
       const ticks = played[room.index].length / 2;
-      room.round.replay(played[room.index], ticks, ticks);
+      while (!room.round.state().over) room.round.replay(played[room.index], ticks);
       const verdict = JSON.parse(String(judgeArena(logs[room.index], true))) as { ranks: number[]; hash: string };
       expect([room.round.state().ranks, room.round.state().hash]).toEqual([verdict.ranks, verdict.hash]);
       room.round.free();
