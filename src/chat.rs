@@ -232,6 +232,7 @@ pub struct Chat {
     cooldown: f32,
     queued: Option<String>,
     note: Option<(S, f32)>,
+    table: Option<String>,
 }
 
 /// Where a note of `w` by `h` goes while the panel is shut: by the fun
@@ -319,7 +320,11 @@ impl Chat {
                     self.open = false;
                     self.lines.clear();
                 }
-                self.host = f.flag("host");
+                let (host, table) = (f.flag("host"), f.str("table").map(str::to_string));
+                if host && !self.host && table.is_some() && table == self.table {
+                    self.note = Some((S::ChatHostNow, 0.0));
+                }
+                (self.host, self.table) = (host, table);
                 self.fun.on = f.str("fun") == Some("on");
                 self.you = f.int("you").filter(|s| (0..6).contains(s)).map(|s| s as u8);
                 self.seats = (0..6)
@@ -1645,6 +1650,24 @@ mod tests {
         assert!(sent.len() == 1 && c.fun.sheet, "a press the screen turned under sends nothing");
         c.interrupted();
         assert!(!c.fun.sheet, "the hub's pause sheet closes the sticker sheet");
+    }
+
+    #[test]
+    fn a_guest_who_becomes_host_at_the_same_table_is_told_and_the_room_s_creator_is_not() {
+        let at = |host: bool, table: &str| format!("{}\ntable={table}", STATE.replace("host=true", &format!("host={host}")));
+        let mut c = Chat::default();
+        c.receive(&at(true, "r-ABCDEFGH"));
+        assert_eq!(c.note, None, "the room's creator, on its first state");
+        let mut g = Chat::default();
+        g.receive(&at(false, "r-ABCDEFGH"));
+        g.receive(&at(false, "r-ABCDEFGH"));
+        assert_eq!(g.note, None);
+        g.receive(&at(true, "r-ABCDEFGH"));
+        assert_eq!(g.note.map(|n| n.0), Some(S::ChatHostNow));
+        let mut n = Chat::default();
+        n.receive(&at(false, "r-ABCDEFGH"));
+        n.receive(&at(true, "r-HJKMNPQR"));
+        assert_eq!(n.note, None, "the host of another table, on its first state");
     }
 
     #[test]

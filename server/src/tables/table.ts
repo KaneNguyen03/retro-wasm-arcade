@@ -55,6 +55,8 @@ export interface Seat {
   offlineSince: number | null;
   /** Turns in a row a bot played for this human because they did not move. */
   timeouts: number;
+  /** The same across hands, while connected: only a move of their own sets it back (a private room's host at AWAY_AFTER hands the room on). */
+  missed?: number;
   /** The human left during the hand: a bot plays it out, then the seat is freed. */
   left: boolean;
   /** A human waiting to take this bot's seat when the hand ends; `connected`: their socket opened while they waited, so seated offline they get CLOCK.seatHold, not CLOCK.ticket. */
@@ -277,6 +279,10 @@ export interface AdmitRequest {
 
 function emptySeat(): Seat {
   return { kind: "empty", account: null, name: "", level: 1, offlineSince: null, timeouts: 0, left: false, next: null, acted: false, ready: false, connectedOnce: false, idleHands: 0, keyHash: null, ipKey: null };
+}
+
+function away(x: Seat): boolean {
+  return x.left || x.offlineSince !== null || x.timeouts >= AWAY_AFTER || (x.missed ?? 0) >= AWAY_AFTER;
 }
 
 function heldUntil(x: Seat): number {
@@ -1131,6 +1137,7 @@ export class CardTable extends DurableObject<Env> {
     if (traffic.n - traffic.moves > SOCKET_LIMITS.messagesPer10s && !exempt) return this.reply(ws, kind ? { t: "refused", reason: "too_fast", for: kind } : { t: "refused", reason: "too_fast" });
     // A start that one player alone cannot use never locks the room's setup.
     if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
+    if (this.passAwayHost()) await this.commit();
     switch (msg.t) {
       case "ping":
         return this.reply(ws, { t: "pong" });
@@ -1158,6 +1165,7 @@ export class CardTable extends DurableObject<Env> {
         }
         s.seats[seatIndex].timeouts = 0;
         s.seats[seatIndex].left = false;
+        delete s.seats[seatIndex].missed;
         await this.tick();
         traffic.moves += 1;
         return;
@@ -1712,6 +1720,7 @@ export class CardTable extends DurableObject<Env> {
           continue;
         }
         if (seat.kind === "human" && seat.offlineSince === null && !seat.left && seat.timeouts < AWAY_AFTER) seat.timeouts += 1;
+        if (seat.kind === "human" && seat.offlineSince === null && !seat.left) seat.missed = (seat.missed ?? 0) + 1;
         const level = seat.kind === "bot" ? seat.level : 1;
         let refused: string | null;
         try {
@@ -1823,11 +1832,25 @@ export class CardTable extends DurableObject<Env> {
     return freed;
   }
 
+  private passAwayHost(): boolean {
+    const s = this.state!;
+    if (s.kind !== "private") return false;
+    const host = s.seats.find((x) => x.kind === "human" && x.account === s.host);
+    const gone = host && (host.left || (host.offlineSince !== null && this.now() - host.offlineSince >= CLOCK.hostOffline) || (host.missed ?? 0) >= AWAY_AFTER);
+    const next = gone ? this.present() : null;
+    if (next) s.host = next;
+    return !!next;
+  }
+
+  private present(): string | null {
+    const s = this.state!;
+    return s.seats.find((x) => x.kind === "human" && !away(x))?.account ?? s.seats.find((x) => !!x.next && this.ctx.getWebSockets(x.next.account).length > 0)?.next!.account ?? null;
+  }
+
   private nextHost(): string | null {
     const s = this.state!;
     if (s.kind !== "private") return null;
-    const here = (x: Seat) => x.kind === "human" && !x.left;
-    return s.seats.find((x) => here(x) && x.offlineSince === null)?.account ?? s.seats.find(here)?.account ?? null;
+    return this.present() ?? s.seats.find((x) => x.kind === "human" && !x.left)?.account ?? null;
   }
 
   /**
@@ -2258,6 +2281,7 @@ export class CardTable extends DurableObject<Env> {
   private async commit(broadcast = true): Promise<void> {
     const s = this.state;
     if (!s) return;
+    this.passAwayHost();
     await this.billSoftly(false);
     if (this.stopped() && this.occupied()) await this.endAtStop();
     if (this.refreshDue()) await this.report(false);
@@ -2300,6 +2324,8 @@ export class CardTable extends DurableObject<Env> {
     } else if (s.phase === "results") {
       at(s.since + resultsTime(s));
     }
+    const offlineHost = s.kind === "private" ? s.seats.find((x) => x.kind === "human" && x.account === s.host)?.offlineSince : null;
+    if (typeof offlineHost === "number" && offlineHost + CLOCK.hostOffline > this.now()) at(offlineHost + CLOCK.hostOffline);
     // Alarms run on the real clock; tests move `clockSkew` and run the alarm
     // themselves. An unchanged alarm is not set again (it is a storage write).
     this.nextDue = next === null ? null : (next as number) - this.clockSkew;

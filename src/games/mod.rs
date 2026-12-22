@@ -200,6 +200,10 @@ pub trait ArcadeGame {
         false
     }
 
+    /// The player went back to the hub. An online table between hands is
+    /// given up as its LEAVE does; a hand in play keeps the seat.
+    fn left(&mut self) {}
+
     /// The game's name as players write it, marks and all, for a card
     /// table's app bar.
     fn name(&self) -> &'static str {

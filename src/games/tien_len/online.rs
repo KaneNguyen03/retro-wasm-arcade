@@ -2090,17 +2090,31 @@ mod tests {
         let mut line = String::new();
         assert_eq!(g.bar_line(&mut line), (1, None), "hand 1, none ended yet");
         assert_eq!(line, format!("{} ABCDEFGH", tr(S::BarRoom)));
+        g.left();
+        conn.borrow_mut().status = Some(CStatus::Connected);
+        g.reset();
+        assert!(g.online.is_some() && !conn.borrow().left, "back from the lobby after leaving a hand in play: the same table");
         let extra = "result.n=1\nresult.units.0=-2\nresult.units.1=2\nresult.finish.0=1\nresult.finish.1=0\nresult.finish.2=2\nresult.finish.3=3\npractice.points=10\ntally.0.name=Lan\ntally.0.units=3\ntally.0.seat=0\ntally.1.name=Minh\ntally.1.units=-3\ntally.1.seat=2\n";
         conn.borrow_mut().inbox.push(state(2, "results", None, extra));
         frames(&mut g, 2);
         assert!(!g.leave_asks(), "between hands nothing is given up");
         assert_eq!(g.bar_line(&mut String::new()), (1, Some(-30)), "this seat's session, in points");
-        conn.borrow_mut().status = Some(CStatus::Connected);
-        g.reset();
-        assert!(g.online.is_some() && !conn.borrow().left, "back from the lobby: the same table");
         conn.borrow_mut().taken = true;
         g.reset();
         assert!(g.online.is_none() && !conn.borrow().left, "another game took the page's socket: forgotten, never left");
+    }
+
+    #[test]
+    fn backing_out_to_the_hub_with_no_hand_in_play_gives_the_table_up_as_leave_does() {
+        for phase in ["waiting", "results"] {
+            let (mut g, conn) = online_game();
+            conn.borrow_mut().status = Some(CStatus::Connected);
+            conn.borrow_mut().inbox.push(state(0, phase, None, ""));
+            frames(&mut g, 2);
+            assert!(!g.leave_asks() && !conn.borrow().left, "{phase}");
+            g.left();
+            assert!(conn.borrow().left, "{phase}: the table is told, so a host hands the room on");
+        }
     }
 
     #[test]
@@ -3033,6 +3047,39 @@ mod tests {
         conn.borrow_mut().inbox.push(state(0, "waiting", None, "practice.points=10\n"));
         frames(&mut g, 5 * 30);
         assert!(conn.borrow().sent.iter().all(|m| !m.contains("\"points\":50")), "{:?}", conn.borrow().sent);
+    }
+
+    #[test]
+    fn a_guest_whose_view_turns_host_gets_the_seat_controls_and_setup_without_a_reload() {
+        let results = "result.n=1\nresult.units.0=1\nresult.units.1=-1\nresult.finish.0=0\nresult.finish.1=1\nrules=23\n";
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().status = Some(CStatus::Connected);
+        let minh = |phase: &str, host: bool, extra: &str| state(2, phase, None, extra).replace("host=false", &format!("host={host}"));
+        let level = bot_controls(waiting_seat(false, 1), false)[0].center();
+        conn.borrow_mut().inbox.push(minh("waiting", false, "seats.3.level=2\n"));
+        frames(&mut g, 1);
+        tap(&mut g, level);
+        frames(&mut g, 15);
+        assert!(conn.borrow().sent.is_empty(), "a guest has no seat controls: {:?}", conn.borrow().sent);
+        conn.borrow_mut().inbox.push(minh("waiting", true, "seats.3.level=2\n"));
+        frames(&mut g, 1);
+        tap(&mut g, level);
+        frames(&mut g, 15);
+        assert_eq!(conn.borrow().sent.last().map(String::as_str), Some("{\"t\":\"seat\",\"seat\":3,\"bot\":0}"));
+        let (geo, l) = (g.geo(), lay(false));
+        let setups = |c: &Rc<RefCell<FakeConn>>| c.borrow().sent.iter().filter(|m| m.contains("setup")).count();
+        conn.borrow_mut().inbox.push(minh("results", false, results));
+        frames(&mut g, 2);
+        tap(&mut g, geo.hint.center());
+        tap(&mut g, sheet_setup(&l).center());
+        assert_eq!(setups(&conn), 0, "no SETUP for a guest");
+        conn.borrow_mut().inbox.push(minh("results", true, results));
+        frames(&mut g, 2);
+        if !g.online.as_ref().unwrap().rules_open {
+            tap(&mut g, geo.hint.center());
+        }
+        tap(&mut g, sheet_setup(&l).center());
+        assert_eq!(setups(&conn), 1, "SETUP once the table says host");
     }
 
     #[test]

@@ -734,6 +734,7 @@ impl Hub {
                 self.lobby.toast(S::SeatKept);
                 self.ledger.refresh_after(HAND_LEFT_REFRESH);
             }
+            game.left();
             self.go(None);
         } else if restart {
             self.start(index);
