@@ -1,6 +1,6 @@
 # 0011. The bomb arena runs in lockstep, with the server as the clock
 
-- Status: Accepted; amended 2026-12-20 (the wire, the judge and the send window, below) and 2026-12-21 (the room steps the arena, and what the room does with a client out of step, below)
+- Status: Accepted; amended 2026-12-20 (the wire, the judge and the send window, below) , 2026-12-21 (the room steps the arena, and what the room does with a client out of step, below) and 2026-12-22 (no log leaves the room, and when one would need a signature, below)
 - Date: 2026-12-17
 - Source: the PRs that add `crates/arena` (Bomb Factory, the simulation); the room and the client that carry this out are later PRs
 
@@ -134,7 +134,8 @@ yet (`docs/game-services.md`, "The registered round").
   decides with its own arena, and treats a client whose hash differs as
   out of step, never as a reason to void the round. A log that
   leaves the room is cut at the round's end, sealed with the verdict's
-  hash and signed with an HMAC under a Worker secret.
+  hash and signed with an HMAC under a Worker secret. (2026-12-22: none
+  leaves it, and the rule is narrower than this; below.)
 
 Amended 2026-12-21 (the reviews of the first pull request of the online
 rooms; nothing of it is built yet): **the room steps the arena itself.**
@@ -176,3 +177,23 @@ on. Dropping it would hand an honest player's glitch to a bot. Sending the
 log to a client that asks for it, so it can step again, is the client's
 part (PR 7).
 
+Amended 2026-12-22 (PR 5 of the online rooms). **No sealed, signed log is
+built, and the room keeps no secret.**
+
+- **No log leaves the room today.** `result` carries places and a count,
+  never a log. The room's log lives in its memory, serves only its own
+  stepping again after a lost arena, and goes when the round ends; an
+  eviction voids the round. Each client holds the ticks it was sent, over
+  its own socket, as lockstep needs.
+- **The rule stands for the day one does, and it is narrower than
+  written.** A signature is needed when a log comes back from outside the
+  binding: a client that uploads its copy, or a replay kept where others
+  can write. A log the room sends the platform over its service binding
+  needs none: the binding says who sent it.
+- **The judge of a whole log stays an oracle.** `arena::judge`, `ar_judge`
+  and the sealed form of the log are called by no Worker, only by tests,
+  which hold the room's own verdict to them.
+- **A client out of step steps again from its own copy** of the ticks; the
+  room sends no log. That mends a passing fault only, never a
+  deterministic one. Whether the room's notice should carry its own hash
+  at that tick is decided with the client (PR 7).
