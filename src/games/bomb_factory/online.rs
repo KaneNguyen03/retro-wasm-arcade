@@ -8,6 +8,7 @@ const TICKS_LOST: f32 = 10.0;
 const END_LOST: f32 = 15.0;
 const MOST_TICKS: usize = 200;
 const SLOTS: [&str; SEATS] = ["slot_0", "slot_1", "slot_2", "slot_3"];
+const WAITING_MOST: u8 = 9;
 
 thread_local! {
     static START: std::cell::RefCell<Option<Start>> = const { std::cell::RefCell::new(None) };
@@ -61,13 +62,15 @@ pub(super) struct Net {
     closed: bool,
     round: Option<Round>,
     out_of_step: bool,
+    between: u8,
 }
 
-/// What a refused join or a closed room says to the player.
 pub(super) fn refusal(code: &str) -> &'static str {
     match code {
         "daily_limit" | "arena_off" | "not_found" => tr(S::BfNotOpen),
         "playing" => tr(S::BfPlaying),
+        "room_full" => tr(S::TlErrFull),
+        "bad_code" => tr(S::QBadCode),
         "seat_lost" => tr(S::TlErrClosed),
         _ => tables::error_text(code),
     }
@@ -83,7 +86,7 @@ impl Net {
         if let Some((how, arg)) = &join {
             conn.join(*how, arg);
         }
-        Net { conn, join, asked, age: 0.0, dropped: false, room: None, error: None, line: None, bots: 0, start_wait: 0.0, closed: false, round: None, out_of_step: false }
+        Net { conn, join, asked, age: 0.0, dropped: false, room: None, error: None, line: None, bots: 0, start_wait: 0.0, closed: false, round: None, out_of_step: false, between: 0 }
     }
 
     fn people(&self) -> u8 {
@@ -92,7 +95,8 @@ impl Net {
 
     fn can_start(&self) -> bool {
         let seats = self.people() + self.bots;
-        self.room.as_ref().is_some_and(|r| r.host) && (2..=SEATS as u8).contains(&seats) && self.start_wait <= 0.0 && !self.closed && self.round.is_none()
+        let free = self.round.as_ref().is_none_or(|r| r.lost) && self.between < WAITING_MOST;
+        self.room.as_ref().is_some_and(|r| r.host) && (2..=SEATS as u8).contains(&seats) && self.start_wait <= 0.0 && !self.closed && free
     }
 
     fn send(&mut self, msg: Option<ArenaInput>) {
@@ -104,8 +108,7 @@ impl Net {
     }
 
     fn retry(&mut self) {
-        self.error = None;
-        self.age = 0.0;
+        (self.error, self.age, self.between) = (None, 0.0, 0);
         match (&self.room, &self.join) {
             (Some(room), _) => self.join = Some((Join::Code, format!("bomb_factory:{}", room.code))),
             (None, None) => self.asked = Some(Asked::arena(self.conn.as_mut())),
@@ -168,7 +171,9 @@ impl BombFactory {
             Screen::Waiting => {
                 let gap = 9.0 * self.setup_unit();
                 let w = (b.w - 3.0 * gap) / SEATS as f32;
-                out.push(("share", self.halves(a)[1]));
+                if !self.places_shown() {
+                    out.push(("share", self.halves(a)[1]));
+                }
                 out.extend(SLOTS.iter().zip(0..).map(|(name, i)| (*name, Rect::new(b.x + i as f32 * (w + gap), b.y, w, b.h))));
                 out.extend([("leave", c0), ("start", c1)]);
             }
@@ -207,7 +212,7 @@ impl BombFactory {
             let mut json = String::new();
             ArenaStart { bots: n.bots }.write_json(&mut json);
             n.conn.send_raw(&json);
-            (n.start_wait, n.line) = (START_WAIT, None);
+            (n.start_wait, n.line, n.between) = (START_WAIT, None, n.between + 1);
         }
     }
 
@@ -241,7 +246,7 @@ impl BombFactory {
                 return true;
             }
             Link::Reconnecting => n.dropped = true,
-            Link::Connected if n.dropped => (n.dropped, n.round, self.phase) = (false, None, Phase::Choose),
+            Link::Connected if n.dropped => (n.dropped, n.round, n.between, self.phase) = (false, None, 0, Phase::Choose),
             _ => {}
         }
         if n.conn.status() != Link::Connected {
@@ -318,10 +323,11 @@ impl BombFactory {
                 self.starts = self.arena.seats.map(|p| (p.x / TILE, p.y / TILE));
                 self.me = index;
                 let people = n.room.as_ref().map_or(&[][..], |r| &r.seats[..]);
-                self.names = (0..usize::from(players)).map(|p| people.get(p).map_or(table_ui::ROBOT_NAMES[p + 1], |s| s.1.as_str()).to_string()).collect();
+                let named = |s: &(u8, String)| if s.1.is_empty() { tr(S::TlGuest).to_string() } else { s.1.clone() };
+                self.names = (0..usize::from(players)).map(|p| people.get(p).map_or(table_ui::ROBOT_NAMES[p + 1].to_string(), named)).collect();
                 (self.phase, self.wait) = (Phase::Count, (COUNT_SECONDS - ms as f32 / 1000.0).max(0.0));
                 n.round = Some(Round { lock: Lockstep::new(), players, quiet: 0.0, over: None, lost: false });
-                (n.start_wait, n.line, n.out_of_step) = (0.0, None, false);
+                (n.start_wait, n.line, n.out_of_step, n.between) = (0.0, None, false, 0);
             }
             ArenaRoomMsg::Step { .. } => n.out_of_step = true,
             ArenaRoomMsg::Refused { reason } => {
@@ -358,6 +364,10 @@ impl BombFactory {
         self.phase = Phase::Choose;
     }
 
+    fn places_shown(&self) -> bool {
+        self.ranks.iter().any(|r| *r > 0)
+    }
+
     pub(super) fn draw_online(&self, t: f32) {
         let screen = self.screen();
         let u = self.setup_unit();
@@ -366,7 +376,8 @@ impl BombFactory {
         let line_y = self.rows()[2].bottom() + 6.0 * u + size;
         let mut line = n.and_then(|n| n.line).map(tr);
         if n.is_some_and(|n| n.conn.status() == Link::Reconnecting) {
-            line = Some(tr(S::TlReconnecting));
+            let forms = tr(S::TlReconnecting);
+            line = Some(if screen == Screen::Round { forms } else { forms.rsplit('\n').next().unwrap_or(forms) });
         } else if screen == Screen::Round && n.is_some_and(|n| n.out_of_step) {
             line = Some(tr(S::BfOutOfStep));
         }
@@ -386,7 +397,7 @@ impl BombFactory {
                 kit::button(*r, text, kind, on, self.taps.depth(*r), u);
             }
         };
-        let say = |text: &str, r: Rect| kit::label(text, r.center().x, r.center().y + size * 0.36, size, r.w, size, PAL.text_hi, 0.5);
+        let say = |text: &str, r: Rect| kit::label(text, r.center().x, r.center().y + size * 0.36, size, r.w, 12.0 * u, PAL.text_hi, 0.5);
         match screen {
             Screen::Friends => {
                 button("create", tr(S::LbCreate), kit::Kind::Primary, true);
@@ -405,22 +416,25 @@ impl BombFactory {
             Screen::Waiting => {
                 let Some(n) = n else { return };
                 let room = n.room.as_ref();
-                kit::label(&format!("{} {}", tr(S::TlRoomCode), room.map_or("", |r| r.code.as_str())), a.x, a.center().y + size * 0.36, size, a.w / 2.0, size, PAL.text_hi, 0.0);
-                button("share", tr(S::TlShare), kit::Kind::Secondary, true);
-                let people = room.map_or(&[][..], |r| &r.seats[..]);
+                if !self.places_shown() {
+                    let code = room.map_or("", |r| r.code.as_str());
+                    kit::label(&format!("{} {code}\n{code}", tr(S::TlRoomCode)), a.x, a.center().y + size * 0.36, size, a.w / 2.0, size, PAL.text_hi, 0.0);
+                    button("share", tr(S::TlShare), kit::Kind::Secondary, true);
+                }
+                let (people, host) = (room.map_or(&[][..], |r| &r.seats[..]), room.is_some_and(|r| r.host));
                 for (i, name) in SLOTS.iter().enumerate() {
                     let text = match (people.get(i), i.checked_sub(people.len())) {
                         (Some((_, nick)), _) if nick.is_empty() => tr(S::TlGuest),
                         (Some((_, nick)), _) => nick.as_str(),
                         (None, Some(b)) if b < usize::from(n.bots) => table_ui::ROBOT_NAMES[i + 1],
-                        _ if room.is_some_and(|r| r.host) => tr(S::TlAddBot),
-                        _ => tr(S::TlEmptySeat),
+                        _ if host => "+",
+                        _ => "",
                     };
                     let mine = people.get(i).is_some_and(|s| room.is_some_and(|r| r.you == s.0));
                     if let (true, Some((_, r))) = (mine, targets.iter().find(|(t, _)| t == name)) {
                         kit::armed(*r, u);
                     }
-                    button(name, text, kit::Kind::Secondary, true);
+                    button(name, text, kit::Kind::Secondary, host && i >= people.len());
                 }
                 button("leave", tr(S::TlLeave), kit::Kind::Secondary, true);
                 button("start", tr(S::TlStart), kit::Kind::Primary, n.can_start());
@@ -429,7 +443,7 @@ impl BombFactory {
                 } else if line.is_none() && n.people() + n.bots < 2 {
                     line = Some(tr(S::TlNeedTwo));
                 }
-                if self.ranks.iter().any(|r| *r > 0) {
+                if self.places_shown() {
                     self.draw_places(self.px.get().max(1.0), t);
                 }
             }
@@ -665,7 +679,7 @@ mod tests {
         frames(&mut game, 1);
         let before = sent(&conn).len();
         frames(&mut game, 201);
-        assert_eq!((game.screen(), line(&game), sent(&conn).len()), (Screen::Waiting, Some(S::BfRoundLost), before));
+        assert_eq!((game.screen(), line(&game), sent(&conn).len(), game.net.as_ref().unwrap().can_start()), (Screen::Waiting, Some(S::BfRoundLost), before, true));
         ticks(&conn, &all[20..21]);
         frames(&mut game, 1);
         assert_eq!(game.screen(), Screen::Waiting, "a tick that does not fit");
@@ -689,7 +703,7 @@ mod tests {
 
     #[test]
     fn a_refused_join_says_why_try_again_repeats_it_and_back_leaves() {
-        for (code, said) in [("daily_limit", S::BfNotOpen), ("arena_off", S::BfNotOpen), ("playing", S::BfPlaying), ("seat_lost", S::TlErrClosed)] {
+        for (code, said) in [("daily_limit", S::BfNotOpen), ("arena_off", S::BfNotOpen), ("playing", S::BfPlaying), ("seat_lost", S::TlErrClosed), ("room_full", S::TlErrFull)] {
             let (mut game, conn) = room(Start::Room("WXYZ6789".into()));
             {
                 let mut c = conn.borrow_mut();
@@ -704,7 +718,28 @@ mod tests {
             tap(&mut game, "back");
             assert_eq!((game.screen(), conn.borrow().left), (Screen::Chooser, true));
         }
-        assert_eq!(refusal("room_full"), tables::error_text("room_full"));
+        let conn: Fake = Rc::new(RefCell::new(FakeConn { code: Some("ABCD234".into()), ..FakeConn::default() }));
+        let mut game = BombFactory::new();
+        game.net = Some(Net::new(Start::Ask, Box::new(conn.clone())));
+        frames(&mut game, 1);
+        assert_eq!((game.screen(), game.net.as_ref().and_then(|n| n.error.as_deref()).map(refusal)), (Screen::Failed, Some(tr(S::QBadCode))), "seven letters: the code's own line");
+    }
+
+    #[test]
+    fn a_host_sends_at_most_nine_messages_between_two_rounds() {
+        let (mut game, conn) = room(Start::Create);
+        say(&conn, seated(true, 0, &[(0, "Lan"), (1, "Mai")]));
+        frames(&mut game, 1);
+        for _ in 0..12 {
+            tap(&mut game, "start");
+            say(&conn, ArenaRoomMsg::Refused { reason: "busy".into() });
+            frames(&mut game, 1);
+        }
+        assert_eq!((sent(&conn).len(), game.net.as_ref().unwrap().can_start()), (9, false), "the room closes the tenth past nine with 4008");
+        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: 0 });
+        say(&conn, ArenaRoomMsg::Void);
+        frames(&mut game, 1);
+        assert!(game.net.as_ref().unwrap().can_start(), "a round begun counts again from nought");
     }
 
     #[test]

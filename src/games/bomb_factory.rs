@@ -685,7 +685,7 @@ impl ArcadeGame for BombFactory {
         if self.phase == Phase::Choose {
             return false;
         }
-        canister(&Frame::new(c + vec2(0.0, r * 0.08), 0.0, r / 42.0), hue(0), 1.0, true);
+        canister(&Frame::new(c + vec2(0.0, r * 0.08), 0.0, r / 42.0), hue(self.me), 1.0, true);
         true
     }
 
@@ -702,7 +702,9 @@ impl ArcadeGame for BombFactory {
     }
 
     fn left(&mut self) {
-        self.close();
+        if self.net.is_some() || self.friends {
+            self.close();
+        }
     }
 
     fn layout(&mut self, portrait: bool) -> Vec2 {
@@ -847,7 +849,8 @@ impl ArcadeGame for BombFactory {
             Phase::Choose => {}
             Phase::Count => {
                 let n = (COUNT_SECONDS - self.wait).ceil().max(1.0) as u32;
-                label(format_args!("{n}"), |s| common::banner(s, Some(tr(LEVEL_NAMES[self.level])), FIELD.x / 2.0, FIELD.y / 2.0, FIELD.x, 96.0, PAL.text_hi, 1.0));
+                let level = self.net.is_none().then(|| tr(LEVEL_NAMES[self.level]));
+                label(format_args!("{n}"), |s| common::banner(s, level, FIELD.x / 2.0, FIELD.y / 2.0, FIELD.x, 96.0, PAL.text_hi, 1.0));
             }
             Phase::Play if self.status != Status::Running => self.draw_places(u, t),
             Phase::Play => {}
@@ -905,7 +908,7 @@ impl ArcadeGame for BombFactory {
         let rivals = (0..self.arena.players).filter(|&s| s != self.me);
         let standing = rivals.clone().filter(|&s| self.arena.seats[usize::from(s)].alive).count() as u32;
         out.push(Stat::Time { secs: left, down: true });
-        if self.small.get() {
+        if self.small.get() && self.net.is_none() {
             let out_mask = rivals.filter(|&s| !self.arena.seats[usize::from(s)].alive).fold(0u8, |m, s| m | 1 << s);
             out.push(Stat::Robots { name: S::BombRivals, count: self.rivals, out: out_mask });
         } else {
@@ -992,6 +995,25 @@ mod tests {
         game.hud_stats(&mut stats);
         assert_eq!((game.name_of(2), game.name_of(0)), (game.name.as_str(), table_ui::ROBOT_NAMES[0]));
         assert!(matches!(stats[1], Stat::Count(S::BombRivals, 2)), "seats 1 and 3 stand; seat 0 is out and seat 2 is mine");
+        let conn = std::rc::Rc::new(std::cell::RefCell::new(crate::tables::fake::FakeConn::default()));
+        game.net = Some(online::Net::new(crate::tables::Start::Create, Box::new(conn)));
+        (game.me, game.arena.seats[0].alive) = (1, true);
+        game.small.set(true);
+        stats.clear();
+        game.hud_stats(&mut stats);
+        assert!(matches!(stats[1], Stat::Count(S::BombRivals, 3)), "on small tiles in a room: seats 0, 2 and 3 standing, never the chooser's robots");
+    }
+
+    #[test]
+    fn leaving_an_offline_round_for_the_lobby_leaves_it_as_it_is() {
+        let mut game = game(2, 1);
+        for _ in 0..40 {
+            step(&mut game, Input::default());
+        }
+        game.score = 7;
+        let before = (game.phase, game.arena.tick, game.score, game.status);
+        game.left();
+        assert_eq!((game.phase, game.arena.tick, game.score, game.status), before);
     }
 
     fn game(rivals: u8, level: usize) -> BombFactory {

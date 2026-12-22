@@ -294,7 +294,7 @@
   "XdRunLost": "Overall loss",
   "XdRunEven": "Broke even",
   "BfNotOpen": "Online rooms are not open now",
-  "BfPlaying": "A round is in play: try again when it ends",
+  "BfPlaying": "A round is in play: try again when it ends\nA round is in play",
   "BfOutOfStep": "Out of step with the room: its result counts",
   "BfVoid": "The round was cancelled: no result",
   "BfRoundLost": "Round lost: the room stopped",

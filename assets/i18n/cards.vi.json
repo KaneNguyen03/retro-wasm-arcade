@@ -294,7 +294,7 @@
   "XdRunLost": "Thua chung cuộc",
   "XdRunEven": "Hòa vốn",
   "BfNotOpen": "Phòng chơi mạng hiện chưa mở",
-  "BfPlaying": "Phòng đang chơi dở một ván: đợi ván xong rồi thử lại",
+  "BfPlaying": "Phòng đang chơi dở một ván: đợi ván xong rồi thử lại\nPhòng đang chơi dở",
   "BfOutOfStep": "Lệch nhịp với phòng: kết quả tính theo phòng",
   "BfVoid": "Ván bị huỷ: không tính kết quả",
   "BfRoundLost": "Mất ván: phòng đã dừng",

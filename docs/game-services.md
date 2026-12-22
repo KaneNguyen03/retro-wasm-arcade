@@ -822,6 +822,16 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   `{t, k}`.** A client told it is out of step says so in one line and
   plays on; the room's places count. It does not step again, so the
   room's hash would tell it nothing.
+- **For PR 7c, from the review of PR 7b:** the first offline round after
+  a room link takes no run ticket (before PR 11 opens links on the live
+  site); a plant on a send window's fourth tick is held by the room and
+  can plant twice (the page keeps it for the next live tick; the room,
+  PR 8a, holds `code % 25`); whole names in the seat slots (two rows of
+  two); a rival on seat 0 drawn with seat 1's face; the pause sheet says
+  the round goes on outside a round too; the out-of-step line at 300 px;
+  a socket that dies silently in a round (about 2 s with no tick: drop
+  and come back). For the room, PR 8a: take as the end message only a
+  report whose `k` is the round's ticks.
 - **For PR 10:** measure a mostly idle round's CPU, not only a whole-log
   judge call: sending the ticks cost about 3.3 ms a second in the PoC and
   stepping the arena adds about 0.4 ms; a quiet 5-second stretch is about
