@@ -213,6 +213,21 @@ export const TABLE_LIMITS = {
    *  messages between rounds. An allowance, not a measurement; it equals
    *  the hold less a round's 120 s. */
   arenaAwakeUnseenMs: 10_000,
+  /** The bomb arena: the Durable Object requests one sitting may cost
+   *  outside a round, counted at its admit: the lobby's check and the
+   *  room's admit, the seat report when it sits, the eleven messages a room
+   *  takes between two rounds (ten read, the eleventh closes the socket),
+   *  the close, and the seat report when it leaves. The socket's own
+   *  request is counted when the upgrade is passed on. */
+  arenaSittingRequests: 16,
+  /** The bomb arena: the Durable Object requests it may cost outside its
+   *  rounds in a UTC day (`rate_limits`, `arena:outside`), where no round's
+   *  hold counts them. Past it the admit routes refuse (`daily_limit`)
+   *  before any object is touched. A room that stays seated wakes for its
+   *  seat report every 20 minutes, which this does not count. Production
+   *  binds no arena before the switch-on, which sets this number again
+   *  with the split (PR 11); the PoC's variable sets 1,000. */
+  arenaOutsideDay: 20_000,
   /** Lantern Quays: the milliseconds its games may keep table objects awake
    *  in a UTC day, as the tables estimate them: a game counts from its deal
    *  to its end, and a game in play as the longest a game may last. A deal
@@ -242,7 +257,7 @@ export function dealRows(keys: number): number {
 /**
  * One deployment's budgets at all tables, from its TABLE_WRITES_DAY,
  * TABLE_WRITES_STOP_DAY, TABLE_D1_ROWS_DAY, TABLE_REQUESTS_DAY,
- * TABLE_REQUESTS_STOP_DAY and ARENA_REQUESTS_DAY vars (the PoC sets them
+ * TABLE_REQUESTS_STOP_DAY, ARENA_REQUESTS_DAY and ARENA_OUTSIDE_DAY vars (the PoC sets them
  * small: its quota is the account's). A var left out gives production's
  * limit; one set to anything but a positive whole number gives 0, so a
  * typo stops the tables rather than lift their budget; none goes above
@@ -258,6 +273,7 @@ export function tableBudgets(vars: {
   TABLE_REQUESTS_SIGNED_IN_DAY?: string;
   TABLE_REQUESTS_ADDRESS_DAY?: string;
   ARENA_REQUESTS_DAY?: string;
+  ARENA_OUTSIDE_DAY?: string;
   REQUEST_SPLIT?: string;
 }): {
   writes: number;
@@ -270,6 +286,7 @@ export function tableBudgets(vars: {
   addressShare: number;
   arenaRequests: number;
   arenaAwakeMs: number;
+  arenaOutside: number;
 } {
   const split = vars.REQUEST_SPLIT === "at-switch-on" ? REQUEST_SPLITS.atSwitchOn : REQUEST_SPLIT;
   const stop = budget(vars.TABLE_WRITES_STOP_DAY, TABLE_LIMITS.writesStopDay);
@@ -285,6 +302,7 @@ export function tableBudgets(vars: {
     addressShare: budget(vars.TABLE_REQUESTS_ADDRESS_DAY, split.addressShare),
     arenaRequests: budget(vars.ARENA_REQUESTS_DAY, split.arenaRequests),
     arenaAwakeMs: split.arenaAwakeMs,
+    arenaOutside: budget(vars.ARENA_OUTSIDE_DAY, TABLE_LIMITS.arenaOutsideDay),
   };
 }
 

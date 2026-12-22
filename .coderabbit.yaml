@@ -303,7 +303,7 @@ reviews:
         The limits domain: one counter per UTC day for the whole Cloudflare account (table_writes), the address
         rate limits (account counters stay with their owners), the tables' budgets and billing. A shared library,
         never a service: its statement builders return statements for the caller's batch. The only writer of
-        table_writes, table_holds, table_hands, arena_holds, rate_limits and meta. Flag a second counter, a budget raised
+        table_writes, table_holds, table_hands, arena_holds, arena_addresses, rate_limits and meta. Flag a second counter, a budget raised
         without the PR saying so, and a write per request that is not counted. The bomb arena's meter (arena.ts)
         holds a round's registered most in the day's own row at open: flag a hold that a failed batch could leave
         behind, a give-back not clamped in SQL or possible twice, and a hold reference a caller could choose. Its
@@ -335,7 +335,12 @@ reviews:
         follows in a batch of its own, after a read of the hold's addresses under the same guard, so it can
         never undo or block a credit. Writes service_rounds only; points and coins are never written here. Flag
         a statement that names an account, coin, points or ticket table (but the one read of who is linked), a credit split across batches, a change to bank(), an answer that tells a service more than the
-        contract says, and a call that trusts a number, a time, a seat or a game id the room sent.
+        contract says, and a call that trusts a number, a time, a seat or a game id the room sent. A guest's
+        address at open is the platform's own record (arena_addresses), never the hash the room sends. entry.ts
+        is the door a game service's binding names (ArenaCalls): a POST of one of the four calls and nothing
+        else, the game its own constant, its own clock. rooms.ts is the bomb arena's admit routes: flag a
+        write, or a call to the lobby or a room, that comes before the key and the address's limits, a call to
+        an object before the day's count (countSitting), and an address key or a guest flag taken from the client.
 
     - path: "server/src/runs/**"
       instructions: |

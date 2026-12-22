@@ -1,7 +1,8 @@
 import { ARENA_HASH_EVERY, ARENA_ROUND_AWAKE_MS, ARENA_ROUND_OTHER_REQUESTS, ARENA_SEAT_MESSAGES, DAY_MS } from "../gen/proto";
+import type { Env } from "../index";
 import { utcDayOf } from "../shared/time";
 import { TABLE_LIMITS } from "./budgets";
-import { shareWindow } from "./tables";
+import { addressKey, shareWindow } from "./tables";
 
 const counter = (column: string) => `${column} = CASE WHEN window_start = excluded.window_start THEN ${column} + excluded.${column} WHEN window_start < excluded.window_start THEN excluded.${column} ELSE ${column} END`;
 const SHARE_UPSERT = `ON CONFLICT(key) DO UPDATE SET ${counter("count")}, ${counter("awake_ms")}, window_start = MAX(window_start, excluded.window_start)`;
@@ -106,8 +107,48 @@ export function giveBack(db: D1Database, o: { ref: string; accounts: string[]; a
   };
 }
 
-/** The daily clean-up of the arena's holds: one of an earlier UTC day forgets the address keys it charged, and one whose day's row is gone can give nothing back. */
+/** The address key the bomb arena counts a guest by: the request's address hashed with a salt of the UTC day, the day its shares count by. The card tables' key turns at Vietnam's midnight, which would give an address two keys in one UTC day. */
+export function arenaAddressKey(env: Env, req: Request, now: number): Promise<string> {
+  return addressKey(env, req, `arena_salt:${utcDayOf(now)}`);
+}
+
+/**
+ * An admit's count, in one batch. The UTC day's row of the arena's requests
+ * outside a round (`arena:outside`) takes a sitting's most
+ * (`TABLE_LIMITS.arenaSittingRequests`) only while the day has room for it
+ * under `line`. Then, for a guest (`address` is its address key, null for
+ * an account linked to Google), the platform's own record of the address
+ * it was admitted from, which `open` reads: one row an account, replaced by
+ * each admit. Says whether the day had room; when it had none, nothing is
+ * written.
+ */
+export async function countSitting(db: D1Database, o: { account: string; address: string | null; line: number; now: number }): Promise<boolean> {
+  const [counted] = await db.batch<{ count: number }>([
+    db
+      .prepare(
+        "INSERT INTO rate_limits (key, window_start, count) SELECT 'arena:outside', ?1, ?2 WHERE ?2 <= ?3 ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = excluded.window_start THEN count + excluded.count ELSE excluded.count END, window_start = excluded.window_start WHERE window_start < excluded.window_start OR (window_start = excluded.window_start AND count + excluded.count <= ?3) RETURNING count",
+      )
+      .bind(shareWindow(o.now), TABLE_LIMITS.arenaSittingRequests, o.line),
+    ...(o.address === null
+      ? []
+      : [db.prepare("INSERT INTO arena_addresses (account_id, day, address) SELECT ?, ?, ? WHERE changes() > 0 ON CONFLICT(account_id) DO UPDATE SET day = excluded.day, address = excluded.address").bind(o.account, utcDayOf(o.now), o.address)]),
+  ]);
+  return counted.results.length > 0;
+}
+
+/** The address key each of `accounts` was admitted from, for those whose last admit as a guest was on the UTC day of `now`. Reads only. */
+export async function admittedAddresses(db: D1Database, accounts: string[], now: number): Promise<Map<string, string>> {
+  const rows = await db.prepare(`SELECT account_id, address FROM arena_addresses WHERE day = ? AND account_id IN (${accounts.map(() => "?").join(", ")})`).bind(utcDayOf(now), ...accounts).all<{ account_id: string; address: string }>();
+  return new Map(rows.results.map((r) => [r.account_id, r.address]));
+}
+
+/** The daily clean-up of the arena's holds and addresses: a hold of an earlier UTC day forgets the address keys it charged, and one whose day's row is gone can give nothing back; the record of an admit and the salt of its address key go once their UTC day is over. */
 export function cleanupHolds(db: D1Database, now: number): D1PreparedStatement[] {
   const today = utcDayOf(now);
-  return [db.prepare("UPDATE arena_holds SET addresses = '[]' WHERE day < ? AND addresses <> '[]'").bind(today), db.prepare("DELETE FROM arena_holds WHERE day < ?").bind(today - 1)];
+  return [
+    db.prepare("UPDATE arena_holds SET addresses = '[]' WHERE day < ? AND addresses <> '[]'").bind(today),
+    db.prepare("DELETE FROM arena_holds WHERE day < ?").bind(today - 1),
+    db.prepare("DELETE FROM arena_addresses WHERE day < ?").bind(today),
+    db.prepare("DELETE FROM meta WHERE key LIKE 'arena_salt:%' AND CAST(substr(key, 12) AS INTEGER) < ?").bind(today),
+  ];
 }

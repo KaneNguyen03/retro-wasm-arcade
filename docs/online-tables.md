@@ -1985,11 +1985,11 @@ Object requests (`TABLE_REQUESTS_DAY`) and their hard stop is at 3,000
 (`TABLE_REQUESTS_SIGNED_IN_DAY`) and a guest address's 1,200
 (`TABLE_REQUESTS_ADDRESS_DAY`), so two guests or one address count at most
 2,400 in a UTC day, under the line. The bomb arena opens no round there
-(`ARENA_REQUESTS_DAY` 0; `docs/game-services.md`, "The meter"). A var set to anything but a positive
+(`ARENA_REQUESTS_DAY` 0; `docs/game-services.md`, "The meter"), and its sittings outside a round may cost 1,000 requests a day (`ARENA_OUTSIDE_DAY`; "The day's count outside a round" there). A var set to anything but a positive
 whole number stops the PoC's tables instead of lifting their budget, no
 var goes above production's line, and no line sits above its stop. A var
 left out would give the PoC production's lines, so
-`scripts/deploy-api-poc.sh` refuses to deploy unless all nine are in
+`scripts/deploy-api-poc.sh` refuses to deploy unless all ten are in
 `[env.poc.vars]`. So the PoC's tables bill at most about 3,000 of the
 account's 100,000 storage writes, out of production's 10,000 margin (above),
 and write about 2,500 D1 rows a day at worst; open rooms can hold more

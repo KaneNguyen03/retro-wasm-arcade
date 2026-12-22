@@ -9,13 +9,14 @@ import { invalidate, leaderboard } from "./board/api";
 import { claimDaily, CoinError, coinSummary, cleanupCoins, refundStaleHands } from "./coins/api";
 import { cleanupRuns, finishRun, startRun } from "./runs/api";
 import { cleanupHolds, cleanupLimits, dailyLimitOf, limitIp, limitReads, quotaResetAt } from "./limits/api";
-import { cleanupRounds } from "./services/api";
+import { arenaRooms, cleanupRounds } from "./services/api";
 import { LIMITS } from "./shared/config";
-import { dailyLimitReached, HttpError, json } from "./shared/http";
+import { dailyLimitReached, HttpError, json, jsonBody } from "./shared/http";
 import { tables, tableSocket } from "./tables/api";
 
 // The Durable Objects of the online tables (docs/online-tables.md).
 export { CardTable, TableLobby } from "./tables/api";
+export { ArenaCalls } from "./services/api";
 export { LIMITS } from "./shared/config";
 export { clientIp, ipv6Prefix64 } from "./shared/http";
 export { tableAddress } from "./limits/api";
@@ -52,6 +53,10 @@ export interface Env {
   TABLE_REQUESTS_STOP_DAY?: string;
   /** The Durable Object requests the bomb arena's rounds may hold and use in a UTC day, when not TABLE_LIMITS.arenaRequestsDay (see tableBudgets). */
   ARENA_REQUESTS_DAY?: string;
+  /** The bomb arena's rooms, in the game service's own Worker (`services/arena`, bound by `script_name`). A deployment without this binding has no arena: its routes answer `arena_off`. */
+  ARENA_ROOMS?: DurableObjectNamespace;
+  /** The Durable Object requests the bomb arena may cost outside its rounds in a UTC day, when not TABLE_LIMITS.arenaOutsideDay (see tableBudgets). */
+  ARENA_OUTSIDE_DAY?: string;
   /** Each guest account's, each Google-linked account's and each guest address's share of the tables' requests in a Vietnam day, when not TABLE_LIMITS' (the PoC's smaller ones; see tableBudgets). */
   TABLE_REQUESTS_GUEST_DAY?: string;
   TABLE_REQUESTS_SIGNED_IN_DAY?: string;
@@ -95,51 +100,6 @@ function withCors(res: Response, origin: string | null, env: Env): Response {
   return res;
 }
 
-// --- Requests --------------------------------------------------------------
-
-async function body(req: Request): Promise<Record<string, unknown>> {
-  // Refused by its declared length before it is read, then by its real size.
-  if (Number(req.headers.get("content-length") || 0) > LIMITS.maxBody) {
-    throw new HttpError(413, "body_too_large");
-  }
-  // Read as a stream, and stop as soon as it passes the limit: a body sent
-  // without a declared length is never buffered whole.
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  if (req.body) {
-    const reader = req.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > LIMITS.maxBody) {
-        await reader.cancel().catch(() => {});
-        throw new HttpError(413, "body_too_large");
-      }
-      chunks.push(value);
-    }
-  }
-  const bytes = new Uint8Array(size);
-  let at = 0;
-  for (const c of chunks) {
-    bytes.set(c, at);
-    at += c.byteLength;
-  }
-  const text = new TextDecoder().decode(bytes);
-  if (!text) {
-    return {};
-  }
-  try {
-    const value = JSON.parse(text);
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      return value as Record<string, unknown>;
-    }
-  } catch {
-    /* fall through */
-  }
-  throw new HttpError(400, "bad_json");
-}
-
 // --- Routing -------------------------------------------------------------------
 
 export async function handle(req: Request, env: Env, now: number, deps: Deps = {}): Promise<Response> {
@@ -179,7 +139,10 @@ export async function handle(req: Request, env: Env, now: number, deps: Deps = {
 async function route(req: Request, env: Env, now: number, deps: Deps): Promise<Response> {
   const path = new URL(req.url).pathname.replace(/\/+$/, "");
   const m = req.method;
-  const input = await body(req);
+  if (path.startsWith("/v1/arena/") && !env.ARENA_ROOMS) {
+    throw new HttpError(503, "arena_off", "the bomb arena is not switched on");
+  }
+  const input = await jsonBody(req);
   const key = keyOf(input);
   if (m === "GET" && path === "/v1/health") {
     return json({ ok: true });
@@ -239,6 +202,9 @@ async function route(req: Request, env: Env, now: number, deps: Deps): Promise<R
   }
   if (m === "POST" && path.startsWith("/v1/tables/")) {
     return tables(env, req, key, input, path, now);
+  }
+  if (m === "POST" && env.ARENA_ROOMS && path.startsWith("/v1/arena/")) {
+    return arenaRooms(env, env.ARENA_ROOMS, req, key, input, path, now);
   }
   throw new HttpError(404, "not_found");
 }

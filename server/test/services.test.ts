@@ -4,10 +4,10 @@ import { cleanUp } from "../src/index";
 import { ARENA_ROUND_AWAKE_MS, ARENA_ROUND_TICKS, ARENA_TICK_MS } from "../src/gen/proto";
 import { openRows, roundHold } from "../src/limits/arena";
 import { REQUEST_SPLITS, TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
-import { open, result, revoked, ROUND_KEPT_MS, seats } from "../src/services/calls";
+import { open as realOpen, result, revoked, ROUND_KEPT_MS, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
 import { utcDayOf } from "../src/shared/time";
-import { DAY, newAccount, NOW } from "./helpers";
+import { admitted, DAY, newAccount, NOW } from "./helpers";
 
 const env = { ...production, REQUEST_SPLIT: "at-switch-on" };
 const switchedOn = tableBudgets(env);
@@ -20,6 +20,11 @@ const AWAKE = TABLE_LIMITS.arenaAwakeMsPerAccountDay;
 const [IP_REQUESTS, IP_AWAKE] = [TABLE_LIMITS.arenaRequestsPerAddressDay, TABLE_LIMITS.arenaAwakeMsPerAddressDay];
 
 type Seat = { account: string; key: string; address: string };
+
+const open: typeof realOpen = async (e, game, b, now, mint) => {
+  await admitted(b.seats, now);
+  return realOpen(e, game, b, now, mint);
+};
 
 let made = 0;
 const roundKey = () => `round-${String(++made).padStart(6, "0")}-key`;
@@ -296,7 +301,8 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     const t = tapped();
     expect((await open({ ...env, DB: t.db }, GAME, body(await people(4)), NOW)).answer).toBe("ok");
     expect([t.rows(), (await meter())!.d1_rows, [2, 3, 4].map((n) => openRows(n, 1))]).toEqual([10, 10, [7, 8, 9]]);
-    expect(t.sql.length).toBe(13);
+    expect(t.sql.length).toBe(14);
+    expect(t.sql.filter((q) => q.includes("arena_addresses"))).toEqual(["SELECT account_id, address FROM arena_addresses WHERE day = ? AND account_id IN (?, ?, ?, ?)"]);
     expect(t.sql.filter((q) => MONEY.test(q))).toEqual(["SELECT id FROM accounts WHERE id IN (?,?,?,?) AND google_sub IS NOT NULL"]);
     expect(t.sql.filter((q) => !/^\s*SELECT\b/.test(q) && MONEY.test(q))).toEqual([]);
   });

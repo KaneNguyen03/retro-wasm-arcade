@@ -3,16 +3,20 @@ import { describe, expect, it } from "vitest";
 import { judgeArena } from "../src/core";
 import { ARENA_BOT_TAKES, ARENA_SEAT_MESSAGES, CLOSE_DAILY_HANDS, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../src/gen/proto";
 import { arenaPoints } from "../src/runs/games";
-import { open, result, revoked, seats } from "../src/services/calls";
+import { open as realOpen, result, revoked, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
 import { type ArenaTick, readTick } from "../../services/arena/src/wire";
-import { newAccount, NOW } from "./helpers";
+import { admitted, newAccount, NOW } from "./helpers";
 
 type Call = { call: string; body: Record<string, any>; at: number };
 type Client = { account: string; ws: WebSocket; inbox: any[]; ticks: ArenaTick[]; closed: number | null };
 type Hook = { lost: boolean | null; made: number | null; room: { code: string; host: string } | null; saved: { tries: number; next: number; body: { round: string } }[]; alarm: number | null; now: number };
 
 const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
+const open: typeof realOpen = async (e, game, b, now, mint) => {
+  await admitted(b.seats, now);
+  return realOpen(e, game, b, now, mint);
+};
 const HASH = '{"t":"in","i":"","k":1,"h":"0000000000000000"}';
 let made = 0;
 const fresh = (prefix: string) => `${prefix}${String(++made).padStart(4, "0")}`.padEnd(22, "x");

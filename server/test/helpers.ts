@@ -50,6 +50,14 @@ export async function call(method: string, path: string, opts: CallOptions = {})
   return { status: res.status, headers: res.headers, data: text ? JSON.parse(text) : null };
 }
 
+/** The platform's record that each of these seats was admitted as a guest from its `address` on the UTC day of `now`, as the arena's admit routes write it: `open` takes a guest's address from it. */
+export async function admitted(seats: unknown, now = NOW): Promise<void> {
+  for (const s of (Array.isArray(seats) ? seats : []) as ({ account?: unknown; address?: unknown } | null)[]) {
+    if (typeof s?.account !== "string" || typeof s.address !== "string") continue;
+    await env.DB.prepare("INSERT INTO arena_addresses (account_id, day, address) VALUES (?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET day = excluded.day, address = excluded.address").bind(s.account, Math.floor(now / DAY), s.address).run();
+  }
+}
+
 let ipCounter = 0;
 /** A fresh address, so per-IP limits of one test do not reach the next. */
 export function freshIp(): string {
