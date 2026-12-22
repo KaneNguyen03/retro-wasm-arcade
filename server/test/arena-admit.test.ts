@@ -374,7 +374,7 @@ describe("a guest's address: made and recorded by the platform", () => {
     expect((await outside())!.count).toBe(3 * COST);
   });
 
-  it("a guest's record moves only with an admit the room took: a code no room has, a full room, a spent day or the lobby's cap leave it where it was", async () => {
+  it("a guest's record moves only with an admit the room took: a code no room has, a full room or a spent day leaves it where it was", async () => {
     const [guest, host, first, second] = [await newAccount(), await newAccount(), freshIp(), freshIp()];
     const home = freshIp();
     const crowded = await create(host, { ip: home });

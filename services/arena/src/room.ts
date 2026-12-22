@@ -524,7 +524,7 @@ export class ArenaRoom extends DurableObject<Env> {
     const now = this.now();
     await this.send((_, saved) => saved.next <= now);
     if ((await this.due()).report <= now) {
-      for (const x of this.metas()) if (now - x.meta.since >= REPORT_EVERY_MS) this.close(x.ws, CLOSE_TABLE_CLOSED, "idle");
+      if (!this.opening) for (const x of this.metas()) if (now - x.meta.since >= REPORT_EVERY_MS) this.close(x.ws, CLOSE_TABLE_CLOSED, "idle");
       await this.settle();
     } else await this.schedule();
   }

@@ -232,6 +232,17 @@ describe("a bomb arena room asleep between rounds", () => {
     await until(() => a.closed !== null, "the idle sitting closed");
     expect([a.closed, idle.room, idle.alarm, await lastSeats(code)]).toEqual([CLOSE_TABLE_CLOSED, null, null, { room: code, accounts: [], host: null, closed: true }]);
   });
+  it("a seat report due while a start waits for open closes nobody, and the round begins", async () => {
+    const code = fresh("room").slice(0, 10);
+    const [a, b] = [await join(code, true), await join(code)];
+    await until(() => hosts(a) && said(a, "room").at(-1)?.seats.length === 2, "both seated");
+    await program("open", code, { wait: 1_500 });
+    start(a, 0);
+    await until(async () => (await calls("open", code)).length === 1, "the open sent");
+    await hook(code, `add=${20 * MINUTE + 1_000}&alarm`);
+    await until(() => said(a, "count").length === 1, "the round begun");
+    expect([a.closed, b.closed]).toEqual([null, null]);
+  });
   it("a sitting that played a round within the 20 minutes stays at the next report, and is closed at the one after it if it plays no other", async () => {
     const code = fresh("room").slice(0, 10);
     const [a, b] = [await join(code, true), await join(code)];

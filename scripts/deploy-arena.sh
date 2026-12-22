@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy the bomb arena's game service (services/arena: a Worker with one
 # Durable Object class and no D1, secret, address or route), by hand, by
-# the owner (docs/game-services.md, "Deploying the arena's service").
+# the owner (docs/online-tables.md, "The PoC environment", step 3b).
 #
 #   scripts/deploy-arena.sh --poc
 #
@@ -13,8 +13,9 @@
 # and does not yet bind the rooms (scripts/deploy-api-poc.sh), then this,
 # then the PoC platform that binds them. After that, either first.
 #
-# It refuses a config whose PoC twin calls any platform but the PoC's: a
-# PoC room bound to production would write production's points. It passes
+# It refuses a config whose PoC twin calls any platform but the PoC's, or
+# has production's name: a PoC room bound to production would write
+# production's points. It passes
 # no --var and runs no d1 or secret command. Every wrangler call gets
 # --config wrangler.toml: wrangler takes a wrangler.json or wrangler.jsonc
 # before a wrangler.toml, searching upward from where it runs. WRANGLER
@@ -31,27 +32,32 @@ fi
 
 cd "$(dirname "$0")/.."
 
-value() { # value <file> <section> <key>: the quoted value of <key> in the first [<section>] or [[<section>]]
+values() { # values <file> <section> <key>: the quoted value of <key> in every [<section>] or [[<section>]], one a line; "" is the top level
   awk -v want="$2" -v key="$3" '
     /^\[/ { name = $0; gsub(/[][ ]/, "", name); inside = (name == want); next }
-    inside && $1 == key && $2 == "=" { v = $3; gsub(/"/, "", v); print v; exit }
+    (inside || (want == "" && name == "")) && $1 == key && $2 == "=" { v = $3; gsub(/"/, "", v); print v }
   ' "$1"
 }
-platform="$(value server/wrangler.toml env.poc name)"
-called="$(value services/arena/wrangler.toml env.poc.services service)"
+platform="$(values server/wrangler.toml env.poc name)"
+called="$(values services/arena/wrangler.toml env.poc.services service | sort -u | paste -sd ' ' -)"
 if [[ -z "$platform" || "$called" != "$platform" ]]; then
-  echo "deploy-arena: services/arena/wrangler.toml's PoC twin calls '$called', not the PoC platform '$platform' of server/wrangler.toml. Nothing was deployed." >&2
+  echo "deploy-arena: services/arena/wrangler.toml's PoC twin calls '$called', not the PoC platform '$platform' of server/wrangler.toml alone. Nothing was deployed." >&2
+  exit 1
+fi
+twin="$(values services/arena/wrangler.toml env.poc name)"
+if [[ -z "$twin" || "$twin" == "$(values services/arena/wrangler.toml "" name)" ]]; then
+  echo "deploy-arena: services/arena/wrangler.toml's PoC twin is named '$twin', which is not a name of its own. Nothing was deployed." >&2
   exit 1
 fi
 
-if [[ -z "${WRANGLER:-}" ]]; then
-  if [[ ! -x server/node_modules/.bin/wrangler ]]; then
-    echo "deploy-arena: the pinned wrangler is missing; run: npm ci --prefix server. Nothing was deployed." >&2
-    exit 1
-  fi
-  WRANGLER="$PWD/server/node_modules/.bin/wrangler"
+if [[ -n "${WRANGLER:-}" ]]; then
+  read -r -a WRANGLER_CMD <<<"$WRANGLER"
+elif [[ -x server/node_modules/.bin/wrangler ]]; then
+  WRANGLER_CMD=("$PWD/server/node_modules/.bin/wrangler")
+else
+  echo "deploy-arena: the pinned wrangler is missing; run: npm ci --prefix server. Nothing was deployed." >&2
+  exit 1
 fi
-read -r -a WRANGLER_CMD <<<"$WRANGLER"
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
 export WRANGLER_SEND_METRICS=false WRANGLER_LOG_PATH="$logs/wrangler.log"

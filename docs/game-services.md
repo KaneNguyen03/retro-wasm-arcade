@@ -751,7 +751,11 @@ what it did not use, as Lantern Quays' meter does
   account's 13,000 GB-s hold it: Lantern Quays on both deployments 4,800,
   the card tables 2,000, this 666, together 7,466 (a test). D1 rows: 71
   lone guest rounds of 18 rows are 1,278 of the PoC's 1,500, which its
-  tables share. **A hold never played stays to the end of the UTC day**
+  tables share; rounds shorter than 207 requests meet that line first, at
+  about 83. **These are the whole line's rounds:** one account's share,
+  and one address's guests' share, of 12,000 bind first. The owner's two
+  guest phones on one Wi-Fi get about 55 lone rounds, 27 of two and 12 of
+  four. **A hold never played stays to the end of the UTC day**
   ("Still open"): six lone starts whose seats all left before `ok` hold
   3,780 of the 15,200.
 
@@ -846,7 +850,10 @@ count"):
   passed on. A test holds the 17 to the room's own cap on messages.
 - **Where:** one row of `rate_limits`, `arena:outside`, its window the
   UTC day, and one row for each address key, `arena:outside:` and the
-  key, which may take half the line. While both have room an admit adds
+  key, which may take half the line. The half binds every account at
+  that address, linked ones included: it is a guard on the whole arena
+  against one source, not a share of the owner's rule (which exempts
+  linked accounts from the address's share). While both have room an admit adds
   its 17 to each, and a socket its 1. Past either, the admit and the
   socket answer 503 `daily_limit` before the lobby or a room is touched.
   They write only the address's hourly rows (one for a join, two for a
@@ -863,8 +870,9 @@ count"):
   the split. The PoC's variable `ARENA_OUTSIDE_DAY` sets 1,000: 58
   admits a day (1,000 / 17 = 58.8), and 55 sittings with the socket's 1
   (1,000 / 18 = 55.5). A variable can only lower production's number; 0,
-  a typo or a number below 34 (two sittings: one address may take half)
-  admits nobody. `scripts/deploy-api-poc.sh` refuses a config without it.
+  a typo or a number below 34 admits nobody, and 34 or 35 admits but
+  seats nobody (an address's half, 17, is spent by the admit, so the
+  socket's 1 is refused): the smallest line that seats anyone is 36. `scripts/deploy-api-poc.sh` refuses a config without it.
 - **Where the PoC's 1,000 comes from:** not from its tables' 3,000. It is
   within the 3,000 each split keeps back; a test holds it there, and
   fails if production's config binds the arena while its own line here is
@@ -885,6 +893,14 @@ so this had to hold before the PoC binds an arena.
   shares, an IPv6 /56.
 - **A room that plays a round every 20 minutes** stays seated, and its
   seat reports are counted by nothing; each round is held at `open`.
+- **A smaller margin in the trial week.** What is kept back, 3,000, also
+  holds the PoC's 1,000 outside a round: 2,000 of slack, where there was
+  7,000. It matters only on a day production is near its stop (the
+  busiest counted day so far: 1,876).
+- **Made-up tickets at a card table's socket** are on no line and have
+  no hourly limit: a table records them (`stray`) and counts nothing.
+  Older than this PR; for PR 8b or 11, the hourly limit the arena's
+  socket has, or the stray wakes counted on the tables' line.
 - **A refused admit still costs** a Worker request and its hourly
   count's row, as every limited route of the platform does.
 
@@ -1040,6 +1056,14 @@ bots, the room closing) through the platform's real `open`, `seats`,
   4003 from a room: it asks for a ticket again, once. Only the
   platform's own 401 `key_revoked` makes it forget the key. Without that
   rule a guest who sits across midnight would lose the account.
+- **For PR 7c's page contract: a close with 4002 `idle`** from a room
+  tells the host that the room's code is dead and offers a new room. A
+  room closed idle keeps no record, so its code then answers
+  `unknown_room`.
+- **The owner's question: a room's own 404 for a well-formed code** is
+  counted as a wrong code. Twenty tries of a dead code lock the address
+  out of every code, the private card tables' included, until the clock
+  hour turns. Recorded, not decided.
 - **For PR 7: a guest refused by its address** is told
   `daily_hands`, not the card tables' hint to sign in; and its seat is
   closed with 4005 also when the address is full only by rounds still in

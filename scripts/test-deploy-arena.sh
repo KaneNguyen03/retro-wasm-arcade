@@ -65,9 +65,16 @@ deploy=fail run "a failed deploy fails the script" 1 "build|$DEPLOY" --poc
 expect_line "a failed deploy" "deploy failed (fake)"
 grep -qxF "deploy-arena: done" "$work/out" && flunk "a failed deploy" "it says done"
 edit='s/^service = "neon-arcade-api-poc"$/service = "neon-arcade-api"/' run "a PoC twin that calls production's platform: nothing is built or deployed" 1 "" --poc
-expect_line "a PoC twin that calls production" "deploy-arena: services/arena/wrangler.toml's PoC twin calls 'neon-arcade-api', not the PoC platform 'neon-arcade-api-poc' of server/wrangler.toml. Nothing was deployed."
+expect_line "a PoC twin that calls production" "deploy-arena: services/arena/wrangler.toml's PoC twin calls 'neon-arcade-api', not the PoC platform 'neon-arcade-api-poc' of server/wrangler.toml alone. Nothing was deployed."
 edit='/^\[\[env.poc.services\]\]$/,$d' run "a PoC twin with no platform: nothing is built or deployed" 1 "" --poc
 edit='/^\[\[env.poc.services\]\]$/,$d' platform='/^name = "neon-arcade-api-poc"$/d' run "neither names a PoC platform: nothing is built or deployed" 1 "" --poc
+edit='$a\
+[[env.poc.services]]\
+binding = "OTHER"\
+service = "neon-arcade-api"' run "a PoC twin with a second binding, to production's platform: nothing is built or deployed" 1 "" --poc
+expect_line "a second binding" "deploy-arena: services/arena/wrangler.toml's PoC twin calls 'neon-arcade-api neon-arcade-api-poc', not the PoC platform 'neon-arcade-api-poc' of server/wrangler.toml alone. Nothing was deployed."
+edit='s/^name = "neon-arcade-arena-poc"$/name = "neon-arcade-arena"/' run "a PoC twin named as production's arena: nothing is built or deployed" 1 "" --poc
+expect_line "a twin named as production's" "deploy-arena: services/arena/wrangler.toml's PoC twin is named 'neon-arcade-arena', which is not a name of its own. Nothing was deployed."
 wrangler="" run "no pinned wrangler: no install, nothing is built or deployed" 1 "" --poc
 expect_line "no pinned wrangler" "deploy-arena: the pinned wrangler is missing; run: npm ci --prefix server. Nothing was deployed."
 
