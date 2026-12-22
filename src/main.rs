@@ -589,7 +589,7 @@ impl Hub {
                 }
             }
             kit::icon_button(menu_rect, Icon::Back, hud_taps.held(menu_rect));
-            leave |= hud_taps.tapped(menu_rect);
+            ask_leave |= hud_taps.tapped(menu_rect);
             if !over {
                 kit::icon_button(pause_rect, Icon::Pause, hud_taps.held(pause_rect));
             }
@@ -651,9 +651,9 @@ impl Hub {
             sheet_taps.enabled = taps.enabled && !busy && session.fresh_press;
             let rise = ui::opening(session.pause_age, theme::motion::SHEET_IN);
             let asked = if session.leave_sheet {
-                hud::leave_sheet(&sheet_taps, w, h, inset, rise, ui.scale)
+                hud::leave_sheet(&sheet_taps, w, h, inset, rise, game.leave_words(), ui.scale)
             } else {
-                hud::pause_sheet(&sheet_taps, w, h, inset, rise, !table, game.live_while_paused(), ui.scale)
+                hud::pause_sheet(&sheet_taps, w, h, inset, rise, !table, game.live_while_paused(), game.leave_asks(), ui.scale)
             };
             close = asked == hud::Asked::Close || (asked == hud::Asked::Nothing && confirm);
             ask_leave |= asked == hud::Asked::Leave;
@@ -697,11 +697,7 @@ impl Hub {
 
         // Shortcuts work in every state.
         let pressed = |k| !busy && is_key_pressed(k);
-        if table {
-            ask_leave |= pressed(KeyCode::Escape);
-        } else {
-            leave |= pressed(KeyCode::Escape);
-        }
+        ask_leave |= pressed(KeyCode::Escape);
         // Back (the browser's button, Android's gesture) pauses a run first,
         // and leaves from the pause sheet or the results card.
         let back = back && !busy;

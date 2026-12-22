@@ -6,11 +6,12 @@ pub(super) struct Lockstep {
     bots: [Option<Bot>; SEATS],
     sender: ArenaSender,
     ended: bool,
+    taken: u8,
 }
 
 impl Lockstep {
     pub(super) fn new() -> Self {
-        Self { bots: [None; SEATS], sender: ArenaSender::default(), ended: false }
+        Self { bots: [None; SEATS], sender: ArenaSender::default(), ended: false, taken: 0 }
     }
 
     pub(super) fn tick(&mut self, arena: &mut Arena, tick: &ArenaTick, code: u8, live: bool, events: &mut Vec<Event>) -> Option<ArenaInput> {
@@ -20,6 +21,7 @@ impl Lockstep {
         let mut bots = self.bots;
         let inputs = decode(arena, tick, &mut bots)?;
         self.bots = bots;
+        self.taken |= bots.iter().zip(0..).filter(|(b, _)| b.is_some()).fold(0, |m, (_, s)| m | 1 << s);
         arena.step(&inputs, tick.random, events);
         if !live || arena.over {
             return None;
@@ -29,6 +31,10 @@ impl Lockstep {
             self.sender.report(arena.tick, arena.hash());
         }
         sent
+    }
+
+    pub(super) fn taken(&self) -> u8 {
+        self.taken
     }
 
     pub(super) fn over(&mut self, arena: &Arena, ticks: u32, live: bool) -> Option<ArenaInput> {

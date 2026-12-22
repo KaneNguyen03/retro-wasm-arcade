@@ -984,6 +984,17 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   forgets the key, as on any call (`web/arcade_net.js`). A second 4003 is
   final. A card table's 4003 is final, as before: the stored table is
   dropped, the key stays, and the wasm says the seat was given up.
+- **Try again repeats the same join** (kind 5: the last join that was not
+  a comeback): the code the player typed is kept in the page, and the code
+  sheet opens again, filled with what was typed, only after `unknown_room`
+  or `bad_code`.
+- **A drop in one's own round** ends, at the page, on `playing`: the wasm
+  shows "You dropped out: a bot finishes your round" and joins the code
+  again by itself once the round must be over (the count's start, the
+  round's 120 s and 5 s more), then at most twice more, 10 s apart: three
+  joins for one drop, each one of the day's count, then the ordinary
+  failed screen. Every other refusal has its own line and only the
+  buttons that can help (`refusal` in `src/games/bomb_factory/online.rs`).
 
 ### Still open
 
@@ -1034,8 +1045,11 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   site); a plant on a send window's fourth tick is held by the room and
   can plant twice (the page keeps it for the next live tick; the room,
   PR 8a, holds `code % 25`); whole names in the seat slots (two rows of
-  two); a rival on seat 0 drawn with seat 1's face; the pause sheet says
-  the round goes on outside a round too; the out-of-step line at 300 px;
+  two); a rival on seat 0 drawn with seat 1's face; the out-of-step line
+  at 300 px; the name sheet with "Connecting…" behind it (the page does
+  not tell the wasm the sheet is open); coming back into one's own round
+  after a drop, a ping from the page and the bot count on a guest's
+  screen (all three need the room);
   a socket that dies silently in a round (about 2 s with no tick: drop
   and come back). For the room, PR 8a: take as the end message only a
   report whose `k` is the round's ticks.

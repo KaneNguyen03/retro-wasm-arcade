@@ -537,14 +537,14 @@ pub fn app_bar(taps: &Taps, lay: &Layout, name: &str, line: &str, chip: Option<i
 /// lobby. A card table's ⋯ sheet says over a `live` (online) table that it
 /// does not stop.
 #[allow(clippy::too_many_arguments)]
-pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade: bool, live: bool, scale: f32) -> Asked {
+pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade: bool, live: bool, going: bool, scale: f32) -> Asked {
     let p = crate::cards_art::pal();
     let head = if arcade { 36.0 } else if live { 40.0 } else { 16.0 };
     let s = if arcade { arcade_sheet(w, h, inset.bottom, head) } else { kit::Sheet::new(w, h, inset.bottom, head, 4) };
     s.draw(w, h, rise);
     let top = s.panel;
     if arcade {
-        kit::label(tr(if live { S::BfLive } else { S::Paused }), top.x + 20.0, top.y + 29.0, ty::TITLE, top.w - 40.0, kit::FLOOR, p.text_hi, 0.0);
+        kit::label(tr(if going { S::BfLive } else { S::Paused }), top.x + 20.0, top.y + 29.0, ty::TITLE, top.w - 40.0, kit::FLOOR, p.text_hi, 0.0);
     } else if live {
         kit::label(tr(S::SheetLive), top.x + 20.0, top.y + 30.0, ty::META, top.w - 40.0, ty::CAPTION, p.amber, 0.0);
     }
@@ -608,14 +608,14 @@ fn arcade_sheet(w: f32, h: f32, bottom: f32, head: f32) -> kit::Sheet {
 }
 
 /// Asks before a hand in play is left: stay, or leave.
-pub fn leave_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, scale: f32) -> Asked {
+pub fn leave_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, [ask, body, go_word]: [S; 3], scale: f32) -> Asked {
     let p = crate::cards_art::pal();
     let s = kit::Sheet::new(w, h, inset.bottom, 84.0, 1);
     s.draw(w, h, rise);
     let top = s.panel;
     let (x, room) = (top.x + 20.0, top.w - 40.0);
-    kit::label(tr(S::LeaveAsk), x, top.y + 44.0, ty::TITLE, room, kit::FLOOR, p.text_hi, 0.0);
-    kit::label(tr(S::LeaveBody), x, top.y + 70.0, ty::LABEL, room, ty::CAPTION, p.text_mid, 0.0);
+    kit::label(tr(ask), x, top.y + 44.0, ty::TITLE, room, kit::FLOOR, p.text_hi, 0.0);
+    kit::label(tr(body), x, top.y + 70.0, ty::LABEL, room, ty::CAPTION, p.text_mid, 0.0);
     let r = s.row(0);
     let half = (r.w - 40.0 - 12.0) / 2.0;
     let stay = Rect::new(r.x + 20.0, r.y + 2.0, half, r.h - 4.0);
@@ -623,7 +623,7 @@ pub fn leave_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, scale:
     crate::harness::target("stay", stay, scale);
     crate::harness::target("lobby", go, scale);
     kit::button(stay, tr(S::LeaveStay), kit::Kind::Secondary, true, taps.held(stay) as u8 as f32, 1.0);
-    kit::button(go, tr(S::LeaveGo), kit::Kind::Danger, true, taps.held(go) as u8 as f32, 1.0);
+    kit::button(go, tr(go_word), kit::Kind::Danger, true, taps.held(go) as u8 as f32, 1.0);
     if taps.tapped(stay) || s.outside(taps) {
         Asked::Close
     } else if taps.tapped(go) {

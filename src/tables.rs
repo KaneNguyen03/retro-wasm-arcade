@@ -25,6 +25,8 @@ pub enum Join {
     Code = 3,
     /// Back to the table this device sat at (arg: its id).
     Resume = 4,
+    /// The last join that was not a `Resume`, again (arg unused).
+    Again = 5,
 }
 
 /// The connection, as `web/arcade_tables.js` reports it.
