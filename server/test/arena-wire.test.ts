@@ -9,7 +9,8 @@ describe("the room's TypeScript reader is as strict as proto's writer", () => {
   const read = (text: string) => [readInput(text), readTick(text), readStart(text), readRoomMsg(text)] as const;
 
   it("reads every sent sample with exactly one reader, and writes it back byte for byte", () => {
-    expect(samples.sent.length).toBe(21);
+    expect(samples.sent.length).toBe(25);
+    expect(new Set(samples.sent.map((m) => m.t))).toEqual(new Set(["in", "tick", "start", "room", "step", "refused", "count", "over", "void", "end"]));
     for (const m of samples.sent) {
       const text = raw(m);
       const [input, tick, start, said] = read(text);
@@ -19,7 +20,7 @@ describe("the room's TypeScript reader is as strict as proto's writer", () => {
   });
 
   it("refuses every refused sample, and every mistyped one, a number sent as a string among them", () => {
-    expect([samples.refused.length, samples.mistyped.length]).toEqual([66, 6]);
+    expect([samples.refused.length, samples.mistyped.length]).toEqual([73, 6]);
     for (const m of [...samples.refused, ...samples.mistyped]) {
       expect(read(raw(m)), raw(m)).toEqual([null, null, null, null]);
     }

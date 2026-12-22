@@ -18,7 +18,7 @@ export type RoomMsg =
   | { t: "room"; code: string; host: boolean; you: number; seats: { seat: number; name: string }[]; playing: boolean }
   | { t: "step"; k: number }
   | { t: "refused"; reason: string }
-  | { t: "count"; ms: number; players: number }
+  | { t: "count"; ms: number; players: number; index: number }
   | { t: "over"; n: number }
   | { t: "void" }
   | { t: "end"; ranks: number[] };
@@ -114,7 +114,7 @@ function roomMsgOf(m: Record<string, unknown>): RoomMsg | null {
     case "refused":
       return text(m.reason, /^[a-z_]{1,32}$/) ? { t: "refused", reason: m.reason as string } : null;
     case "count":
-      return whole(m.ms, 0, 0xffffffff) && whole(m.players, 2, ARENA_SEATS) ? { t: "count", ms: m.ms as number, players: m.players as number } : null;
+      return whole(m.ms, 0, 0xffffffff) && whole(m.players, 2, ARENA_SEATS) && whole(m.index, 0, (m.players as number) - 1) ? { t: "count", ms: m.ms as number, players: m.players as number, index: m.index as number } : null;
     case "over":
       return whole(m.n, 1, ARENA_ROUND_TICKS) ? { t: "over", n: m.n as number } : null;
     case "void":

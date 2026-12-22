@@ -411,7 +411,7 @@ export class ArenaRoom extends DurableObject<Env> {
     const p: Play = { key, layout, seats: layout.map(seat), round: new ArenaRound(layout.length), log: new Uint32Array(2 * ARENA_ROUND_TICKS), ticks: 0, start: 0, openedAt, hashes: new Map(), over: false, broken: false };
     this.play = p;
     if (this.test) this.test.made = 1;
-    this.say({ t: "count", ms: COUNTDOWN_TICKS * this.tickMs(), players: layout.length });
+    for (const { ws, meta } of here) this.say({ t: "count", ms: COUNTDOWN_TICKS * this.tickMs(), players: layout.length, index: layout.indexOf(meta.account) }, [ws]);
     this.after(COUNTDOWN_TICKS * this.tickMs(), () => {
       p.start = Date.now();
       this.tick(p);

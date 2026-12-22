@@ -37,12 +37,12 @@ async function until(check: () => boolean | Promise<boolean>, what: string, ms =
   throw new Error(`waited in vain for ${what}`);
 }
 
-function admit(code: string, account: string, create = false, key = keyOf(account)): Promise<Response> {
-  return room(code).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account, name: account.slice(0, 6), keyHash: key, ipKey: "b".repeat(32), code, create }) });
+function admit(code: string, account: string, create = false, key = keyOf(account), name = account.slice(0, 6)): Promise<Response> {
+  return room(code).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account, name, keyHash: key, ipKey: "b".repeat(32), code, create }) });
 }
 
-async function join(code: string, create = false, account = fresh("acct"), key = keyOf(account)): Promise<Client> {
-  const res = await socket(code, await ticketOf(await admit(code, account, create, key)));
+async function join(code: string, create = false, account = fresh("acct"), key = keyOf(account), name?: string): Promise<Client> {
+  const res = await socket(code, await ticketOf(await admit(code, account, create, key, name)));
   expect(res.status).toBe(101);
   const ws = res.webSocket!;
   ws.accept();
@@ -126,6 +126,14 @@ describe("a bomb arena room: seats by ticket, the host and the code", () => {
       const res = await room(code).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: fresh("acct"), name: "n", keyHash: "a".repeat(64), ipKey: "b".repeat(32), code, create: true, ...bad }) });
       expect(res.status, JSON.stringify(bad)).toBe(400);
     }
+  });
+
+  it("seats a name of 24 UTF-16 units in a room whose code has 40 characters, and each seat reads its room message", async () => {
+    const [code, name] = [fresh("room").padEnd(40, "z"), "Tiến " + "a".repeat(17) + "🎮"];
+    const host = await join(code, true, fresh("acct"), undefined, name);
+    const guest = await join(code);
+    await until(() => [host, guest].every((c) => said(c, "room").some((m) => m.seats.length === 2)), "both seated");
+    expect([name.length, said(host, "room").at(-1).code, said(guest, "room").at(-1).seats.map((s: { name: string }) => s.name)]).toEqual([24, code, [name, guest.account.slice(0, 6)]]);
   });
 
   it("keeps one ticket an account and eight in all, each for a minute, and takes no name every object has for a ticket", async () => {
@@ -409,6 +417,19 @@ describe("seats, bots and the platform's answers", () => {
     expect(clients[0].ticks.slice(taken(2) + 1).every((t) => t.codes[2] === 0)).toBe(true);
   });
 
+  it("tells each seat its round seat in count: with a gap where seat 0 left, a seat's place in end is its account's place in the result", async () => {
+    const { code, clients } = await table(3);
+    const [, a, b] = clients;
+    clients[0].ws.close();
+    await until(() => hosts(a), "the next seat hosting");
+    start(a, 1);
+    await until(() => [a, b].every((c) => said(c, "end").length > 0), "the end told");
+    const ranks = (await resultOf(code)).body.ranks as { account?: string; place: number }[];
+    const placeOf = (c: Client) => ranks.find((r) => r.account === c.account)!.place;
+    expect([a, b].map((c) => [said(c, "room")[0].you, said(c, "count")[0].index, said(c, "count")[0].players])).toEqual([[1, 0, 3], [2, 1, 3]]);
+    expect([a, b].map((c) => said(c, "end")[0].ranks[said(c, "count")[0].index])).toEqual([placeOf(a), placeOf(b)]);
+  });
+
   it("gives a seat that left while open was in flight to a bot from tick 0, and begins no round when nobody is left", async () => {
     const { code, clients } = await table(2);
     await program("open", code, { wait: 300 });
@@ -479,7 +500,7 @@ describe("seats, bots and the platform's answers", () => {
     const { code, clients } = await table(4);
     start(clients[1], 0);
     for (const bots of [4, -2, 2.5, 2 ** 53]) start(clients[0], bots);
-    for (let i = 0; i < 7; i++) clients[0].ws.send('{"t":"hello"}');
+    for (const raw of ['{"t":"start","bots":0,"x":1}', '{"bots":0,"t":"start"}', ...Array(5).fill('{"t":"hello"}')]) clients[0].ws.send(raw);
     await until(() => clients[0].closed !== null && hosts(clients[1]), "the host out of messages, the next seat hosting");
     expect([clients[0].closed, await calls("open", code)]).toEqual([CLOSE_TOO_MANY, []]);
     clients[2].ws.send(new Uint8Array(4));

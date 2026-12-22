@@ -211,16 +211,24 @@ impl ArenaTick {
 
 /// What a room sends its seats besides the tick, as its `say` writes it in
 /// `services/arena/src/room.ts` and [`ArenaRoomMsg::write_json`] writes
-/// it: `"t"` first, then the keys in the order of the fields. A message
-/// with a key more or one less, or a value the room does not send, is not
-/// read.
+/// it: `"t"` first, then the keys in the order of the fields (the two
+/// writers agree on every name without a tab, line feed, carriage return,
+/// backspace or form feed). A message with a key more or one less, or a
+/// value the room does not send, is not read, as far as the page's
+/// flattened fields can tell.
+///
+/// Two numberings: a room's seat (`you`, `seats`) is the one a socket took
+/// when it sat, kept while it sits, so seats can have gaps; a round's seat
+/// (`index`, `players`, `ranks`, a tick's codes) is its place in the
+/// round's layout: the people seated when the host's start was read, in
+/// the order of their room seats, then the bots.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArenaRoomMsg {
     /// `{"t":"room","code":"ab-12","host":true,"you":1,"seats":[{"seat":0,"name":"Lan"},{"seat":1,"name":"Minh"}],"playing":false}`,
-    /// to each seat on every seat taken or left and after a round: the
-    /// room's code (1 to 40 of `A-Z`, `a-z`, `0-9`, `_` and `-`), whether
-    /// this seat hosts, this seat, every seat taken in order with its name
-    /// (at most 24 UTF-16 units), and whether a round runs.
+    /// to each seat after every seat report and after a round: the room's
+    /// code (1 to 40 of `A-Z`, `a-z`, `0-9`, `_` and `-`), whether this
+    /// seat hosts, this socket's room seat, every room seat taken in order
+    /// with its name (at most 24 UTF-16 units), and whether a round runs.
     Room { code: String, host: bool, you: u8, seats: Vec<(u8, String)>, playing: bool },
     /// `{"t":"step","k":100}`: the room's arena had another hash at this
     /// tick. The seat plays on.
@@ -228,16 +236,18 @@ pub enum ArenaRoomMsg {
     /// `{"t":"refused","reason":"busy"}`: the host's start began no round:
     /// `busy`, or what the platform answered `open` (`docs/game-services.md`).
     Refused { reason: String },
-    /// `{"t":"count","ms":3000,"players":3}`: a round of `players` seats
-    /// from seat 0 opened, and its tick 0 comes `ms` later.
-    Count { ms: u32, players: u8 },
+    /// `{"t":"count","ms":3000,"players":3,"index":1}`, to each seat of
+    /// the round: a round of `players` round seats opened, its tick 0
+    /// comes `ms` later, and this socket plays round seat `index`, below
+    /// `players`.
+    Count { ms: u32, players: u8, index: u8 },
     /// `{"t":"over","n":1234}`: the room's arena ended the round after this
     /// many ticks.
     Over { ticks: u32 },
     /// `{"t":"void"}`: the round ends with no result.
     Void,
-    /// `{"t":"end","ranks":[2,1,3]}`: each seat's place from seat 0, 1 the
-    /// best and shared when even.
+    /// `{"t":"end","ranks":[2,1,3]}`: each round seat's place from round
+    /// seat 0, 1 the best and shared when even.
     End { ranks: Vec<u8> },
 }
 
@@ -282,9 +292,10 @@ impl ArenaRoomMsg {
                 key(out, "reason");
                 out.push_str(&json_string(reason));
             }
-            Count { ms, players } => {
+            Count { ms, players, index } => {
                 number(out, "ms", (*ms).into());
                 number(out, "players", (*players).into());
+                number(out, "index", (*index).into());
             }
             Over { ticks } => number(out, "n", (*ticks).into()),
             Void => {}
@@ -324,7 +335,10 @@ impl ArenaRoomMsg {
             }
             "step" => (Step { tick: num("k", 1, ARENA_ROUND_TICKS)? }, 2),
             "refused" => (Refused { reason: text("reason", 32, |b| b.is_ascii_lowercase() || *b == b'_')? }, 2),
-            "count" => (Count { ms: num("ms", 0, u32::MAX)?, players: num("players", 2, ARENA_SEATS as u32)? as u8 }, 3),
+            "count" => {
+                let players = num("players", 2, ARENA_SEATS as u32)?;
+                (Count { ms: num("ms", 0, u32::MAX)?, players: players as u8, index: num("index", 0, players - 1)? as u8 }, 4)
+            }
             "over" => (Over { ticks: num("n", 1, ARENA_ROUND_TICKS)? }, 2),
             "void" => (Void, 1),
             "end" => {
