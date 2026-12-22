@@ -23,12 +23,9 @@ export function json(body: unknown, status = 200): Response {
 
 /** A request's JSON object, or `{}` when it has no body: at most `LIMITS.maxBody` bytes. */
 export async function jsonBody(req: Request): Promise<Record<string, unknown>> {
-  // Refused by its declared length before it is read, then by its real size.
   if (Number(req.headers.get("content-length") || 0) > LIMITS.maxBody) {
     throw new HttpError(413, "body_too_large");
   }
-  // Read as a stream, and stop as soon as it passes the limit: a body sent
-  // without a declared length is never buffered whole.
   const chunks: Uint8Array[] = [];
   let size = 0;
   if (req.body) {
@@ -59,9 +56,7 @@ export async function jsonBody(req: Request): Promise<Record<string, unknown>> {
     if (value && typeof value === "object" && !Array.isArray(value)) {
       return value as Record<string, unknown>;
     }
-  } catch {
-    /* fall through */
-  }
+  } catch {}
   throw new HttpError(400, "bad_json");
 }
 

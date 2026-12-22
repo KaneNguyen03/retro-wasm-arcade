@@ -190,7 +190,7 @@ is revoked:
 | --- | --- | --- |
 | `ok` | The reservation is made: now, or by an earlier `open` with this key, room and seats | The row, the hold and the shares, once |
 | `daily_limit` | The game's share of the day is spent | Nothing: no row, no hold, no share |
-| `revoked`, with the seats to close | A seat's key is revoked, or is not that account's; or a guest's seat has no record of an admit on this UTC day. For a guest that means: **this seat must be admitted again** | Nothing. The room closes those seats (4003) and tells the others; the host's next start opens with the seats that are left |
+| `revoked`, with the seats to close | A seat's key is revoked, or is not that account's; or a guest's seat has no record of an admit on this UTC day. For a guest that means: **this seat must be admitted again**, which works while the room is still there (below) | Nothing. The room closes those seats (4003) and tells the others; the host's next start opens with the seats that are left |
 | `daily_hands`, with the seats to close | A seat's account, or a guest seat's address, has no room left in its share of the day, for the round's requests or its awake time. A full address names every guest seat at it | Nothing. The room closes those seats (4005, as a card table does) and tells the others; the host's next start opens with the seats that are left |
 | `bad_request` | Refused at the door, or the key was opened before with another room or other seats | Nothing |
 
@@ -215,10 +215,15 @@ the first `open` after midnight answers `revoked` for that seat: the room
 closes it with 4003 and the player asks for a ticket again, which makes
 today's record. That is what keeps an address at one key a UTC day. It is
 not a revoked key: the client must not forget its key on a 4003 from a
-room ("Still open", for PR 7). A round already open is not touched: a
-repeated `open` with its key is answered `ok` whatever the records say
-by then. The record is kept until the first daily clean-up (20:17 UTC)
-after its UTC day, 44 h 17 min at most, and its salt goes with it.
+room ("Still open", for PR 7). **The ticket can be had only while the room
+is there:** while someone stays seated. A room whose seats were all
+guests admitted before midnight closes when they are, and its code then
+answers `unknown_room` and counts a wrong code ("Still open": PR 6b keeps
+the room 60 s). A round already open is not touched: a repeated `open`
+with its key is answered `ok` whatever the records say by then. Where the
+daily clean-up runs, the record is kept until the first one (20:17 UTC)
+after its UTC day, 44 h 17 min at most, and its salt goes with it. The
+PoC has no daily clean-up: there both stay until its database is wiped.
 
 ### `seats`: report seats
 
@@ -796,12 +801,14 @@ count"):
 - **Where:** one row of `rate_limits`, `arena:outside`, its window the
   UTC day. While the day has room under the deployment's line the admit
   adds its 16. Past the line both routes answer 503 `daily_limit` before
-  the lobby or a room is touched, and write nothing but the address's
-  hourly count.
+  the lobby or a room is touched. They write only the address's hourly
+  rows (one for a join, two for a new room) and, once a UTC day, the
+  salt of the day's address key.
 - **No give-back.** An admit the lobby or the room then refuses stays
   counted, and so does a sitting that cost less.
 - **The line** is 20,000 in production's numbers
-  (`TABLE_LIMITS.arenaOutsideDay`). Nothing reaches it before the
+  (`TABLE_LIMITS.arenaOutsideDay`). The line itself is reached: an admit
+  that fills it exactly is taken, the next refused. Nothing reaches it before the
   switch-on, since production binds no arena; PR 11 sets it again with
   the split. The PoC's variable `ARENA_OUTSIDE_DAY` sets 1,000: 62
   admits a day (1,000 / 16 = 62.5), and 58 sittings once the socket's 1
@@ -814,9 +821,9 @@ count"):
 
 **Why a count of the day, and not only limits per address.** At 60
 admits an hour one address can make 60 x 24 = 1,440 sittings a day, 17
-each: 24,480 requests. Four such addresses would spend the account's
-100,000, and at the card tables' 300 joins an hour one address would
-(300 x 24 x 17 = 122,400). The PoC spends the same quota as production,
+each: 24,480 requests. Five such addresses would spend the account's
+100,000 (4 x 24,480 = 97,920 is just under it), and at the card tables'
+300 joins an hour one address would (300 x 24 x 17 = 122,400). The PoC spends the same quota as production,
 so this had to hold before the PoC binds an arena.
 
 **What it does not bound:**
@@ -934,7 +941,10 @@ bots, the room closing) through the platform's real `open`, `seats`,
 - **Done in PR 6a:** the address key is made by the admit route, salted
   on the UTC day, and `open` reads the platform's own record of it; the
   entrypoint passes its own clock to `open` and `result`; the admit has
-  its limits per address and the day's count outside a round.
+  its limits per address and the day's count outside a round. The admit
+  passes the room's answer on only in its three known refusals
+  (`room_full`, `playing`, `room_exists`) and a ticket of a ticket's
+  shape; anything else is the platform's own 500.
 - **For PR 6b:**
   - the socket's route, with a rate limit on what is passed on to a room
     (`/socket`): every fetch is counted before any check, and in play
@@ -944,7 +954,26 @@ bots, the room closing) through the platform's real `open`, `seats`,
     with no round** (a room that stays seated costs 144 requests a day
     that nothing counts), if it stays near five lines in the room;
   - the PoC's binding to the arena's rooms, the service's PoC twin and
-    its deploy script.
+    its deploy script;
+  - **the PoC's daily clean-up** (`17 20 * * *`, one of the account's
+    five crons) in the same PR as its binding: without it the PoC never
+    deletes a guest's address record or the arena's salts (nor, today,
+    the card tables' salts);
+  - **the room keeps its record 60 s after a `revoked` that empties
+    it,** so that guests closed at 00:00 UTC can be admitted again by
+    the code, with a test of the real `open` across 00:00 UTC and then
+    the join;
+  - **the lobby's `/check` asked again at the socket:** the cap of two
+    tables and two hosted rooms counts seated rooms only, and an admit
+    leaves nothing at the lobby;
+  - `/v1/arena/` and `/v1/arena//` lose their trailing slash before the
+    `arena_off` test and are read as unknown paths: answer 503 there too;
+  - the address key not sent to the room for an account linked to
+    Google, if the ticket's address compare does not need it;
+  - in the split's test: the PoC's `arenaOutside` at most `keptBack` in
+    each split (held today for the split before the switch-on only), and
+    a failure if production binds the arena while its `arenaOutside` is
+    above `keptBack`.
 - **For PR 7: a 4003 from a room is not a revoked key.** A guest whose
   sitting crosses 00:00 UTC is closed with 4003 at the next `open`
   (`open`, above). The client must never forget its key on a close with

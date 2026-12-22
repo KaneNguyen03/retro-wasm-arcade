@@ -7,6 +7,7 @@ import { sha256 } from "../shared/crypto";
 import { dailyLimitReached, HttpError, json } from "../shared/http";
 
 const GAME = "bomb_factory";
+const REFUSED: Record<string, string> = { room_full: "this room is full", playing: "a round is being played in this room", room_exists: "a room with this code exists; try again" };
 
 function newCode(): string {
   const [letters, bytes] = [ROOM_CODE_ALPHABET.length, new Uint8Array(ROOM_CODE_LENGTH)];
@@ -54,13 +55,13 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
   const cap = (await (await lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account: account.id, table: create ? "" : `${GAME}:${code}`, creating: create }) })).json()) as { ok: boolean; error?: string };
   if (!cap.ok) throw new HttpError(409, cap.error ?? "too_many_tables", cap.error === "too_many_rooms" ? "you already host two open rooms" : "you are already at two tables");
   const res = await rooms.get(rooms.idFromName(code)).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: account.id, name: account.nickname, keyHash: await sha256(key), ipKey, code, create }) });
-  const data = (await res.json()) as { ticket?: string; error?: string };
-  if (res.status === 200) return json({ room: code, ticket: data.ticket, socket: `${ARENA_ROOMS_PATH}/${code}${ARENA_SOCKET_END}` });
+  const data = (await res.json()) as { ticket?: unknown; error?: unknown };
+  if (res.status === 200 && typeof data.ticket === "string" && /^[A-Za-z0-9_-]{24}$/.test(data.ticket)) return json({ room: code, ticket: data.ticket, socket: `${ARENA_ROOMS_PATH}/${code}${ARENA_SOCKET_END}` });
   if (res.status === 404) {
     await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     throw new HttpError(404, "unknown_room", "no room has this code");
   }
-  if (res.status === 409 && typeof data.error === "string") throw new HttpError(409, data.error, data.error === "room_full" ? "this room is full" : data.error === "playing" ? "a round is being played in this room" : data.error);
+  if (res.status === 409 && typeof data.error === "string" && Object.hasOwn(REFUSED, data.error)) throw new HttpError(409, data.error, REFUSED[data.error]);
   if (res.status === 429) throw new HttpError(429, "busy", "the room is busy; try again");
   throw new Error(`the room answered ${res.status}`);
 }

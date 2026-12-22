@@ -1,6 +1,6 @@
 import { createExecutionContext, env as production } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanUp, type Env } from "../src/index";
+import { ArenaCalls as Exported, cleanUp, type Env } from "../src/index";
 import { ARENA_JOIN_PATH, ARENA_ROOMS_PATH, ARENA_SOCKET_END, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../src/gen/proto";
 import { arenaAddressKey, roundHold } from "../src/limits/arena";
 import { TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
@@ -17,6 +17,7 @@ import { call, DAY, freshIp, HOUR, MINUTE, newAccount, NOW } from "./helpers";
 const env = { ...production, REQUEST_SPLIT: "at-switch-on" } as typeof production & Env;
 const GAME = "bomb_factory";
 const TODAY = utcDayOf(NOW);
+const LATE = TODAY * DAY + 20 * HOUR;
 const COST = TABLE_LIMITS.arenaSittingRequests;
 const SHAPE = { room: expect.stringMatching(new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`)), ticket: expect.stringMatching(/^[A-Za-z0-9_-]{24}$/) };
 
@@ -186,6 +187,14 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
     expect(await join(people[4], crowded.data.room)).toMatchObject({ status: 409, data: { error: "room_full", message: "this room is full" } });
     for (const s of sat) s.ws.close();
   });
+
+  it("passes the room's answer on only in the words it knows: a 409 of another word, another status, or a ticket not of a ticket's shape is the platform's own 500", async () => {
+    const who = await newAccount();
+    const answering = (status: number, body: unknown) => ({ idFromName: (n: string) => env.ARENA_ROOMS.idFromName(n), get: () => ({ fetch: async () => Response.json(body, { status }) }) }) as unknown as DurableObjectNamespace;
+    for (const error of ["room_full", "playing", "room_exists"]) expect(await create(who, { env: { ARENA_ROOMS: answering(409, { error }) } }), error).toMatchObject({ status: 409, data: { error } });
+    const odd: [number, unknown][] = [[409, { error: "key_revoked" }], [409, { error: "toString" }], [409, { error: "you lost: a message from the room" }], [409, {}], [401, { error: "key_revoked" }], [200, { ticket: 7 }], [200, { ticket: "t".repeat(25) }], [200, { ticket: "t t".repeat(8) }], [200, {}]];
+    for (const [status, body] of odd) expect(await create(who, { env: { ARENA_ROOMS: answering(status, body) } }), JSON.stringify(body)).toMatchObject({ status: 500, data: { error: "internal" } });
+  });
 });
 
 describe("the day's count of the arena's requests outside a round", () => {
@@ -216,6 +225,13 @@ describe("the day's count of the arena's requests outside a round", () => {
     expect(await outside()).toEqual({ count: COST, window_start: (TODAY + 1) * 24 });
   });
 
+  it("a line of exactly three sittings takes the third admit and refuses the fourth", async () => {
+    const vars = { ARENA_OUTSIDE_DAY: String(3 * COST) };
+    const statuses = [];
+    for (let i = 0; i < 4; i++) statuses.push((await create(await newAccount(), { env: vars })).status);
+    expect([statuses, (await outside())!.count]).toEqual([[200, 200, 200, 503], 3 * COST]);
+  });
+
   it("a line that is 0, a typo or below one sitting admits nobody and writes no count and no record", async () => {
     const who = await newAccount();
     for (const line of ["0", "many", String(COST - 1)]) {
@@ -237,6 +253,15 @@ describe("a guest's address: made and recorded by the platform", () => {
     expect([await tableAddressKey(env, from(ip), start + HOUR), await arenaAddressKey(env, from(freshIp()), start + HOUR)]).not.toContain(early);
     expect(await arenaAddressKey(env, from("2001:db8:1:12ab::1"), NOW)).toBe(await arenaAddressKey(env, from("2001:db8:1:12cd::2"), NOW));
     expect(await all("SELECT key FROM meta WHERE key LIKE 'arena_salt:%' ORDER BY key")).toEqual([{ key: `arena_salt:${TODAY}` }, { key: `arena_salt:${TODAY + 1}` }]);
+  });
+
+  it("at 20:00 UTC, past Vietnam's midnight, the count, the record and the clean-up are still the UTC day's, and open takes the guest", async () => {
+    const guest = await newAccount();
+    expect((await create(guest, { now: LATE })).status).toBe(200);
+    expect([await outside(), (await records()).map((r) => r.day)]).toEqual([{ count: COST, window_start: TODAY * 24 }, [TODAY]]);
+    expect(await open(env, GAME, { room: "room-1", round: roundKey(), seats: [await seatOf(guest)] }, LATE)).toEqual({ answer: "ok" });
+    await cleanUp(env, LATE + 17 * MINUTE);
+    expect([(await records()).map((r) => r.day), (await all<{ key: string }>("SELECT key FROM meta WHERE key LIKE 'arena_salt:%'")).map((r) => r.key)]).toEqual([[TODAY], [`arena_salt:${TODAY}`]]);
   });
 
   it("a guest's admit records the key of its address for the UTC day, one row an account that the next admit replaces; a linked account's records nothing", async () => {
@@ -304,6 +329,10 @@ describe("open takes a guest's address from the platform's record, never from th
 });
 
 describe("ArenaCalls: the platform's door for the arena's rooms", () => {
+  it("is the Worker's export, the name the game service's binding gives", () => {
+    expect(Exported).toBe(ArenaCalls);
+  });
+
   const door = (path: string, body?: unknown, method = "POST") =>
     new ArenaCalls(createExecutionContext(), env).fetch(new Request(`https://platform${path}`, { method, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) }));
   const said = async (res: Response) => [res.status, await res.json()];
