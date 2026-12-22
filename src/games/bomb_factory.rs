@@ -125,14 +125,13 @@ fn ground(at: Cell) -> Color {
 fn under(at: Cell, tile: Tile, tick: u32, lit: bool) -> Color {
     let warned = arena::shutdown_tick(at).saturating_sub(tick) <= SHUTDOWN_WARNING;
     if warned && lit && tile != Tile::Pillar {
-        mix(ground(at), PLUM, 0.3)
+        mix(ground(at), PLUM, 0.15)
     } else {
         ground(at)
     }
 }
 
 fn floor(f: &Frame, c: Color) {
-    f.rect(-30.0, -30.0, 60.0, 60.0, SEAM);
     f.rect(-29.0, -29.0, 58.0, 58.0, c);
 }
 
@@ -151,8 +150,8 @@ fn dark(f: &Frame) {
 
 fn stripes(f: &Frame) {
     for x in [-13.0, 0.0, 13.0] {
-        f.quad((x, -25.0), (x + 12.0, -25.0), (x, 25.0), (x - 12.0, 25.0), PLUM);
-        f.quad((x + 2.0, -23.0), (x + 10.0, -23.0), (x - 2.0, 23.0), (x - 10.0, 23.0), CREAM);
+        f.quad((x, -25.0), (x + 12.0, -25.0), (x, 25.0), (x - 12.0, 25.0), CREAM);
+        f.quad((x + 2.0, -23.0), (x + 10.0, -23.0), (x - 2.0, 23.0), (x - 10.0, 23.0), PLUM);
     }
 }
 
@@ -187,10 +186,8 @@ fn pillar(f: &Frame, kind: u32) {
 }
 
 fn crate_box(f: &Frame, c: Color) {
-    block(f, c, mix(c, PLUM, 0.3));
+    block(f, c, mix(c, PLUM, 0.15));
     f.rect(-6.0, -25.0, 12.0, 50.0, CREAM);
-    f.disc(0.0, -6.0, 7.5, PLUM);
-    f.disc(0.0, -6.0, 5.0, CREAM);
 }
 
 fn chip(f: &Frame, kind: Tile) {
@@ -205,9 +202,9 @@ fn chip(f: &Frame, kind: Tile) {
     let f = f.sub(0.0, 0.0, 0.0, 0.8, 0.8);
     match kind {
         Tile::Stock => {
-            f.rect(-1.5, -12.0, 3.0, 4.0, PLUM);
-            f.half(0.0, -5.0, 6.0, 4.0, true, PLUM);
-            f.rrect(-6.0, -5.0, 12.0, 15.0, 3.0, PLUM);
+            f.rrect(-8.0, -3.0, 16.0, 13.0, 3.0, PLUM);
+            f.rect(-1.5, -8.0, 3.0, 5.0, PLUM);
+            f.disc(0.0, -9.0, 4.0, PLUM);
         }
         Tile::Range => {
             f.rect(-6.0, -1.5, 12.0, 3.0, PLUM);
@@ -239,15 +236,25 @@ fn canister(f: &Frame, hue: Color, left: f32, blink: bool) {
     f.disc(shake, -21.0, 5.5, mix(WHITE, hue, 0.55));
 }
 
-fn beam(f: &Frame, color: Color, left: f32, across: bool, along: bool) {
+fn beam(f: &Frame, color: Color, left: f32, sides: [bool; 4], edge: bool) {
     let w = 10.0 + 14.0 * left;
-    let bars = [(across, 0.0), (along, std::f32::consts::FRAC_PI_2)].into_iter().filter(|b| b.0).map(|b| f.sub(0.0, 0.0, b.1, 1.0, 1.0));
-    for g in bars.clone() {
-        g.rect(-30.0, -w / 2.0 - 3.0, 60.0, w + 6.0, PLUM);
-    }
-    for g in bars {
-        g.rect(-30.0, -w / 2.0, 60.0, w, color);
-        g.rect(-30.0, -w / 6.0, 60.0, w / 3.0, tint(color, 0.6));
+    let (across, along) = (sides[0] || sides[1], sides[2] || sides[3]);
+    let (edged, filled) = ([(w + 6.0, PLUM)], [(w, color), (w / 3.0, tint(color, 0.25))]);
+    let layers: &[(f32, Color)] = if edge { &edged } else { &filled };
+    for (on, turn, back, ahead) in [(across || !along, 0.0, sides[0], sides[1]), (along || !across, std::f32::consts::FRAC_PI_2, sides[2], sides[3])] {
+        if !on {
+            continue;
+        }
+        let g = f.sub(0.0, 0.0, turn, 1.0, 1.0);
+        let (a, b) = (if back { -30.0 } else { w / 2.0 - 30.0 }, if ahead { 30.0 } else { 30.0 - w / 2.0 });
+        for &(width, c) in layers {
+            g.rect(a, -width / 2.0, b - a, width, c);
+            for (x, open) in [(a, !back), (b, !ahead)] {
+                if open {
+                    g.disc(x, 0.0, width / 2.0, c);
+                }
+            }
+        }
     }
 }
 
@@ -266,57 +273,62 @@ fn step_of(dir: u8) -> Vec2 {
 }
 
 fn robot(c: Vec2, seat: u8, mine: bool, size: f32, t: f32, lean: Vec2) {
+    art::disc(c, 26.0 * size, PLUM);
     art::disc(c, 24.0 * size, hue(seat));
     art::disc(c, 20.5 * size, INK);
-    let (f, body) = (Frame::new(c + lean, 0.0, size), hue(seat));
-    f.ellipse(0.0, 20.0, 15.0, 4.0, SHADOW);
+    let (f, body) = (Frame::new(c, 0.0, size), hue(seat));
     for x in [-9.5, 3.0] {
-        f.rrect(x, 9.0, 6.5, 11.0, 2.0, PLUM);
-        f.rect(x + 1.5, 10.5, 3.5, 7.0, body);
+        f.rrect(x, 12.0, 6.5, 10.0, 2.0, PLUM);
+        f.rect(x + 1.5, 13.5, 3.5, 6.5, body);
     }
-    f.rrect(-11.0, 1.0, 22.0, 14.0, 5.0, PLUM);
-    f.rrect(-8.0, 4.0, 16.0, 8.0, 3.0, body);
-    let h = f.sub(0.0, (t * 4.0 + f32::from(seat)).sin() * 0.8, 0.0, 1.0, 1.0);
+    f.rrect(-11.0, 3.0, 22.0, 13.0, 5.0, PLUM);
+    f.rrect(-8.0, 6.0, 16.0, 7.0, 3.0, body);
+    let h = f.sub(lean.x / size, lean.y / size + (t * 4.0 + f32::from(seat)).sin() * 0.5, 0.0, 1.0, 1.0);
     let style = if mine { 0 } else { seat };
     match style {
         1 => {
             for s in [-1.0, 1.0] {
-                h.disc(s * 23.0, -11.0, 6.5, PLUM);
-                h.disc(s * 23.0, -11.0, 3.5, body);
+                h.disc(s * 23.0, -8.5, 6.5, PLUM);
+                h.disc(s * 23.0, -8.5, 3.5, body);
             }
         }
         2 => {
-            for (a, b) in [((0.0, -23.0), (4.0, -28.0)), ((4.0, -28.0), (-2.0, -30.0)), ((-2.0, -30.0), (3.0, -36.0))] {
+            for (a, b) in [((0.0, -21.0), (3.0, -23.5)), ((3.0, -23.5), (-2.0, -25.0)), ((-2.0, -25.0), (2.0, -27.0))] {
                 h.seg(a.0, a.1, b.0, b.1, 3.0, PLUM);
             }
         }
         _ => {
-            h.seg(0.0, -23.0, 0.0, -30.0, 3.0, PLUM);
-            h.disc(0.0, -31.0, 4.5, PLUM);
-            h.disc(0.0, -31.0, 2.5, if style == 0 { body } else { CREAM });
-        }
-    }
-    h.rrect(-24.0, -26.0, 48.0, 30.0, 11.0, PLUM);
-    h.rrect(-20.5, -22.5, 41.0, 23.0, 8.0, body);
-    h.rrect(-16.0, -19.0, 32.0, 16.0, 5.0, INK);
-    match style {
-        2 => h.sub(0.0, -12.5, -0.12, 1.0, 1.0).rrect(-10.0, -3.0, 20.0, 6.0, 3.0, WHITE),
-        3 => {
-            h.disc(0.0, -11.5, 6.0, WHITE);
-            h.disc(1.5, -11.0, 2.5, INK);
-        }
-        _ => {
-            for x in [-7.0, 7.0] {
-                h.ellipse(x, -12.5, if style == 0 { 4.5 } else { 4.0 }, if style == 0 { 3.2 } else { 4.0 }, WHITE);
+            h.seg(0.0, -21.0, 0.0, -25.0, 3.0, PLUM);
+            if style == 3 {
+                h.rrect(-4.5, -27.0, 9.0, 4.0, 1.0, PLUM);
+            } else {
+                h.rrect(-6.0, -27.0, 12.0, 3.0, 1.5, PLUM);
             }
         }
     }
-    h.arc(0.0, -9.0, 3.5, 1.5, 0.4, std::f32::consts::PI - 0.4, WHITE);
+    h.rrect(-24.0, -21.0, 48.0, 27.0, 10.0, PLUM);
+    h.rrect(-20.5, -17.5, 41.0, 20.5, 7.5, body);
+    h.rrect(-16.0, -14.5, 32.0, 13.5, 5.0, INK);
+    match style {
+        2 => h.sub(0.0, -8.5, -0.12, 1.0, 1.0).rrect(-10.0, -3.0, 20.0, 6.0, 3.0, WHITE),
+        3 => {
+            h.disc(0.0, -8.0, 5.5, WHITE);
+            h.disc(1.5, -7.5, 2.5, INK);
+        }
+        _ => {
+            for x in [-7.0, 7.0] {
+                h.ellipse(x, -8.5, if style == 0 { 4.5 } else { 4.0 }, if style == 0 { 3.2 } else { 4.0 }, WHITE);
+            }
+        }
+    }
+    if style != 3 {
+        h.arc(0.0, -4.0, 2.5, 1.5, 0.4, std::f32::consts::PI - 0.4, WHITE);
+    }
 }
 
 fn badge(c: Vec2, seat: u8, mine: bool, lines: [&str; 2], u: f32, t: f32, scale: f32, room: f32) {
     robot(c, seat, mine, scale * u, t, Vec2::ZERO);
-    let (size, x) = (ui::size::LABEL * u, c.x + (24.0 * scale + 4.0) * u);
+    let (size, x) = (ui::size::LABEL * u, c.x + (30.0 * scale + 4.0) * u);
     kit::label(lines[0], x, c.y - 2.0 * u, size, room, size, PAL.text_hi, 0.0);
     kit::label(lines[1], x, c.y + 14.0 * u, size, room, size, PAL.text_mid, 0.0);
 }
@@ -341,9 +353,9 @@ fn place_tag(placed: &[Rect], at: Vec2, w: f32, h: f32) -> Rect {
 }
 
 fn chevron(at: Vec2, px: f32) {
-    let below = at.y < 28.0 + 11.0 * px;
+    let below = at.y < 39.0 + 11.0 * px;
     let f = Frame::new(at, if below { std::f32::consts::PI } else { 0.0 }, 1.0);
-    let (w, base, apex) = (8.0 * px, -27.0 - 9.0 * px, -27.0 - 2.0 * px);
+    let (w, base, apex) = (8.0 * px, -38.0 - 9.0 * px, -38.0 - 2.0 * px);
     f.tri((-w - 2.0 * px, base - 1.5 * px), (w + 2.0 * px, base - 1.5 * px), (0.0, apex + 2.0 * px), PLUM);
     f.tri((-w, base), (w, base), (0.0, apex), theme::ACCENT);
 }
@@ -571,7 +583,7 @@ impl BombFactory {
         if self.rounds > 0 {
             kit::label(tr(S::BombSession), start.x, y + size, size, start.w, size, PAL.text_mid, 0.0);
             for (seat, c, room) in self.board(start, y, u) {
-                label(format_args!("{}", self.wins[usize::from(seat)]), |s| badge(c, seat, seat == self.me, [self.name_of(seat), s], u, t, 0.5, room));
+                label(format_args!("{}", self.wins[usize::from(seat)]), |s| badge(c, seat, seat == self.me, [self.name_of(seat), s], u, t, 0.4, room));
             }
         } else if self.portrait {
             kit::label(tr(S::BombRotate), FIELD.x / 2.0, y + size, size, start.w + 20.0 * u, 12.0 * u, PAL.text_mid, 0.5);
@@ -582,7 +594,7 @@ impl BombFactory {
         let players = self.arena.players;
         art::rect(0.0, 0.0, FIELD.x, 58.0 * u, alpha(DARK, STRIP));
         let w = FIELD.x / f32::from(players.max(1));
-        let room = (w - 40.0 * u).min(62.0 * u);
+        let room = (w - 46.0 * u).min(62.0 * u);
         let order = (1..=SEATS as u8).flat_map(|place| (0..players).filter(move |&s| self.ranks[usize::from(s)] == place));
         for (k, seat) in order.enumerate() {
             let place = PLACES[usize::from(self.ranks[usize::from(seat)].clamp(1, 4) - 1)];
@@ -661,7 +673,7 @@ impl BombFactory {
             }
             Event::CrateBroken { at, .. } => self.fx.shards(center(at), CRATES[crate_of(at)], 6, 160.0),
             Event::Pickup { seat, at, .. } => {
-                self.fx.ring(center(at), CREAM, CELL * 0.5);
+                self.fx.ring(center(at), PLUM, CELL * 0.5);
                 if seat == self.me {
                     sound::play(Sfx::Pick(2));
                 }
@@ -839,7 +851,7 @@ impl ArcadeGame for BombFactory {
     fn draw(&self) {
         let (calm, tick) = (common::calm(), self.arena.tick);
         let t = if calm { 0.0 } else { self.clock as f32 };
-        art::rect(0.0, 0.0, FIELD.x, FIELD.y, PAL.s1);
+        art::rect(0.0, 0.0, FIELD.x, FIELD.y, SEAM);
         let danger = self.arena.danger();
         let cells = (0..ROWS).flat_map(|row| (0..COLS).map(move |col| (col, row)));
         for ((at, &tile), &due) in cells.clone().zip(&self.arena.tiles).zip(&danger) {
@@ -881,10 +893,11 @@ impl ArcadeGame for BombFactory {
             placed[n] = place_tag(&placed[..n], at, w, size * 1.3);
             tag(placed[n], size, &name);
         }
-        for (at, h) in cells.zip(&self.arena.hot).filter(|(_, h)| h.until > tick) {
-            let hot = |dx, dy| self.arena.is_hot((at.0 + dx, at.1 + dy));
-            let (across, along) = (hot(-1, 0) || hot(1, 0), hot(0, -1) || hot(0, 1));
-            beam(&Frame::at(center(at)), hue(h.by), (h.until - tick) as f32 / BEAM_TICKS as f32, across || !along, along || !across);
+        for edge in [true, false] {
+            for (at, h) in cells.clone().zip(&self.arena.hot).filter(|(_, h)| h.until > tick) {
+                let hot = |dx, dy| self.arena.is_hot((at.0 + dx, at.1 + dy));
+                beam(&Frame::at(center(at)), hue(h.by), (h.until - tick) as f32 / BEAM_TICKS as f32, [hot(-1, 0), hot(1, 0), hot(0, -1), hot(0, 1)], edge);
+            }
         }
         for c in &self.arena.canisters {
             canister(&Frame::at(center(c.at)), hue(c.owner), self.fuse_left(c), calm || tick / 4 % 2 == 0);
@@ -894,7 +907,7 @@ impl ArcadeGame for BombFactory {
         for spot in self.spots() {
             (spots[n], n) = (spot, n + 1);
         }
-        let lean = step_of(self.dir) * 4.0;
+        let lean = step_of(self.dir) * 2.0;
         for &(at, seat, gone) in spots[..n].iter().rev() {
             robot(at - vec2(0.0, 24.0 * gone), seat, seat == self.me, 1.0 - gone, t, if seat == self.me { lean } else { Vec2::ZERO });
             if small && seat == self.me && gone == 0.0 {
@@ -942,6 +955,7 @@ impl ArcadeGame for BombFactory {
     fn preview(&self, t: f32, w: f32) {
         let k = (w / 7.0).min(30.0) / CELL;
         let at = |col: f32, row: f32| vec2((w - 7.0 * CELL * k) / 2.0 + (col + 0.5) * CELL * k, (row + 0.5) * CELL * k);
+        art::rect((w - 7.0 * CELL * k) / 2.0, 0.0, 7.0 * CELL * k, 3.0 * CELL * k, SEAM);
         for (i, tile) in ".......+#.#+#+..+.o..".bytes().enumerate() {
             let f = Frame::new(at((i % 7) as f32, (i / 7) as f32), 0.0, k);
             floor(&f, if i % 2 == 0 { VANILLA } else { BISCUIT });
@@ -1403,7 +1417,7 @@ mod tests {
                 let spots: Vec<_> = game.board(start, 0.0, u).collect();
                 for (i, &(seat, c, room)) in spots.iter().enumerate() {
                     let next = spots.get(i + 1).map_or(start.right() + 12.0 * u, |n| n.1.x - 12.0 * u);
-                    assert!(c.x + 16.0 * u + room <= next, "{rivals} rivals at {px}: seat {seat}'s lines run into what comes next");
+                    assert!(c.x + 16.0 * u + room <= next, "{rivals} rivals at {px}: seat {seat}'s lines, after its robot at 0.4 (ears to 30 units), run into what comes next");
                     let name = game.name_of(seat);
                     assert!(font_width(name, ui::size::LABEL * u) <= room + 0.5, "{rivals} rivals at {px}: {name} is cut to {room}");
                 }
@@ -1528,8 +1542,12 @@ mod tests {
             ("a place in the standings over the results, white under the strip", PAL.text_hi, mix(WHITE, DARK, STRIP), 4.5),
             ("a name in the standings over the results, white under the strip", PAL.text_mid, mix(WHITE, DARK, STRIP), 4.5),
         ];
-        for (what, c) in [("a crate", CRATES[0]), ("the other crate", CRATES[1]), ("a stock badge's rim", RIMS[0]), ("a range badge's rim", RIMS[1]), ("a speed badge's rim", RIMS[2])] {
+        for (what, c) in [("a crate", CRATES[0]), ("the other crate", CRATES[1]), ("a crate's front", mix(CRATES[0], PLUM, 0.15)), ("the other crate's front", mix(CRATES[1], PLUM, 0.15)), ("a stock badge's rim", RIMS[0]), ("a range badge's rim", RIMS[1]), ("a speed badge's rim", RIMS[2])] {
             pairs.push((what, c, PLUM, 3.0));
+        }
+        for (what, floor) in [("vanilla", VANILLA), ("biscuit", BISCUIT), ("a closing tile", under(inner, Tile::Floor, warned, true))] {
+            pairs.push((format!("a warning stripe's plum bar, and a pickup's plum ring, on {what}").leak(), PLUM, floor, 3.0));
+            pairs.push((format!("the online notice on its plate over {what}").leak(), PAL.text_hi, mix(floor, DARK, STRIP), 4.5));
         }
         let fixed = pairs.len();
         for (seat, name) in table_ui::ROBOT_NAMES.iter().take(SEATS).enumerate() {
@@ -1537,7 +1555,7 @@ mod tests {
             let hue = hue(seat as u8);
             pairs.push((name, hue, PLUM, 3.0));
             pairs.push((name, hue, INK, 3.0));
-            pairs.push((name, tint(hue, 0.6), PLUM, 3.0));
+            pairs.push((name, tint(hue, 0.25), PLUM, 3.0));
             pairs.push((name, WHITE, INK, 4.5));
         }
         for (i, (what, a, b, least)) in pairs.iter().enumerate() {
