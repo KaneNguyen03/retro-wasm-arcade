@@ -1,6 +1,6 @@
 // miniquad plugin: online card tables (server/src/tables/, docs/online-tables.md)
 // and Bomb Factory rooms (services/arena, docs/game-services.md, "The page").
-// Rust side: src/games/tien_len_online.rs.
+// Rust side: src/tables.rs.
 //
 // Joining goes through web/arcade_net.js (`window.arcadeNet.authorised`), so
 // the device key never leaves that file; the join answers with a one-use
@@ -34,9 +34,11 @@
 //   arcade_tables_leave()                leave the table for good
 //   arcade_tables_share(lang)            share the private room's link (the
 //                                        phone's share sheet, else copy it)
-//   arcade_tables_enter_code(lang)       ask for a room code (in the page's
+//   arcade_tables_enter_code(flags)      ask for a room code (in the page's
 //                                        sheet, web/arcade_sheet.js), then
-//                                        join it
+//                                        join it; flags: 1 Vietnamese, 2 a
+//                                        Poker room, 4 Lantern Quays, 8 Bomb
+//                                        Factory
 //   arcade_tables_prompt() -> u32        code prompts closed so far (times
 //                                        4), plus how the last one ended:
 //                                        0 cancelled, 1 a join began,
@@ -380,7 +382,7 @@
         if (leaving || mine !== attempt) {
           return;
         }
-        if (r.status !== 200 || !r.data || !r.data.ticket || (arena && (!CODE_RE.test(String(r.data.room)) || typeof r.data.socket !== "string"))) {
+        if (r.status !== 200 || !r.data || !r.data.ticket || (arena && (!CODE_RE.test(String(r.data.room)) || typeof r.data.socket !== "string" || r.data.socket.charAt(0) !== "/"))) {
           var code = r.data && r.data.error ? String(r.data.error) : "http_" + r.status;
           if (kind === 4 && (r.status === 404 || code === "not_seated" || code === "bad_table")) {
             store(null);

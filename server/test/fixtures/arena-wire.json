@@ -14,7 +14,7 @@
 {"t":"refused","reason":"busy"},
 {"t":"refused","reason":"daily_hands"},
 {"t":"refused","reason":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
-{"t":"room","code":"Z","host":true,"you":0,"seats":[{"seat":2,"name":"Mai"}],"playing":false},
+{"t":"room","code":"Z","host":true,"you":2,"seats":[{"seat":2,"name":"Mai"}],"playing":false},
 {"t":"room","code":"AB12CD34","host":false,"you":2,"seats":[{"seat":0,"name":"P0"},{"seat":1,"name":"P1"},{"seat":2,"name":"P2"},{"seat":3,"name":"P3"}],"playing":false},
 {"t":"count","ms":3000,"players":2,"index":0},
 {"t":"count","ms":4294967295,"players":4,"index":3},

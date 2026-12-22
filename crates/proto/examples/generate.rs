@@ -133,7 +133,7 @@ fn arena_wire() -> String {
         said(ArenaRoomMsg::Refused { reason: "busy".into() }),
         said(ArenaRoomMsg::Refused { reason: "daily_hands".into() }),
         said(ArenaRoomMsg::Refused { reason: "a".repeat(32) }),
-        said(ArenaRoomMsg::Room { code: "Z".into(), host: true, you: 0, seats: vec![(2, "Mai".into())], playing: false }),
+        said(ArenaRoomMsg::Room { code: "Z".into(), host: true, you: 2, seats: vec![(2, "Mai".into())], playing: false }),
         said(ArenaRoomMsg::Room { code: "AB12CD34".into(), host: false, you: 2, seats: (0..4).map(|s| (s, format!("P{s}"))).collect(), playing: false }),
         said(ArenaRoomMsg::Count { ms: 3000, players: 2, index: 0 }),
         said(ArenaRoomMsg::Count { ms: u32::MAX, players: 4, index: 3 }),

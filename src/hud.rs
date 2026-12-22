@@ -544,7 +544,7 @@ pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade
     s.draw(w, h, rise);
     let top = s.panel;
     if arcade {
-        kit::label(tr(S::Paused), top.x + 20.0, top.y + 29.0, ty::TITLE, top.w - 40.0, kit::FLOOR, p.text_hi, 0.0);
+        kit::label(tr(if live { S::BfLive } else { S::Paused }), top.x + 20.0, top.y + 29.0, ty::TITLE, top.w - 40.0, kit::FLOOR, p.text_hi, 0.0);
     } else if live {
         kit::label(tr(S::SheetLive), top.x + 20.0, top.y + 30.0, ty::META, top.w - 40.0, ty::CAPTION, p.amber, 0.0);
     }
@@ -559,7 +559,7 @@ pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade
     let mut asked = Asked::Nothing;
     for (i, (target, icon, label)) in rows.into_iter().enumerate() {
         let r = s.row(i);
-        if arcade && target == "lobby" {
+        if arcade && !live && target == "lobby" {
             let (bh, half) = (r.h.min(52.0), (r.w - 52.0) / 2.0);
             let again = Rect::new(r.x + 20.0, r.center().y - bh / 2.0, half, bh);
             let lobby = Rect::new(again.right() + 12.0, again.y, half, bh);

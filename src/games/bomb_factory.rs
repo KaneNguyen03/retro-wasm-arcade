@@ -89,6 +89,10 @@ pub struct BombFactory {
     name: String,
     small: std::cell::Cell<bool>,
     pills: std::cell::Cell<u8>,
+    net: Option<online::Net>,
+    friends: bool,
+    rooms: bool,
+    names: Vec<String>,
 }
 
 fn hue(seat: u8) -> Color {
@@ -329,6 +333,10 @@ impl BombFactory {
             name: String::new(),
             small: std::cell::Cell::new(false),
             pills: std::cell::Cell::new(0),
+            net: None,
+            friends: false,
+            rooms: false,
+            names: Vec::new(),
         };
         game.reset();
         game
@@ -377,7 +385,7 @@ impl BombFactory {
         if seat == self.me {
             &self.name
         } else {
-            table_ui::ROBOT_NAMES[usize::from(seat)]
+            self.names.get(usize::from(seat)).map_or(table_ui::ROBOT_NAMES[usize::from(seat)], String::as_str)
         }
     }
 
@@ -401,7 +409,9 @@ impl BombFactory {
     }
 
     fn setup_extra(&self) -> f32 {
-        if self.rounds > 0 {
+        if self.net.is_some() || self.friends {
+            22.0
+        } else if self.rounds > 0 {
             44.0
         } else if self.portrait {
             22.0
@@ -431,9 +441,25 @@ impl BombFactory {
         [rivals(0.0), rivals(1.0), rivals(2.0), level(0.0), level(1.0), Rect::new(x - name_w, y + 2.0 * (chip + gap), row_w, chip)]
     }
 
+    fn start_buttons(&self) -> (Rect, Option<Rect>) {
+        let start = self.setup_rects()[5];
+        match self.rooms {
+            true => {
+                let [start, friends] = self.halves(start);
+                (start, Some(friends))
+            }
+            false => (start, None),
+        }
+    }
+
     fn setup(&mut self, dt: f32, input: &Input) {
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
-        let tapped = self.setup_rects().iter().position(|r| self.taps.tapped(*r));
+        let (start, friends) = self.start_buttons();
+        let tapped = self.setup_rects()[..5].iter().position(|r| self.taps.tapped(*r)).or(self.taps.tapped(start).then_some(5));
+        if friends.is_some_and(|r| self.taps.tapped(r)) {
+            self.friends = true;
+            return;
+        }
         let (mut rivals, mut level) = (self.rivals, self.level);
         if input.dx != 0 && input.dx != self.axis.0 {
             rivals = (i32::from(rivals) + input.dx).clamp(1, proto::BOMB_BOTS as i32) as u8;
@@ -479,7 +505,11 @@ impl BombFactory {
             }
             kit::button(r, tr(word), kit::Kind::Secondary, true, self.taps.depth(r), u);
         }
-        kit::button(start, tr(S::TlStart), kit::Kind::Primary, true, self.taps.depth(start), u);
+        let (go, friends) = self.start_buttons();
+        kit::button(go, tr(S::TlStart), kit::Kind::Primary, true, self.taps.depth(go), u);
+        if let Some(r) = friends {
+            kit::button(r, tr(S::LbFriends), kit::Kind::Secondary, true, self.taps.depth(r), u);
+        }
         let y = start.bottom() + 6.0 * u;
         if self.rounds > 0 {
             kit::label(tr(S::BombSession), start.x, y + size, size, start.w, size, PAL.text_mid, 0.0);
@@ -664,7 +694,15 @@ impl ArcadeGame for BombFactory {
     }
 
     fn ranked(&self) -> bool {
-        self.listed() && self.auto.is_none()
+        self.listed() && self.auto.is_none() && self.net.is_none()
+    }
+
+    fn live_while_paused(&self) -> bool {
+        self.net.is_some()
+    }
+
+    fn left(&mut self) {
+        self.close();
     }
 
     fn layout(&mut self, portrait: bool) -> Vec2 {
@@ -673,6 +711,9 @@ impl ArcadeGame for BombFactory {
     }
 
     fn reset(&mut self) {
+        let start = online::take_start();
+        self.close();
+        self.rooms = crate::online::flags() & crate::online::flag::ARENA != 0;
         let auto = crate::harness::param("auto").filter(|_| crate::harness::testing());
         let seed = auto.or(crate::harness::param("seed"));
         self.rng = Rng::new(seed.map_or_else(|| u64::from(macroquad::rand::rand()) << 32 | u64::from(macroquad::rand::rand()), u64::from));
@@ -687,12 +728,18 @@ impl ArcadeGame for BombFactory {
         if self.auto.is_some() {
             self.begin();
         }
+        if let Some(start) = start.filter(|_| self.rooms) {
+            self.start_online(start);
+        }
     }
 
     fn update(&mut self, dt: f32, input: &Input) {
         self.clock += f64::from(dt);
         self.banner.0 += dt;
         self.fx.update(dt);
+        if self.net.is_some() || self.friends {
+            return self.update_online(dt, input);
+        }
         if self.status != Status::Running {
             return;
         }
@@ -796,7 +843,8 @@ impl ArcadeGame for BombFactory {
         self.fx.draw();
         let u = px.max(1.0);
         match self.phase {
-            Phase::Choose => self.draw_setup(t),
+            Phase::Choose if self.net.is_none() && !self.friends => self.draw_setup(t),
+            Phase::Choose => {}
             Phase::Count => {
                 let n = (COUNT_SECONDS - self.wait).ceil().max(1.0) as u32;
                 label(format_args!("{n}"), |s| common::banner(s, Some(tr(LEVEL_NAMES[self.level])), FIELD.x / 2.0, FIELD.y / 2.0, FIELD.x, 96.0, PAL.text_hi, 1.0));
@@ -808,6 +856,9 @@ impl ArcadeGame for BombFactory {
         if shown < BANNER_SECONDS {
             let y = 190.0 + 60.0 * common::drop_in(shown / 0.35);
             common::banner(tr(title), Some(tr(sub)), FIELD.x / 2.0, y, FIELD.x, 56.0, PAL.text_hi, (BANNER_SECONDS - shown).min(1.0));
+        }
+        if self.net.is_some() || self.friends {
+            self.draw_online(t);
         }
     }
 
@@ -873,15 +924,19 @@ impl ArcadeGame for BombFactory {
     }
 
     fn targets(&self, out: &mut Vec<(&'static str, Rect)>) {
-        if self.phase == Phase::Choose && self.status == Status::Running {
-            out.extend(SETUP.into_iter().zip(self.setup_rects()));
+        if self.net.is_some() || self.friends {
+            self.online_targets(out);
+        } else if self.phase == Phase::Choose && self.status == Status::Running {
+            let (start, friends) = self.start_buttons();
+            out.extend(SETUP.into_iter().zip(self.setup_rects()).map(|(name, r)| (name, if name == "start" { start } else { r })));
+            out.extend(friends.map(|r| ("friends", r)));
         }
     }
 
     fn end_reason(&self, out: &mut String) {
         match (self.status, self.fell) {
             (Status::Running, _) => {}
-            (Status::Lost, Some(0)) => out.push_str(tr(S::BombOwnCanister)),
+            (Status::Lost, Some(by)) if by == self.me => out.push_str(tr(S::BombOwnCanister)),
             (Status::Lost, Some(NOBODY)) => out.push_str(tr(S::BombDarkFloor)),
             (Status::Lost, Some(_)) => out.push_str(tr(S::BombBeamed)),
             (Status::Lost, None) => {
@@ -919,8 +974,9 @@ impl ArcadeGame for BombFactory {
     }
 }
 
-#[cfg(test)]
 mod lockstep;
+mod online;
+pub use online::open_online;
 
 #[cfg(test)]
 mod tests {
@@ -928,7 +984,7 @@ mod tests {
     use arena::{OVERTIME_FUSE_TICKS, OVERTIME_TICK, SHUTDOWN_TICK};
 
     #[test]
-    fn the_seat_on_screen_is_me_its_name_its_sounds_and_the_rivals_standing() {
+    fn the_seat_on_screen_is_me_its_name_and_the_rivals_standing() {
         let mut game = game(3, 1);
         game.me = 2;
         game.arena.seats[0].alive = false;

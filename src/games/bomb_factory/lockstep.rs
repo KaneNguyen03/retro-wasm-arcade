@@ -1,6 +1,6 @@
 use arena::bot::{Bot, LEVELS};
 use arena::{Arena, Event, Input, SEATS};
-use proto::{arena_input, ArenaInput, ArenaSender, ArenaTick, ARENA_BOT_TAKES, ARENA_HASH_EVERY, ARENA_PERSON_TAKES};
+use proto::{arena_input, arena_is_tick_code, ArenaInput, ArenaSender, ArenaTick, ARENA_BOT_TAKES, ARENA_HASH_EVERY, ARENA_PERSON_TAKES};
 
 pub(super) struct Lockstep {
     bots: [Option<Bot>; SEATS],
@@ -21,7 +21,7 @@ impl Lockstep {
         let inputs = decode(arena, tick, &mut bots)?;
         self.bots = bots;
         arena.step(&inputs, tick.random, events);
-        if !live {
+        if !live || arena.over {
             return None;
         }
         let sent = self.sender.tick(code);
@@ -41,6 +41,9 @@ impl Lockstep {
 }
 
 fn decode(arena: &Arena, tick: &ArenaTick, bots: &mut [Option<Bot>; SEATS]) -> Option<[Input; SEATS]> {
+    if !tick.codes.iter().zip(0u8..).all(|(&code, seat)| if seat < arena.players { arena_is_tick_code(code) } else { code == 0 }) {
+        return None;
+    }
     let mut inputs = [Input::default(); SEATS];
     for (((input, bot), code), seat) in inputs.iter_mut().zip(bots.iter_mut()).zip(tick.codes).zip(0u8..) {
         match code.checked_sub(ARENA_BOT_TAKES) {
@@ -64,7 +67,7 @@ fn decode(arena: &Arena, tick: &ArenaTick, bots: &mut [Option<Bot>; SEATS]) -> O
 mod tests {
     use super::*;
     use arena::ASSEMBLY_HALL;
-    use proto::{ArenaLog, ARENA_ROUND_TICKS, ARENA_SEAT_MESSAGES};
+    use proto::{ArenaLog, ARENA_ROUND_TICKS};
 
     fn fixture() -> String {
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/server/test/fixtures/arena-parity.json")).unwrap()
@@ -142,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn a_live_seat_sends_the_senders_own_messages_a_report_each_100th_tick_and_the_end_once() {
+    fn a_live_seat_sends_the_senders_own_messages_a_report_each_100th_tick_and_the_end_once_and_no_reply_to_the_last_tick() {
         let (players, _, logged) = ticks(&logs(&fixture())[1]);
         let code = |n: usize| if n / 4 % 2 == 0 { 4 } else { 3 };
         let mut hashes = Vec::new();
@@ -154,18 +157,23 @@ mod tests {
             }
         }
         let (mut arena, mut lock, mut reference) = (Arena::new(&ASSEMBLY_HALL, players), Lockstep::new(), ArenaSender::default());
-        let (mut sent, mut expected) = (Vec::new(), Vec::new());
+        let (mut sent, mut expected, mut withheld) = (Vec::new(), Vec::new(), None);
         for (n, tick) in logged.iter().enumerate() {
             sent.extend(lock.tick(&mut arena, tick, code(n), true, &mut Vec::new()));
-            expected.extend(reference.tick(code(n)));
+            let reply = reference.tick(code(n));
+            if arena.over {
+                withheld = reply;
+            } else {
+                expected.extend(reply);
+            }
             if let Some(&(k, h)) = hashes.iter().find(|(k, _)| *k == arena.tick) {
                 reference.report(k, h);
             }
         }
+        assert!(withheld.is_some(), "the round's last tick closes a window with a new code: the sender would reply, and the end message is the reply instead");
         assert_eq!(sent, expected);
-        assert_eq!(sent.len(), logged.len() / 4, "the code changes every window: one message a window");
-        assert!(sent.len() <= ARENA_SEAT_MESSAGES as usize);
-        assert_eq!(sent.iter().filter_map(|m| m.hash).map(|(k, _)| k).collect::<Vec<_>>(), hashes.iter().map(|(k, _)| *k).filter(|k| *k + 4 <= logged.len() as u32).collect::<Vec<_>>(), "each 100th tick reported, in the next message");
+        assert_eq!(sent.len(), logged.len() / 4 - 1, "the code changes every window: one message a window, but for the last");
+        assert_eq!(sent.iter().filter_map(|m| m.hash).map(|(k, _)| k).collect::<Vec<_>>(), hashes.iter().map(|(k, _)| *k).filter(|k| *k + 4 < logged.len() as u32).collect::<Vec<_>>(), "each 100th tick reported, in the next message");
         let n = arena.tick;
         assert_eq!((lock.over(&arena, n + 1, true), lock.over(&arena, n, false)), (None, None), "not at the round's tick, nor with something waiting");
         assert_eq!(lock.over(&arena, n, true), Some(ArenaInput { codes: None, hash: Some((n, arena.hash())) }));
@@ -202,5 +210,10 @@ mod tests {
             other.tick(&mut plain, tick, 0, false, &mut Vec::new());
         }
         assert_eq!((arena.tick, arena.hash()), (plain.tick, plain.hash()), "the fitting tick steps, and the refused one left no bot behind");
+        let (three, _, logged) = ticks(&logs(&fixture())[1]);
+        let mut arena = Arena::new(&ASSEMBLY_HALL, three);
+        let mut stray = logged[0];
+        stray.codes[3] = 4;
+        assert_eq!((three, Lockstep::new().tick(&mut arena, &stray, 0, true, &mut events), arena.tick), (3, None, 0), "a code for a seat that does not play: the judge refuses it, and so does the stepper");
     }
 }

@@ -422,6 +422,7 @@ strings! {
     SolDealAgain SolNoMove SolSessionBest XdName XdDeal XdHit XdStand XdNext XdLine
     XdDealer XdPoints XdBust XdFive XdAceTen XdTwoAces XdWon XdTie XdLost XdNeed XdWhy XdWhyBroke XdIntro XdAceOne XdHands
     XdDealerBust XdDealerAceTen XdDealerTwoAces XdDealerFive XdRunWon XdRunLost XdRunEven
+    BfNotOpen BfPlaying BfOutOfStep BfVoid BfRoundLost BfLive
 }
 
 /// An amount as the card screens write it: thousands grouped the current

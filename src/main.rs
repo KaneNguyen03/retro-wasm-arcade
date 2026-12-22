@@ -730,6 +730,7 @@ impl Hub {
         }
         let kept = leave && game.leave_asks();
         if leave {
+            game.left();
             if kept {
                 self.lobby.toast(S::SeatKept);
                 self.ledger.refresh_after(HAND_LEFT_REFRESH);

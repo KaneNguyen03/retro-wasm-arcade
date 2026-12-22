@@ -292,5 +292,11 @@
   "XdDealerFive": "Nhà cái ngũ linh {}",
   "XdRunWon": "Thắng chung cuộc",
   "XdRunLost": "Thua chung cuộc",
-  "XdRunEven": "Hòa vốn"
+  "XdRunEven": "Hòa vốn",
+  "BfNotOpen": "Phòng chơi mạng hiện chưa mở",
+  "BfPlaying": "Phòng đang chơi dở một ván: đợi ván xong rồi thử lại",
+  "BfOutOfStep": "Lệch nhịp với phòng: kết quả tính theo phòng",
+  "BfVoid": "Ván bị huỷ: không tính kết quả",
+  "BfRoundLost": "Mất ván: phòng đã dừng",
+  "BfLive": "Ván vẫn đang diễn ra"
 }

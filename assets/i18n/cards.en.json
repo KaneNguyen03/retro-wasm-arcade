@@ -292,5 +292,11 @@
   "XdDealerFive": "Dealer five cards {}",
   "XdRunWon": "Overall win",
   "XdRunLost": "Overall loss",
-  "XdRunEven": "Broke even"
+  "XdRunEven": "Broke even",
+  "BfNotOpen": "Online rooms are not open now",
+  "BfPlaying": "A round is in play: try again when it ends",
+  "BfOutOfStep": "Out of step with the room: its result counts",
+  "BfVoid": "The round was cancelled: no result",
+  "BfRoundLost": "Round lost: the room stopped",
+  "BfLive": "The round goes on"
 }
