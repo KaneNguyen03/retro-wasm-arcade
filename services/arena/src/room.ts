@@ -12,6 +12,7 @@ import {
   CLOSE_DAILY_HANDS,
   CLOSE_REPLACED,
   CLOSE_SIGNED_OUT,
+  CLOSE_TABLE_CLOSED,
   CLOSE_TOO_LARGE,
   CLOSE_TOO_MANY,
   DAY_MS,
@@ -59,7 +60,7 @@ interface Ticket {
   account: string;
   name: string;
   keyHash: string;
-  ipKey: string;
+  ipKey: string | null;
   exp: number;
 }
 
@@ -67,10 +68,11 @@ interface Meta {
   account: string;
   name: string;
   keyHash: string;
-  ipKey: string;
+  ipKey: string | null;
   seat: number;
   cost: number;
   waited: number;
+  since: number;
   gone?: boolean;
 }
 
@@ -197,7 +199,7 @@ export class ArenaRoom extends DurableObject<Env> {
 
   private async empty(): Promise<boolean> {
     const tickets = Object.values((await this.ctx.storage.get<Record<string, Ticket>>("tickets")) ?? {});
-    return this.metas().length === 0 && !this.play && !this.opening && tickets.every((t) => t.exp <= this.now());
+    return this.metas().length === 0 && !this.play && !this.opening && tickets.every((t) => t.exp <= this.now()) && ((await this.ctx.storage.get<number>("kept")) ?? 0) <= this.now();
   }
 
   private settle(): Promise<void> {
@@ -214,7 +216,7 @@ export class ArenaRoom extends DurableObject<Env> {
     const answer = await this.call("seats", { room: room.code, accounts: seated.map((x) => x.meta.account), host, closed });
     if (answer?.answer === "bad_request") console.error("a seat report was refused for good");
     const tries = answer?.answer === "ok" || answer?.answer === "bad_request" ? 0 : ((await this.ctx.storage.get<Reported>("reported"))?.tries ?? 0) + 1;
-    if (closed && (await this.empty())) await this.ctx.storage.delete(["room", "tickets", "reported", "pending"]);
+    if (closed && (await this.empty())) await this.ctx.storage.delete(["room", "tickets", "reported", "pending", "kept"]);
     else await this.ctx.storage.put("reported", { at: this.now(), tries } satisfies Reported);
     await this.schedule();
     this.state(room, seated);
@@ -230,7 +232,7 @@ export class ArenaRoom extends DurableObject<Env> {
     if (!(await this.ctx.storage.get<Room>("room"))) return { saved, report: Infinity };
     if (this.play || this.opening) return { saved, report: (this.play?.openedAt ?? this.now()) + ARENA_ROUND_AWAKE_MS };
     const tickets = Object.values((await this.ctx.storage.get<Record<string, Ticket>>("tickets")) ?? {});
-    return { saved, report: Math.max(0, ...tickets.map((t) => t.exp)) };
+    return { saved, report: Math.max(0, ...tickets.map((t) => t.exp), (await this.ctx.storage.get<number>("kept")) ?? 0) };
   }
 
   private async schedule(): Promise<void> {
@@ -270,7 +272,7 @@ export class ArenaRoom extends DurableObject<Env> {
 
   private async admit(a: Record<string, unknown> | null): Promise<Response> {
     const text = (x: unknown, shape: RegExp) => typeof x === "string" && shape.test(x);
-    if (!a || !text(a.account, ACCOUNT) || !text(a.keyHash, /^[0-9a-f]{64}$/) || !text(a.ipKey, /^[0-9a-f]{32}$/) || !text(a.code, ROOM) || typeof a.name !== "string" || a.name.length > 24) {
+    if (!a || !text(a.account, ACCOUNT) || !text(a.keyHash, /^[0-9a-f]{64}$/) || (a.ipKey !== null && !text(a.ipKey, /^[0-9a-f]{32}$/)) || !text(a.code, ROOM) || typeof a.name !== "string" || a.name.length > 24) {
       return Response.json({ error: "bad_request" }, { status: 400 });
     }
     const room = await this.ctx.storage.get<Room>("room");
@@ -308,7 +310,7 @@ export class ArenaRoom extends DurableObject<Env> {
     for (const x of old) x.ws.close(CLOSE_REPLACED, "replaced");
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey, seat, cost: 2, waited: 0 } satisfies Meta);
+    server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey, seat, cost: 2, waited: 0, since: this.now() } satisfies Meta);
     await this.settle();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -329,6 +331,7 @@ export class ArenaRoom extends DurableObject<Env> {
   private close(ws: WebSocket, code: number, reason: string): void {
     ws.serializeAttachment({ ...(ws.deserializeAttachment() as Meta), gone: true } satisfies Meta);
     ws.close(code, reason);
+    if (code === CLOSE_SIGNED_OUT) void this.ctx.storage.put("kept", this.now() + TICKET_MS);
   }
 
   private shut(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -409,7 +412,7 @@ export class ArenaRoom extends DurableObject<Env> {
     const here = this.metas();
     const sits = (account: string | null) => here.some((x) => x.meta.account === account);
     if (!layout.some(sits)) return this.settle();
-    for (const x of here) x.ws.serializeAttachment({ ...x.meta, cost: 0, waited: 0 } satisfies Meta);
+    for (const x of here) x.ws.serializeAttachment({ ...x.meta, cost: 0, waited: 0, since: this.now() } satisfies Meta);
     const seat = (account: string | null): Seat => ({ account, sent: 0, next: 0, codes: new Int8Array(ARENA_ROUND_TICKS).fill(-1), held: 0, take: account !== null && !sits(account), bot: account === null, capped: false, ended: account === null });
     const p: Play = { key, layout, seats: layout.map(seat), round: new ArenaRound(layout.length), log: new Uint32Array(2 * ARENA_ROUND_TICKS), ticks: 0, start: 0, openedAt, hashes: new Map(), over: false, broken: false };
     this.play = p;
@@ -520,8 +523,10 @@ export class ArenaRoom extends DurableObject<Env> {
     this.used += 1;
     const now = this.now();
     await this.send((_, saved) => saved.next <= now);
-    if ((await this.due()).report <= now) await this.settle();
-    else await this.schedule();
+    if ((await this.due()).report <= now) {
+      if (!this.opening) for (const x of this.metas()) if (now - x.meta.since >= REPORT_EVERY_MS) this.close(x.ws, CLOSE_TABLE_CLOSED, "idle");
+      await this.settle();
+    } else await this.schedule();
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {

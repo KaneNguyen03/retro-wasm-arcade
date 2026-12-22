@@ -2,10 +2,10 @@ import { env as production } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ARENA_ROUND_TICKS, ARENA_TICK_MS, DAILY_POINTS } from "../src/gen/proto";
 import { bank, CREDIT_LASTS_MS } from "../src/runs/points";
-import { open, result } from "../src/services/calls";
+import { open as realOpen, result } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
 import { dayOf, utcDayOf, weekOf } from "../src/shared/time";
-import { DAY, HOUR, MONDAY, newAccount, NOW } from "./helpers";
+import { admitted, DAY, HOUR, MONDAY, newAccount, NOW } from "./helpers";
 import { banked } from "./tables-helpers";
 
 const env = { ...production, REQUEST_SPLIT: "at-switch-on" };
@@ -15,6 +15,11 @@ const ROUND_MS = ARENA_ROUND_TICKS * ARENA_TICK_MS;
 const UTC_DAY = utcDayOf(NOW);
 
 type Rank = { account?: string; place: number; own?: boolean };
+
+const open: typeof realOpen = async (e, game, b, now, mint) => {
+  await admitted(b.seats, now);
+  return realOpen(e, game, b, now, mint);
+};
 
 let made = 0;
 const roundKey = () => `result-${String(++made).padStart(6, "0")}-key`;

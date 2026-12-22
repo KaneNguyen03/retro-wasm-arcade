@@ -62,6 +62,7 @@ const WRITERS = {
   table_holds: ["limits"],
   table_hands: ["limits"],
   arena_holds: ["limits"],
+  arena_addresses: ["limits"],
   service_rounds: ["services"],
   rate_limits: ["limits"],
   meta: ["limits"],

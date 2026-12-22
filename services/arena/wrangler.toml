@@ -16,3 +16,21 @@ new_sqlite_classes = ["ArenaRoom"]
 binding = "PLATFORM"
 service = "neon-arcade-api"
 entrypoint = "ArenaCalls"
+
+[env.poc]
+name = "neon-arcade-arena-poc"
+workers_dev = false
+preview_urls = false
+
+[[env.poc.durable_objects.bindings]]
+name = "ROOMS"
+class_name = "ArenaRoom"
+
+[[env.poc.migrations]]
+tag = "arena-v1"
+new_sqlite_classes = ["ArenaRoom"]
+
+[[env.poc.services]]
+binding = "PLATFORM"
+service = "neon-arcade-api-poc"
+entrypoint = "ArenaCalls"
