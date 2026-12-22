@@ -146,7 +146,7 @@ statements in `server/src` (the router and its domain folders), including index 
 | A run: ticket | 3 (ticket and its index, rate counter) |
 | A run: result | 8 to 10 (ticket, account, weekly row and its index, best score when beaten, the coin ledger row and its index, rate counter) |
 | Nickname change | 2 |
-| A bomb arena round (not switched on) | 13 to 38: `open` 4, each person and each address key with a guest; `result` the same and 1; and for each person who earned 4, with 1 (`docs/game-services.md`, "The numbers at switch-on") |
+| A bomb arena round (not switched on) | 11 to 38: `open` 4, each person and each address key with a guest; `result` the same and 1; and for each person who earned 4, with 1. A lone linked account that earns nothing writes 5 and 6 (`docs/game-services.md`, "The numbers at switch-on") |
 | A hand at an online table | about 7 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the hand's hold and its release, the table's bills of its storage writes); a Tiến lên hand's weekly points (`TABLE_POINTS` on) 4 more for each person who earned (the `hand_points` row, the account, the week's row and its index) and 1 for the tally, and 1 more each when the clean-up deletes its row; every table counts the D1 rows of its deals, bills and banks of points, and deals at all tables stop at 25,000 a UTC day (`d1RowsAllTablesDay`), about 3,600 hands of one player, about 2,000 when they earn weekly points (about 12 rows a hand), or 1,500 of six people at six addresses (Poker, which earns none); the hands still in play, their weekly points and the bills still come, so at worst about 40,000 and those points, and the PoC's tables write about 2,500 at worst (deals stop at 1,500) (`docs/online-tables.md`) |
 
 So about **12 rows per run**. With the tables (and the PoC's) at their worst, the other
@@ -699,13 +699,14 @@ weeks numbered on the Vietnam clock.
 | `coin_holds` | the stakes of a hand in play: `(ref, account_id)` → `stake` |
 | `rate_limits` | hourly counters keyed by kind and a **salted hash** of the address (never the address); deleted after a day. Also, keyed `quays:` and an account id, that account's Lantern Quays share of the day's awake time: the count is milliseconds and the window the UTC day (`docs/online-tables.md`, "Awake time"); and keyed `arena:` and an account id, its share of the bomb arena's requests, counted the same way, with its share of the arena's awake time beside it in `awake_ms` (`0014_arena_shares.sql`; 0 on every other row); and keyed `arena:ip:` and an address key, what the guests at that address hold together, in the same two counters |
 | `service_rounds` | one per round a game service opened (`0011_arena_meter.sql`): `(game, round)` → `room`, `seats` (every seat in seat order, as JSON: a person's account, `null` for a bot), `opened_at` (the platform's clock), `hold` (the reference of its hold on the day's meter, unique), and from `0012_round_settled.sql` `ranks` (the round's one outcome, claimed by the first `result` that fits; null before) and `settled_at` (when its give-back ran; null before); what ties a later `result` to its `open`; deleted after 8 days (`docs/game-services.md`) |
-| `arena_holds` | one per round whose hold may still be given back: `ref` → `day` (UTC), `requests`, `awake_ms`, `seats`, and `addresses` (`0014_arena_shares.sql`: the address keys of its guests, as JSON, which its give-back reads; emptied by the daily clean-up a day on); the amounts are already in that day's `table_writes` row; deleted at its `result`, or two days on |
+| `arena_holds` | one per round whose hold may still be given back: `ref` → `day` (UTC), `requests`, `awake_ms`, `seats`, and `addresses` (`0014_arena_shares.sql`: the address keys of its guests, as JSON, which its give-back reads; emptied by the first daily clean-up, at 20:17 UTC, after the hold's UTC day: 44 h 17 min after it was made at most); the amounts are already in that day's `table_writes` row; deleted at its `result`, or two days on |
 | `meta` | the random salt for address hashes, made on first use |
 
 **Personal data:** none beyond the nickname the player types. No email, no
-name from Google, no address stored (only salted hashes, kept a day: an
-arena hold's address keys are emptied by the same daily clean-up that
-drops their counters).
+name from Google, no address stored (only salted hashes, kept a day; an
+arena round's address keys, on its hold and as the key of the address's
+counters, go at the first daily clean-up, 20:17 UTC, after the round's
+UTC day: 44 h 17 min after it opened at most).
 
 ## The client
 

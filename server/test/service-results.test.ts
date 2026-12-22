@@ -22,7 +22,7 @@ const roundKey = () => `result-${String(++made).padStart(6, "0")}-key`;
 let addresses = 0;
 const freshAddress = () => (++addresses).toString(16).padStart(32, "0");
 
-async function opened(n: number, at = NOW, bots = 0, address = freshAddress()): Promise<{ accounts: string[]; round: string; keys: string[]; address: string }> {
+async function opened(n: number, at = NOW, bots = 0, address: string | string[] = freshAddress()): Promise<{ accounts: string[]; round: string; keys: string[]; address: string }> {
   const accounts: string[] = [];
   const keys: string[] = [];
   const seats: ({ account: string; key: string; address: string } | null)[] = [];
@@ -30,12 +30,12 @@ async function opened(n: number, at = NOW, bots = 0, address = freshAddress()): 
     const a = await newAccount();
     accounts.push(a.id);
     keys.push(await sha256(a.key));
-    seats.push({ account: a.id, key: keys[i], address });
+    seats.push({ account: a.id, key: keys[i], address: typeof address === "string" ? address : address[i] });
   }
   for (let i = 0; i < bots; i++) seats.push(null);
   const round = roundKey();
   expect(await open(env, GAME, { room: "room-1", round, seats }, at)).toEqual({ answer: "ok" });
-  return { accounts, round, keys, address };
+  return { accounts, round, keys, address: typeof address === "string" ? address : address[0] };
 }
 
 const people = (accounts: string[], places: number[], own: boolean[] = places.map(() => true)): Rank[] => accounts.map((account, i) => ({ account, place: places[i], own: own[i] }));
@@ -338,6 +338,14 @@ describe("result gives back what a round did not use (contract v2), in a batch o
     const named = { ...report(round, people(accounts, [1, 2]), { requests: 100 }), addresses: [other.address], seats: accounts.map((account) => ({ account, address: other.address })) };
     await result(env, GAME, named, NOW + 7_500);
     expect([await counters(`arena:ip:${address}`), await counters(`arena:ip:${other.address}`)]).toEqual([{ count: 100, awake_ms: 17_500 }, { count: 630, awake_ms: 130_000 }]);
+  });
+
+  it("gives back to every address the hold charged, also to that of a guest who has linked Google since", async () => {
+    const [x, y] = [freshAddress(), freshAddress()];
+    const { accounts, round } = await opened(2, NOW, 0, [x, y]);
+    await env.DB.prepare("UPDATE accounts SET google_sub = ? WHERE id = ?").bind(`sub-${accounts[0]}`, accounts[0]).run();
+    await result(env, GAME, report(round, people(accounts, [1, 2]), { requests: 100 }), NOW + 7_500);
+    expect([await counters(`arena:ip:${x}`), await counters(`arena:ip:${y}`)]).toEqual([{ count: 100, awake_ms: 17_500 }, { count: 100, awake_ms: 17_500 }]);
   });
 
   it("a fault in the read of the hold's addresses does not block the credit: the points stand and the hold stays counted", async () => {

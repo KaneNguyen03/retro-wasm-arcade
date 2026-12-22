@@ -130,8 +130,11 @@ is revoked:
   such a seat is charged nothing. An address with a guest in a round
   pays the round's whole hold, linked seats in it included; a round of
   linked accounts only charges no address. The address keys a hold
-  charged are kept with the hold, for its give-back, and emptied a day
-  on.
+  charged are kept in two places: with the hold, for its give-back,
+  until its `result`; and as the key of each address's share. Both go
+  at the first daily clean-up (20:17 UTC) after the hold's UTC day: 44 h
+  17 min after the `open` at most, and for the share 20 h 19 min at
+  least.
 
 | Answer | Meaning | What it leaves |
 | --- | --- | --- |
@@ -156,7 +159,7 @@ characters of `A-Z`, `a-z`, `0-9`, `-` and `_`, an account id that is not
 an account id's shape, a key's hash that is not 64 hex digits, an
 address's hash that is not 32. The address's hash is the room's word
 until PR 6 makes the key itself ("Still open"). It is counted for a guest
-and kept with the hold, a day at most.
+and kept, 44 h 17 min at most (above).
 
 ### `seats`: report seats
 
@@ -325,12 +328,19 @@ digits.
   - **awake time:** the platform charges the time from its own `open` to
     its own `result`, and 10 s; no field of the body is read. A room that
     reports and then stays awake is counted low, never below that. One
-    that reports straight after `open` is charged 10 s a round: 2,175
-    opens a day;
+    that reports straight after `open` and plays on is charged 10 s a
+    round and is awake 130 s. Awake time then no longer stops it; the
+    request floor does, at 1,580 opens a day: about 26,300 GB-s of real
+    awake time, against the plan's 13,000. Before the give-back such a
+    room stopped at 168 opens, 2,800 GB-s ("Still open": a cap on the
+    arena's opens);
   - **requests:** `used.requests` is its word, between a floor the
     platform works out and twice the hold it stored. It can raise the
-    arena's own day count by one hold a round, to 95,760 at most; never a
+    arena's own day count by one hold a round, to 96,000 at most; never a
     share, never below the floor, never the card tables' count;
+  - **D1 rows:** racing copies of one `result` each tally the rows of a
+    give-back only one of them wrote. 25 copies added 325 for 61 rows
+    written; about 1,900 copies would fill the 25,000 ("Still open");
   - **the address:** guest or linked is the platform's own read, but the
     hash is the room's word until PR 6. A fresh hash each round dodges
     the address's share (the account's share and the day's lines still
@@ -661,8 +671,13 @@ what it did not use, as Lantern Quays' meter does
 - 168 = floor(21,875,000 / 130,000). 306: an `open` passes while 17,500
   k + 130,000 <= 5,468,750, so for k = 0 to 305; 306 x 17,500 = 5,355,000,
   24.5% of the line.
-- Whatever a room does, the least charge is 10,000 ms: 534 opens an
-  account (10,000 k + 130,000 <= 5,468,750) and 2,175 a day.
+- **The bounds.** An honest room's shortest round is 5 s (its countdown
+  and its wait for the end messages): charged 15,000 ms, that is 356
+  opens an account (15,000 k + 130,000 <= 5,468,750) and 1,450 a day.
+  The rounds of 7.5 s above, 306 and 1,243, are an example. A room that
+  reports at once is charged 10,000 ms, and the request floor of 30 a
+  round then binds first: 380 opens an account (30 k + 630 <= 12,000)
+  and 1,580 a day.
 - Rounds of full length: an account holds 42 a day (42 x 130,000 =
   5,460,000). Four linked accounts: 168, the whole line. That is real
   use.
@@ -670,19 +685,22 @@ what it did not use, as Lantern Quays' meter does
   account at the mean of 808.
 - **What a count above the hold can put on the day's row.** One key (an
   account, or an address's guests) holds 19 lone rounds at once; each
-  charged twice is 23,940, half the line. The whole day: 76 lone holds,
-  each doubled, 95,760. With the card tables' 34,000 and the PoC's 3,000
-  the counts then sum to 132,760: **the charge above the hold records a
+  charged twice is 23,940, half the line. The whole day: 19 rounds of
+  four and one of three hold exactly the line's 48,000, and each charged
+  twice is 96,000. With the card tables' 34,000 and the PoC's 3,000 the
+  counts then sum to 133,000: **the charge above the hold records a
   flood; it does not bound one.** What bounds one is PR 6's limit on what
   reaches a room.
 - **D1 rows are now the arena's widest line.** Before, 168 opens a day
   kept it near 5,040 rows. With awake time given back the awake line
-  allows 1,243 short rounds at up to 38 rows each, so the arena can fill
-  the 25,000 rows the card tables share (`d1RowsAllTablesDay`): four
-  linked accounts 19,584, five lone guests at five addresses 22,374, and
-  nine to eleven accounts in rounds of three or four reach the line.
-  Past it the tables' joins and deals are refused. `open` checks that
-  line; `result`'s rows are only counted. Not fixed here ("Still open").
+  allows 1,450 rounds of 5 s at up to 38 rows each, so the arena can
+  fill the 25,000 rows the card tables share (`d1RowsAllTablesDay`):
+  four linked accounts write 22,784 (1,424 lone rounds of 16 rows), and
+  four to six lone guests at as many addresses fill the line. Past it
+  the card tables' joins and deals are refused, and so are the board's
+  fresh rank counts, which count on the same line
+  (`server/src/limits/rank.ts`). `open` checks that line; `result`'s
+  rows are only counted. Not fixed here ("Still open").
 
 ### The arena's room
 
@@ -781,13 +799,28 @@ bots, the room closing) through the platform's real `open`, `seats`,
 - **For PR 10: the wake a round leaves outside open-to-result**, a
   waiting message's included, measured, and `arenaAwakeUnseenMs` set
   from it. The arena's 20% kept back is 700 GB-s, 5,468.75 s a day: at
-  1,243 rounds a day that is 4.4 s a round, so the unseen wake must stay
-  under 10 s + 4.4 s. Also: the PoC cannot open a round at all, since
-  its awake line is 0 and no variable raises it.
-- **For PR 11, with the split: the arena has no D1 row line of its
-  own** and can fill the card tables' 25,000 ("The numbers at
-  switch-on", above). To close it: a count of the arena's own rows, a
-  cap on it in `open`, and a number from the owner.
+  the 1,450 rounds a day an honest room can reach that is 3.77 s a
+  round, so the unseen wake must stay under 10 s + 3.77 s. Also: the PoC
+  cannot open a round at all, since its awake line is 0 and no variable
+  raises it.
+- **For PR 11, with the split: a cap on the arena's opens in a UTC
+  day.** One number from the owner bounds three things that the
+  give-back of awake time leaves open:
+  - **D1 rows.** The arena has no row line of its own and can fill the
+    25,000 it shares with the card tables' deals and joins and the
+    board's rank counts ("The numbers at switch-on", above);
+  - **a room's storage writes,** which nothing registers: about 3 a
+    round, so at least 4,350 a day at 1,450 rounds, against about 7,000
+    kept back;
+  - **the real awake time of a faulty room** that reports at once and
+    plays on: charged 10 s, awake 130 s. Up to 1,580 opens a day is
+    about 26,300 GB-s, against the plan's 13,000.
+- **For PR 11, with the row line: racing copies of one `result`
+  over-count `d1_rows`.** Each copy tallies the give-back's rows, and
+  only one wrote them: 25 copies added 325 for 61 rows written, and
+  about 1,900 would fill the line. It was so before this PR. The fix:
+  tally the give-back's rows only when the statement that settles the
+  round changed a row; `bank()`'s own tally stays as it is.
 - **For PR 6, in the routing Worker:** the ticket's address hash is
   stored and never compared with the address the socket comes from; and
   the room's `/admit` and its test hook (`/test`, answered only under the
@@ -839,8 +872,9 @@ above:
   own clock, and a limit on what reaches a room in play (PR 6);
 - the wake outside open-to-result measured and `arenaAwakeUnseenMs` set
   from it, and an awake line the PoC can open a round under (PR 10);
-- a D1 row line of the arena's own, so that it cannot fill the card
-  tables' 25,000 (PR 11, with the split);
+- a cap on the arena's opens in a UTC day, which bounds its D1 rows,
+  its rooms' storage writes and a faulty room's real awake time, and the
+  give-back's rows tallied once (PR 11, with the split);
 - the room's `/admit` and test hook unreachable from a client, and the
   ticket's address compared (PR 6);
 - the honest client sending at once when quiet (PR 7);

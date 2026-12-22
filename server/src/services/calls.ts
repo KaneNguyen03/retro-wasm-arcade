@@ -136,7 +136,7 @@ export async function result(env: Env, game: string, body: Record<string, unknow
   const seats = outcome.flatMap((r, seat) => (r.account !== undefined && earned[seat] > 0 ? [{ seat, account: r.account, earned: earned[seat] }] : []));
   const banked = before.length > 0 || seats.length === 0 ? new Map(before.map((r) => [r.account_id, r.points])) : (await bank(env.DB, [{ key, game, at: round.opened_at, seats }], now)).get(key)!;
   const reported = body.used && typeof body.used === "object" ? (body.used as Record<string, unknown>).requests : undefined;
-  const used = typeof reported === "number" && Number.isFinite(reported) ? Math.min(reported, Number.MAX_SAFE_INTEGER) : null;
+  const used = typeof reported === "number" && Number.isFinite(reported) ? reported : null;
   const elapsedMs = Math.max(0, now - round.opened_at);
   const ticks = Math.min(ARENA_ROUND_TICKS, Math.floor(elapsedMs / ARENA_TICK_MS));
   try {

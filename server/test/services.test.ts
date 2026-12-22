@@ -17,6 +17,7 @@ const WINDOW = DAY_OF * 24;
 const MONEY = /accounts|coin_|hand_points|weekly|tickets|bests/;
 const [AB, CD] = ["ab".repeat(16), "cd".repeat(16)];
 const AWAKE = TABLE_LIMITS.arenaAwakeMsPerAccountDay;
+const [IP_REQUESTS, IP_AWAKE] = [TABLE_LIMITS.arenaRequestsPerAddressDay, TABLE_LIMITS.arenaAwakeMsPerAddressDay];
 
 type Seat = { account: string; key: string; address: string };
 
@@ -300,8 +301,8 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     expect(t.sql.filter((q) => !/^\s*SELECT\b/.test(q) && MONEY.test(q))).toEqual([]);
   });
 
-  it("guests at one address share its caps; a round of linked accounts takes nothing from it", async () => {
-    const [guests, linked] = [await people(3, CD), await people(2, CD, true)];
+  it("guests at one address share its caps; a round of linked accounts takes nothing from it; and what a seat says of itself changes neither", async () => {
+    const [guests, linked] = [(await people(3, CD)).map((s) => ({ ...s, guest: false, linked: true })), (await people(2, CD, true)).map((s) => ({ ...s, guest: true, linked: false }))];
     const who = [...guests, linked[0]];
     const ip = `arena:ip:${CD}`;
     expect((await open(env, GAME, body(who), NOW)).answer).toBe("ok");
@@ -309,18 +310,34 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     const t = tapped();
     expect((await open({ ...env, DB: t.db }, GAME, body(linked), NOW)).answer).toBe("ok");
     expect([await counters(ip), t.rows(), openRows(2, 0), (await all("SELECT addresses FROM arena_holds ORDER BY seats")).map((h) => (h as { addresses: string }).addresses)]).toEqual([{ count: 2430, awake_ms: 130_000 }, 6, 6, ["[]", JSON.stringify([CD])]]);
-    for (const [count, awake] of [[12_000 - 2430 + 1, 0], [0, AWAKE - 130_000 + 1]]) {
+    for (const [count, awake] of [[IP_REQUESTS - 2430 + 1, 0], [0, IP_AWAKE - 130_000 + 1]]) {
       await setCounters(ip, count, awake);
       const before = await written();
       expect(await open(env, GAME, body(who), NOW)).toEqual({ answer: "daily_hands", seats: guests.map((s) => s.account) });
       expect(await written()).toEqual(before);
     }
-    await setCounters(ip, 12_000 - 2430, AWAKE - 130_000);
+    await setCounters(ip, IP_REQUESTS - 2430, IP_AWAKE - 130_000);
     expect((await open(env, GAME, body(who), NOW)).answer).toBe("ok");
-    expect(await counters(ip)).toEqual({ count: 12_000, awake_ms: AWAKE });
+    expect(await counters(ip)).toEqual({ count: IP_REQUESTS, awake_ms: IP_AWAKE });
     expect(await open(env, GAME, body(guests.slice(0, 1)), NOW)).toEqual({ answer: "daily_hands", seats: [guests[0].account] });
     expect((await open(env, GAME, body([linked[0]]), NOW)).answer).toBe("ok");
-    expect(await counters(ip)).toEqual({ count: 12_000, awake_ms: AWAKE });
+    expect(await counters(ip)).toEqual({ count: IP_REQUESTS, awake_ms: IP_AWAKE });
+  });
+
+  it("an address's two caps are its own, and an account's are the account's: each set to one hold, with the other key's row emptied, refuses the second round", async () => {
+    const usual = { ...TABLE_LIMITS };
+    const [guest] = await people(1, CD);
+    try {
+      for (const cap of ["arenaRequestsPerAddressDay", "arenaAwakeMsPerAddressDay", "arenaRequestsPerAccountDay", "arenaAwakeMsPerAccountDay"] as const) {
+        await env.DB.prepare("DELETE FROM rate_limits WHERE key LIKE 'arena:%'").run();
+        Object.assign(TABLE_LIMITS, usual, { [cap]: cap.includes("Requests") ? 630 : 130_000 });
+        expect([cap, (await open(env, GAME, body([guest]), NOW)).answer]).toEqual([cap, "ok"]);
+        await setCounters(cap.includes("Address") ? `arena:${guest.account}` : `arena:ip:${CD}`, 0, 0);
+        expect([cap, await open(env, GAME, body([guest]), NOW)]).toEqual([cap, { answer: "daily_hands", seats: [guest.account] }]);
+      }
+    } finally {
+      Object.assign(TABLE_LIMITS, usual);
+    }
   });
 
   it("two addresses in one round are each charged once, and the batch writes the rows openRows says", async () => {
@@ -351,7 +368,6 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     await setCounters(key, 5_000, 70_000, WINDOW + 24);
     expect((await open(env, GAME, body(who), NOW)).answer).toBe("ok");
     expect(await env.DB.prepare("SELECT window_start, count, awake_ms FROM rate_limits WHERE key = ?").bind(key).first()).toEqual({ window_start: WINDOW + 24, count: 5_000, awake_ms: 70_000 });
-    expect(Math.floor((AWAKE - 130_000) / TABLE_LIMITS.arenaAwakeUnseenMs) + 1).toBe(534);
   });
 
   it("the arena's shares against its lines at switch-on", () => {
@@ -359,11 +375,16 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     expect([TABLE_LIMITS.arenaRequestsPerAddressDay * 4 <= switchedOn.arenaRequests, TABLE_LIMITS.arenaAwakeMsPerAddressDay * 4 <= switchedOn.arenaAwakeMs]).toEqual([true, true]);
     expect(TABLE_LIMITS.arenaAwakeUnseenMs).toBe(ARENA_ROUND_AWAKE_MS - ARENA_ROUND_TICKS * ARENA_TICK_MS);
     expect((switchedOn.arenaAwakeMs * 128) / 1_000_000).toBe(0.8 * 3_500);
+    const opens = (cap: number, hold: number, least: number) => Math.floor((cap - hold) / least) + 1;
+    expect([opens(AWAKE, 130_000, 5_000 + TABLE_LIMITS.arenaAwakeUnseenMs), opens(switchedOn.arenaAwakeMs, 130_000, 5_000 + TABLE_LIMITS.arenaAwakeUnseenMs)]).toEqual([356, 1_450]);
+    expect([opens(TABLE_LIMITS.arenaRequestsPerAccountDay, 630, 30), opens(switchedOn.arenaRequests, 630, 30)]).toEqual([380, 1_580]);
+    expect(19 * roundHold(4).requests + roundHold(3).requests).toBe(switchedOn.arenaRequests);
   });
 
   it("the daily clean-up empties a hold's addresses a day on, and drops a round after 8 days and a hold once its day's row is gone", async () => {
     await open(env, GAME, body(await people(2)), NOW);
     const clean = (at: number) => cleanUp(env, at);
+    await clean(NOW);
     expect(await all("SELECT addresses FROM arena_holds")).toEqual([{ addresses: JSON.stringify([AB]) }]);
     await clean(NOW + DAY);
     expect([await all("SELECT addresses FROM arena_holds"), (await all("SELECT round FROM service_rounds")).length]).toEqual([[{ addresses: "[]" }], 1]);

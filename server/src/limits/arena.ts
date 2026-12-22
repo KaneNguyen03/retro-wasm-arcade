@@ -63,7 +63,7 @@ export function holdRound(
   };
 }
 
-/** The address keys a hold charged, for its give-back: none once the hold is gone, or a day on. Reads only. */
+/** The address keys a hold charged, for its give-back: none once the hold is gone, or the daily clean-up has emptied them. Reads only. */
 export async function heldAddresses(db: D1Database, ref: string): Promise<string[]> {
   const hold = await db.prepare("SELECT addresses FROM arena_holds WHERE ref = ?").bind(ref).first<{ addresses: string }>();
   return hold ? (JSON.parse(hold.addresses) as string[]) : [];
@@ -106,7 +106,7 @@ export function giveBack(db: D1Database, o: { ref: string; accounts: string[]; a
   };
 }
 
-/** The daily clean-up of the arena's holds: one of an earlier UTC day forgets the address keys it charged (their shares go in the same clean-up), and one whose day's row is gone can give nothing back. */
+/** The daily clean-up of the arena's holds: one of an earlier UTC day forgets the address keys it charged, and one whose day's row is gone can give nothing back. */
 export function cleanupHolds(db: D1Database, now: number): D1PreparedStatement[] {
   const today = utcDayOf(now);
   return [db.prepare("UPDATE arena_holds SET addresses = '[]' WHERE day < ? AND addresses <> '[]'").bind(today), db.prepare("DELETE FROM arena_holds WHERE day < ?").bind(today - 1)];
