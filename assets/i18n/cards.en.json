@@ -300,7 +300,7 @@
   "BfVoid": "The round was cancelled: no result",
   "BfRoundLost": "No signal from the room: the round stopped",
   "BfLive": "The round goes on",
-  "BfDailyLimit": "Today's online rounds are used up: come back tomorrow",
+  "BfDailyLimit": "Online rounds used up: back tomorrow",
   "BfIdle": "Idle for 20 minutes: you left the room",
   "BfRoomGone": "This room has closed: create a new one",
   "BfFull": "This room is full",

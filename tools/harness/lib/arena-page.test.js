@@ -293,4 +293,18 @@ test("Try again repeats the last join, and the arena's code sheet opens filled w
   p.env.arcade_tables_enter_code(4);
   await p.clock.advance(0);
   assert.deepStrictEqual(p.sheet.slice(1), ["abcd2345", ""], "filled for a Bomb Factory room only");
+  p.sheet.answers.push(null);
+  p.env.arcade_tables_enter_code(8);
+  await p.clock.advance(0);
+  p.env.arcade_tables_enter_code(8);
+  await p.clock.advance(0);
+  assert.strictEqual(p.sheet.at(-1), "", "a cancelled sheet forgets what was typed");
+  p.sheet.answers.push("wxyz6789");
+  p.env.arcade_tables_enter_code(8);
+  await p.clock.advance(0);
+  await p.answer("/v1/arena/join", 200, room("WXYZ6789"));
+  p.ws().open();
+  p.env.arcade_tables_enter_code(8);
+  await p.clock.advance(0);
+  assert.strictEqual(p.sheet.at(-1), "", "a seated player starts the next code afresh");
 });

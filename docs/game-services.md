@@ -991,9 +991,11 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
 - **A drop in one's own round** ends, at the page, on `playing`: the wasm
   shows "You dropped out: a bot finishes your round" and joins the code
   again by itself once the round must be over (the count's start, the
-  round's 120 s and 5 s more), then once more 10 s later: with the page's
-  own comeback, three joins for one drop, each one of the day's count,
-  then the ordinary failed screen. Every other refusal has its own line and only the
+  round's 120 s and 5 s more, in wall-clock time, so a hidden tab does not
+  stop it), then once more 10 s later: with the page's own comeback, three
+  joins in all for one drop, each taking 17 from the day's count outside
+  rounds, then the ordinary failed screen. A drop seen after the known
+  round's end goes to the failed screen at once. Every other refusal has its own line and only the
   buttons that can help (`refusal` in `src/games/bomb_factory/online.rs`).
 
 ### Still open
@@ -1111,10 +1113,14 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   4003 from a room: it asks for a ticket again, once. Only the
   platform's own 401 `key_revoked` makes it forget the key. Without that
   rule a guest who sits across midnight would lose the account.
-- **For PR 7c's page contract: a close with 4002 `idle`** from a room
-  tells the host that the room's code is dead and offers a new room. A
-  room closed idle keeps no record, so its code then answers
-  `unknown_room`.
+- **Done in PR 7c: a close with 4002 `idle`** says "Idle for 20 minutes:
+  you left the room" with Try again; if the code then answers
+  `unknown_room`, the page says the room has closed and offers a new one
+  (Create room, Back), with no automatic retry.
+- **With the keep-alive work: a socket that fails to open after an
+  admitted rejoin** falls to the page's own back-off (1, 2, 4, 8, then
+  10 s, up to 20 tries), whose joins the client does not count. As on
+  main.
 - **The owner's question: a room's own 404 for a well-formed code** is
   counted as a wrong code. Twenty tries of a dead code lock the address
   out of every code, the private card tables' included, until the clock

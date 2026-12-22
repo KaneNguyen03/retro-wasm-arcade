@@ -653,7 +653,7 @@ impl Hub {
             let asked = if session.leave_sheet {
                 hud::leave_sheet(&sheet_taps, w, h, inset, rise, game.leave_words(), ui.scale)
             } else {
-                hud::pause_sheet(&sheet_taps, w, h, inset, rise, !table, game.live_while_paused(), game.leave_asks(), ui.scale)
+                hud::pause_sheet(&sheet_taps, w, h, inset, rise, !table, game.live_while_paused(), game.leave_asks(), if table { S::SheetLeave } else { game.leave_words()[2] }, ui.scale)
             };
             close = asked == hud::Asked::Close || (asked == hud::Asked::Nothing && confirm);
             ask_leave |= asked == hud::Asked::Leave;
@@ -703,7 +703,11 @@ impl Hub {
         let back = back && !busy;
         let over = session.outcome.is_some();
         let pause_by_back = back && !session.paused && !over;
-        leave |= back && !pause_by_back;
+        if game.leave_asks() && !game.keeps_seat() {
+            ask_leave |= back && !pause_by_back;
+        } else {
+            leave |= back && !pause_by_back;
+        }
         if (pressed(KeyCode::P) || toggle_pause || pause_by_back || close) && (session.paused || !over) {
             session.paused = !session.paused;
             session.leave_sheet = false;

@@ -96,6 +96,12 @@ pub struct BombFactory {
     botted: u8,
 }
 
+fn board_of(start: Rect, y: f32, u: f32, count: u8) -> impl Iterator<Item = (u8, Vec2, f32)> {
+    let w = (start.w + 8.0 * u) / f32::from(count.max(1));
+    let room = (w - 29.0 * u).min(62.0 * u);
+    (0..count).map(move |seat| (seat, vec2(start.x - 4.0 * u + w * f32::from(seat) + 12.0 * u, y + 28.0 * u), room))
+}
+
 fn hue(seat: u8) -> Color {
     SEAT_COLORS[usize::from(seat) % SEAT_COLORS.len()]
 }
@@ -425,9 +431,7 @@ impl BombFactory {
     }
 
     fn board(&self, start: Rect, y: f32, u: f32) -> impl Iterator<Item = (u8, Vec2, f32)> {
-        let w = (start.w + 8.0 * u) / f32::from(1 + self.rivals);
-        let room = (w - 29.0 * u).min(62.0 * u);
-        (0..=self.rivals).map(move |seat| (seat, vec2(start.x - 4.0 * u + w * f32::from(seat) + 12.0 * u, y + 28.0 * u), room))
+        board_of(start, y, u, 1 + self.rivals)
     }
 
     fn setup_unit(&self) -> f32 {
@@ -927,7 +931,10 @@ impl ArcadeGame for BombFactory {
     fn hud_stats(&self, out: &mut Vec<Stat>) {
         if self.waits_online() {
             out.push(Stat::Time { secs: (ROUND_TICKS / TICKS_PER_SECOND) as f32, down: true });
-            return out.push(Stat::Count(S::BfPlayers, self.seated()));
+            if self.screen() == online::Screen::Waiting {
+                out.push(Stat::Count(S::BfPlayers, self.seated()));
+            }
+            return;
         }
         let left = ROUND_TICKS.saturating_sub(self.arena.tick) as f32 / TICKS_PER_SECOND as f32;
         let rivals = (0..self.arena.players).filter(|&s| s != self.me);
@@ -1026,7 +1033,7 @@ mod tests {
         game.small.set(true);
         stats.clear();
         game.hud_stats(&mut stats);
-        assert!(matches!(stats[1], Stat::Count(S::BfPlayers, 0)), "in a room outside a round: the players seated, never the chooser's robots");
+        assert_eq!(stats.len(), 1, "connecting to a room: 120 s and no count, never the chooser's robots");
     }
 
     #[test]

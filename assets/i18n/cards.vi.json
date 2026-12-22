@@ -300,7 +300,7 @@
   "BfVoid": "Ván bị huỷ: không tính kết quả",
   "BfRoundLost": "Mất tín hiệu từ phòng: ván đã dừng",
   "BfLive": "Ván vẫn đang diễn ra",
-  "BfDailyLimit": "Hôm nay hết lượt chơi online: 7 giờ sáng mai mở lại",
+  "BfDailyLimit": "Hết lượt online hôm nay: mai 7 giờ mở lại",
   "BfIdle": "20 phút không chơi: bạn đã rời phòng",
   "BfRoomGone": "Phòng này đã đóng: hãy tạo phòng mới",
   "BfFull": "Phòng đã đủ người",

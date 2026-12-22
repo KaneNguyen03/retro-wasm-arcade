@@ -150,7 +150,7 @@ impl Pad {
 
         let (c, r) = (self.action, self.action_radius);
         art::disc(c, r, if action { p.accent } else { p.line });
-        art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else { p.s2 });
+        art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else if label.is_empty() { p.s1 } else { p.s2 });
         if !icon(c, r) {
             kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::META, p.text_hi, 0.5);
         }
@@ -537,7 +537,7 @@ pub fn app_bar(taps: &Taps, lay: &Layout, name: &str, line: &str, chip: Option<i
 /// lobby. A card table's ⋯ sheet says over a `live` (online) table that it
 /// does not stop.
 #[allow(clippy::too_many_arguments)]
-pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade: bool, live: bool, going: bool, scale: f32) -> Asked {
+pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade: bool, live: bool, going: bool, leave: S, scale: f32) -> Asked {
     let p = crate::cards_art::pal();
     let head = if arcade { 36.0 } else if live { 40.0 } else { 16.0 };
     let s = if arcade { arcade_sheet(w, h, inset.bottom, head) } else { kit::Sheet::new(w, h, inset.bottom, head, 4) };
@@ -554,7 +554,7 @@ pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade
         ("resume", if arcade { Icon::Games } else { Icon::Table }, if arcade { S::Resume } else { S::SheetBack }),
         ("sound", if silent { Icon::SpeakerOff } else { Icon::Speaker }, S::SheetSound),
         ("music", Icon::Music, S::SheetMusic),
-        ("lobby", Icon::Back, S::SheetLeave),
+        ("lobby", Icon::Back, leave),
     ];
     let mut asked = Asked::Nothing;
     for (i, (target, icon, label)) in rows.into_iter().enumerate() {

@@ -454,6 +454,9 @@
       window.clearTimeout(retryTimer);
       retryTimer = 0;
       status = 3;
+      if (arena) {
+        typed = "";
+      }
       window.clearTimeout(stable);
       stable = window.setTimeout(function () {
         retries = 0;
@@ -603,11 +606,11 @@
     asked.then(function (raw) {
       var closed = ((prompted >> 2) + 1) * 4;
       prompted = closed;
+      if (flags & 8) {
+        typed = raw === null ? "" : raw;
+      }
       if (raw === null) {
         return;
-      }
-      if (flags & 8) {
-        typed = raw;
       }
       var code = raw.toUpperCase().replace(/[^0-9A-Z]/g, "");
       // Also accept a pasted link.
