@@ -64,8 +64,6 @@
   var SEAT_MS = 30 * 60000;
   var CODE = "[" + ARCADE_PROTO.ROOM_CODE_ALPHABET + "]{" + ARCADE_PROTO.ROOM_CODE_LENGTH + "}";
   var CODE_RE = new RegExp("^" + CODE + "$");
-  var ARENA_ROOMS_PATH = "/v1/arena/rooms";
-  var ARENA_JOIN_PATH = "/v1/arena/join";
   var FINAL = [
     ARCADE_PROTO.CLOSE_REPLACED,
     ARCADE_PROTO.CLOSE_TABLE_CLOSED,
@@ -360,7 +358,7 @@
     var requested = prefix(parts[0]) ? parts[0] : "tien_len";
     var room = requested === "tien_len" ? arg : parts[1];
     if (arena) {
-      path = kind === 2 ? ARENA_ROOMS_PATH : ARENA_JOIN_PATH;
+      path = kind === 2 ? ARCADE_PROTO.ARENA_ROOMS_PATH : ARCADE_PROTO.ARENA_JOIN_PATH;
       body = kind === 2 ? {} : { code: room };
     } else if (kind === 1) {
       path = "/v1/tables/quick";

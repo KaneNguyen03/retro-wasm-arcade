@@ -411,7 +411,7 @@ strings! {
     TlNeedTwo TlPointsPerUnit TlPointsShort PkStartChips PkBlinds TlSetupHint TlSitDown TlErrNoName TlErrRemoved
     TlErrTooManyTables TlErrTooManyRooms TlErrWrongGame TlErrClosed TlErrTooFast TlErrTablesFull TlErrDailyHands TlErrGuestShare
     ChatTitle ChatSend ChatTurnOff ChatTurnOn ChatIsOff ChatNothingYet ChatSlow ChatTooLong ChatEmpty ChatEmoji
-    ChatNotSeated ChatMute ChatUnmute FunTitle FunTurnOff FunTurnOn FunIsOff FunThrowAt FunLost FunHurry FunEasy
+    ChatNotSeated ChatMute ChatUnmute ChatHostNow FunTitle FunTurnOff FunTurnOn FunIsOff FunThrowAt FunLost FunHurry FunEasy
     FunIsThatAll FunLucky FunWatch FunTomato FunEgg FunSlipper FunBalloon FunFlower FunHeart FunBomb TlRules TlSetup
     TlRulesTitle TlRuleSpade TlRuleCong TlRuleBombs TlRuleNoTwo TlRuleColour TlRulePay TlPayPlace TlPayAll
     TlPayCards TlOn TlOff TlRulesHostHint TlRulesSeeHint TlClose TlPlaces TlChopsCol TlLeftovers TlTotal TlCongTag

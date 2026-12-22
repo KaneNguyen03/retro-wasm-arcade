@@ -243,7 +243,7 @@ describe("the host's room across a reconnect", () => {
     await drop(h);
     const gs = await stateWhere(g, (x) => x.seats[0].connected === false);
     expect(gs.seats[0].host).toBe(true);
-    await skew(h.table, 30_000);
+    await skew(h.table, CLOCK.hostOffline - 1_000);
     const from = h.inbox.length;
     expect((await h.join(TABLE_RESUME_PATH, { table: h.table })).status).toBe(200);
     const s = await stateWhere(h, () => true, from);
@@ -271,21 +271,22 @@ describe("the host's room across a reconnect", () => {
     expect(await refusal(h, { t: "rules", rules: 39 })).toBeNull();
   });
 
-  it("SV-C-M6: a host who stays offline in the waiting room hands the room over after the hold", async () => {
+  it("SV-C-M6: a host who stays offline in the waiting room hands the room over after 30 s, at the table's next event, and the seat goes after the hold", async () => {
     const [h, g] = await privateRoom(1);
     h.close();
     await settle();
-    await advance(h.table, CLOCK.seatHold - 1_000);
+    await skew(h.table, CLOCK.hostOffline - 1_000);
     expect(await refusal(g, { t: "start" }, { skew: 0 })).toBe("not_host");
     const s0 = await g.latest();
     expect(s0.host).toBe(false);
     expect(s0.seats[0].connected).toBe(false);
     expect(s0.phase).toBe("waiting");
-    await advance(h.table, 2_001);
+    await skew(h.table, 1_000);
+    expect(await refusal(g, { t: "seat", seat: 2, bot: 2 }, { skew: 0 })).toBeNull();
     const s1 = await g.latest();
-    expect(s1.host).toBe(true);
-    expect(s1.seats[0].kind).toBe("empty");
-    expect(await refusal(g, { t: "seat", seat: 2, bot: 2 })).toBeNull();
+    expect([s1.host, s1.seats[0].kind, s1.seats[0].connected]).toEqual([true, "human", false]);
+    await advance(h.table, CLOCK.seatHold);
+    expect((await g.latest()).seats[0].kind).toBe("empty");
     g.send({ t: "start" });
     await settle(60);
     expect((await g.latest()).phase).toBe("playing");

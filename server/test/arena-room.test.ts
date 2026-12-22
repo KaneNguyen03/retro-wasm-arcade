@@ -1,18 +1,22 @@
 import { env as production } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { judgeArena } from "../src/core";
-import { ARENA_BOT_TAKES, ARENA_SEAT_MESSAGES, CLOSE_DAILY_HANDS, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../src/gen/proto";
+import { ARENA_BOT_TAKES, ARENA_SEAT_MESSAGES, CLOSE_DAILY_HANDS, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../src/gen/proto";
 import { arenaPoints } from "../src/runs/games";
-import { open, result, revoked, seats } from "../src/services/calls";
+import { open as realOpen, result, revoked, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
 import { type ArenaTick, readRoomMsg, readTick } from "../../services/arena/src/wire";
-import { newAccount, NOW } from "./helpers";
+import { admitted, newAccount, NOW } from "./helpers";
 
 type Call = { call: string; body: Record<string, any>; at: number };
 type Client = { account: string; ws: WebSocket; inbox: any[]; ticks: ArenaTick[]; closed: number | null };
 type Hook = { lost: boolean | null; made: number | null; room: { code: string; host: string } | null; saved: { tries: number; next: number; body: { round: string } }[]; alarm: number | null; now: number };
 
 const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
+const open: typeof realOpen = async (e, game, b, now, mint) => {
+  await admitted(b.seats, now);
+  return realOpen(e, game, b, now, mint);
+};
 const HASH = '{"t":"in","i":"","k":1,"h":"0000000000000000"}';
 let made = 0;
 const unread: string[] = [];
@@ -122,7 +126,7 @@ describe("a bomb arena room: seats by ticket, the host and the code", () => {
     for (const c of [host, ...guests]) c.ws.close();
     await until(async () => (await lastSeats(code)).closed === true, "the room closed");
     expect(await lastSeats(code)).toEqual({ room: code, accounts: [], host: null, closed: true });
-    for (const bad of [{ code: "" }, { account: "x" }, { keyHash: "A".repeat(64) }, { ipKey: "c" }, { name: "n".repeat(25) }]) {
+    for (const bad of [{ code: "" }, { account: "x" }, { keyHash: "A".repeat(64) }, { ipKey: "c" }, { ipKey: undefined }, { ipKey: 7 }, { name: "n".repeat(25) }]) {
       const res = await room(code).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: fresh("acct"), name: "n", keyHash: "a".repeat(64), ipKey: "b".repeat(32), code, create: true, ...bad }) });
       expect(res.status, JSON.stringify(bad)).toBe(400);
     }
@@ -223,17 +227,48 @@ describe("a bomb arena room asleep between rounds", () => {
     expect([a.closed, b.closed, (await calls("open", code)).length, (await calls("seats", code)).length]).toEqual([CLOSE_TOO_MANY, CLOSE_TOO_MANY, 2, 4]);
   });
 
-  it("reports its seats again 20 minutes after the last report, on an alarm; after a report nobody answered, 30 seconds later and twice as long each time; and not sooner after one refused for good", async () => {
-    const { code } = await table(2);
-    const first = await hook(code, "alarm");
-    expect([first.alarm! - first.now > 19 * MINUTE, first.alarm! - first.now <= 20 * MINUTE, (await calls("seats", code)).length]).toEqual([true, true, 2]);
+  it("sends a report nobody answered again 30 seconds later and twice as long each time, and not sooner after one refused for good; its next report is 20 minutes on, and closes a sitting that has waited that long with no round", async () => {
+    const code = fresh("room").slice(0, 10);
     await program("seats", code, "fail", "fail", { answer: "bad_request" });
-    const waits: number[] = [];
-    for (const add of [20 * MINUTE, 30_000, MINUTE, 20 * MINUTE]) {
+    const a = await join(code, true);
+    await until(async () => (await calls("seats", code)).length === 1, "the first report");
+    const first = await hook(code);
+    const waits = [Math.round((first.alarm! - first.now) / 1000)];
+    for (const add of [30_000, MINUTE]) {
       const after = await hook(code, `add=${add}&alarm`);
       waits.push(Math.round((after.alarm! - after.now) / 1000));
     }
-    expect([waits, (await calls("seats", code)).length]).toEqual([[30, 60, 20 * 60, 20 * 60], 6]);
+    expect([waits, (await calls("seats", code)).length, a.closed]).toEqual([[30, 60, 20 * 60], 3, null]);
+    const idle = await hook(code, `add=${20 * MINUTE}&alarm`);
+    await until(() => a.closed !== null, "the idle sitting closed");
+    expect([a.closed, idle.room, idle.alarm, await lastSeats(code)]).toEqual([CLOSE_TABLE_CLOSED, null, null, { room: code, accounts: [], host: null, closed: true }]);
+  });
+  it("a seat report due while a start waits for open closes nobody, and the round begins", async () => {
+    const code = fresh("room").slice(0, 10);
+    const [a, b] = [await join(code, true), await join(code)];
+    await until(() => hosts(a) && said(a, "room").at(-1)?.seats.length === 2, "both seated");
+    await program("open", code, { wait: 1_500 });
+    start(a, 0);
+    await until(async () => (await calls("open", code)).length === 1, "the open sent");
+    await hook(code, `add=${20 * MINUTE + 1_000}&alarm`);
+    await until(() => said(a, "count").length === 1, "the round begun");
+    expect([a.closed, b.closed]).toEqual([null, null]);
+  });
+  it("a sitting that played a round within the 20 minutes stays at the next report, and is closed at the one after it if it plays no other", async () => {
+    const code = fresh("room").slice(0, 10);
+    const [a, b] = [await join(code, true), await join(code)];
+    await until(() => hosts(a) && said(a, "room").at(-1)?.seats.length === 2, "both seated");
+    await hook(code, `add=${15 * MINUTE}`);
+    start(a, 0);
+    await until(() => a.ticks.length > 5, "the clock");
+    a.ws.send('{"t":"in","i":"25252525"}');
+    await until(() => ended(a) && ended(b), "the round over");
+    const reports = (await calls("seats", code)).length;
+    const kept = await hook(code, `add=${5 * MINUTE + 1_000}&alarm`);
+    expect([a.closed, b.closed, (await calls("seats", code)).length, kept.alarm! - kept.now > 19 * MINUTE]).toEqual([null, null, reports + 1, true]);
+    await hook(code, `add=${20 * MINUTE}&alarm`);
+    await until(() => a.closed !== null && b.closed !== null, "both closed");
+    expect([a.closed, b.closed, (await lastSeats(code)).closed]).toEqual([CLOSE_TABLE_CLOSED, CLOSE_TABLE_CLOSED, true]);
   });
   it("forgets a room nobody entered once its last ticket has run out", async () => {
     const code = fresh("room").slice(0, 10);

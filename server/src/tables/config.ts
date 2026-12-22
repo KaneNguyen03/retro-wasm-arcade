@@ -80,6 +80,8 @@ export const CLOCK = {
   resultsPrivate: 60_000,
   /** An offline player keeps their seat this long. */
   seatHold: 120_000,
+  /** A private room's host offline this long hands the room on; a phone that sleeps or changes network for less keeps it. */
+  hostOffline: 30_000,
   /** A join ticket must open its socket within this. */
   ticket: 60_000,
   /** A hand still going after this is aborted and its stakes refunded. */

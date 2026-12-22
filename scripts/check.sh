@@ -29,8 +29,8 @@
 #            Node.js too, for crates/proto's test of the page's flatten), the
 #            3,000 rounds of bots behind the arena's cap on a seat's messages
 #            (crates/core/tests/arena.rs), and scripts/test-deploy.sh,
-#            scripts/test-deploy-api.sh (the deploy scripts against a fake
-#            wrangler)
+#            scripts/test-deploy-api.sh, scripts/test-deploy-arena.sh (the
+#            deploy scripts against a fake wrangler)
 #   server   the arcade server in server/: TypeScript check and its tests
 #            (vitest inside workerd through Miniflare, a local D1 database; no
 #            Cloudflare account, no network). SKIPPED with a message when
@@ -221,7 +221,8 @@ step_test() {
   # deploy.sh and deploy-api.sh against a fake wrangler: no network,
   # nothing is deployed.
   scripts/test-deploy.sh || return 1
-  scripts/test-deploy-api.sh
+  scripts/test-deploy-api.sh || return 1
+  scripts/test-deploy-arena.sh
 }
 
 step_server() {

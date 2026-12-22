@@ -1834,6 +1834,12 @@ impl ArcadeGame for Poker {
         self.net.as_ref().is_some_and(|n| n.phase == Some(Phase::Playing) && n.you.is_some())
     }
 
+    fn left(&mut self) {
+        if let Some(n) = self.net.as_mut().filter(|n| n.phase != Some(Phase::Playing) && n.conn.current()) {
+            n.conn.leave();
+        }
+    }
+
     fn name(&self) -> &'static str {
         "Poker"
     }
@@ -3370,6 +3376,64 @@ hand.n=1\nhand.ply=9\nhand.turn=0\nhand.mine=3\nhand.pot=0\nhand.stacks.0=900\nh
             assert!(!g.buttons().iter().any(|x| matches!(x.action, Action::SeatAdd(_) | Action::SeatLevel(_) | Action::SeatOff(_) | Action::ChipsLess | Action::ChipsMore)));
         }
     }
+    #[test]
+    fn a_guest_whose_view_turns_host_gets_the_seat_buttons_start_and_setup_without_a_reload() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        let conn = Rc::new(RefCell::new(FakeConn::default()));
+        conn.borrow_mut().status = Some(tables::Status::Connected);
+        let mut g = Poker::new();
+        let mut net = Net::new();
+        net.conn = Box::new(conn.clone());
+        g.net = Some(net);
+        let view = |phase: &str, host: bool| {
+            let mut s = format!("t=state\ngame=poker\nphase={phase}\nyou=1\ncode=ABCDEFGH\nhost={host}\nchips=1000\nblind=20\nseats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=human\nseats.1.name=Minh\nseats.2.kind=bot\nseats.2.name=ECHO\nseats.2.level=1\n");
+            if phase == "results" {
+                s += "hand.n=1\nhand.ply=9\nhand.turn=0\nhand.mine=3\nhand.pot=0\nhand.stacks.0=900\nhand.stacks.1=1100\nhand.stacks.2=1000\nhand.bets.0=0\nhand.bets.1=0\nhand.bets.2=0";
+            }
+            s
+        };
+        let shows = |g: &mut Poker, wanted: fn(Action) -> bool| {
+            assert!(g.layout_fluid(vec2(390.0, 844.0), Default::default()));
+            g.buttons().iter().any(|x| x.enabled && wanted(x.action))
+        };
+        let seat_or_start = |a: Action| matches!(a, Action::SeatLevel(_) | Action::SeatAdd(_) | Action::Start);
+        conn.borrow_mut().inbox.push(view("waiting", false));
+        g.update(0.0, &Input::default());
+        assert!(!shows(&mut g, seat_or_start), "a guest has no seat buttons or START");
+        conn.borrow_mut().inbox.push(view("waiting", true));
+        g.update(0.0, &Input::default());
+        assert!(shows(&mut g, |a| matches!(a, Action::SeatLevel(2))) && shows(&mut g, |a| a == Action::Start));
+        conn.borrow_mut().inbox.push(view("results", false));
+        g.update(0.0, &Input::default());
+        assert!(!shows(&mut g, |a| a == Action::Setup), "no SETUP for a guest");
+        conn.borrow_mut().inbox.push(view("results", true));
+        g.update(0.0, &Input::default());
+        assert!(shows(&mut g, |a| a == Action::Setup), "SETUP once the table says host");
+    }
+
+    #[test]
+    fn backing_out_to_the_hub_gives_the_table_up_between_hands_and_keeps_the_seat_in_a_hand() {
+        use crate::tables::fake::FakeConn;
+        use std::{cell::RefCell, rc::Rc};
+        for (phase, seated, given_up) in [("waiting", true, true), ("results", true, true), ("playing", true, false), ("playing", false, false)] {
+            let conn = Rc::new(RefCell::new(FakeConn::default()));
+            conn.borrow_mut().status = Some(tables::Status::Connected);
+            let mut g = Poker::new();
+            let mut net = Net::new();
+            net.conn = Box::new(conn.clone());
+            g.net = Some(net);
+            let you = if seated { "you=0" } else { "waiting=2" };
+            conn.borrow_mut().inbox.push(format!(
+                "t=state\ngame=poker\nphase={phase}\n{you}\ncode=ABCDEFGH\nhost=true\nseats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=bot\nseats.1.name=ECHO\n\
+hand.n=1\nhand.ply=0\nhand.turn=1\nhand.mine=3\nhand.pot=30\nhand.stacks.0=990\nhand.stacks.1=980\nhand.bets.0=10\nhand.bets.1=20"
+            ));
+            g.update(0.0, &Input::default());
+            assert_eq!(crate::games::left_to_hub(&mut g), phase == "playing" && seated, "{phase} {seated}: the seat kept");
+            assert_eq!(conn.borrow().left, given_up, "{phase} {seated}");
+        }
+    }
+
     fn host_table(phase: &str, chips: u32, blind: u32, levels: [i64; 6]) -> String {
         let mut s = format!("t=state\ngame=poker\nphase={phase}\nyou=0\ncode=ABCDEFGH\nhost=true\nchips={chips}\nblind={blind}\n");
         for (i, l) in levels.iter().enumerate() {

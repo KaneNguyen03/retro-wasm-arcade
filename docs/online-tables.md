@@ -57,7 +57,7 @@ Limits, "Use WebSockets"):
 | Resource | Per hand of four, about | So a day of the free plan holds about |
 | --- | --- | --- |
 | Rows written (table storage: a save per player move and per run of bot moves, and alarms) | about 80 | 1,200 hands |
-| Requests (joins, 1 per incoming move, ping or reaction, an alarm per timed-out move and now and then one that runs early; bot moves go by timer) | about 100 for four people (65 messages and 9 alarm runs measured); about 25 for one player and bots | 3,200 hands of one player and bots under the tables' 80,000 (1,200 under switch-on's 30,000) |
+| Requests (joins, 1 per incoming move, ping or reaction, an alarm per timed-out move and now and then one that runs early; bot moves go by timer) | about 100 for four people (65 messages and 9 alarm runs measured); about 25 for one player and bots | 2,600 hands of one player and bots under the tables' 65,000 in the PoC's trial week (3,200 under the 80,000 before it, 1,200 under switch-on's 30,000) |
 | Duration (128 MB while awake; an object with a move due every second may stay awake for the whole hand) | up to 25 GB-s | 500 hands |
 | Duration, a Lantern Quays game (up to 20 minutes; the table counts it from the deal to the end: "Awake time" under "Lantern Quays private rooms") | up to about 154 GB-s | 15 games of the longest length under the game's line of 2,400 GB-s; 84 would use the whole day's 13,000 |
 
@@ -586,9 +586,12 @@ move a lot cost more (each move of a person is a save), so:
       refused as full (4006) and charges no player a hand.
     - **Two named splits** of the account's 100,000 (`REQUEST_SPLITS` in
       `server/src/limits/budgets.ts`). Before the bomb arena is switched on
-      (production today): the tables' line 80,000 and stop 90,000, the
-      arena 0 (its awake line too), the PoC's tables 3,000 and 7,000 kept
-      back. At switch-on: 30,000 and 34,000, the arena 60,000 (its rounds'
+      (production today, the PoC's trial week): the tables' line 65,000 and
+      stop 75,000, the arena 0 (its awake line too), the PoC's tables 3,000,
+      the PoC's arena rounds 15,200 held (19,000 at most; `docs/game-services.md`,
+      "The meter: contract v2") and 3,000 kept back: exactly 100,000. Until
+      the trial week it was 80,000 and 90,000, and 7,000 kept back; PR 11
+      sets the split anew. At switch-on: 30,000 and 34,000, the arena 60,000 (its rounds'
       line 48,000), the PoC's 3,000 and 3,000 kept back. Each sums to
       100,000 at most, and in each one address of guests of 20 accounts, on
       two Vietnam days each overrun and past its comeback margin, stays
@@ -622,7 +625,8 @@ move a lot cost more (each move of a person is a save), so:
     - **Daily shares** (`table_hands.requests`, beside the hands, on the
       Vietnam day): each account has its own, 2,000 for a guest and 5,000
       for an account linked to Google, and guests also share one per
-      address key, 30,000 before the arena is switched on: 30 guests on one
+      address key, 27,500 before the arena is switched on (30,000 until the
+      PoC's trial week): 30 guests on one
       school address have about 30 hands each alone with bots (about 31 a
       hand: 21 messages and the deal's 10) or 50 at tables of four (about
       74 a table's hand: 4 × 16 messages and the address's 10). An account
@@ -703,40 +707,50 @@ move a lot cost more (each move of a person is a save), so:
       Google) or two (a guest: its account and its address) at a socket's
       open and on every 20th message; a join's cost is a row per account
       and address in the table's next bill. All count in the tables' D1
-      tally. One address of guests writes at most about 3,000 rows a
-      Vietnam day for its messages (30,000 / 20 × 2), so four addresses at
+      tally. One address of guests writes at most about 2,750 rows a
+      Vietnam day for its messages (27,500 / 20 × 2 = 2,750), so four addresses at
       full tilt could bring the D1 rows to their 25,000 line, where deals
       stop. A D1 that fails or gives no answer in 5 s refuses nothing: the
       message waits up to 5 s and goes on, so a hand in play sees at most a
       5-second pause on one move in 20, never a lost move or a close.
     - **What one abuser can still do**, in one UTC day (two Vietnam days),
-      before the arena is switched on (line 80,000, stop 90,000):
+      before the arena is switched on (the trial week's line 65,000, stop
+      75,000, and an address's share of 27,500):
       - one guest account: 2 × 2,000 = 4,000, and on each Vietnam day its
         comeback margin (70) and at most a take, a hand's floor and its
         idle extra past it at each of its two tables;
       - one address of guests, any number of accounts: the address's share
-        binds them all, 2 × 30,000 = 60,000. Each Vietnam day's row is
+        binds them all, 2 × 27,500 = 55,000. Each Vietnam day's row is
         overrun once it runs out, by a socket's take, a deal's floor, an
         idle hand's extra and a bill's owed joins at each table (93), and
         its comebacks by up to its margin (500). With the 20 accounts an
         address may make in an hour, at two tables each: 40 × 93 = 3,720 a
-        row, so 2 × (30,000 + 3,720 + 500) = 68,440, under the line. An
+        row, so 2 × (27,500 + 3,720 + 500) = 63,440, under the line. An
         address may make 50 accounts in a day: 100 × 93 = 9,300 a row, so
-        2 × (30,000 + 9,300 + 500) = 79,600, just under it;
+        2 × (27,500 + 9,300 + 500) = 74,600: over the line, and under the
+        stop of 75,000, which is why the share is 27,500 and not the
+        30,000 it was (79,600) nor 28,000 (75,600). A test holds both
+        cases. **These are limits on making accounts, not on one
+        address:** guest accounts last, and take their address when they
+        play. Accounts made on earlier days can sit at one address too:
+        at two tables each, 25 pass the trial line (2 × (27,500 + 25 × 186
+        + 500) = 65,300), so new seats are refused for everyone, and 52
+        pass the stop (75,344). PR 11 sizes the share by the accounts that
+        can sit at one address;
       - that address and accounts linked to Google: each adds up to 10,000
         (2 × 5,000) outside the address's share, so with 20 accounts at the
-        address two reach the line and three the stop;
-      - several addresses: 30,000 each in a Vietnam day, so three reach the
+        address one reaches the line and two the stop;
+      - several addresses: 27,500 each in a Vietnam day, so three reach the
         stop within one Vietnam day and two across 17:00 UTC. Many addresses
         are cheap: mobile data gives a new one on reconnecting, and an IPv6
         /48 holds 256 keys of a /56. The shares keep the stop from one
         address, not from an abuser who has many;
       - accounts linked to Google alone: 5,000 each in a Vietnam day, 10,000
-        in a UTC day: eighteen reach the stop within one Vietnam day, nine
+        in a UTC day: fifteen reach the stop within one Vietnam day, eight
         across 17:00 UTC. Each needs its own real Google account (one game
         account per Google account);
       - at the message rate a socket may keep (12 every 10 s), 20 accounts
-        at two tables each spend an address's 30,000 in about 10 minutes;
+        at two tables each spend an address's 27,500 in about 10 minutes;
       - **lock out the guests who share its address:** one abuser on a
         school Wi-Fi or a carrier's shared address (CGNAT) can spend that
         address's share in minutes; every guest there is then refused at
@@ -833,6 +847,61 @@ The host of a private room decides who plays: a new room opens with bots in
 every other seat (levels by room, as before), and the host can take a bot
 away, put one on an empty seat, or change its level before START. Public
 quick-join tables are unchanged: bots fill their empty seats at the deal.
+
+- **Who is host:** the player who opened the room, until their own seat
+  is away. Then the room goes to another person at the table whose own
+  seat is not away, and every page is sent the new view at once. The host's
+  seat is away when it is:
+  - left (LEAVE);
+  - offline for 30 seconds (`CLOCK.hostOffline`): a phone that sleeps or
+    changes network for less keeps the room;
+  - played by a bot for two turns in a row because its time ran out
+    (`AWAY_AFTER`). This is counted across hands while connected, and only
+    the seat's own socket sets it back: a move, PLAY AGAIN or a host's
+    command (`Seat.missed`). It is the hub's
+    "a bot plays for you": a host who goes to the hub during a hand
+    leaves the table open, so the seat is not offline.
+
+  The check runs whenever the table saves (a turn's deadline, a move, a
+  bot's move, the hand's end or an aborted hand, between hands, a join, a
+  socket that opens or closes) and at every message from any seat, a ping
+  included. An offline host also sets the table's alarm for their 30 s
+  mark, while another person is seated or waiting, so the room is handed
+  on then even in a quiet waiting room.
+
+  What it costs: each host change is two state writes and one counted
+  request to the lobby (its listing names the host). During a hand both are
+  charged to the hand. The 30 s alarm, when it comes earlier than the
+  table's own next alarm, runs once.
+
+  It goes to a seated person who is not away, else to a person waiting for
+  a seat whose socket is open; an away host keeps the room while there is
+  nobody like that. When the host's seat is emptied (LEAVE, the hold, two
+  idle hands, a revoked key, a spent share) and nobody is present, it falls
+  back to a seated person who is connected, then to any seated person, so a
+  room with a person in it always has a host. A host chosen from the
+  waiting list whose socket is not open counts as gone too. A host who inherited the room cannot remove the
+  person who opened it (`TableState.opener`). A seat freed by its hold, two idle hands, a revoked key or a
+  spent share hands the room on the same way. The old host does not get it
+  back when they return.
+
+  The new host's page reacts to the flag at once. Every state carries it,
+  so the seat and bot controls, the rules, the practice amounts, START,
+  SETUP and the chat switch appear. The chat's note line says "You are the
+  host now" / "Giờ bạn là chủ phòng" (`ChatHostNow`), but not to the room's
+  creator.
+
+  The hub's back arrow, Esc or the ⋯ sheet's leave, with no hand in play
+  (the waiting room, the results), gives the table up as LEAVE does
+  (`ArcadeGame::left`), so the server knows the host has gone. During a
+  hand the seat is kept and a bot plays it, as before, and a player waiting
+  for a seat keeps their place. The hub decides once (`games::left_to_hub`);
+  each game knows whether a hand is being played. Lantern Quays' page does
+  the same. A LEAVE is not counted against the table's actions a
+  minute: a socket sends it once, and a refused LEAVE would leave the seat
+  held while the page forgets the table.
+
+  Not built yet: handing the room over by choice.
 
 - **The message:** `{"t":"seat","seat":s,"bot":level}` with level 0 Easy,
   1 Normal, 2 Hard (Tiến lên; Poker 0 to 1), or `-1` for no bot. Checked on
@@ -1844,8 +1913,8 @@ between people who talk; the caps above bound what collusion can move.
 | Lantern Quays awake time per account | a quarter of the game's line a day (UTC day); past it the player is closed out at the start (4005) and that room refuses them until 00:00 UTC (429 `daily_hands`): "Awake time" |
 | Hands per address | 1,000 a day for the guests from one address (IPv4, or IPv6 by /56): room for a school on one Wi-Fi address or many players behind one mobile carrier address (CGNAT); accounts linked to Google count only their own 150. No hand is dealt to bots alone |
 | Writes and D1 rows at all tables | 80,000 storage writes and 25,000 D1 rows a UTC day together (Cloudflare's day, which ends at 07:00 in Vietnam): every write a table makes, in every phase, on the day it is made; a deal needs room for 80 more writes beside the billed ones and every hand in play's hold of 80, and for the D1 rows of a deal of one player, and a join is refused on the same test, with `tables_full`; a table past it closes its sockets at the next deal with 4006 ("the tables are full until 7:00 Vietnam time"); past 80,000 tables bill at every event; at 90,000 billed (the hard stop) a table ends its hand, closes every socket with 4006 and admits nobody until 00:00 UTC, and the Worker refuses resumes; the other 10,000 of the free plan's 100,000 are room for the lobby and for writes not yet billed |
-| Durable Object requests at all tables | 80,000 a UTC day as the tables count them (calls, alarms, lobby calls, socket opens and closes, and every incoming socket message) before the bomb arena is switched on, 30,000 at switch-on: past it the Worker seats nobody new (`tables_full`), while comebacks to a seat still held and tables already playing go on; at 90,000 (34,000 at switch-on) the hard stop above. With the arena's 0 (60,000 at switch-on), the PoC's 3,000 and 7,000 kept back (3,000 at switch-on), the stops sum to the account's 100,000. Made-up tickets and messages from sockets that are not open are recorded where a table holds state, not counted |
-| Daily shares of those requests | per Vietnam day (`table_hands.requests`): 2,000 per guest account, 5,000 per account linked to Google, and 30,000 per address for its guests together (10,000 at switch-on); accounts linked to Google take nothing from their address's share or hands. Taken 20 at a time by a socket, at least 7 by a join or comeback the table counted, and 10 per person and guest address by a deal, plus a hand's extra alarms and reports. Spent: the Worker refuses joins, the next deal closes the player, and a spent socket outside a hand is closed: a guest is told to sign in with Google (429 `guest_share`, close 4007) where that lifts the share, everyone else `daily_hands` (4005); a hand in play plays out, its messages recorded, not counted; a comeback to it, by resume or room code, passes while the account's row is within 70 of its share and the address's within 500 |
+| Durable Object requests at all tables | 65,000 a UTC day as the tables count them (calls, alarms, lobby calls, socket opens and closes, and every incoming socket message) before the bomb arena is switched on, in the PoC's trial week (80,000 before it), 30,000 at switch-on: past it the Worker seats nobody new (`tables_full`), while comebacks to a seat still held and tables already playing go on; at 75,000 (90,000 before the trial week, 34,000 at switch-on) the hard stop above. In the trial week the stops sum to the account's 100,000 exactly: 75,000 + the PoC's tables 3,000 + the PoC's arena 19,000 (15,200 held) + 3,000 kept back. At switch-on: 34,000 + the arena's 60,000 + 3,000 + 3,000, and PR 11 sets the split anew, ending the PoC's arena lines. Made-up tickets and messages from sockets that are not open are recorded where a table holds state, not counted |
+| Daily shares of those requests | per Vietnam day (`table_hands.requests`): 2,000 per guest account, 5,000 per account linked to Google, and 27,500 per address for its guests together in the PoC's trial week (30,000 before it, 10,000 at switch-on); accounts linked to Google take nothing from their address's share or hands. Taken 20 at a time by a socket, at least 7 by a join or comeback the table counted, and 10 per person and guest address by a deal, plus a hand's extra alarms and reports. Spent: the Worker refuses joins, the next deal closes the player, and a spent socket outside a hand is closed: a guest is told to sign in with Google (429 `guest_share`, close 4007) where that lifts the share, everyone else `daily_hands` (4005); a hand in play plays out, its messages recorded, not counted; a comeback to it, by resume or room code, passes while the account's row is within 70 of its share and the address's within 500 |
 | New guest accounts | 20 per address an hour and 50 a day (with 150 hands per account, what bounds one address) |
 
 ## Tests
@@ -1992,12 +2061,17 @@ Object requests (`TABLE_REQUESTS_DAY`) and their hard stop is at 3,000
 (`TABLE_REQUESTS_GUEST_DAY`), an account linked to Google's 700
 (`TABLE_REQUESTS_SIGNED_IN_DAY`) and a guest address's 1,200
 (`TABLE_REQUESTS_ADDRESS_DAY`), so two guests or one address count at most
-2,400 in a UTC day, under the line. The bomb arena opens no round there
-(`ARENA_REQUESTS_DAY` 0; `docs/game-services.md`, "The meter"). A var set to anything but a positive
+2,400 in a UTC day, under the line. The bomb arena's rounds may hold
+15,200 requests and 5,200,000 ms awake there in its trial week (`ARENA_REQUESTS_DAY`,
+`ARENA_AWAKE_MS_DAY`: the two vars that may lift a line above the split
+production runs, up to the switch-on split's and no further; production
+sets neither), and its sittings outside a round may cost 1,000 requests a
+day (`ARENA_OUTSIDE_DAY`; `docs/game-services.md`, "The meter: contract
+v2" and "The day's count outside a round"). A var set to anything but a positive
 whole number stops the PoC's tables instead of lifting their budget, no
 var goes above production's line, and no line sits above its stop. A var
 left out would give the PoC production's lines, so
-`scripts/deploy-api-poc.sh` refuses to deploy unless all nine are in
+`scripts/deploy-api-poc.sh` refuses to deploy unless all ten are in
 `[env.poc.vars]`. So the PoC's tables bill at most about 3,000 of the
 account's 100,000 storage writes, out of production's 10,000 margin (above),
 and write about 2,500 D1 rows a day at worst; open rooms can hold more
@@ -2033,6 +2107,19 @@ cd ..
 D1_DATABASE_ID_POC=<uuid> scripts/deploy-api-poc.sh  # prints https://neon-arcade-api-poc.<subdomain>.workers.dev
 curl https://neon-arcade-api-poc.<subdomain>.workers.dev/v1/health    # {"ok":true}
 
+# 3b. The bomb arena's PoC twin (neon-arcade-arena-poc: no D1, no address).
+#    Before any of it: production deployed with the trial week's split
+#    (Jenkins on main, or scripts/deploy-api.sh). A production still on
+#    80,000 / 90,000 with 7,000 kept back, beside the PoC's arena, would
+#    promise the account more than 100,000. The trial week ends at PR 11
+#    at the latest, or earlier by a revert of the split's four numbers.
+#    The first time, three deploys in this order, since each Worker binds
+#    the other: the PoC platform from a commit that exports ArenaCalls and
+#    does not yet bind the rooms (PR 6a's head, ed0d371), then the twin,
+#    then the PoC platform that binds them (this config). After that,
+#    either first.
+scripts/deploy-arena.sh --poc
+
 # 4. The PoC's page (POC_API_BASE in web/arcade_net.js is already that URL;
 #    it is used only on poc.neon-arcade-f2w.pages.dev, never on the live site):
 #    build, and upload to the "poc" preview branch of the Pages project.
@@ -2044,7 +2131,7 @@ npx --prefix server wrangler pages deploy dist --project-name neon-arcade --bran
 Then open `https://poc.neon-arcade-f2w.pages.dev`, Tiến lên, the Online
 room, CREATE ROOM, SHARE LINK. The share links point at the PoC page
 (`SHARE_BASE` in `[env.poc.vars]`). To take it down:
-`npx wrangler delete --env poc` (and `npx wrangler d1 delete` with the PoC database's name).
+`npx wrangler delete --env poc` in `server/` and in `services/arena/` (`--config wrangler.toml`), and `npx wrangler d1 delete` with the PoC database's name.
 
 ## Production deploy
 
@@ -2070,7 +2157,10 @@ database id, and the script is what puts the real one in.
 With `DEPLOY_API=true` in Jenkins, its `Deploy API` stage runs
 `scripts/deploy-api.sh` after the site on every push to `main`.
 
-Coins stay off (`TABLE_STAKES = "off"`). To turn stakes on later: set
+Coins stay off (`TABLE_STAKES = "off"`). Before they go on, a private
+room's handover needs a rule for stakes: today a host who inherited the room
+can deal hands in which the old host's held seat is staked and played by a
+stand-in. To turn stakes on later: set
 `TABLE_STAKES = "on"` in `[vars]` of `server/wrangler.toml`, merge, deploy the
 Worker. Weekly points for online hands ("Weekly points") are on
 (`TABLE_POINTS = "on"`, `migrations/0009_hand_points.sql` applied with the

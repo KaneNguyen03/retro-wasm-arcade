@@ -1,3 +1,5 @@
+import { LIMITS } from "./config";
+
 export class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -17,6 +19,45 @@ export function json(body: unknown, status = 200): Response {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
   });
+}
+
+/** A request's JSON object, or `{}` when it has no body: at most `LIMITS.maxBody` bytes. */
+export async function jsonBody(req: Request): Promise<Record<string, unknown>> {
+  if (Number(req.headers.get("content-length") || 0) > LIMITS.maxBody) {
+    throw new HttpError(413, "body_too_large");
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (req.body) {
+    const reader = req.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > LIMITS.maxBody) {
+        await reader.cancel().catch(() => {});
+        throw new HttpError(413, "body_too_large");
+      }
+      chunks.push(value);
+    }
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.byteLength;
+  }
+  const text = new TextDecoder().decode(bytes);
+  if (!text) {
+    return {};
+  }
+  try {
+    const value = JSON.parse(text);
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return value as Record<string, unknown>;
+    }
+  } catch {}
+  throw new HttpError(400, "bad_json");
 }
 
 /**

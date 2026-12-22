@@ -23,9 +23,13 @@ export function tableAddress(req: Request): string {
 }
 
 export async function tableAddressKey(env: Env, req: Request, now: number): Promise<string> {
-  const key = `tables_salt:${dayOf(now)}`;
-  await env.DB.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").bind(key, newId() + newId()).run();
-  const row = await env.DB.prepare("SELECT value FROM meta WHERE key = ?").bind(key).first<{ value: string }>();
+  return addressKey(env, req, `tables_salt:${dayOf(now)}`);
+}
+
+/** The request's address (`tableAddress`) hashed with the salt kept in `meta` under `salt`, made on first use. */
+export async function addressKey(env: Env, req: Request, salt: string): Promise<string> {
+  await env.DB.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").bind(salt, newId() + newId()).run();
+  const row = await env.DB.prepare("SELECT value FROM meta WHERE key = ?").bind(salt).first<{ value: string }>();
   return (await sha256((row ? row.value : "") + tableAddress(req))).slice(0, 32);
 }
 

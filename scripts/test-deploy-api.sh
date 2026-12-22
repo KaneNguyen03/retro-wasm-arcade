@@ -122,6 +122,8 @@ ALL="$LIST|d1 migrations apply DB --remote --env poc --config CONFIG|deploy --en
 guards
 other="$ID" run "the PoC does not take production's variable" "" 1 ""
 migrate=fail run "the PoC: a failed migration stops the deploy" "$ID" 1 "$LIST|d1 migrations apply DB --remote --env poc --config CONFIG"
+edit='/^ARENA_OUTSIDE_DAY/d' run "the PoC without its line for the arena outside a round: nothing reaches wrangler" "$ID" 1 ""
+expect_line "the PoC without ARENA_OUTSIDE_DAY says so" "deploy-api-poc: [env.poc.vars] in server/wrangler.toml needs ARENA_OUTSIDE_DAY, a positive whole number (ARENA_REQUESTS_DAY may be 0): the PoC's tables share the account's quotas"
 
 if [[ $failures -gt 0 ]]; then
   echo "test-deploy-api: $failures check(s) failed"

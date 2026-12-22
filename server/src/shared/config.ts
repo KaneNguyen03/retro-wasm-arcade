@@ -59,6 +59,12 @@ export const LIMITS = {
   roomsPerIpHour: 10,
   /** Wrong private room codes per address and hour (code guessing). */
   codeGuessesPerIpHour: 20,
+  /** Bomb arena admits (a new room, or a room by its code) per address and hour: each may cost a sitting's requests (`TABLE_LIMITS.arenaSittingRequests`). Set again with the split at the switch-on (PR 11). */
+  arenaAdmitsPerIpHour: 60,
+  /** Bomb arena rooms opened per address and hour, as `roomsPerIpHour`. */
+  arenaRoomsPerIpHour: 10,
+  /** Bomb arena socket upgrades passed on to a room per address and hour: each wakes a room whether or not its ticket is good. Set again with the split at the switch-on (PR 11). */
+  arenaSocketsPerIpHour: 120,
 };
 
 export const HOUR_MS = 3600 * 1000;

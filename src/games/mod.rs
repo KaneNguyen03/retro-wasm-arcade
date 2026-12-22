@@ -194,15 +194,17 @@ pub trait ArcadeGame {
         false
     }
 
-    /// The hub leaves the game for the lobby: a game in an online room
-    /// closes it.
-    fn left(&mut self) {}
-
     /// Leaving now gives up a hand in play (a bot plays it on): the hub asks
     /// first.
     fn leave_asks(&self) -> bool {
         false
     }
+
+    /// The player went back to the hub with no hand of their own in play
+    /// (`left_to_hub`): an online table is given up as its LEAVE does, unless
+    /// a hand is being played there, where a player waiting for a seat keeps
+    /// their place.
+    fn left(&mut self) {}
 
     /// The game's name as players write it, marks and all, for a card
     /// table's app bar.
@@ -357,6 +359,16 @@ pub fn open_online(id: &str, start: crate::tables::Start) {
 }
 
 /// All games, in menu order.
+/// Leaves `game` for the hub: a hand in play keeps its seat and answers
+/// `true` (the lobby says so); otherwise the game is told it was left.
+pub fn left_to_hub(game: &mut dyn ArcadeGame) -> bool {
+    let kept = game.leave_asks();
+    if !kept {
+        game.left();
+    }
+    kept
+}
+
 pub fn all() -> Vec<Box<dyn ArcadeGame>> {
     vec![
         Box::new(hook_miner::HookMiner::new()),

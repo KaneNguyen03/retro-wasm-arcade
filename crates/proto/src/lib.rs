@@ -260,6 +260,12 @@ pub const RUN_FINISH_PATH: &str = "/v1/runs/finish";
 pub const TABLE_JOIN_PATH: &str = "/v1/tables/join";
 /// Back to a held seat, the table's id in the body, `{"table"}` (docs/online-tables.md, "HTTP").
 pub const TABLE_RESUME_PATH: &str = "/v1/tables/resume";
+/// A new bomb arena room, the device key in the body, `{"key"}`; answers `{"room", "ticket", "socket"}` (docs/game-services.md, "The path of a player").
+pub const ARENA_ROOMS_PATH: &str = "/v1/arena/rooms";
+/// A bomb arena room by its code in the body, `{"key", "code"}`; answers as `ARENA_ROOMS_PATH`.
+pub const ARENA_JOIN_PATH: &str = "/v1/arena/join";
+/// The end of a bomb arena room's socket path: `ARENA_ROOMS_PATH`, `/`, the room's code, this, then `?ticket=` and the one-use ticket.
+pub const ARENA_SOCKET_END: &str = "/socket";
 
 /// Close codes of a card table's socket, in the range RFC 6455 leaves to
 /// applications (<https://www.rfc-editor.org/rfc/rfc6455#section-7.4.2>).
@@ -580,6 +586,7 @@ mod tests {
     #[test]
     fn the_body_form_routes_keep_the_paths_deployed_pages_call() {
         assert_eq!([RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH], ["/v1/runs/finish", "/v1/tables/join", "/v1/tables/resume"]);
+        assert_eq!([ARENA_ROOMS_PATH, ARENA_JOIN_PATH, ARENA_SOCKET_END], ["/v1/arena/rooms", "/v1/arena/join", "/socket"]);
     }
 
     #[test]

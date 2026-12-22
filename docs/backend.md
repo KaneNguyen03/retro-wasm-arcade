@@ -71,7 +71,8 @@ What Cloudflare's documentation said on 2026-11-28:
   Free (10 GB in its table, 1 GB in its FAQ); a card table needs kilobytes.
   These limits are the Cloudflare account's: production and the PoC share
   them. The tables count the Durable Object requests they cause and seat
-  nobody new past 80,000 a day, 30,000 once the bomb arena is switched on
+  nobody new past 65,000 a day in the PoC's trial week (80,000 before it),
+  30,000 once the bomb arena is switched on
   (`docs/online-tables.md`, "Durable Object requests").
 - **This server uses no Durable Object yet.** Accounts, points and the board
   need no coordination beyond what D1 statements give, so they are plain
@@ -85,6 +86,11 @@ Cloudflare fails every call of that kind until 00:00 UTC (07:00 in
 Vietnam; public reports say the block can last minutes to hours past it).
 `dailyLimitOf` (`server/src/limits/quota.ts`) tells such an error by Cloudflare's
 own words:
+
+The platform also answers 503 `daily_limit` when one of its own daily
+lines is spent, not Cloudflare's: the bomb arena's admit, past its count
+outside a round (`docs/game-services.md`, "The day's count outside a
+round").
 
 - **D1**, documented
   (<https://developers.cloudflare.com/d1/observability/debug-d1/>): "Your
@@ -147,6 +153,7 @@ statements in `server/src` (the router and its domain folders), including index 
 | A run: result | 8 to 10 (ticket, account, weekly row and its index, best score when beaten, the coin ledger row and its index, rate counter) |
 | Nickname change | 2 |
 | A bomb arena round (not switched on) | 11 to 38: `open` 4, each person and each address key with a guest; `result` the same and 1; and for each person who earned 4, with 1. A lone linked account that earns nothing writes 5 and 6 (`docs/game-services.md`, "The numbers at switch-on") |
+| A bomb arena admit (not switched on) | 4 for a join (the hourly count, the day's count outside a round and its address's part, a guest's address record once the room took it), 5 for a new room (a second hourly count); 1 more for a wrong code, and the day's salt once a UTC day. A socket: 3 (the hourly count, the day's count and its address's part). None is on the tables' 25,000 tally |
 | A hand at an online table | about 7 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the hand's hold and its release, the table's bills of its storage writes); a Tiến lên hand's weekly points (`TABLE_POINTS` on) 4 more for each person who earned (the `hand_points` row, the account, the week's row and its index) and 1 for the tally, and 1 more each when the clean-up deletes its row; every table counts the D1 rows of its deals, bills and banks of points, and deals at all tables stop at 25,000 a UTC day (`d1RowsAllTablesDay`), about 3,600 hands of one player, about 2,000 when they earn weekly points (about 12 rows a hand), or 1,500 of six people at six addresses (Poker, which earns none); the hands still in play, their weekly points and the bills still come, so at worst about 40,000 and those points, and the PoC's tables write about 2,500 at worst (deals stop at 1,500) (`docs/online-tables.md`) |
 
 So about **12 rows per run**. With the tables (and the PoC's) at their worst, the other
@@ -275,6 +282,8 @@ third-party there. Bodies are never logged.
 | `POST /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
 | `POST /v1/coins/daily` | yes | the daily bonus and top-up: `{"bonus", "topup", "coins"}`; 409 `already_claimed` |
 | `POST /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points", "fresh"} | null}`: `fresh` is present, and false, only when the rank is the last one told this week rather than a fresh count, and `rank` is then absent when none was told (see "The budget for fresh rank counts") |
+| `POST /v1/arena/rooms`, `POST /v1/arena/join` | yes | The bomb arena's admit: `{"key"}`, or `{"key", "code"}` → `{"room", "ticket", "socket"}`. Every path under `/v1/arena/` answers 503 `arena_off` on a deployment that binds no arena (production, until the switch-on; the PoC binds one), **before the body is read**; the socket route checks its upgrade, the code's and the ticket's shape first (400, 403) (the one exception to "the body is read first", above). Its checks, limits and refusals: `docs/game-services.md`, "The bomb arena's routes" |
+| `GET /v1/arena/rooms/<code>/socket?ticket=…` | the ticket | The bomb arena room's socket, passed on untouched to the room with the ticket alone: 400, 403 `bad_ticket`, 503 `arena_off`, 429, 503 `daily_limit` before a room is touched (`docs/game-services.md`, "The bomb arena's routes") |
 
 Rate-limited calls answer 429 `rate_limited`. Past one of the free plan's
 daily quotas any call may answer 503 `daily_limit` (see "The daily
@@ -697,16 +706,19 @@ weeks numbered on the Vietnam clock.
 | `coin_ledger` | every coin change: `account_id`, `at`, `reason`, `amount`, `balance_after`, `ref`; append-only (triggers refuse UPDATE and DELETE) |
 | `coin_hands` | one row per table hand with stakes held: `ref`, `tier`, `created_at`, `settles` (CHECK at most 1), `outcome` |
 | `coin_holds` | the stakes of a hand in play: `(ref, account_id)` → `stake` |
-| `rate_limits` | hourly counters keyed by kind and a **salted hash** of the address (never the address); deleted after a day. Also, keyed `quays:` and an account id, that account's Lantern Quays share of the day's awake time: the count is milliseconds and the window the UTC day (`docs/online-tables.md`, "Awake time"); and keyed `arena:` and an account id, its share of the bomb arena's requests, counted the same way, with its share of the arena's awake time beside it in `awake_ms` (`0014_arena_shares.sql`; 0 on every other row); and keyed `arena:ip:` and an address key, what the guests at that address hold together, in the same two counters |
+| `rate_limits` | hourly counters keyed by kind and a **salted hash** of the address (never the address); deleted after a day. Also, keyed `quays:` and an account id, that account's Lantern Quays share of the day's awake time: the count is milliseconds and the window the UTC day (`docs/online-tables.md`, "Awake time"); and keyed `arena:` and an account id, its share of the bomb arena's requests, counted the same way, with its share of the arena's awake time beside it in `awake_ms` (`0014_arena_shares.sql`; 0 on every other row); and keyed `arena:ip:` and an address key, what the guests at that address hold together, in the same two counters; and keyed `arena:outside`, the requests the arena's sittings may cost outside a round in the UTC day, 17 an admit and 1 a socket, and keyed `arena:outside:` and an address key, that address's part of it, at most half (`docs/game-services.md`, "The day's count outside a round") |
 | `service_rounds` | one per round a game service opened (`0011_arena_meter.sql`): `(game, round)` → `room`, `seats` (every seat in seat order, as JSON: a person's account, `null` for a bot), `opened_at` (the platform's clock), `hold` (the reference of its hold on the day's meter, unique), and from `0012_round_settled.sql` `ranks` (the round's one outcome, claimed by the first `result` that fits; null before) and `settled_at` (when its give-back ran; null before); what ties a later `result` to its `open`; deleted after 8 days (`docs/game-services.md`) |
 | `arena_holds` | one per round whose hold may still be given back: `ref` → `day` (UTC), `requests`, `awake_ms`, `seats`, and `addresses` (`0014_arena_shares.sql`: the address keys of its guests, as JSON, which its give-back reads; emptied by the first daily clean-up, at 20:17 UTC, after the hold's UTC day: 44 h 17 min after it was made at most); the amounts are already in that day's `table_writes` row; deleted at its `result`, or two days on |
-| `meta` | the random salt for address hashes, made on first use |
+| `arena_addresses` | one per guest account admitted to the bomb arena (`0015_arena_addresses.sql`): `account_id` → `day` (UTC) and `address` (the address key of its last admit: the address, IPv6 by /56, hashed with that UTC day's salt). The platform's own record of where a guest is, which `open` reads instead of the room's word; replaced by each admit; deleted at the first daily clean-up after its UTC day, where the clean-up runs (the PoC has none) |
+| `meta` | the random salt for address hashes, made on first use; the card tables' salt of each Vietnam day (`tables_salt:`) and the bomb arena's of each UTC day (`arena_salt:`), each deleted by the daily clean-up once its day is over |
 
 **Personal data:** none beyond the nickname the player types. No email, no
 name from Google, no address stored (only salted hashes, kept a day; an
 arena round's address keys, on its hold and as the key of the address's
 counters, go at the first daily clean-up, 20:17 UTC, after the round's
-UTC day: 44 h 17 min after it opened at most).
+UTC day: 44 h 17 min after it opened at most; a guest's record of its
+arena admit and the salt of its key go at the same clean-up. That is
+where the daily clean-up runs: the PoC has none, and keeps them).
 
 ## The client
 

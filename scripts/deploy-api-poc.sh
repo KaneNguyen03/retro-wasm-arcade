@@ -18,7 +18,7 @@ for arg in "$@"; do
   exit 2
 done
 cd "$(dirname "$0")/../server"
-for var in TABLE_WRITES_DAY TABLE_WRITES_STOP_DAY TABLE_D1_ROWS_DAY TABLE_REQUESTS_DAY TABLE_REQUESTS_STOP_DAY TABLE_REQUESTS_GUEST_DAY TABLE_REQUESTS_SIGNED_IN_DAY TABLE_REQUESTS_ADDRESS_DAY ARENA_REQUESTS_DAY; do
+for var in TABLE_WRITES_DAY TABLE_WRITES_STOP_DAY TABLE_D1_ROWS_DAY TABLE_REQUESTS_DAY TABLE_REQUESTS_STOP_DAY TABLE_REQUESTS_GUEST_DAY TABLE_REQUESTS_SIGNED_IN_DAY TABLE_REQUESTS_ADDRESS_DAY ARENA_REQUESTS_DAY ARENA_OUTSIDE_DAY; do
   value="$(awk -v name="$var" '/^\[/ { in_poc = ($0 == "[env.poc.vars]") } in_poc && $1 == name && $2 == "=" { gsub(/"/, "", $3); print $3 }' wrangler.toml)"
   if [[ ! "$value" =~ ^[1-9][0-9]*$ && "$var=$value" != "ARENA_REQUESTS_DAY=0" ]]; then
     echo "deploy-api-poc: [env.poc.vars] in server/wrangler.toml needs $var, a positive whole number (ARENA_REQUESTS_DAY may be 0): the PoC's tables share the account's quotas" >&2
