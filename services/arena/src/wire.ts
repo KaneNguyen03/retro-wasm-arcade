@@ -13,6 +13,16 @@ export interface ArenaTick {
   random: number;
 }
 
+/** What a room sends its seats besides the tick (proto `ArenaRoomMsg`), with the wire's keys in the wire's order. */
+export type RoomMsg =
+  | { t: "room"; code: string; host: boolean; you: number; seats: { seat: number; name: string }[]; playing: boolean }
+  | { t: "step"; k: number }
+  | { t: "refused"; reason: string }
+  | { t: "count"; ms: number; players: number }
+  | { t: "over"; n: number }
+  | { t: "void" }
+  | { t: "end"; ranks: number[] };
+
 const across = (d: number) => d === 3 || d === 4;
 const along = (d: number) => d === 1 || d === 2;
 
@@ -34,16 +44,6 @@ function codesOf(text: string, n: number, ok: (code: number) => boolean): number
   const codes = Array.from({ length: n }, (_, i) => Number(text.slice(2 * i, 2 * i + 2)));
   return codes.every(ok) ? codes : null;
 }
-
-/** What a room sends its seats besides the tick (proto `ArenaRoomMsg`), with the wire's keys in the wire's order. */
-export type RoomMsg =
-  | { t: "room"; code: string; host: boolean; you: number; seats: { seat: number; name: string }[]; playing: boolean }
-  | { t: "step"; k: number }
-  | { t: "refused"; reason: string }
-  | { t: "count"; ms: number; players: number }
-  | { t: "over"; n: number }
-  | { t: "void" }
-  | { t: "end"; ranks: number[] };
 
 function parsed(raw: string, most = 200): Record<string, unknown> | null {
   if (raw.length > most) return null;

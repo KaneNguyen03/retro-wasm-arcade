@@ -13,7 +13,8 @@ describe("the room's TypeScript reader is as strict as proto's writer", () => {
     for (const m of samples.sent) {
       const text = raw(m);
       const [input, tick, start, said] = read(text);
-      expect([read(text).filter((x) => x !== null).length, input ? inputJson(input) : tick ? tickJson(tick) : start ? `{"t":"start","bots":${start.bots}}` : JSON.stringify(said)], text).toEqual([1, text]);
+      const back = input ? inputJson(input) : tick ? tickJson(tick) : start ? `{"t":"start","bots":${start.bots}}` : JSON.stringify(said);
+      expect([read(text).filter((x) => x !== null).length, back], text).toEqual([1, text]);
     }
   });
 
@@ -40,6 +41,9 @@ describe("the room's TypeScript reader is as strict as proto's writer", () => {
     }
     for (const text of ['{"t":"tick", "n":0,"i":"00000000","r":0}', '{"n":0,"t":"tick","i":"00000000","r":0}', '{"t":"tick","n":0,"i":"00000000","r":0,"x":1}', '{"t":"tick","n":0.0,"i":"00000000","r":0}']) {
       expect(readTick(text), text).toBeNull();
+    }
+    for (const text of ['{"t": "void"}', '{"k":1,"t":"step"}', '{"t":"step","k":1.0}', '{"t":"start", "bots":1}', '{"bots":1,"t":"start"}', '{"t":"start","bots":1.0}']) {
+      expect(read(text), text).toEqual([null, null, null, null]);
     }
     expect(tickJson({ n: 3, codes: [99, 6, 50, 52], random: 1 })).toBe('{"t":"tick","n":3,"i":"00005052","r":1}');
   });
