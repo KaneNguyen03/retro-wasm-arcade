@@ -16,7 +16,9 @@
 //                                        arcadeNet.arena, an arg of
 //                                        "bomb_factory:" is a Bomb Factory
 //                                        room: 2 opens one, 3 and 4 join one
-//                                        by its code ("bomb_factory:CODE")
+//                                        by its code ("bomb_factory:CODE");
+//                                        5 the last join that was not a 4
+//                                        again (arg unused)
 //   arcade_tables_status() -> i32        0 idle, 1 joining, 2 connecting,
 //                                        3 connected, 4 reconnecting (the
 //                                        network dropped; it tries again),
@@ -102,6 +104,8 @@
   var startRoom = null;
   var game = "tien_len";
   var arena = false;
+  var again = null;
+  var typed = "";
   var sitAgain = false;
 
   function prefix(id) {
@@ -319,6 +323,15 @@
       fail("no_server");
       return;
     }
+    if (kind === 5 && again) {
+      kind = again[0];
+      arg = again[1];
+    } else if (kind === 5) {
+      fail("error");
+      return;
+    } else if (kind !== 4) {
+      again = [kind, arg];
+    }
     leaving = false;
     lost = false;
     arena = prefix(String(arg).split(":")[0]) === "bomb_factory:";
@@ -441,6 +454,9 @@
       window.clearTimeout(retryTimer);
       retryTimer = 0;
       status = 3;
+      if (arena) {
+        typed = "";
+      }
       window.clearTimeout(stable);
       stable = window.setTimeout(function () {
         retries = 0;
@@ -585,11 +601,14 @@
   function enterCode(flags) {
     var lang = flags & 1;
     var requested = flags & 8 ? "bomb_factory" : flags & 4 ? "lantern_quays" : flags & 2 ? "poker" : "tien_len";
-    var asked = window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), "");
+    var asked = window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), flags & 8 ? typed : "");
     prompted |= 3;
     asked.then(function (raw) {
       var closed = ((prompted >> 2) + 1) * 4;
       prompted = closed;
+      if (flags & 8) {
+        typed = raw === null ? "" : raw;
+      }
       if (raw === null) {
         return;
       }

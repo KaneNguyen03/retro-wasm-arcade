@@ -93,6 +93,13 @@ pub struct BombFactory {
     friends: bool,
     rooms: bool,
     names: Vec<String>,
+    botted: u8,
+}
+
+fn board_of(start: Rect, y: f32, u: f32, count: u8) -> impl Iterator<Item = (u8, Vec2, f32)> {
+    let w = (start.w + 8.0 * u) / f32::from(count.max(1));
+    let room = (w - 29.0 * u).min(62.0 * u);
+    (0..count).map(move |seat| (seat, vec2(start.x - 4.0 * u + w * f32::from(seat) + 12.0 * u, y + 28.0 * u), room))
 }
 
 fn hue(seat: u8) -> Color {
@@ -337,6 +344,7 @@ impl BombFactory {
             friends: false,
             rooms: false,
             names: Vec::new(),
+            botted: 0,
         };
         game.reset();
         game
@@ -409,7 +417,9 @@ impl BombFactory {
     }
 
     fn setup_extra(&self) -> f32 {
-        if self.net.is_some() || self.friends {
+        if self.net.is_some() && self.places_shown() {
+            44.0
+        } else if self.net.is_some() || self.friends {
             22.0
         } else if self.rounds > 0 {
             44.0
@@ -421,9 +431,7 @@ impl BombFactory {
     }
 
     fn board(&self, start: Rect, y: f32, u: f32) -> impl Iterator<Item = (u8, Vec2, f32)> {
-        let w = (start.w + 8.0 * u) / f32::from(1 + self.rivals);
-        let room = (w - 29.0 * u).min(62.0 * u);
-        (0..=self.rivals).map(move |seat| (seat, vec2(start.x - 4.0 * u + w * f32::from(seat) + 12.0 * u, y + 28.0 * u), room))
+        board_of(start, y, u, 1 + self.rivals)
     }
 
     fn setup_unit(&self) -> f32 {
@@ -640,7 +648,7 @@ impl BombFactory {
             let gone = if p.alive { 0.0 } else if calm { 1.0 } else { (now - self.left_at[usize::from(seat)]) / LEAVE_SECONDS };
             (vec2(p.x as f32, p.y as f32), gone)
         };
-        let players = self.arena.players;
+        let players = if self.waits_online() { 0 } else { self.arena.players };
         (0..players).filter_map(move |seat| {
             let (at, gone) = shown(seat);
             let crowded = (0..players).any(|other| other != seat && shown(other).1 < 1.0 && shown(other).0.distance(at) < 20.0);
@@ -678,7 +686,12 @@ impl ArcadeGame for BombFactory {
     }
 
     fn action_label(&self) -> &'static str {
-        tr(if self.phase == Phase::Choose { S::TlStart } else { S::BombCanister })
+        match self.net.is_some() || self.friends {
+            true if self.phase != Phase::Choose => tr(S::BombCanister),
+            true if self.can_start() => tr(S::TlStart),
+            true => "",
+            false => tr(if self.phase == Phase::Choose { S::TlStart } else { S::BombCanister }),
+        }
     }
 
     fn action_icon(&self, c: Vec2, r: f32) -> bool {
@@ -699,6 +712,22 @@ impl ArcadeGame for BombFactory {
 
     fn live_while_paused(&self) -> bool {
         self.net.is_some()
+    }
+
+    fn leave_asks(&self) -> bool {
+        self.screen() == online::Screen::Round
+    }
+
+    fn keeps_seat(&self) -> bool {
+        false
+    }
+
+    fn leave_words(&self) -> [S; 3] {
+        if self.net.is_some() {
+            [S::BfLeaveAsk, S::BfLeaveBody, S::BfLeave]
+        } else {
+            [S::LeaveAsk, S::LeaveBody, S::LeaveGo]
+        }
     }
 
     fn left(&mut self) {
@@ -904,6 +933,13 @@ impl ArcadeGame for BombFactory {
     }
 
     fn hud_stats(&self, out: &mut Vec<Stat>) {
+        if self.waits_online() {
+            out.push(Stat::Time { secs: (ROUND_TICKS / TICKS_PER_SECOND) as f32, down: true });
+            if self.screen() == online::Screen::Waiting {
+                out.push(Stat::Count(S::BfPlayers, self.seated()));
+            }
+            return;
+        }
         let left = ROUND_TICKS.saturating_sub(self.arena.tick) as f32 / TICKS_PER_SECOND as f32;
         let rivals = (0..self.arena.players).filter(|&s| s != self.me);
         let standing = rivals.clone().filter(|&s| self.arena.seats[usize::from(s)].alive).count() as u32;
@@ -1001,7 +1037,7 @@ mod tests {
         game.small.set(true);
         stats.clear();
         game.hud_stats(&mut stats);
-        assert!(matches!(stats[1], Stat::Count(S::BombRivals, 3)), "on small tiles in a room: seats 0, 2 and 3 standing, never the chooser's robots");
+        assert_eq!(stats.len(), 1, "connecting to a room: 120 s and no count, never the chooser's robots");
     }
 
     #[test]

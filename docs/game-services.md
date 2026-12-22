@@ -985,6 +985,19 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   forgets the key, as on any call (`web/arcade_net.js`). A second 4003 is
   final. A card table's 4003 is final, as before: the stored table is
   dropped, the key stays, and the wasm says the seat was given up.
+- **Try again repeats the same join** (kind 5: the last join that was not
+  a comeback): the code the player typed is kept in the page, and the code
+  sheet opens again, filled with what was typed, only after `unknown_room`
+  or `bad_code`.
+- **A drop in one's own round** ends, at the page, on `playing`: the wasm
+  shows "You dropped out: a bot finishes your round" and joins the code
+  again by itself once the round must be over (the count's start, the
+  round's 120 s and 5 s more, in wall-clock time, so a hidden tab does not
+  stop it), then once more 10 s later: with the page's own comeback, three
+  joins in all for one drop, each taking 17 from the day's count outside
+  rounds, then the ordinary failed screen. A drop seen after the known
+  round's end goes to the failed screen at once. Every other refusal has its own line and only the
+  buttons that can help (`refusal` in `src/games/bomb_factory/online.rs`).
 
 ### Still open
 
@@ -1032,9 +1045,12 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   room's hash would tell it nothing.
 - **For PR 7c, from the review of PR 7b:** the first offline round after
   a room link takes no run ticket (before PR 11 opens links on the live
-  site); whole names in the seat slots (two rows of
-  two); a rival on seat 0 drawn with seat 1's face; the pause sheet says
-  the round goes on outside a round too; the out-of-step line at 300 px;
+  site); whole names in the seat slots (two rows of two); a rival on
+  seat 0 drawn with seat 1's face; the out-of-step line at 300 px; the
+  name sheet with "Connecting…" behind it (the page does not tell the
+  wasm the sheet is open); coming back into one's own round after a
+  drop, a ping from the page and the bot count on a guest's screen (all
+  three need the room);
   a socket that dies silently in a round (about 2 s with no tick: drop
   and come back).
 - **Done in PR 8a, in the room:** a peer's close is answered at once
@@ -1125,10 +1141,14 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   4003 from a room: it asks for a ticket again, once. Only the
   platform's own 401 `key_revoked` makes it forget the key. Without that
   rule a guest who sits across midnight would lose the account.
-- **For PR 7c's page contract: a close with 4002 `idle`** from a room
-  tells the host that the room's code is dead and offers a new room. A
-  room closed idle keeps no record, so its code then answers
-  `unknown_room`.
+- **Done in PR 7c: a close with 4002 `idle`** says "Idle for 20 minutes:
+  you left the room" with Try again; if the code then answers
+  `unknown_room`, the page says the room has closed and offers a new one
+  (Create room, Back), with no automatic retry.
+- **With the keep-alive work: a socket that fails to open after an
+  admitted rejoin** falls to the page's own back-off (1, 2, 4, 8, then
+  10 s, up to 20 tries), whose joins the client does not count. As on
+  main.
 - **The owner's question: a room's own 404 for a well-formed code** is
   counted as a wrong code. Twenty tries of a dead code lock the address
   out of every code, the private card tables' included, until the clock

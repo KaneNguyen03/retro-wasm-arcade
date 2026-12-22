@@ -54,6 +54,7 @@ function page({ hostname = POC_HOST, search = "" } = {}) {
   const clock = clockOf();
   const store = new Map([[PREFIX + "net.account", JSON.stringify(ACCOUNT)]]);
   const posts = [];
+  const sheet = Object.assign([], { answers: [] });
   const sockets = [];
   const plugins = {};
   const strings = [];
@@ -91,6 +92,7 @@ function page({ hostname = POC_HOST, search = "" } = {}) {
     setInterval: clock.setInterval,
     clearInterval: clock.clear,
     performance: { now: clock.now },
+    arcadeSheet: { ask: (title, filled) => (sheet.push(filled), Promise.resolve(sheet.answers.shift() ?? null)), cancel() {} },
   };
   const seen = {};
   const document = { addEventListener: (type, fn) => (seen[type] = fn), documentElement: { lang: "en" }, visibilityState: "visible" };
@@ -105,6 +107,7 @@ function page({ hostname = POC_HOST, search = "" } = {}) {
   return {
     clock,
     posts,
+    sheet,
     sockets,
     env,
     tables: window.arcadeTables,
@@ -272,4 +275,36 @@ test("The link and the flag: a Bomb Factory room only where the arena is, never 
   assert.deepStrictEqual([local.env.arcade_net_flags() & 32, local.startRoom()], [32, "bomb_factory:ABCD2345"]);
   assert.strictEqual(page({ hostname: "localhost", search: "?api=none" }).env.arcade_net_flags(), 0);
   return settle().then(() => assert.deepStrictEqual(live.posts.map((x) => x.path), ["/v1/tables/rooms"], "the live site posts no arena path"));
+});
+
+test("Try again repeats the last join, and the arena's code sheet opens filled with what was typed", async () => {
+  const p = page();
+  p.sheet.answers.push("abcd2345");
+  p.env.arcade_tables_enter_code(8);
+  await p.clock.advance(0);
+  assert.deepStrictEqual([p.sheet[0], p.posts.at(-1).path, p.posts.at(-1).body.code], ["", "/v1/arena/join", "ABCD2345"]);
+  await p.answer("/v1/arena/join", 409, { error: "room_full" });
+  p.join(5, "");
+  await settle();
+  assert.deepStrictEqual([p.posts.length, p.posts.at(-1).body.code], [2, "ABCD2345"], "kind 5: the same code again, no sheet");
+  await p.answer("/v1/arena/join", 404, { error: "unknown_room" });
+  p.env.arcade_tables_enter_code(8);
+  await p.clock.advance(0);
+  p.env.arcade_tables_enter_code(4);
+  await p.clock.advance(0);
+  assert.deepStrictEqual(p.sheet.slice(1), ["abcd2345", ""], "filled for a Bomb Factory room only");
+  p.sheet.answers.push(null);
+  p.env.arcade_tables_enter_code(8);
+  await p.clock.advance(0);
+  p.env.arcade_tables_enter_code(8);
+  await p.clock.advance(0);
+  assert.strictEqual(p.sheet.at(-1), "", "a cancelled sheet forgets what was typed");
+  p.sheet.answers.push("wxyz6789");
+  p.env.arcade_tables_enter_code(8);
+  await p.clock.advance(0);
+  await p.answer("/v1/arena/join", 200, room("WXYZ6789"));
+  p.ws().open();
+  p.env.arcade_tables_enter_code(8);
+  await p.clock.advance(0);
+  assert.strictEqual(p.sheet.at(-1), "", "a seated player starts the next code afresh");
 });

@@ -200,6 +200,17 @@ pub trait ArcadeGame {
         false
     }
 
+    /// Whether the seat stays when the player leaves after the hub asked
+    /// (`left_to_hub`); a game whose round a bot finishes says no.
+    fn keeps_seat(&self) -> bool {
+        self.leave_asks()
+    }
+
+    /// The leave sheet's title, its line and its leave button.
+    fn leave_words(&self) -> [S; 3] {
+        [S::LeaveAsk, S::LeaveBody, S::LeaveGo]
+    }
+
     /// The player went back to the hub with no hand of their own in play
     /// (`left_to_hub`): an online table is given up as its LEAVE does, unless
     /// a hand is being played there, where a player waiting for a seat keeps
@@ -362,7 +373,7 @@ pub fn open_online(id: &str, start: crate::tables::Start) {
 /// Leaves `game` for the hub: a hand in play keeps its seat and answers
 /// `true` (the lobby says so); otherwise the game is told it was left.
 pub fn left_to_hub(game: &mut dyn ArcadeGame) -> bool {
-    let kept = game.leave_asks();
+    let kept = game.keeps_seat();
     if !kept {
         game.left();
     }

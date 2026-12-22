@@ -6,11 +6,12 @@ pub(super) struct Lockstep {
     bots: [Option<Bot>; SEATS],
     sender: ArenaSender,
     ended: bool,
+    taken: u8,
 }
 
 impl Lockstep {
     pub(super) fn new() -> Self {
-        Self { bots: [None; SEATS], sender: ArenaSender::default(), ended: false }
+        Self { bots: [None; SEATS], sender: ArenaSender::default(), ended: false, taken: 0 }
     }
 
     pub(super) fn tick(&mut self, arena: &mut Arena, tick: &ArenaTick, code: u8, live: bool, events: &mut Vec<Event>) -> Option<ArenaInput> {
@@ -19,6 +20,8 @@ impl Lockstep {
         }
         let mut bots = self.bots;
         let inputs = decode(arena, tick, &mut bots)?;
+        let fresh = |s: usize| bots[s].is_some() && self.bots[s].is_none() && arena.seats[s].alive;
+        self.taken |= (0..SEATS).filter(|&s| fresh(s)).fold(0, |m, s| m | 1 << s);
         self.bots = bots;
         arena.step(&inputs, tick.random, events);
         if !live || arena.over {
@@ -29,6 +32,10 @@ impl Lockstep {
             self.sender.report(arena.tick, arena.hash());
         }
         sent
+    }
+
+    pub(super) fn taken(&self) -> u8 {
+        self.taken
     }
 
     pub(super) fn over(&mut self, arena: &Arena, ticks: u32, live: bool) -> Option<ArenaInput> {
@@ -178,6 +185,23 @@ mod tests {
         assert_eq!((lock.over(&arena, n + 1, true), lock.over(&arena, n, false)), (None, None), "not at the round's tick, nor with something waiting");
         assert_eq!(lock.over(&arena, n, true), Some(ArenaInput { codes: None, hash: Some((n, arena.hash())) }));
         assert_eq!(lock.over(&arena, n, true), None, "once");
+    }
+
+    #[test]
+    fn a_bot_counts_as_taking_a_seat_only_while_its_robot_stands() {
+        let (players, _, logged) = ticks(&logs(&fixture())[0]);
+        let (mut arena, mut lock) = (Arena::new(&ASSEMBLY_HALL, players), Lockstep::new());
+        let mut n = 0;
+        while arena.seats.iter().take(usize::from(players)).all(|p| p.alive) {
+            lock.tick(&mut arena, &logged[n], 0, false, &mut Vec::new());
+            n += 1;
+        }
+        let out = (0..usize::from(players)).find(|&s| !arena.seats[s].alive && lock.bots[s].is_none()).unwrap();
+        let stands = (0..usize::from(players)).find(|&s| arena.seats[s].alive && lock.bots[s].is_none()).unwrap();
+        let mut tick = logged[n];
+        (tick.codes[out], tick.codes[stands]) = (ARENA_BOT_TAKES + 1, ARENA_BOT_TAKES + 1);
+        lock.tick(&mut arena, &tick, 0, false, &mut Vec::new());
+        assert_eq!((lock.taken() >> out & 1, lock.taken() >> stands & 1), (0, 1), "seat {out} was out before its page left; seat {stands} still stood");
     }
 
     #[test]
