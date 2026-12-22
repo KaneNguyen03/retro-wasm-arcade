@@ -83,6 +83,13 @@ fn a_code_holds_a_direction_the_one_held_across_it_and_a_plant_and_what_is_no_co
 }
 
 #[test]
+fn the_sender_remembers_what_the_room_holds_the_last_code_without_its_plant() {
+    let mut sender = ArenaSender::default();
+    let mut window = |code: u8| (0..ARENA_SEND_WINDOW).filter_map(|_| sender.tick(code)).count();
+    assert_eq!([window(26), window(26), window(1), window(26)], [1, 1, 0, 1], "a plant window is sent each time; the code the room holds, 1, needs no message");
+}
+
+#[test]
 fn the_sender_sends_a_window_only_when_it_changed_or_a_hash_waits_and_stops_at_its_cap() {
     let mut sender = ArenaSender::default();
     let mut sent = Vec::new();

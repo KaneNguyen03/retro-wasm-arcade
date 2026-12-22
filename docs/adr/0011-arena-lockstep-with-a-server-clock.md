@@ -101,7 +101,10 @@ yet (`docs/game-services.md`, "The registered round").
   change: it holds its codes for a window of 4 ticks and sends them
   together, only when one differs from the last it sent
   (`proto::ArenaSender`). The room plays them one a tick from the
-  message's arrival and then holds the last. So every input reaches the
+  message's arrival and then holds the last, without its plant (a plant
+  is played on its own tick only; the sender remembers the same). After
+  the round's last tick the room takes one end message: the hash report
+  of that tick. So every input reaches the
   simulation 3 ticks, 150 ms, later than "a round trip plus a tick"
   (the delay at each window: `docs/game-services.md`, "The registered
   round"). The reason for a window at all is the free plan: socket
