@@ -589,5 +589,11 @@ lib/image.js      PNG reader and the blank measure
 lib/report.js     contact sheet
 lib/table.js      online table helpers: probe, scripted move, name sheet
 lib/wire.js       WIRE=record: what each page says to the server, as JSON lines
+lib/arena-page.test.js
+                  the page's Bomb Factory rooms (web/arcade_tables.js with
+                  web/arcade_net.js in node:vm, a stub socket and a fake
+                  clock): a card table as before, the arena's paths, no ping
+                  or leave, a whole round queued, 4003 and the flag; the
+                  lint step of scripts/check.sh runs it
 plays/<id>.js     per-game play scripts
 ```

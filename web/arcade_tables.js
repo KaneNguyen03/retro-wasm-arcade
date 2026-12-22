@@ -1,4 +1,5 @@
-// miniquad plugin: online Tiến lên tables (server/src/tables/, docs/online-tables.md).
+// miniquad plugin: online card tables (server/src/tables/, docs/online-tables.md)
+// and Bomb Factory rooms (services/arena, docs/game-services.md, "The page").
 // Rust side: src/games/tien_len_online.rs.
 //
 // Joining goes through web/arcade_net.js (`window.arcadeNet.authorised`), so
@@ -11,7 +12,11 @@
 //   arcade_tables_join(kind, ptr, len)   1 quick join (arg: room), 2 open a
 //                                        private room (arg: room), 3 join a
 //                                        private room (arg: code), 4 back to a
-//                                        table (arg: table id)
+//                                        table (arg: table id); with
+//                                        arcadeNet.arena, an arg of
+//                                        "bomb_factory:" is a Bomb Factory
+//                                        room: 2 opens one, 3 and 4 join one
+//                                        by its code ("bomb_factory:CODE")
 //   arcade_tables_status() -> i32        0 idle, 1 joining, 2 connecting,
 //                                        3 connected, 4 reconnecting (the
 //                                        network dropped; it tries again),
@@ -44,7 +49,9 @@
 //
 // The table this device sits at is remembered in localStorage
 // ("retro-wasm-arcade:net.table": id and time), so reopening the page, or
-// the share link, comes back to the same table and hand.
+// the share link, comes back to the same table and hand. A Bomb Factory
+// room is not remembered, is sent no ping and no leave, and its queue holds
+// a whole round.
 (function () {
   "use strict";
   var PREFIX = "retro-wasm-arcade:";
@@ -55,6 +62,8 @@
   var SEAT_MS = 30 * 60000;
   var CODE = "[" + ARCADE_PROTO.ROOM_CODE_ALPHABET + "]{" + ARCADE_PROTO.ROOM_CODE_LENGTH + "}";
   var CODE_RE = new RegExp("^" + CODE + "$");
+  var ARENA_ROOMS_PATH = "/v1/arena/rooms";
+  var ARENA_JOIN_PATH = "/v1/arena/join";
   var FINAL = [
     ARCADE_PROTO.CLOSE_REPLACED,
     ARCADE_PROTO.CLOSE_TABLE_CLOSED,
@@ -92,9 +101,12 @@
   var LIMITED_MS = 120000;
   var startRoom = null;
   var game = "tien_len";
+  var arena = false;
+  var sitAgain = false;
 
   function prefix(id) {
-    return id === "poker" || id === "lantern_quays" ? id + ":" : "";
+    var arenaOn = id === "bomb_factory" && Boolean(window.arcadeNet && window.arcadeNet.arena);
+    return id === "poker" || id === "lantern_quays" || arenaOn ? id + ":" : "";
   }
 
   try {
@@ -110,6 +122,9 @@
   }
 
   function store(value) {
+    if (arena) {
+      return;
+    }
     try {
       if (value) {
         window.localStorage.setItem(PREFIX + "net.table", JSON.stringify(value));
@@ -143,8 +158,9 @@
     queue.push(window.arcadeNet.flatten(obj, "", []).join("\n"));
     // A page that stopped reading (hidden tab) does not grow without end:
     // keep the newest messages, the state messages are complete each time.
-    if (queue.length > 200) {
-      queue.splice(0, queue.length - 200);
+    var most = arena ? 3000 : 200;
+    if (queue.length > most) {
+      queue.splice(0, queue.length - most);
     }
   }
 
@@ -173,6 +189,9 @@
   }
 
   function ping() {
+    if (arena) {
+      return;
+    }
     var now = clock();
     if (pingAt > 0 && now - pingAt < PING_GAP_MS) {
       return;
@@ -217,6 +236,10 @@
   });
   window.addEventListener("pageshow", wake);
   window.addEventListener("online", wake);
+
+  function roomLink(code) {
+    return window.location.origin + window.location.pathname + "?room=" + code + "&g=bomb_factory";
+  }
 
   function socketUrl(path, ticket) {
     var base = window.arcadeNet.base.replace(/^http/, "ws");
@@ -298,6 +321,10 @@
     }
     leaving = false;
     lost = false;
+    arena = prefix(String(arg).split(":")[0]) === "bomb_factory:";
+    if (kind !== 4) {
+      sitAgain = false;
+    }
     attempt += 1;
     var mine = attempt;
     status = kind === 4 ? 4 : 1;
@@ -330,7 +357,10 @@
     var poker = parts[0] === "poker";
     var requested = prefix(parts[0]) ? parts[0] : "tien_len";
     var room = requested === "tien_len" ? arg : parts[1];
-    if (kind === 1) {
+    if (arena) {
+      path = kind === 2 ? ARENA_ROOMS_PATH : ARENA_JOIN_PATH;
+      body = kind === 2 ? {} : { code: room };
+    } else if (kind === 1) {
       path = "/v1/tables/quick";
       body = { room: room, game: requested };
       if (poker && parts[2]) body.seats = Number(parts[2]);
@@ -350,12 +380,12 @@
         if (leaving || mine !== attempt) {
           return;
         }
-        if (r.status !== 200 || !r.data || !r.data.ticket) {
+        if (r.status !== 200 || !r.data || !r.data.ticket || (arena && (!CODE_RE.test(String(r.data.room)) || typeof r.data.socket !== "string"))) {
           var code = r.data && r.data.error ? String(r.data.error) : "http_" + r.status;
           if (kind === 4 && (r.status === 404 || code === "not_seated" || code === "bad_table")) {
             store(null);
             fail("seat_lost");
-          } else if (kind === 4 && code === "daily_limit") {
+          } else if (kind === 4 && (code === "daily_limit" || code === "arena_off")) {
             store(null);
             table = null;
             fail(code);
@@ -366,9 +396,9 @@
           }
           return;
         }
-        table = r.data.table;
-        game = r.data.game || "tien_len";
-        link = r.data.link || null;
+        table = r.data.table || (arena ? "bomb_factory:" + r.data.room : null);
+        game = r.data.game || (arena ? "bomb_factory" : "tien_len");
+        link = r.data.link || (arena ? roomLink(r.data.room) : null);
         store({ table: table, game: game, at: Date.now() });
         open(r.data.socket, r.data.ticket);
       },
@@ -451,6 +481,11 @@
         status = 6;
         return;
       }
+      if (arena && e.code === ARCADE_PROTO.CLOSE_SIGNED_OUT && !sitAgain) {
+        sitAgain = true;
+        join(4, table);
+        return;
+      }
       // Closed by the table for good: no retry.
       if (FINAL.indexOf(e.code) >= 0) {
         if (e.code !== ARCADE_PROTO.CLOSE_REPLACED) {
@@ -509,7 +544,7 @@
     if (window.arcadeSheet) window.arcadeSheet.cancel();
     window.clearTimeout(retryTimer);
     retryTimer = 0;
-    if (ws && ws.readyState === 1) {
+    if (ws && ws.readyState === 1 && !arena) {
       ws.send(JSON.stringify({ t: "leave" }));
     }
     var old = ws;
@@ -533,7 +568,7 @@
     if (!link) {
       return;
     }
-    var text = say(lang, "Join my card table at Neon Arcade", "Vào bàn bài của mình ở Neon Arcade");
+    var text = arena ? say(lang, "Join my room at Neon Arcade", "Vào phòng của mình ở Neon Arcade") : say(lang, "Join my card table at Neon Arcade", "Vào bàn bài của mình ở Neon Arcade");
     if (navigator.share) {
       navigator.share({ title: "Neon Arcade", text: text, url: link }).catch(function () {});
       return;
@@ -549,7 +584,7 @@
 
   function enterCode(flags) {
     var lang = flags & 1;
-    var requested = flags & 4 ? "lantern_quays" : flags & 2 ? "poker" : "tien_len";
+    var requested = flags & 8 ? "bomb_factory" : flags & 4 ? "lantern_quays" : flags & 2 ? "poker" : "tien_len";
     var asked = window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), "");
     prompted |= 3;
     asked.then(function (raw) {

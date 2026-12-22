@@ -748,6 +748,37 @@ a joined socket receives in that file other than a tick must be read by
 `readRoomMsg`, or the test fails; no flow there reaches `void`, which only
 the fixture holds to the reader.
 
+### The page
+
+`web/arcade_tables.js` takes a Bomb Factory room only on a page whose
+server is not the live one (`arcadeNet.arena`, and bit 32 of
+`arcade_net_flags` for the wasm): the PoC page, or a local page with
+`?api=`. The live site is unchanged.
+
+- The wasm joins with `bomb_factory:` (open a room, kind 2) or
+  `bomb_factory:<CODE>` (join it, kinds 3 and 4). The page posts
+  `/v1/arena/rooms` with the key alone, or `/v1/arena/join` with the
+  code, and opens the answer's `socket` path with its `ticket`: it never
+  builds that path. The table is `bomb_factory:<room>`. The share link is
+  the answer's `link` when it has one, else the page's own address with
+  `?room=<CODE>&g=bomb_factory`. The two paths are written once in the
+  plugin until the server's PR puts them in proto.
+- A room is not stored: no comeback after a reload in the first build. A
+  dropped socket comes back by joining the code again (the same back-off
+  as a card table); a refusal (`playing`, `room_full`, `arena_off`, ...)
+  is passed to the wasm as it comes, and a 404 to a comeback as
+  `seat_lost`.
+- No ping and no leave (`docs/online-tables.md`). The page keeps up to
+  3,000 messages for the wasm: a whole round of 2,400 ticks and the few
+  around it, so a hidden page loses none.
+- **A room's 4003 is not a sign-out.** The platform answers `revoked` for
+  a guest whose address record is from an earlier UTC day, and the room
+  closes that seat with 4003: the page joins by the code again, once, and
+  the key stays. Only the platform's own 401 `key_revoked` on that join
+  forgets the key, as on any call (`web/arcade_net.js`). A second 4003 is
+  final. A card table's 4003 is final, as before: the stored table is
+  dropped, the key stays, and the wasm says the seat was given up.
+
 ### Still open
 
 - **The 20 to 1 count.** The owner chose not to ask Cloudflare; budgets
