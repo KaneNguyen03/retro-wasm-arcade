@@ -1835,10 +1835,8 @@ impl ArcadeGame for Poker {
     }
 
     fn left(&mut self) {
-        if !self.leave_asks() {
-            if let Some(n) = self.net.as_mut().filter(|n| n.conn.current()) {
-                n.conn.leave();
-            }
+        if let Some(n) = self.net.as_mut().filter(|n| n.phase != Some(Phase::Playing) && n.conn.current()) {
+            n.conn.leave();
         }
     }
 
@@ -3418,21 +3416,21 @@ hand.n=1\nhand.ply=9\nhand.turn=0\nhand.mine=3\nhand.pot=0\nhand.stacks.0=900\nh
     fn backing_out_to_the_hub_gives_the_table_up_between_hands_and_keeps_the_seat_in_a_hand() {
         use crate::tables::fake::FakeConn;
         use std::{cell::RefCell, rc::Rc};
-        for (phase, given_up) in [("waiting", true), ("results", true), ("playing", false)] {
+        for (phase, seated, given_up) in [("waiting", true, true), ("results", true, true), ("playing", true, false), ("playing", false, false)] {
             let conn = Rc::new(RefCell::new(FakeConn::default()));
             conn.borrow_mut().status = Some(tables::Status::Connected);
             let mut g = Poker::new();
             let mut net = Net::new();
             net.conn = Box::new(conn.clone());
             g.net = Some(net);
+            let you = if seated { "you=0" } else { "waiting=2" };
             conn.borrow_mut().inbox.push(format!(
-                "t=state\ngame=poker\nphase={phase}\nyou=0\ncode=ABCDEFGH\nhost=true\nseats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=bot\nseats.1.name=ECHO\n\
+                "t=state\ngame=poker\nphase={phase}\n{you}\ncode=ABCDEFGH\nhost=true\nseats.0.kind=human\nseats.0.name=Lan\nseats.1.kind=bot\nseats.1.name=ECHO\n\
 hand.n=1\nhand.ply=0\nhand.turn=1\nhand.mine=3\nhand.pot=30\nhand.stacks.0=990\nhand.stacks.1=980\nhand.bets.0=10\nhand.bets.1=20"
             ));
             g.update(0.0, &Input::default());
-            assert_eq!(g.leave_asks(), !given_up, "{phase}");
-            g.left();
-            assert_eq!(conn.borrow().left, given_up, "{phase}");
+            assert_eq!(crate::games::left_to_hub(&mut g), phase == "playing" && seated, "{phase} {seated}: the seat kept");
+            assert_eq!(conn.borrow().left, given_up, "{phase} {seated}");
         }
     }
 

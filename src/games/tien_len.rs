@@ -2268,10 +2268,8 @@ impl ArcadeGame for TienLen {
     }
 
     fn left(&mut self) {
-        if !self.leave_asks() {
-            if let Some(o) = self.online.as_mut() {
-                o.drop_table();
-            }
+        if let Some(o) = self.online.as_mut().filter(|o| !o.hand_on()) {
+            o.drop_table();
         }
     }
 

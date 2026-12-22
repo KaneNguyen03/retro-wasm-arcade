@@ -861,9 +861,12 @@ quick-join tables are unchanged: bots fill their empty seats at the deal.
   table's own next alarm, runs once.
 
   It goes to a seated person who is not away, else to a person waiting for
-  a seat whose socket is open, never to nobody and never to a seat that is
-  itself away. A host chosen from the waiting list whose socket is not open
-  counts as gone too. A host who inherited the room cannot remove the
+  a seat whose socket is open; an away host keeps the room while there is
+  nobody like that. When the host's seat is emptied (LEAVE, the hold, two
+  idle hands, a revoked key, a spent share) and nobody is present, it falls
+  back to a seated person who is connected, then to any seated person, so a
+  room with a person in it always has a host. A host chosen from the
+  waiting list whose socket is not open counts as gone too. A host who inherited the room cannot remove the
   person who opened it (`TableState.opener`). A seat freed by its hold, two idle hands, a revoked key or a
   spent share hands the room on the same way. The old host does not get it
   back when they return.
@@ -877,8 +880,10 @@ quick-join tables are unchanged: bots fill their empty seats at the deal.
   The hub's back arrow, Esc or the ⋯ sheet's leave, with no hand in play
   (the waiting room, the results), gives the table up as LEAVE does
   (`ArcadeGame::left`), so the server knows the host has gone. During a
-  hand the seat is kept and a bot plays it, as before. Lantern Quays' page
-  does the same. A LEAVE is not counted against the table's actions a
+  hand the seat is kept and a bot plays it, as before, and a player waiting
+  for a seat keeps their place. The hub decides once (`games::left_to_hub`);
+  each game knows whether a hand is being played. Lantern Quays' page does
+  the same. A LEAVE is not counted against the table's actions a
   minute: a socket sends it once, and a refused LEAVE would leave the seat
   held while the page forgets the table.
 

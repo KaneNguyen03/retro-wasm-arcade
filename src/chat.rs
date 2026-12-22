@@ -1664,6 +1664,9 @@ mod tests {
         assert_eq!(g.note, None);
         g.receive(&at(true, "r-ABCDEFGH"));
         assert_eq!(g.note.map(|n| n.0), Some(S::ChatHostNow));
+        g.note = None;
+        g.receive(&at(true, "r-ABCDEFGH"));
+        assert_eq!(g.note, None, "told once, not at every state");
         let mut n = Chat::default();
         n.receive(&at(false, "r-ABCDEFGH"));
         n.receive(&at(true, "r-HJKMNPQR"));

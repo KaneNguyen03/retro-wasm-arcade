@@ -152,6 +152,10 @@ impl Online {
         self.screen == Screen::Table && self.view.as_ref().is_some_and(|v| v.table.phase == TPhase::Playing && v.hand.is_some() && v.table.you.is_some())
     }
 
+    pub(super) fn hand_on(&self) -> bool {
+        self.view.as_ref().is_some_and(|v| v.table.phase == TPhase::Playing)
+    }
+
     pub(super) fn on_table(&self) -> bool {
         self.screen == Screen::Table && self.view.as_ref().is_some_and(|v| v.table.phase != TPhase::Waiting)
     }
@@ -2090,7 +2094,7 @@ mod tests {
         let mut line = String::new();
         assert_eq!(g.bar_line(&mut line), (1, None), "hand 1, none ended yet");
         assert_eq!(line, format!("{} ABCDEFGH", tr(S::BarRoom)));
-        g.left();
+        assert!(crate::games::left_to_hub(&mut g), "a hand in play keeps the seat");
         conn.borrow_mut().status = Some(CStatus::Connected);
         g.reset();
         assert!(g.online.is_some() && !conn.borrow().left, "back from the lobby after leaving a hand in play: the same table");
@@ -2111,10 +2115,14 @@ mod tests {
             conn.borrow_mut().status = Some(CStatus::Connected);
             conn.borrow_mut().inbox.push(state(0, phase, None, ""));
             frames(&mut g, 2);
-            assert!(!g.leave_asks() && !conn.borrow().left, "{phase}");
-            g.left();
+            assert!(!crate::games::left_to_hub(&mut g), "{phase}: nothing kept");
             assert!(conn.borrow().left, "{phase}: the table is told, so a host hands the room on");
         }
+        let (mut g, conn) = online_game();
+        conn.borrow_mut().status = Some(CStatus::Connected);
+        conn.borrow_mut().inbox.push(state(0, "playing", Some((1, 0, 0, set("4h 5d 6c"), None)), "").replace("you=0\nwaiting=-1\n", "waiting=0\n"));
+        frames(&mut g, 2);
+        assert!(!crate::games::left_to_hub(&mut g) && !conn.borrow().left, "waiting for a seat during a hand: the place is kept");
     }
 
     #[test]

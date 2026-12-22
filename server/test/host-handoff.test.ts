@@ -82,10 +82,11 @@ describe("a private room's host who leaves the table hands it on", () => {
       expect((await pokerOut([guest, host], [host])).phase).toBe("results");
       if ((await hostOf(host)) === host.id) await advance(host.table, CLOCK.resultsPrivate + 1_000);
     }
-    expect([await hostOf(host), (await guest.latest()).host]).toEqual([guest.id, true]);
+    expect([await hostOf(host), (await guest.latest()).host, await snapshot(host.table, (v) => v.state!.seats.some((x) => x.kind === "human" && x.account === host.id))]).toEqual([guest.id, true, true]);
   });
 
   it("a host offline for 29 s keeps the room; at 30 s the next message from anyone at the table hands it on, and the other person's next message from the table says so", async () => {
+    expect(CLOCK.hostOffline).toBe(30_000);
     const [host, guest] = await privateRoom(1);
     host.close();
     await settle(60);
@@ -113,6 +114,28 @@ describe("a private room's host who leaves the table hands it on", () => {
     await deal(host, { t: "start" });
     await missedOne(host);
     await drive(host, guest, (x) => x.timeouts >= 1);
+    expect(await hostOf(host)).toBe(guest.id);
+  });
+
+  it("the count survives the deal: a host whose last hand ended on a turn played for them hands the room on at the next hand's first one", async () => {
+    const [host, guest] = await privateRoom(1);
+    await deal(host, { t: "start" });
+    expect((await playOut(host.table, [host, guest])).phase).toBe("results");
+    await missedOne(host);
+    await advance(host.table, CLOCK.resultsPrivate + 1_000);
+    expect(await snapshot(host.table, (v) => [v.state!.phase, v.state!.seats[0].missed])).toEqual(["playing", 1]);
+    await drive(host, guest, (x) => x.timeouts >= 1);
+    expect(await hostOf(host)).toBe(guest.id);
+  });
+
+  it("PLAY AGAIN from a guest's own socket clears the count, so a guest whose last turns were played for them is not passed over", async () => {
+    const [host, guest] = await privateRoom(1);
+    await deal(host, { t: "start" });
+    expect((await playOut(host.table, [host, guest])).phase).toBe("results");
+    await patch(host.table, (st) => {
+      for (const x of st.seats) if (x.kind === "human") x.missed = 2;
+    });
+    expect(await refusal(guest, { t: "again" })).toBeNull();
     expect(await hostOf(host)).toBe(guest.id);
   });
 
