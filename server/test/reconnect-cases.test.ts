@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { TABLE_JOIN_PATH } from "../src/gen/proto";
 import { handle } from "../src/index";
@@ -12,6 +12,14 @@ import { clock, seeds, snapshot } from "./seams";
 import { advance, NOW, plainDeals, Player, playOut, privateRoom, refusal, settle, skew, stubOf } from "./tables-helpers";
 
 const turnClock = (table: string) => snapshot(table, (v) => ({ since: v.state!.hand!.turnSince, now: v.now }));
+
+async function offline(p: Player): Promise<boolean> {
+  for (let i = 0; i < 40; i++) {
+    if ((await snapshot(p.table, (v) => v.state?.seats.find((x) => x.kind === "human" && x.account === p.id)?.offlineSince ?? null)) !== null) return true;
+    await settle(25);
+  }
+  return false;
+}
 
 async function beginnerRoom(): Promise<Player> {
   const host = await Player.make();
@@ -101,12 +109,30 @@ describe("turns across a reconnect", () => {
   it("a tab that closes its socket is answered at once with its own code; a close the table made first keeps the table's code", async () => {
     const [a, b] = await privateRoom(1);
     const answer = (ws: WebSocket) => Promise.race([new Promise<string>((done) => ws.addEventListener("close", (e) => done(`${e.code} ${e.reason}`))), new Promise<string>((done) => setTimeout(() => done("no answer"), 2_000))]);
-    const [gone, left] = [answer(b.ws!), answer(a.ws!)];
+    const gone = answer(b.ws!);
     b.ws!.close(1001, "going away");
-    expect(await gone).toBe("1001 going away");
-    expect((await a.latest()).seats[1].connected).toBe(false);
+    expect([await gone, await offline(b)]).toEqual(["1001 going away", true]);
+    const left = answer(a.ws!);
     a.send({ t: "leave" });
     expect(await left).toBe("1000 left");
+  });
+
+  it("a close with no code is answered with none and the seat goes offline; a reply the runtime refuses is followed by a bare close", async () => {
+    const [a, b] = await privateRoom(1);
+    const answer = (ws: WebSocket) => Promise.race([new Promise<number>((done) => ws.addEventListener("close", (e) => done(e.code))), new Promise<number>((done) => setTimeout(() => done(-1), 2_000))]);
+    const bare = answer(b.ws!);
+    b.ws!.close();
+    expect([await bare, await offline(b)]).toEqual([1005, true]);
+    const sent: unknown[][] = [];
+    const refusing = {
+      deserializeAttachment: () => null,
+      close: (...reply: unknown[]) => {
+        sent.push(reply);
+        if (reply.length > 0) throw new SyntaxError("a reason over 123 bytes");
+      },
+    } as unknown as WebSocket;
+    await runInDurableObject(stubOf(a.table), (t) => t.webSocketClose(refusing, 1000, "r".repeat(124)));
+    expect(sent).toEqual([[1000, "r".repeat(124)], []]);
   });
 
   it("SV-C-09: a tab closed on your turn shows offline and away, and the stand-in plays after 1.5 s", async () => {
