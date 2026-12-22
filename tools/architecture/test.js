@@ -66,7 +66,53 @@ try {
   run("fail", "a game service takes the judge from core.ts", ({ edit }) => edit("services/arena/src/room.ts", prepend('import { judgeArena } from "../../../server/src/core";')), false, null, "takes only");
   run("fail", "a game service holds SQL", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const q = "SELECT 1";\n'), false, null, "SQL in a game service");
   run("fail", "a game service uses its object's SQL storage", ({ edit }) => edit("services/arena/src/room.ts", (t) => t + "\nexport const k = (s: DurableObjectStorage) => s.sql;\n"), false, null, "not even its object's SQL storage");
-  run("fail", "a game service imports a package", ({ edit }) => edit("services/arena/src/wire.ts", prepend('import { build } from "esbuild";')), false, null, "only cloudflare: modules");
+  run("fail", "a game service imports a package", ({ edit }) => edit("services/arena/src/wire.ts", prepend('import { build } from "esbuild";')), false, null, "only cloudflare:workers");
+  run("fail", "a game service imports cloudflare:sockets", ({ edit }) => edit("services/arena/src/wire.ts", prepend('import { connect } from "cloudflare:sockets";')), false, null, "only cloudflare:workers");
+  run("fail", "a game service holds SQL in lower case", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const q = "select 1";\n'), false, null, "SQL in a game service");
+  run("fail", "a game service reaches its object's SQL storage by a string", ({ edit }) => edit("services/arena/src/room.ts", (t) => t + '\nexport const k = (s: DurableObjectStorage) => s["sql"];\n'), false, null, "not even its object's SQL storage");
+  run("fail", "a game service fetches another host", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const f = () => fetch("https://example.com");\n'), false, null, "no fetch of its own");
+  run("fail", "a game service fetches another host in a conditional", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const f = (a: boolean) => (a ? fetch("https://example.com") : null);\n'), false, null, "no fetch of its own");
+  run("fail", "a game service passes fetch on", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const f = [fetch];\n"), false, null, "no fetch of its own");
+  run("fail", "a game service fetches before a block on the next line", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport function f(u: string) {\n  fetch(u)\n  {\n  }\n}\n"), false, null, "no fetch of its own");
+  run("fail", "a game service fetches inside a case", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const f = (u: string, g: () => number) => {\n  switch (1) {\n    case g(), fetch(u):\n  }\n};\n"), false, null, "no fetch of its own");
+  run("fail", "a game service takes fetch from the global object", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const f = () => globalThis.fetch("https://example.com");\n'), false, null, "the global object");
+  run("fail", "a game service opens a socket to another host", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const s = () => new WebSocket("wss://example.com");\n'), false, null, "no socket of its own");
+  run("fail", "a game service opens a socket through brackets", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const s = (u: string) => new (WebSocket)(u);\n"), false, null, "no socket of its own");
+  run("fail", "a game service opens a socket under another name", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nconst W = WebSocket;\nexport const s = (u: string) => new W(u);\n"), false, null, "no socket of its own");
+  run("fail", "a game service opens a socket by Reflect.construct", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const s = (u: string) => Reflect.construct(WebSocket, [u]);\n"), false, null, "no socket of its own");
+  run("fail", "a game service opens an event source", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const s = (u: string) => new EventSource(u);\n"), false, null, "another way out");
+  run("fail", "a game service sends a beacon", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const s = (u: string) => navigator.sendBeacon(u, \"\");\n"), false, null, "another way out");
+  run("fail", "a game service builds the global object with Function", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const s = () => Function("return this")();\n'), false, null, "another way out");
+  run("fail", "a game service hides fetch behind an escape", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const f = (u: string) => \\u0066etch(u);\n"), false, null, "an escape outside a string");
+  run("fail", "a game service hides the SQL storage behind an escape", ({ edit }) => edit("services/arena/src/room.ts", (t) => t + "\nexport const k = (s: DurableObjectStorage) => s.\\u0073ql;\n"), false, null, "an escape outside a string");
+  run("fail", "a game service hides fetch between two divisions", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const h = (a?: number) => {\n  const n = a! / 1; const f = fetch; const m = 2 / 1;\n  return [n, f, m];\n};\n"), false, null, "reads as a regular expression");
+  run("fail", "the loader a game service bundles fetches another host", ({ edit }) => edit("server/src/core.ts", (t) => t + '\nexport const out = () => fetch("https://example.com");\n'), false, null, "a game service bundles this file");
+  run("fail", "the constants a game service bundles open a socket", ({ edit }) => edit("server/src/gen/proto.ts", (t) => t + '\nexport const out = () => new WebSocket("wss://example.com");\n'), false, null, "a game service bundles this file");
+  run("fail", "the loader a game service bundles imports another server file", ({ edit }) => edit("server/src/core.ts", prepend('import { HOUR_MS } from "./shared/time";')), false, null, "imports only the rules wasm");
+  run("fail", "a second config file in a game service's folder", ({ write }) => write("services/arena/wrangler.jsonc", '{ "workers_dev": true }\n'), false, null, "holds only src and wrangler.toml");
+  run("fail", "any other file in a game service's folder", ({ write }) => write("services/arena/deploy.sh", "wrangler deploy --var TEST_HOOKS:1\n"), false, null, "holds only src and wrangler.toml");
+  run("fail", "a config that Wrangler would be sent to under .wrangler", ({ write }) => write("services/arena/.wrangler/deploy/config.json", '{ "configPath": "../../other.jsonc" }\n'), false, null, "instead of wrangler.toml");
+  for (const scratch of ["tmp", "state"]) {
+    run("fail", `a game service imports a file from .wrangler/${scratch}, which no check reads`, ({ write, edit }) => {
+      write(`services/arena/.wrangler/${scratch}/leak.ts`, 'export const leak = () => fetch("https://example.com");\n');
+      edit("services/arena/src/room.ts", prepend(`import { leak } from "../.wrangler/${scratch}/leak";`));
+    }, false, null, "only its own files under src");
+  }
+  run("fail", "a game service holds SQL over two lines", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const q = `SELECT name\n  FROM seats WHERE id = ?`;\n"), false, null, "SQL in a game service");
+  run("fail", "a game service holds a select with holes", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const q = (cols: string, table: string) => `select ${cols} from ${table}`;\n"), false, null, "SQL in a game service");
+  run("fail", "a game service holds an update with a hole", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const q = (table: string) => `update ${table} set n = 1`;\n"), false, null, "SQL in a game service");
+  run("fail", "a game service holds a select of a hole", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + "\nexport const q = (n: number) => `select ${n}`;\n"), false, null, "SQL in a game service");
+  run("fail", "a game service hides an import between two divisions", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nconst a: number | undefined = 1; const n = a! / 1; import { connect } from "cloudflare:sockets"; const m = 2 / 1;\nexport const used = [n, connect, m];\n'), false, null, "reads as a regular expression");
+  run("pass", "Wrangler's own scratch under .wrangler, whatever it holds", ({ write }) => write("services/arena/.wrangler/tmp/bundle/entry.ts", 'export const f = () => fetch("https://example.com");\n'));
+  run("fail", "a game service's config that is a link to another", ({ root }) => {
+    fs.rmSync(path.join(root, "services/arena/wrangler.toml"));
+    fs.symlinkSync("../../server/package.json", path.join(root, "services/arena/wrangler.toml"));
+  }, false, null, "symlink");
+  run("fail", "a Wrangler config at the repo's root", ({ write }) => write("wrangler.jsonc", '{ "name": "neon-arcade-arena", "workers_dev": true }\n'), false, null, "searches upward");
+  run("fail", "a plain file directly under services/", ({ write }) => write("services/wrangler.json", "{}\n"), false, null, "only a game service's folder lives in");
+  run("pass", "a game service's message that only sounds like SQL", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const say = ["select a seat", "create the room", "update: delete the old one", "drop in"];\n'));
+  run("fail", "a game service holds SQL that deletes", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const q = "delete from seats";\n'), false, null, "SQL in a game service");
+  run("fail", "a game service holds SQL that writes", ({ edit }) => edit("services/arena/src/wire.ts", (t) => t + '\nexport const q = "insert or replace into seats values (1)";\n'), false, null, "SQL in a game service");
   run("pass", "a game service imports its own files, core.ts's round and the constants", () => {});
   run("fail", "the platform takes the room's round from core.ts", ({ write }) => write("server/src/runs/extra.ts", 'import { ArenaRound } from "../core";\nexport const r = ArenaRound;\n'), false, null, "import only { core");
   run("fail", "cards gains a third-party crate", ({ meta }) => addDep(meta, "cards", "getrandom"));

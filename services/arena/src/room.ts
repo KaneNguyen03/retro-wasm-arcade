@@ -227,7 +227,8 @@ export class ArenaRoom extends DurableObject<Env> {
       const wait = reported?.tries ? Math.min(RETRY_FLOOR_MS * 2 ** (reported.tries - 1), REPORT_EVERY_MS) : REPORT_EVERY_MS;
       return { saved, report: reported ? reported.at + wait : Infinity };
     }
-    if (this.play || this.opening || !(await this.ctx.storage.get<Room>("room"))) return { saved, report: Infinity };
+    if (!(await this.ctx.storage.get<Room>("room"))) return { saved, report: Infinity };
+    if (this.play || this.opening) return { saved, report: (this.play?.openedAt ?? this.now()) + ARENA_ROUND_AWAKE_MS };
     const tickets = Object.values((await this.ctx.storage.get<Record<string, Ticket>>("tickets")) ?? {});
     return { saved, report: Math.max(0, ...tickets.map((t) => t.exp)) };
   }
@@ -251,6 +252,7 @@ export class ArenaRoom extends DurableObject<Env> {
   private async hook(test: Test, q: URLSearchParams): Promise<Response> {
     test.skew += Number(q.get("add") ?? 0);
     if (q.has("hold")) test.hold = q.get("hold") === "1";
+    if (q.has("evict")) this.play = null;
     for (const x of this.metas()) if (x.meta.account === q.get("vanish")) this.close(x.ws, 1000, "vanished");
     if (q.has("trap")) {
       try {
@@ -305,7 +307,7 @@ export class ArenaRoom extends DurableObject<Env> {
     if (seat === undefined) return Response.json({ error: "room_full" }, { status: 409 });
     for (const x of old) x.ws.close(CLOSE_REPLACED, "replaced");
     const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server, [t.account]);
+    this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey, seat, cost: 2, waited: 0 } satisfies Meta);
     await this.settle();
     return new Response(null, { status: 101, webSocket: client });
@@ -339,7 +341,7 @@ export class ArenaRoom extends DurableObject<Env> {
     if (!meta) return;
     const p = this.play;
     const s = p ? p.layout.indexOf(meta.account) : -1;
-    const again = this.ctx.getWebSockets(meta.account).some((w) => w !== ws && w.readyState === WebSocket.OPEN);
+    const again = this.metas().some((x) => x.ws !== ws && x.meta.account === meta.account);
     if (p && s >= 0 && !again && !p.over && !p.seats[s].capped && !p.seats[s].bot) p.seats[s].take = true;
     await this.settle();
   }

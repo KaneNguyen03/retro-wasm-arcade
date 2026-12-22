@@ -130,6 +130,10 @@ is revoked:
 When several apply, `revoked` is answered before `daily_hands`, and that
 before `daily_limit`. A repeated `open` with the same key writes nothing
 more: the round's row is already there, and the answer is `ok` again.
+A room repeats an `open` only for the layout it was sent with. **Once the
+seats change, a kept key is not used again:** the next start makes a new
+key, and the first key's hold, if the platform made one, lasts to the end
+of its UTC day.
 Because a refused `open` leaves no row, a `result` for it is an unknown
 round.
 
@@ -585,7 +589,7 @@ PR 6 builds): a POST to `https://platform/open`, `/seats`, `/result` or
 | `used` | Every request the room receives, counted before anything is refused: each message, each socket upgrade and close, each admit and each alarm. From the start on they are counted in memory. What a sitting cost while it waited (its admit, its upgrade and each message) is kept on its socket, which outlives the room's sleep, and is added at the next start for every seat then seated. Not counted: a sitting that left before the start, and the admits, alarms and closes that came while the room waited |
 | Seat reports | On every seat taken or left, when the room empties (`closed`), and again 20 minutes after the last report while anyone sits, on an alarm; one after the other, each with the seats as they then are. `host` is null when nobody sits. A report nobody answered is sent again 30 s later, then twice as long after each failure, 20 minutes at most. One refused for good (`bad_request`) is logged and not sent again: the next report is the next one due. A closing report nobody answered is not sent again, and the lobby forgets a room 30 minutes after its last report |
 | A socket the room closed | Settled at once, not when its close comes back: the host passes on, the seats are reported, and mid-round a bot takes the seat (not after the cap: a capped seat plays code 0). What the socket still sends is counted and dropped |
-| Alarms | One function says what the room must wake for: each unsent result at its time, the next seat report while anyone sits, and the closing of a room nobody sits in, at its last ticket's end. A room that plays or opens with nobody seated wakes for no ticket. No alarm is set sooner than 10 s from now, whatever is due, so an alarm that set itself again could not run away |
+| Alarms | One function says what the room must wake for: each unsent result at its time, the next seat report while anyone sits, and the closing of a room nobody sits in, at its last ticket's end. A room that plays or opens with nobody seated wakes for no ticket: its one alarm is set for 130 s after its `open`, when the round is over or lost, so a room evicted mid-round with nobody seated is still closed. No alarm is set sooner than 10 s from now, whatever is due, so an alarm that set itself again could not run away |
 | Test-only state | The test clock, the hold on the two waits and the counter of arenas made again live in one object that exists only under the tests' `TEST_HOOKS` binding, as `/test` answers only under it; `TICK_MS` is read only with it. The service's config can set neither: the config test refuses any vars, and the guardrail names both |
 
 `server/test/arena-room.test.ts` runs the room in its own Worker beside
@@ -658,10 +662,17 @@ bots, the room closing) through the platform's real `open`, `seats`,
   honest client must send at once when it has been quiet for a window
   ("Sending at once when idle", below), and the messages a seat then
   sends must be counted again against the cap of 600.
+- **The service's deploy script (PR 6) must pass `--config
+  wrangler.toml`.** Wrangler takes a `wrangler.json` or `wrangler.jsonc`
+  before a `wrangler.toml`, searching upward from where it runs. The
+  architecture check refuses such a file in the service's folder, in
+  `services/` and at the repo's root, and the tests' own dry run passes
+  `--config`; a deploy script that does not is the one place left.
 - **A round opened and never played** keeps its hold to the end of its
   UTC day: an `open` that got no answer, when the host does not start
-  again with the same seats that day; or a round whose seats had all
-  left by the `ok`. The contract counts it as any round with no result.
+  again with the same seats that day (once the seats change, the kept
+  key is not used again); or a round whose seats had all left by the
+  `ok`. The contract counts it as any round with no result.
 - **An address's share of the arena** (`arena:ip:<hash>`, with its own
   cap) in `holdRound`'s shares: without it four guest accounts from one
   address can fill the arena's day. A blocker for the PR that routes

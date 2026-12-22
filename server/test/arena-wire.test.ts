@@ -29,12 +29,14 @@ describe("the room's TypeScript reader is as strict as proto's writer", () => {
   });
 
   it("refuses a same-axis pair and every code no honest client writes, and anything not written exactly as the writer writes it", () => {
-    const codes = Array.from({ length: 64 }, (_, c) => c);
-    expect(codes.filter(isInput).length).toBe(26);
-    expect(codes.filter(isTickCode).length).toBe(29);
+    const codes = Array.from({ length: 100 }, (_, c) => c);
+    const plain = [0, 1, 2, 3, 4, 8, 9, 13, 14, 16, 17, 21, 22];
+    const honest = [...plain, ...plain.map((c) => c + 25)];
+    expect([codes.filter(isInput), codes.filter(isTickCode)]).toEqual([honest, [...honest, 50, 51, 52]]);
     for (const code of codes) {
       const text = `{"t":"in","i":"${String(code).padStart(2, "0").repeat(4)}"}`;
-      expect(readInput(text) !== null, text).toBe(isInput(code));
+      expect(readInput(text) !== null, text).toBe(honest.includes(code));
+      expect(readTick(`{"t":"tick","n":0,"i":"${String(code).padStart(2, "0")}000000","r":0}`) !== null, String(code)).toBe(honest.includes(code) || (code >= 50 && code < 53));
     }
     for (const text of ['{"t":"in","i":"06060606"}', '{"t":"in", "i":"01010101"}', '{"i":"01010101","t":"in"}', '{"t":"in","i":"01010101","x":1}', '{"t":"in","i":"01010101","k":1}', `{"t":"in","i":"${"0".repeat(200)}"}`, "[]", "null", "not json"]) {
       expect(readInput(text), text).toBeNull();

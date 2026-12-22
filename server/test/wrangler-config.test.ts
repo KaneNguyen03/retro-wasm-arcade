@@ -5,19 +5,20 @@ import { REQUEST_SPLIT, REQUEST_SPLITS, TABLE_LIMITS, tableBudgets } from "../sr
 
 const BUDGETS = ["TABLE_D1_ROWS_DAY", "TABLE_WRITES_DAY", "TABLE_WRITES_STOP_DAY", "TABLE_REQUESTS_DAY", "TABLE_REQUESTS_STOP_DAY", "TABLE_REQUESTS_GUEST_DAY", "TABLE_REQUESTS_SIGNED_IN_DAY", "TABLE_REQUESTS_ADDRESS_DAY", "ARENA_REQUESTS_DAY"];
 
+const header = (line: string) => /^\[\[?\s*([\w.-]+)\s*\]\]?\s*(?:#.*)?$/.exec(line)?.[1];
+
 function sections(toml: string): Map<string, Record<string, string>[]> {
   const out = new Map<string, Record<string, string>[]>();
   let current: Record<string, string> = {};
   out.set("", [current]);
   for (const line of toml.split("\n").map((l) => l.trim())) {
-    const head = /^\[\[?([\w.]+)\]\]?$/.exec(line);
+    const head = header(line);
+    const pair = /^([\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\[[^\]]*\]|[^\s#"'[{]+))\s*(?:#.*)?$/.exec(line);
     if (head) {
       current = {};
-      out.set(head[1], [...(out.get(head[1]) ?? []), current]);
-      continue;
-    }
-    const pair = /^([\w.]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(line);
-    if (pair) current[pair[1]] = pair[2] ?? pair[3] ?? pair[4];
+      out.set(head, [...(out.get(head) ?? []), current]);
+    } else if (pair) current[pair[1]] = pair[2] ?? pair[3] ?? pair[4];
+    else if (line !== "" && !line.startsWith("#")) throw new Error(`a line this test cannot read: ${line}`);
   }
   return out;
 }
@@ -26,8 +27,8 @@ function budgetLinesOutsidePoc(toml: string): string[] {
   const found: string[] = [];
   let section = "";
   for (const line of toml.split("\n").map((l) => l.trim())) {
-    const head = /^\[\[?([\w.]+)\]\]?/.exec(line);
-    if (head) section = head[1];
+    const head = header(line);
+    if (head) section = head;
     else if (!line.startsWith("#") && section !== "env.poc.vars" && BUDGETS.some((k) => line.includes(k))) found.push(line);
   }
   return found;
@@ -100,13 +101,16 @@ describe("a game service's config (docs/adr/0013): no database, no address, no r
   it("declares only its name, its code, its one class and its binding to the platform", () => {
     expect([...arena.keys()].sort()).toEqual(["", "durable_objects.bindings", "migrations", "services"]);
     expect(keys("")).toEqual(["compatibility_date", "main", "name", "preview_urls", "workers_dev"]);
-    expect(arena.get("")![0]).toMatchObject({ workers_dev: "false", preview_urls: "false" });
+    expect(arena.get("")![0]).toMatchObject({ name: "neon-arcade-arena", main: "src/index.ts", compatibility_date: "2026-11-01", workers_dev: "false", preview_urls: "false" });
+    expect(arena.get("migrations")).toEqual([{ tag: "arena-v1", new_sqlite_classes: '["ArenaRoom"]' }]);
     expect(arena.get("durable_objects.bindings")).toEqual([{ name: "ROOMS", class_name: "ArenaRoom" }]);
     expect(arena.get("services")).toEqual([{ binding: "PLATFORM", service: "neon-arcade-api", entrypoint: "ArenaCalls" }]);
   });
 
-  it("only the platform's config declares d1_databases, and no service has a route, a cron or vars", () => {
+  it("only the platform's config declares d1_databases, and the reading misses no spelling of a section and passes over no line", () => {
     expect([toml.has("d1_databases"), arena.has("d1_databases")]).toEqual([true, false]);
-    for (const text of [/d1_databases/, /^\s*routes?\s*=/m, /crons/, /\[vars\]|\.vars\]/, /secret/i]) expect(text.test(arenaConfig), String(text)).toBe(false);
+    expect([...sections('[[ routes ]]\npattern = "a.example/*" # note\n[[d1_databases]] # note\n[ vars ]\nA = 1\n').keys()]).toEqual(["", "routes", "d1_databases", "vars"]);
+    for (const line of ['"routes" = []', "routes = [", "[vars", "vars = { A = 1 }", "route: a.example"]) expect(() => sections(line), line).toThrow("cannot read");
+    expect(/secret|d1_databases|TEST_HOOKS|TICK_MS/i.test(arenaConfig)).toBe(false);
   });
 });

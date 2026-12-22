@@ -1,8 +1,9 @@
 // Tests run inside workerd (the Workers runtime) through Miniflare, with a
 // local D1 database per test file: no Cloudflare account, no network.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { build } from "esbuild";
 import { defineConfig } from "vitest/config";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { fakeControl, fakePlatform } from "./test/fake-platform.mjs";
@@ -10,7 +11,11 @@ import { wireFixtures } from "./test/wire-fixtures.mjs";
 
 export default defineConfig(async () => {
   const migrations = await readD1Migrations(path.join(__dirname, "migrations"));
-  const arena = await build({ entryPoints: [path.join(__dirname, "../services/arena/src/index.ts")], bundle: true, format: "esm", platform: "neutral", target: "es2022", write: false, external: ["cloudflare:workers", "*.wasm"] });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "arena-room-"));
+  execFileSync(path.join(__dirname, "node_modules/.bin/wrangler"), ["deploy", "--config", "wrangler.toml", "--dry-run", "--outdir", out], { cwd: path.join(__dirname, "../services/arena"), env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "ignore", "inherit"] });
+  const built = fs.readdirSync(out).filter((f) => /\.(js|wasm)$/.test(f)).sort((a, b) => Number(b.endsWith(".js")) - Number(a.endsWith(".js")));
+  const arena = built.map((f) => ({ type: f.endsWith(".js") ? ("ESModule" as const) : ("CompiledWasm" as const), path: f, contents: fs.readFileSync(path.join(out, f)) }));
+  fs.rmSync(out, { recursive: true });
   return {
     plugins: [
       cloudflareTest({
@@ -23,10 +28,7 @@ export default defineConfig(async () => {
           workers: [
             {
               name: "arena",
-              modules: [
-                { type: "ESModule", path: "index.js", contents: arena.outputFiles[0].text },
-                { type: "CompiledWasm", path: "core.wasm", contents: fs.readFileSync(path.join(__dirname, "src/core.wasm")) },
-              ],
+              modules: arena,
               compatibilityDate: "2026-11-01",
               durableObjects: { ROOMS: { className: "ArenaRoom", useSQLite: true } },
               serviceBindings: { PLATFORM: fakePlatform },

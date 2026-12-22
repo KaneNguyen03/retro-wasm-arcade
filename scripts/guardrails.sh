@@ -14,10 +14,11 @@
 #   2. No secrets: no line that looks like a key, token or password, and no
 #      file that holds secrets by convention (.env, .dev.vars, a private key
 #      or keystore). scripts/security.sh adds gitleaks when it is installed.
-#   3. Development-only variables: no Wrangler config (server/wrangler.*) and
-#      no deploy script (scripts/deploy*.sh) names a variable meant for
-#      `wrangler dev` and the tests only (ALLOW_LOCALHOST, RANK_BUDGET_TEST),
-#      so no deploy can turn one on.
+#   3. Development-only variables: no Wrangler config (server/wrangler.*,
+#      services/*/wrangler.*) and no deploy script (scripts/deploy*.sh) names
+#      a variable meant for `wrangler dev` and the tests only (ALLOW_LOCALHOST,
+#      RANK_BUDGET_TEST, and the arena room's TEST_HOOKS and TICK_MS), so no
+#      deploy can turn one on.
 #   4. No browser dialogs: nothing in web/ but the vendored loader (gl.js)
 #      calls alert, confirm or prompt, bare or on window; the page asks
 #      through its own sheet (web/arcade_sheet.js).
@@ -209,11 +210,11 @@ while IFS=$'\t' read -r kind regex; do
   report "looks like a $kind (secrets belong in environment variables or Jenkins credentials):" ${hits[@]+"${hits[@]}"}
 done <<<"$PATTERNS"
 
-DEV_ONLY='(^|[^A-Za-z0-9_])(ALLOW_LOCALHOST|RANK_BUDGET_TEST)([^A-Za-z0-9_]|$)'
+DEV_ONLY='(^|[^A-Za-z0-9_])(ALLOW_LOCALHOST|RANK_BUDGET_TEST|TEST_HOOKS|TICK_MS)([^A-Za-z0-9_]|$)'
 dev=()
 for f in "${FILES[@]}"; do
   [[ -f "$f" ]] || continue
-  [[ "$f" =~ ^server/wrangler\.(toml|json|jsonc)$ || "$f" =~ ^scripts/deploy[^/]*\.sh$ ]] || continue
+  [[ "$f" =~ ^(server|services/[^/]+)/wrangler\.(toml|json|jsonc)$ || "$f" =~ ^scripts/deploy[^/]*\.sh$ ]] || continue
   while IFS= read -r line; do
     dev+=("$f:$line")
   done < <(grep -nEI -e "$DEV_ONLY" -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)
