@@ -2,6 +2,7 @@ import { env as production } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { judgeArena } from "../src/core";
 import { ARENA_BOT_TAKES, ARENA_SEAT_MESSAGES, CLOSE_DAILY_HANDS, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../src/gen/proto";
+import { arenaPoints } from "../src/runs/games";
 import { open, result, revoked, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
 import { type ArenaTick, readTick } from "../../services/arena/src/wire";
@@ -549,25 +550,40 @@ describe("a lost arena never voids an intact round", () => {
 });
 
 describe("what the room sends meets the platform's own door", () => {
-  it("the real open, seats, revoked and result take every call of a room's life: seats taken and left, the host passing on, a round its people leave to the bots, the room closing", async () => {
-    const [people, code] = [await realPeople(3), fresh("room").slice(0, 10)];
+  it("the real open, seats, revoked and result take every call of a room's life: seats taken and left, the host passing on, a round one person stays in and one drops out of, a round its people leave to the bots, the room closing; and the seat that dropped banks nothing", async () => {
+    const [people, code] = [await realPeople(4), fresh("room").slice(0, 10)];
     const clients: Client[] = [];
     for (const [i, p] of people.entries()) clients.push(await join(code, i === 0, p.account, p.key));
+    const [, stayer, dropped, out] = clients;
     clients[0].ws.close();
-    await until(() => hosts(clients[1]), "the next seat hosting");
-    start(clients[1], 1);
-    await until(() => clients[1].ticks.length > 20, "the clock");
-    clients[1].ws.close();
-    clients[2].ws.close();
-    await resultOf(code);
+    await until(() => hosts(stayer), "the next seat hosting");
+    start(stayer, 0);
+    await until(() => stayer.ticks.length > 5, "the clock");
+    out.ws.send('{"t":"in","i":"25252525"}');
+    await until(() => stayer.ticks.length > 20, "the round under way");
+    dropped.ws.close();
+    await resultOf(code, 1);
+    await until(() => said(stayer, "end").length === 1, "the end told");
+    start(stayer, 1);
+    await until(() => said(stayer, "count").length === 2, "the second round");
+    stayer.ws.close();
+    out.ws.close();
+    await resultOf(code, 2);
     await until(async () => (await lastSeats(code)).closed === true, "the room closed at the round's end, not by an alarm 10 seconds later", 5_000);
     const sent = (await all()).filter((c) => c.body.room === code || people.some((p) => p.key === c.body.key));
-    const answers: { answer: string }[] = [];
+    const answers: { answer: string; banked?: Record<string, number> }[] = [];
     for (const c of sent) {
       answers.push(c.call === "open" ? await open(env, "bomb_factory", c.body, NOW) : c.call === "result" ? await result(env, "bomb_factory", c.body, NOW + MINUTE) : c.call === "seats" ? await seats(env, "bomb_factory", c.body) : await revoked(env, "bomb_factory", c.body));
     }
     expect(answers.map((a, i) => `${sent[i].call} ${a.answer}`)).toEqual(sent.map((c) => `${c.call} ok`));
     expect([...new Set(sent.map((c) => c.call))].sort()).toEqual(["open", "result", "revoked", "seats"]);
     expect(sent.filter((c) => c.call === "seats").map((c) => [c.body.accounts.length, c.body.host === null, c.body.closed])).toContainEqual([0, true, false]);
+    const first = sent.findIndex((c) => c.call === "result");
+    const ranks = sent[first].body.ranks as { account: string; place: number; own: boolean }[];
+    const places = [...ranks.map((r) => r.place), 0];
+    const [earned, had] = [arenaPoints(places, [...ranks.map((r) => r.own), false]), arenaPoints(places, [true, true, true, false])];
+    expect(ranks.map((r) => [r.account, r.own])).toEqual([[stayer.account, true], [dropped.account, false], [out.account, true]]);
+    expect([ranks[2].place, earned[0] > 0, had[1] > 0, earned[1], earned[2]]).toEqual([3, true, true, 0, 0]);
+    expect(answers[first].banked).toEqual({ [stayer.account]: earned[0] });
   });
 });

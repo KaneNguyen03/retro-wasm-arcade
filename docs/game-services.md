@@ -501,8 +501,11 @@ Cloudflare counts every incoming message, used or not. So the room
 wasm as the platform, `server/src/core.wasm`, built once by
 `scripts/build-rules-wasm.sh`, and steps the judge's round in it
 (`ArenaRound` in `server/src/core.ts`): a round's verdict is that arena's.
-The judge of a whole log (`judgeArena`) is called by no Worker today: the
-tests hold the room's verdict to it, and PR 5 gives it the sealed log.
+The judge of a whole log (`judgeArena`, `ar_judge`) and the sealed form of
+`ArenaLog` are called by no Worker, only by tests, as oracles: the tests
+hold the room's verdict to them. No log leaves the room, so none is
+sealed or signed, and the room keeps no secret (ADR 0011, amended
+2026-12-22).
 The platform needs only `ar_points`, and the routing Worker never judges
 (the architecture check lets a game service take only `ArenaRound` from
 `core.ts`). A round to the clock
@@ -766,11 +769,28 @@ bots, the room closing) through the platform's real `open`, `seats`,
   few. A later PR registers them.
 - **What `seats` costs the lobby**, a request and a storage write a call,
   is counted by nothing: the room's `used` counts only its own requests.
-- **For PR 5:** each client's hash reports checked against the room's own
-  arena past telling the seat; the judge on a log that left the room,
-  sealed and signed with an HMAC under a Worker secret (the room has no
-  secret today); and the check, end to end, that a dropped seat's rank
-  has `own` false.
+- **Decided in PR 5, and not built: no sealed, signed log.** The room
+  decides with its own arena; a client out of step is told and plays on;
+  nothing sends a log out of the room, so nothing signs one and the room
+  has no secret. A signature would be needed only for a log that comes
+  back from outside the binding (a client that uploads its copy, a
+  replay kept where others can write), never for one the room sends the
+  platform over its binding (ADR 0011). **Done in PR 5:** the check, end
+  to end, that a seat that dropped banks nothing while one that stayed
+  is credited (`server/test/arena-room.test.ts`, through the platform's
+  real `result`).
+- **For PR 7, its first part: the room's messages defined once in
+  proto.** The seven it sends other than a tick (`room`, `count`,
+  `over`, `end`, `void`, `refused`, `step`) and the host's `start` are
+  written by hand in `services/arena/src/room.ts` today. Proto has only
+  the input and the tick. They need their definitions there, fixtures,
+  and a test that holds the room's output to proto's reader.
+- **For PR 7, with the client: whether `step` carries the room's own
+  hash** at that tick, so that a client can tell at once whether
+  stepping again put it right.
+- **For PR 7: the client keeps its ticks** and steps again from its own
+  copy when it is told it is out of step; the room sends no log.
+  Stepping again mends a passing fault only, never a deterministic one.
 - **For PR 10:** measure a mostly idle round's CPU, not only a whole-log
   judge call: sending the ticks cost about 3.3 ms a second in the PoC and
   stepping the arena adds about 0.4 ms; a quiet 5-second stretch is about
@@ -880,7 +900,7 @@ above:
 - the honest client sending at once when quiet (PR 7);
 - a room's storage writes registered and held, and what `seats` costs
   the lobby counted;
-- the room's hash checks and its sealed log (PR 5);
+- the room's messages defined in proto and read by the client (PR 7);
 - what the PoC trial measures (PR 10): a Durable Object's CPU limit on
   the Free plan.
 
@@ -976,7 +996,9 @@ settled before the first service is written.
 - **A third check for the first service**, beside the two ADR 0013 names:
   a room test where a dropped seat's rank has `own` false (PR 4), and a
   platform test that `own` false banks nothing (PR 3,
-  `server/test/service-results.test.ts`).
+  `server/test/service-results.test.ts`). PR 5 joins the two ends: a
+  seat that dropped, through the room's own `result`, banks nothing at
+  the real platform (`server/test/arena-room.test.ts`).
 - **A heading under `result`.** Settled in PR 3: it says what is checked,
   the age from opened-at.
 - **`revoked` in ADR 0013.** Its summary of the contract names three calls
