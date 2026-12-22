@@ -432,7 +432,8 @@ five committed files from the crate
   `proto::week_start` at a grid of times (around Vietnam midnights, spread
   over the years, and at the edges of their domain, |ms| < 2^43);
 - `server/test/fixtures/arena-wire.json`: the bomb arena's messages as
-  `proto::ArenaInput` and `proto::ArenaTick` write them. The arena's
+  `proto::ArenaInput`, `proto::ArenaTick`, `proto::ArenaStart` and
+  `proto::ArenaRoomMsg` write them, and what no writer writes. The arena's
   registered values (`ARENA_*`: the send window, a seat's cap, a round's
   most) go to `server/src/gen/proto.ts` only: the page does not read them.
 

@@ -1,5 +1,6 @@
-use crate::client_msg::{key, number};
+use crate::client_msg::{digits, json_string, key, number};
 use crate::Fields;
+use crate::view::key as nth;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -208,6 +209,156 @@ impl ArenaTick {
     }
 }
 
+/// What a room sends its seats besides the tick, as its `say` writes it in
+/// `services/arena/src/room.ts` and [`ArenaRoomMsg::write_json`] writes
+/// it: `"t"` first, then the keys in the order of the fields. A message
+/// with a key more or one less, or a value the room does not send, is not
+/// read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArenaRoomMsg {
+    /// `{"t":"room","code":"ab-12","host":true,"you":1,"seats":[{"seat":0,"name":"Lan"},{"seat":1,"name":"Minh"}],"playing":false}`,
+    /// to each seat on every seat taken or left and after a round: the
+    /// room's code (1 to 40 of `A-Z`, `a-z`, `0-9`, `_` and `-`), whether
+    /// this seat hosts, this seat, every seat taken in order with its name
+    /// (at most 24 UTF-16 units), and whether a round runs.
+    Room { code: String, host: bool, you: u8, seats: Vec<(u8, String)>, playing: bool },
+    /// `{"t":"step","k":100}`: the room's arena had another hash at this
+    /// tick. The seat plays on.
+    Step { tick: u32 },
+    /// `{"t":"refused","reason":"busy"}`: the host's start began no round:
+    /// `busy`, or what the platform answered `open` (`docs/game-services.md`).
+    Refused { reason: String },
+    /// `{"t":"count","ms":3000,"players":3}`: a round of `players` seats
+    /// from seat 0 opened, and its tick 0 comes `ms` later.
+    Count { ms: u32, players: u8 },
+    /// `{"t":"over","n":1234}`: the room's arena ended the round after this
+    /// many ticks.
+    Over { ticks: u32 },
+    /// `{"t":"void"}`: the round ends with no result.
+    Void,
+    /// `{"t":"end","ranks":[2,1,3]}`: each seat's place from seat 0, 1 the
+    /// best and shared when even.
+    End { ranks: Vec<u8> },
+}
+
+impl ArenaRoomMsg {
+    pub fn write_json(&self, out: &mut String) {
+        use ArenaRoomMsg::*;
+        out.push_str("{\"t\":\"");
+        out.push_str(match self {
+            Room { .. } => "room",
+            Step { .. } => "step",
+            Refused { .. } => "refused",
+            Count { .. } => "count",
+            Over { .. } => "over",
+            Void => "void",
+            End { .. } => "end",
+        });
+        out.push('"');
+        let flag = |out: &mut String, name: &str, on: bool| {
+            key(out, name);
+            out.push_str(if on { "true" } else { "false" });
+        };
+        match self {
+            Room { code, host, you, seats, playing } => {
+                key(out, "code");
+                out.push_str(&json_string(code));
+                flag(out, "host", *host);
+                number(out, "you", (*you).into());
+                key(out, "seats");
+                out.push('[');
+                for (i, (seat, name)) in seats.iter().enumerate() {
+                    out.push_str(if i == 0 { "{\"seat\":" } else { ",{\"seat\":" });
+                    digits(out, (*seat).into());
+                    key(out, "name");
+                    out.push_str(&json_string(name));
+                    out.push('}');
+                }
+                out.push(']');
+                flag(out, "playing", *playing);
+            }
+            Step { tick } => number(out, "k", (*tick).into()),
+            Refused { reason } => {
+                key(out, "reason");
+                out.push_str(&json_string(reason));
+            }
+            Count { ms, players } => {
+                number(out, "ms", (*ms).into());
+                number(out, "players", (*players).into());
+            }
+            Over { ticks } => number(out, "n", (*ticks).into()),
+            Void => {}
+            End { ranks } => {
+                key(out, "ranks");
+                out.push('[');
+                for (i, rank) in ranks.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    digits(out, (*rank).into());
+                }
+                out.push(']');
+            }
+        }
+        out.push('}');
+    }
+
+    pub fn from_fields(f: &Fields) -> Option<ArenaRoomMsg> {
+        use ArenaRoomMsg::*;
+        let num = |k: &str, least: u32, most: u32| whole(f.str(k)?).filter(|n| (least..=most).contains(n));
+        let flag = |k: &str| match f.str(k)? {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        };
+        let text = |k: &str, most: usize, ok: fn(&u8) -> bool| f.str(k).filter(|s| (1..=most).contains(&s.len()) && s.bytes().all(|b| ok(&b))).map(String::from);
+        let last = ARENA_SEATS as u32 - 1;
+        let (msg, keys) = match f.str("t")? {
+            "room" => {
+                let n = f.count().saturating_sub(5) / 2;
+                let seat = |i| Some((num(&nth("seats.", i, ".seat"), 0, last)? as u8, f.str(&nth("seats.", i, ".name")).filter(|s| s.encode_utf16().count() <= 24)?.into()));
+                let ascending = |s: &Vec<(u8, String)>| s.windows(2).all(|w| w[0].0 < w[1].0);
+                let seats = (1..=ARENA_SEATS).contains(&n).then(|| (0..n).map(seat).collect()).flatten().filter(ascending)?;
+                let code = text("code", 40, |b| b.is_ascii_alphanumeric() || b"_-".contains(b))?;
+                (Room { code, host: flag("host")?, you: num("you", 0, last)? as u8, seats, playing: flag("playing")? }, 5 + 2 * n)
+            }
+            "step" => (Step { tick: num("k", 1, ARENA_ROUND_TICKS)? }, 2),
+            "refused" => (Refused { reason: text("reason", 32, |b| b.is_ascii_lowercase() || *b == b'_')? }, 2),
+            "count" => (Count { ms: num("ms", 0, u32::MAX)?, players: num("players", 2, ARENA_SEATS as u32)? as u8 }, 3),
+            "over" => (Over { ticks: num("n", 1, ARENA_ROUND_TICKS)? }, 2),
+            "void" => (Void, 1),
+            "end" => {
+                let n = f.count().saturating_sub(1);
+                let rank = |i| num(&nth("ranks.", i, ""), 1, n as u32).map(|r| r as u8);
+                (End { ranks: (2..=ARENA_SEATS).contains(&n).then(|| (0..n).map(rank).collect()).flatten()? }, 1 + n)
+            }
+            _ => return None,
+        };
+        (f.count() == keys).then_some(msg)
+    }
+}
+
+/// The host's start, `{"t":"start","bots":1}`: a round for the people
+/// seated, in seat order, and this many bots after them, 2 to 4 seats in
+/// all. What [`ArenaStart::write_json`] does not write is not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArenaStart {
+    pub bots: u8,
+}
+
+impl ArenaStart {
+    pub fn write_json(&self, out: &mut String) {
+        out.push_str("{\"t\":\"start\"");
+        number(out, "bots", self.bots.into());
+        out.push('}');
+    }
+
+    pub fn from_fields(f: &Fields) -> Option<ArenaStart> {
+        let bots = whole(f.str("bots")?).filter(|b| *b < ARENA_SEATS as u32)?;
+        (f.str("t")? == "start" && f.count() == 2).then_some(ArenaStart { bots: bots as u8 })
+    }
+}
+
 /// A client's side of the send window: one code a tick in, and at the end
 /// of each window the message to send, if a code in it differs from the
 /// last one sent or a hash waits to be reported. It stops at its cap,
@@ -311,9 +462,10 @@ impl<'a> ArenaLog<'a> {
 
     /// Writes the hash the round ended in. Anyone can seal a log: the hash
     /// says which round it claims to be, it does not say who wrote it. The
-    /// room decides with the arena it steps itself; a log
-    /// that leaves the room is cut at the round's end, sealed with the
-    /// verdict's hash and signed with an HMAC under a Worker secret.
+    /// room decides with the arena it steps itself, and no log leaves it.
+    /// A log that comes back from outside the room's service binding (a
+    /// client's upload, a replay kept where others can write) would need a
+    /// signature as well (`docs/adr/0011`, amended 2026-12-22).
     pub fn seal(log: &mut [u8], hash: u64) {
         if let Some(slot) = log.get_mut(2..LOG_HEAD) {
             slot.copy_from_slice(&hash.to_le_bytes());

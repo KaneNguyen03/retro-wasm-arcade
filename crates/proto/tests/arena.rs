@@ -13,7 +13,8 @@ fn read_back(json: &str) -> Option<String> {
     match f.str("t")? {
         "in" => ArenaInput::from_fields(&f)?.write_json(&mut out),
         "tick" => ArenaTick::from_fields(&f)?.write_json(&mut out),
-        _ => return None,
+        "start" => ArenaStart::from_fields(&f)?.write_json(&mut out),
+        _ => ArenaRoomMsg::from_fields(&f)?.write_json(&mut out),
     }
     Some(out)
 }
@@ -42,7 +43,7 @@ fn text_of(v: &wire::Json) -> String {
 #[test]
 fn what_is_sent_reads_back_as_it_was_written_and_what_no_writer_writes_is_not_read() {
     let (sent, refused, mistyped) = samples();
-    assert_eq!((sent.len(), refused.len(), mistyped.len()), (6, 24, 2));
+    assert_eq!((sent.len(), refused.len(), mistyped.len()), (21, 66, 6));
     for json in sent {
         assert_eq!(read_back(&json).as_deref(), Some(json.as_str()));
     }

@@ -1,11 +1,11 @@
 import { env as production } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { judgeArena } from "../src/core";
 import { ARENA_BOT_TAKES, ARENA_SEAT_MESSAGES, CLOSE_DAILY_HANDS, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../src/gen/proto";
 import { arenaPoints } from "../src/runs/games";
 import { open, result, revoked, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
-import { type ArenaTick, readTick } from "../../services/arena/src/wire";
+import { type ArenaTick, readRoomMsg, readTick } from "../../services/arena/src/wire";
 import { newAccount, NOW } from "./helpers";
 
 type Call = { call: string; body: Record<string, any>; at: number };
@@ -15,6 +15,8 @@ type Hook = { lost: boolean | null; made: number | null; room: { code: string; h
 const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
 const HASH = '{"t":"in","i":"","k":1,"h":"0000000000000000"}';
 let made = 0;
+const unread: string[] = [];
+afterEach(() => expect(unread.splice(0), "what the room sent that neither proto's tick nor its room message reads").toEqual([]));
 const fresh = (prefix: string) => `${prefix}${String(++made).padStart(4, "0")}`.padEnd(22, "x");
 const env = { ...production, REQUEST_SPLIT: "at-switch-on" };
 const room = (code: string) => env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code));
@@ -47,9 +49,10 @@ async function join(code: string, create = false, account = fresh("acct"), key =
   const client: Client = { account, ws, inbox: [], ticks: [], closed: null };
   ws.addEventListener("message", (e) => {
     const raw = String(e.data);
-    const m = JSON.parse(raw);
-    if (m.t === "tick") client.ticks.push(readTick(raw)!);
-    else client.inbox.push(m);
+    const [tick, said] = [readTick(raw), readRoomMsg(raw)];
+    if (tick) client.ticks.push(tick);
+    else if (said) client.inbox.push(said);
+    else unread.push(raw);
   });
   ws.addEventListener("close", (e) => {
     client.closed = e.code;

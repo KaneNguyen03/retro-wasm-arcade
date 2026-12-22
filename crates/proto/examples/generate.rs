@@ -98,6 +98,7 @@ fn ts() -> String {
 }
 
 const HASH: &str = r#""h":"0123456789abcdef""#;
+const ROOM: &str = r#"{"t":"room","code":"ab","host":true,"you":0,"seats":[{"seat":0,"name":"Lan"}],"playing":false}"#;
 
 fn arena_wire() -> String {
     let input = |codes, hash| {
@@ -110,6 +111,12 @@ fn arena_wire() -> String {
         ArenaTick { tick, codes, random }.write_json(&mut json);
         json
     };
+    let written = |write: &dyn Fn(&mut String)| {
+        let mut json = String::new();
+        write(&mut json);
+        json
+    };
+    let said = |msg: ArenaRoomMsg| written(&|out| msg.write_json(out));
     let sent = [
         input(Some([0, 4, 4, 29]), None),
         input(Some([1, 21, 21, 46]), Some((100, 0x0123_4567_89ab_cdef))),
@@ -117,6 +124,21 @@ fn arena_wire() -> String {
         tick(0, [0, 0, 0, 0], 0),
         tick(17, [0, 4, ARENA_BOT_TAKES + 1, 0], 7),
         tick(ARENA_ROUND_TICKS - 1, [46, ARENA_PERSON_TAKES, 3, 0], u32::MAX),
+        written(&|out| ArenaStart { bots: 0 }.write_json(out)),
+        written(&|out| ArenaStart { bots: 3 }.write_json(out)),
+        said(ArenaRoomMsg::Room { code: "ab-12_Z9".into(), host: true, you: 1, seats: vec![(0, "Lan".into()), (1, "Tiến Lên".into())], playing: false }),
+        said(ArenaRoomMsg::Room { code: "x".repeat(40), host: false, you: 3, seats: vec![(0, String::new()), (2, "Ana 🎮".into()), (3, "a".repeat(22) + "🎮")], playing: true }),
+        said(ArenaRoomMsg::Step { tick: 1 }),
+        said(ArenaRoomMsg::Step { tick: ARENA_ROUND_TICKS }),
+        said(ArenaRoomMsg::Refused { reason: "busy".into() }),
+        said(ArenaRoomMsg::Refused { reason: "daily_hands".into() }),
+        said(ArenaRoomMsg::Count { ms: 3000, players: 2 }),
+        said(ArenaRoomMsg::Count { ms: 60, players: 4 }),
+        said(ArenaRoomMsg::Over { ticks: 1 }),
+        said(ArenaRoomMsg::Over { ticks: ARENA_ROUND_TICKS }),
+        said(ArenaRoomMsg::Void),
+        said(ArenaRoomMsg::End { ranks: vec![1, 1] }),
+        said(ArenaRoomMsg::End { ranks: vec![3, 1, 2, 4] }),
     ];
     let refused = [
         r#"{"t":"in","i":""}"#.to_string(),
@@ -143,8 +165,57 @@ fn arena_wire() -> String {
         r#"{"t":"tick","n":0,"i":"000000","r":0}"#.into(),
         r#"{"t":"tick","n":0,"i":"00000000","r":4294967296}"#.into(),
         r#"{"t":"tick","n":0,"i":"00000000"}"#.into(),
+        r#"{"t":"start"}"#.into(),
+        r#"{"t":"start","bots":4}"#.into(),
+        r#"{"t":"start","bots":-1}"#.into(),
+        r#"{"t":"start","bots":1.5}"#.into(),
+        r#"{"t":"start","bots":1,"x":1}"#.into(),
+        ROOM.replace(r#","playing":false"#, ""),
+        ROOM.replace(r#""playing":false"#, r#""playing":false,"x":1"#),
+        ROOM.replace(r#","name":"Lan""#, ""),
+        ROOM.replace(r#""name":"Lan""#, r#""name":"Lan","x":1"#),
+        ROOM.replace(r#"{"seat":0,"name":"Lan"}"#, ""),
+        ROOM.replace(r#"{"seat":0,"name":"Lan"}"#, r#"{"seat":1,"name":"Lan"},{"seat":0,"name":"Mai"}"#),
+        ROOM.replace(r#"{"seat":0,"name":"Lan"}"#, r#"{"seat":0,"name":"Lan"},{"seat":0,"name":"Mai"}"#),
+        ROOM.replace(r#""seat":0"#, r#""seat":4"#),
+        ROOM.replace(r#""you":0"#, r#""you":4"#),
+        ROOM.replace(r#""host":true"#, r#""host":"yes""#),
+        ROOM.replace(r#""ab""#, r#""a b""#),
+        ROOM.replace(r#""ab""#, r#""""#),
+        ROOM.replace(r#""ab""#, &format!("\"{}\"", "x".repeat(41))),
+        ROOM.replace("Lan", &("a".repeat(23) + "🎮")),
+        r#"{"t":"step"}"#.into(),
+        r#"{"t":"step","k":0}"#.into(),
+        r#"{"t":"step","k":2401}"#.into(),
+        r#"{"t":"step","k":1,HASH}"#.replace("HASH", HASH),
+        r#"{"t":"refused"}"#.into(),
+        r#"{"t":"refused","reason":""}"#.into(),
+        r#"{"t":"refused","reason":"Busy"}"#.into(),
+        r#"{"t":"count","ms":3000}"#.into(),
+        r#"{"t":"count","ms":3000,"players":1}"#.into(),
+        r#"{"t":"count","ms":3000,"players":5}"#.into(),
+        r#"{"t":"count","ms":-1,"players":2}"#.into(),
+        r#"{"t":"over"}"#.into(),
+        r#"{"t":"over","n":0}"#.into(),
+        r#"{"t":"over","n":2401}"#.into(),
+        r#"{"t":"void","n":1}"#.into(),
+        r#"{"t":"end"}"#.into(),
+        r#"{"t":"end","ranks":[]}"#.into(),
+        r#"{"t":"end","ranks":[1]}"#.into(),
+        r#"{"t":"end","ranks":[1,2,3,4,1]}"#.into(),
+        r#"{"t":"end","ranks":[0,1]}"#.into(),
+        r#"{"t":"end","ranks":[1,3]}"#.into(),
+        r#"{"t":"end","ranks":[1,2],"n":7}"#.into(),
+        r#"{"t":"hello"}"#.into(),
     ];
-    let mistyped = [r#"{"t":"in","i":"","k":"100",HASH}"#.replace("HASH", HASH), r#"{"t":"tick","n":"17","i":"00000000","r":0}"#.into()];
+    let mistyped = [
+        r#"{"t":"in","i":"","k":"100",HASH}"#.replace("HASH", HASH),
+        r#"{"t":"tick","n":"17","i":"00000000","r":0}"#.into(),
+        r#"{"t":"start","bots":"1"}"#.into(),
+        ROOM.replace(r#""host":true"#, r#""host":"true""#),
+        r#"{"t":"step","k":"100"}"#.into(),
+        r#"{"t":"void","x":null}"#.into(),
+    ];
     format!("{{\"sent\":[\n{}\n],\"refused\":[\n{}\n],\"mistyped\":[\n{}\n]}}\n", sent.join(",\n"), refused.join(",\n"), mistyped.join(",\n"))
 }
 
