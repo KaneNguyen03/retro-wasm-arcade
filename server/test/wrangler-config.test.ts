@@ -69,7 +69,7 @@ describe("server/wrangler.toml: production and the PoC share one account's daily
 
   it("each split of the account's 100,000 Durable Object requests a day sums to it at most, exactly so before the switch-on with the PoC's arena rounds (at switch-on they would make 119,000: PR 11 sets the split anew), and one address of guests of 20 accounts, on two Vietnam days each overrun and past its comeback margin, stays under the tables' line", () => {
     expect(REQUEST_SPLITS).toEqual({
-      beforeSwitchOn: { tablesLine: 65_000, tablesStop: 75_000, addressShare: 28_000, arenaRequests: 0, arenaAwakeMs: 0, keptBack: 3_000 },
+      beforeSwitchOn: { tablesLine: 65_000, tablesStop: 75_000, addressShare: 27_500, arenaRequests: 0, arenaAwakeMs: 0, keptBack: 3_000 },
       atSwitchOn: { tablesLine: 30_000, tablesStop: 34_000, addressShare: 10_000, arenaRequests: 48_000, arenaAwakeMs: 21_875_000, keptBack: 3_000 },
     });
     expect(REQUEST_SPLIT).toBe(REQUEST_SPLITS.beforeSwitchOn);
@@ -79,12 +79,14 @@ describe("server/wrangler.toml: production and the PoC share one account's daily
     for (const [name, split] of Object.entries(REQUEST_SPLITS)) {
       const pocArena = split === REQUEST_SPLIT ? poc.arenaRequests / 0.8 : 0;
       expect(split.tablesStop + split.arenaRequests / 0.8 + poc.requestsStop + pocArena + split.keptBack, name).toBeLessThanOrEqual(100_000);
-      expect(2 * (split.addressShare + overrun + TABLE_LIMITS.requestsAddressComebackMargin), name).toBe(name === "atSwitchOn" ? 2 * (10_000 + 3_720 + 500) : 2 * (28_000 + 3_720 + 500));
+      expect(2 * (split.addressShare + overrun + TABLE_LIMITS.requestsAddressComebackMargin), name).toBe(name === "atSwitchOn" ? 2 * (10_000 + 3_720 + 500) : 2 * (27_500 + 3_720 + 500));
       expect(poc.arenaOutside, name).toBeLessThanOrEqual(split.keptBack);
       expect(2 * (split.addressShare + overrun + TABLE_LIMITS.requestsAddressComebackMargin), name).toBeLessThan(split.tablesLine);
       expect(tableBudgets(name === "atSwitchOn" ? { REQUEST_SPLIT: "at-switch-on" } : {}), name).toMatchObject({ requests: split.tablesLine, requestsStop: split.tablesStop, addressShare: split.addressShare, arenaRequests: split.arenaRequests, arenaAwakeMs: split.arenaAwakeMs });
     }
     expect(config).not.toContain("REQUEST_SPLIT");
+    const fiftyAccounts = 2 * (REQUEST_SPLIT.addressShare + (100 * overrun) / 40 + TABLE_LIMITS.requestsAddressComebackMargin);
+    expect([fiftyAccounts, fiftyAccounts < REQUEST_SPLIT.tablesStop]).toEqual([2 * (27_500 + 9_300 + 500), true]);
     expect(REQUEST_SPLIT.tablesStop + poc.requestsStop + poc.arenaRequests / 0.8 + REQUEST_SPLIT.keptBack).toBe(100_000);
     expect(REQUEST_SPLITS.atSwitchOn.tablesStop + REQUEST_SPLITS.atSwitchOn.arenaRequests / 0.8 + poc.requestsStop + poc.arenaRequests / 0.8 + REQUEST_SPLITS.atSwitchOn.keptBack).toBe(119_000);
     const gbs = (ms: number) => (ms / 1000) * 0.128;

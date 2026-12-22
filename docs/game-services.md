@@ -1051,11 +1051,13 @@ bots, the room closing) through the platform's real `open`, `seats`,
   two each.
 - **For PR 11: the split is set anew, and the trial week's numbers end
   there at the latest:** the card tables' 65,000 and 75,000, the
-  address share's 28,000 and the PoC's arena lines. With the switch-on
+  address share's 27,500 and the PoC's arena lines. With the switch-on
   split the PoC's lines would make 119,000: 34,000 + 60,000 + 3,000 +
-  19,000 + 3,000. A test names that sum. In the trial week an address
-  that makes 50 accounts in a day can reach 75,600, past the tables'
-  stop (`docs/online-tables.md`, "What one abuser can still do").
+  19,000 + 3,000. A test names that sum. The share is 27,500 so that an
+  address that makes 50 accounts in a day stays under the tables' stop
+  (74,600 against 75,000; a test). The switch-on split's share of 10,000
+  does not hold that case, 39,600 against its stop of 34,000: PR 11
+  sizes it (`docs/online-tables.md`, "What one abuser can still do").
 - **For PR 10: the wake a round leaves outside open-to-result**, a
   waiting message's included, measured, and `arenaAwakeUnseenMs` set
   from it. The arena's 20% kept back is 700 GB-s, 5,468.75 s a day: at
@@ -1126,7 +1128,7 @@ above:
 - the ticket's address compared, and the lobby's cap asked again at the
   socket (PR 8b);
 - the split set anew, which ends the PoC's trial week numbers (the card
-  tables' 65,000 and 75,000, the address share's 28,000, the PoC's arena
+  tables' 65,000 and 75,000, the address share's 27,500, the PoC's arena
   lines): with the switch-on split the sum would be 119,000 (PR 11);
 - the honest client sending at once when quiet, and never forgetting its
   key on a 4003 from a room (PR 7);

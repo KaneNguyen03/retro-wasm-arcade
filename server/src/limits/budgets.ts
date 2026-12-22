@@ -16,7 +16,7 @@
  * switch-on, PR 11).
  */
 export const REQUEST_SPLITS = {
-  beforeSwitchOn: { tablesLine: 65_000, tablesStop: 75_000, addressShare: 28_000, arenaRequests: 0, arenaAwakeMs: 0, keptBack: 3_000 },
+  beforeSwitchOn: { tablesLine: 65_000, tablesStop: 75_000, addressShare: 27_500, arenaRequests: 0, arenaAwakeMs: 0, keptBack: 3_000 },
   atSwitchOn: { tablesLine: 30_000, tablesStop: 34_000, addressShare: 10_000, arenaRequests: 48_000, arenaAwakeMs: 21_875_000, keptBack: 3_000 },
 } as const;
 
@@ -142,7 +142,7 @@ export const TABLE_LIMITS = {
    *  share of its address. */
   requestsPerSignedInDay: 5_000,
   /** The share of each address key (IPv4, or an IPv6 /56) for its guest
-   *  accounts together, from the split: 28,000 before the arena is switched
+   *  accounts together, from the split: 27,500 before the arena is switched
    *  on (lowered from 30,000 for the PoC's trial week), so 30 guests on one school address have about 30 hands each alone
    *  with bots (about 31 a hand) or 50 at tables of four (about 74 a
    *  table's hand); accounts linked to Google take nothing from it. Two

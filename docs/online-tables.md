@@ -625,7 +625,7 @@ move a lot cost more (each move of a person is a save), so:
     - **Daily shares** (`table_hands.requests`, beside the hands, on the
       Vietnam day): each account has its own, 2,000 for a guest and 5,000
       for an account linked to Google, and guests also share one per
-      address key, 28,000 before the arena is switched on (30,000 until the
+      address key, 27,500 before the arena is switched on (30,000 until the
       PoC's trial week): 30 guests on one
       school address have about 30 hands each alone with bots (about 31 a
       hand: 21 messages and the deal's 10) or 50 at tables of four (about
@@ -707,33 +707,34 @@ move a lot cost more (each move of a person is a save), so:
       Google) or two (a guest: its account and its address) at a socket's
       open and on every 20th message; a join's cost is a row per account
       and address in the table's next bill. All count in the tables' D1
-      tally. One address of guests writes at most about 2,800 rows a
-      Vietnam day for its messages (28,000 / 20 × 2 = 2,800), so four addresses at
+      tally. One address of guests writes at most about 2,750 rows a
+      Vietnam day for its messages (27,500 / 20 × 2 = 2,750), so four addresses at
       full tilt could bring the D1 rows to their 25,000 line, where deals
       stop. A D1 that fails or gives no answer in 5 s refuses nothing: the
       message waits up to 5 s and goes on, so a hand in play sees at most a
       5-second pause on one move in 20, never a lost move or a close.
     - **What one abuser can still do**, in one UTC day (two Vietnam days),
       before the arena is switched on (the trial week's line 65,000, stop
-      75,000, and an address's share of 28,000):
+      75,000, and an address's share of 27,500):
       - one guest account: 2 × 2,000 = 4,000, and on each Vietnam day its
         comeback margin (70) and at most a take, a hand's floor and its
         idle extra past it at each of its two tables;
       - one address of guests, any number of accounts: the address's share
-        binds them all, 2 × 28,000 = 56,000. Each Vietnam day's row is
+        binds them all, 2 × 27,500 = 55,000. Each Vietnam day's row is
         overrun once it runs out, by a socket's take, a deal's floor, an
         idle hand's extra and a bill's owed joins at each table (93), and
         its comebacks by up to its margin (500). With the 20 accounts an
         address may make in an hour, at two tables each: 40 × 93 = 3,720 a
-        row, so 2 × (28,000 + 3,720 + 500) = 64,440, under the line (the
-        share is 28,000 because 30,000 gives 68,440, over it). An address
-        may make 50 accounts in a day: 100 × 93 = 9,300 a row, so 2 ×
-        (28,000 + 9,300 + 500) = 75,600: over the line, and 600 past the
-        stop (it was 79,600 under 80,000 before the trial week);
+        row, so 2 × (27,500 + 3,720 + 500) = 63,440, under the line. An
+        address may make 50 accounts in a day: 100 × 93 = 9,300 a row, so
+        2 × (27,500 + 9,300 + 500) = 74,600: over the line, and under the
+        stop of 75,000, which is why the share is 27,500 and not the
+        30,000 it was (79,600) nor 28,000 (75,600). A test holds both
+        cases;
       - that address and accounts linked to Google: each adds up to 10,000
         (2 × 5,000) outside the address's share, so with 20 accounts at the
         address one reaches the line and two the stop;
-      - several addresses: 28,000 each in a Vietnam day, so three reach the
+      - several addresses: 27,500 each in a Vietnam day, so three reach the
         stop within one Vietnam day and two across 17:00 UTC. Many addresses
         are cheap: mobile data gives a new one on reconnecting, and an IPv6
         /48 holds 256 keys of a /56. The shares keep the stop from one
@@ -743,7 +744,7 @@ move a lot cost more (each move of a person is a save), so:
         across 17:00 UTC. Each needs its own real Google account (one game
         account per Google account);
       - at the message rate a socket may keep (12 every 10 s), 20 accounts
-        at two tables each spend an address's 28,000 in about 10 minutes;
+        at two tables each spend an address's 27,500 in about 10 minutes;
       - **lock out the guests who share its address:** one abuser on a
         school Wi-Fi or a carrier's shared address (CGNAT) can spend that
         address's share in minutes; every guest there is then refused at
@@ -2040,8 +2041,9 @@ curl https://neon-arcade-api-poc.<subdomain>.workers.dev/v1/health    # {"ok":tr
 # 3b. The bomb arena's PoC twin (neon-arcade-arena-poc: no D1, no address).
 #    The first time, three deploys in this order, since each Worker binds
 #    the other: the PoC platform from a commit that exports ArenaCalls and
-#    does not yet bind the rooms (PR 6a's merge), then the twin, then the
-#    PoC platform that binds them (this config). After that, either first.
+#    does not yet bind the rooms (PR 6a's head, ed0d371), then the twin,
+#    then the PoC platform that binds them (this config). After that,
+#    either first.
 scripts/deploy-arena.sh --poc
 
 # 4. The PoC's page (POC_API_BASE in web/arcade_net.js is already that URL;

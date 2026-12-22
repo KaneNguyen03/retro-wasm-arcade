@@ -21,7 +21,7 @@ const every = (value: string) => Object.fromEntries(ALL.map((k) => [k, value]));
 describe("a deployment's budgets at all tables (tableBudgets)", () => {
   it("vars left out give production's lines: the split before the arena is switched on", () => {
     expect(tableBudgets({})).toEqual(production);
-    expect(production).toMatchObject({ requests: 65_000, requestsStop: 75_000, guestShare: 2_000, signedInShare: 5_000, addressShare: 28_000, arenaRequests: 0, arenaAwakeMs: 0 });
+    expect(production).toMatchObject({ requests: 65_000, requestsStop: 75_000, guestShare: 2_000, signedInShare: 5_000, addressShare: 27_500, arenaRequests: 0, arenaAwakeMs: 0 });
     expect(tableBudgets({ REQUEST_SPLIT: "at-switch-on" })).toEqual(switchedOn);
   });
 
