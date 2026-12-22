@@ -248,7 +248,7 @@ export async function cleanUp(env: Env, now: number): Promise<void> {
   // Stakes of hands that never finished go back to their players.
   await refundStaleHands(env.DB, now);
   await env.DB.batch([...cleanupRuns(env.DB, now), ...cleanupLimits(env.DB, now), ...cleanupCoins(env.DB, now)]);
-  await env.DB.batch([cleanupHolds(env.DB, now), cleanupRounds(env.DB, now)]);
+  await env.DB.batch([...cleanupHolds(env.DB, now), cleanupRounds(env.DB, now)]);
 }
 
 export default {

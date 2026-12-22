@@ -306,7 +306,10 @@ reviews:
         table_writes, table_holds, table_hands, arena_holds, rate_limits and meta. Flag a second counter, a budget raised
         without the PR saying so, and a write per request that is not counted. The bomb arena's meter (arena.ts)
         holds a round's registered most in the day's own row at open: flag a hold that a failed batch could leave
-        behind, a give-back not clamped in SQL or possible twice, and a hold reference a caller could choose.
+        behind, a give-back not clamped in SQL or possible twice, and a hold reference a caller could choose. Its
+        shares have two counters on one rate_limits row (count and awake_ms: the one second counter there is),
+        for an account and for the guests at an address key: flag awake time charged by anything but the
+        platform's own clock, a share that ends above what open put on it, and awake_ms named outside arena.ts.
 
     - path: "services/**"
       instructions: |
@@ -326,12 +329,12 @@ reviews:
         The platform's side of the game-service contract (docs/game-services.md, docs/adr/0013); a PR here needs
         the security review. A game service is trusted for nothing but its binding: the game id comes from the
         binding, never from the message, and every call is checked at the door against what the game registered
-        (SERVICES). open is one D1 batch, all or nothing: the meter's statements from limits/arena.ts, then the
-        round's row. result takes places, never points: the points come from the game's registered rule, and a
+        (SERVICES). open is one read through auth of which seats are guests (never a flag from the room), then
+        one D1 batch, all or nothing: the meter's statements from limits/arena.ts, then the round's row. result takes places, never points: the points come from the game's registered rule, and a
         credit is runs/' bank() in its one batch, unchanged (credit-batches.test.ts pins it); the give-back
-        follows in a batch of its own, so it can never undo or block a credit. Writes service_rounds only;
-        points and coins are never written here. Flag a statement that names an account, coin, points or ticket
-        table, a credit split across batches, a change to bank(), an answer that tells a service more than the
+        follows in a batch of its own, after a read of the hold's addresses under the same guard, so it can
+        never undo or block a credit. Writes service_rounds only; points and coins are never written here. Flag
+        a statement that names an account, coin, points or ticket table (but the one read of who is linked), a credit split across batches, a change to bank(), an answer that tells a service more than the
         contract says, and a call that trusts a number, a time, a seat or a game id the room sent.
 
     - path: "server/src/runs/**"

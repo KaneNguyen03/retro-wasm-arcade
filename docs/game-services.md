@@ -4,7 +4,10 @@ How the platform and a game service speak to each other
 ([ADR 0013](adr/0013-game-hub-platform-and-game-services.md)).
 
 **Built, and not yet reachable.** The platform's side of the calls (PRs 2
-and 3: `server/src/services/`) and the first game service's room, the bomb
+and 3: `server/src/services/`; and, before PR 5, the meter's three gaps
+closed: awake time given back and shared by account, the room's count
+charged above the hold, and a share for the guests at one address) and
+the first game service's room, the bomb
 arena's (PR 4: `services/arena`, "The arena's room", below), are built and
 tested; no route reaches either yet (PR 6), and neither is deployed. The platform facts it rests on were measured on
 the PoC on 2026-12-20 ("Measured, and still open", below): the socket's
@@ -110,21 +113,32 @@ is revoked:
   least as long as `hand_points` rows are (`HAND_POINTS_KEPT_MS`, 8 days).
   It is what ties a later `result` to this `open`;
 - **holds the round's whole cost now** ("The meter: contract v2", below):
-  it adds the game's registered most for a round of its seats, requests
+  it adds the game's registered most for a round of its people, requests
   and awake time, to the day's usage row (`table_writes`), and the D1
   rows of this batch. No counter waits for a call that may not come: a
   round that never reports stays counted in full, and `result` gives back
   what a round did not use. A room's storage writes are not registered
   yet, so nothing counts them ("Still open");
-- takes the round's requests from each seat's account's share of the day:
-  12,000, a quarter of production's line.
+- takes the round's whole hold, requests and awake time, from each
+  seat's account's share of the day: 12,000 requests and 5,468,750 ms,
+  a quarter of each of the arena's lines at switch-on;
+- takes it once more from **the address key of each guest in the
+  round**, each key once: the guests at one address share one account's
+  two caps together. An account linked to Google is no guest (the
+  owner's rule for the card tables): the platform reads that from its
+  own accounts before the batch, never from the room, and the address of
+  such a seat is charged nothing. An address with a guest in a round
+  pays the round's whole hold, linked seats in it included; a round of
+  linked accounts only charges no address. The address keys a hold
+  charged are kept with the hold, for its give-back, and emptied a day
+  on.
 
 | Answer | Meaning | What it leaves |
 | --- | --- | --- |
 | `ok` | The reservation is made: now, or by an earlier `open` with this key, room and seats | The row, the hold and the shares, once |
 | `daily_limit` | The game's share of the day is spent | Nothing: no row, no hold, no share |
 | `revoked`, with the seats to close | A seat's key is revoked, or is not that account's | Nothing. The room closes those seats and tells the others; the host's next start opens with the seats that are left |
-| `daily_hands`, with the seats to close | A seat's account has no room left in its own share of the day | Nothing. The room closes those seats (4005, as a card table does) and tells the others; the host's next start opens with the seats that are left |
+| `daily_hands`, with the seats to close | A seat's account, or a guest seat's address, has no room left in its share of the day, for the round's requests or its awake time. A full address names every guest seat at it | Nothing. The room closes those seats (4005, as a card table does) and tells the others; the host's next start opens with the seats that are left |
 | `bad_request` | Refused at the door, or the key was opened before with another room or other seats | Nothing |
 
 When several apply, `revoked` is answered before `daily_hands`, and that
@@ -140,8 +154,9 @@ round.
 Also refused at the door: no seat at all, a room id that is not 1 to 40
 characters of `A-Z`, `a-z`, `0-9`, `-` and `_`, an account id that is not
 an account id's shape, a key's hash that is not 64 hex digits, an
-address's hash that is not 32. The address's hash is checked and not
-stored: nothing counts by it yet.
+address's hash that is not 32. The address's hash is the room's word
+until PR 6 makes the key itself ("Still open"). It is counted for a guest
+and kept with the hold, a day at most.
 
 ### `seats`: report seats
 
@@ -176,7 +191,7 @@ calls.
 | `room` | The room's id |
 | `round` | The round key given to `open` |
 | `ranks` | Exactly the seats `open` laid out, in the same order: for a person's seat, its account, its place and `own`; for a bot's, the place alone |
-| `used` | What the round cost, as the room counted it: `requests`, its count of every request it received for the round (messages, socket upgrades and closes, admits, alarms), with what the wait before the round cost ("The arena's room") |
+| `used` | What the round cost, as the room counted it: `requests`, its count of every request it received for the round (messages, socket upgrades and closes, admits, alarms), with what the wait before the round cost ("The arena's room"). The platform charges it between a floor and twice the hold; above the hold it raises the day's count only, never a share ("The meter: contract v2") |
 
 Not sent: the game's id, a time, points, coins, totals, a day or a week.
 
@@ -233,8 +248,10 @@ The platform:
   usage tally. One batch, all or nothing, exactly as an online card hand's.
   The row's key is the game's id, `:` and the round key;
 - **gives back, in a second batch of its own**, as a card table's bill is
-  apart from its `bank()`, what the round did not use of its hold
-  ("The meter: contract v2", below), and marks the round settled
+  apart from its `bank()`, what the round did not use of its hold:
+  requests by the room's count, awake time by the platform's own clock
+  ("The meter: contract v2", below). Just before that batch it reads the
+  address keys the hold charged. Then it marks the round settled
   (`service_rounds.settled_at`, migration `0012`). A settled round, or
   one whose credit is banked, is answered with what it banked and
   nothing more is written, even when a later copy names other places,
@@ -245,14 +262,18 @@ the hold and give-back of contract v2 replace it, below). A count that waited
 for `result` would miss every round whose result came late or never, for
 all three numbers. Counted at `open`, at the most, the day's row can only
 be too high: for awake time, requests, storage writes and D1 rows alike.
+(v2 has one case where `result` raises a count: a round that used more
+than its hold adds up to one more hold to the day's requests.)
 
 **Between the batches.** If the credit fails, `result` fails: nothing is
 banked or given back and the round is not settled, but its outcome stays
 claimed, and the copy the room sends again banks that outcome. **If the
 give-back fails, the answer is still `ok`**: the room deletes its saved
 result and never sends it again, so the hold stays counted in full for its
-day. That errs on the safe side and is meant. A copy sent anyway before
-the round is settled gives back then.
+day. That errs on the safe side and is meant, with one exception: a round
+that used more than its hold is then counted at the hold, and what it used
+above it is missed. A fault in the read of the hold's addresses is the
+same case. A copy sent anyway before the round is settled gives back then.
 
 **A round with no result**, voided by a deploy or by a room lost for good,
 needs no call. Its cost was counted at `open`, nobody is credited, and its
@@ -292,20 +313,33 @@ digits.
   hands already use, with that batch's statements and order unchanged, and
   `server/test/credit-batches.test.ts` keeps pinning it. The meter's
   give-back is a batch of its own, after it, and can neither undo nor
-  block it.
+  block it; the read of the hold's addresses stands under the same guard.
 - **Coins are not in contract v1.** No call names them. Table stakes stay
   off and stay inside the platform's card code.
 - The worst a faulty game service can do with points: have its own game's
   registered points credited, per round it opened, to seats that sat in
   that round, inside each account's daily cap. `own` is the room's word,
   whether or not the person played.
-- The worst it can do with quota: **its usage is its own word.** A room
-  that reports less than it used spends more of the account's Durable
-  Object quota than the platform counts, and a spent day stops every
-  object, card tables included. The platform counts every round at the
-  game's registered most, whatever the room says, which bounds the count,
-  not the use. (In v2 the arena's requests are given back from the room's
-  own count, which bounds it only above a floor: below.)
+- The worst it can do with quota, in v2, by what the platform measures
+  itself and what it takes the room's word for:
+  - **awake time:** the platform charges the time from its own `open` to
+    its own `result`, and 10 s; no field of the body is read. A room that
+    reports and then stays awake is counted low, never below that. One
+    that reports straight after `open` is charged 10 s a round: 2,175
+    opens a day;
+  - **requests:** `used.requests` is its word, between a floor the
+    platform works out and twice the hold it stored. It can raise the
+    arena's own day count by one hold a round, to 95,760 at most; never a
+    share, never below the floor, never the card tables' count;
+  - **the address:** guest or linked is the platform's own read, but the
+    hash is the room's word until PR 6. A fresh hash each round dodges
+    the address's share (the account's share and the day's lines still
+    hold); another address's hash spends that address's guests' share
+    for the day.
+- Not fixed: **a repeated `open` for a round already settled answers
+  `ok` and holds nothing.** A room that plays again on a spent key is
+  not counted for it. It earns nobody a point: the round's outcome is
+  claimed once.
 - The worst it can do with seats: **`seats` takes bare account ids**,
   with no key. A faulty service can report any account as sitting in its
   rooms, and so hold that account's two tables and two hosted rooms in
@@ -320,7 +354,7 @@ digits.
 | A round's row, its usage and its counts (`open`) | The game and the round key: the round's row |
 | A round's outcome (`result`) | The round's row: its `ranks`, stored by the first copy that fits, only while none are |
 | A round's points (`result`) | `hand_points (hand, account_id)`, with `hand` = game id, `:`, round key |
-| A round's give-back (`result`) | Its `arena_holds` row: every statement reads the hold, and the batch deletes it last; then `service_rounds.settled_at`, set in the same batch, sends no copy to it again |
+| A round's give-back (`result`) | Its `arena_holds` row: every statement reads the hold, and the batch deletes it last; the address keys to give back to are read from that row, never from the body; then `service_rounds.settled_at`, set in the same batch, sends no copy to it again |
 | A seat report (`seats`) | None needed: it replaces what the lobby held for that room |
 
 ## Measured, and still open
@@ -499,15 +533,18 @@ measured their CPU. So:
 **Built**: `open`'s half in PR 2 (`server/src/services/`,
 `server/src/limits/arena.ts`, migration `0011`), with `seats` and
 `revoked`, and `result` with its give-back in PR 3 (`giveBack` in
-`server/src/limits/arena.ts`). Nothing reaches them yet: there is no
-route and no client, and the room (PR 4) calls them through a binding
+`server/src/limits/arena.ts`). Amended 2026-12-22, before PR 5 (migration
+`0014`): awake time is given back by the platform's clock and has a share
+per account, a round's count above its hold is charged to the day, and
+the guests at one address share a cap. Nothing reaches them yet: there is
+no route and no client, and the room (PR 4) calls them through a binding
 whose entrypoint PR 6 builds. The meter holds a round's most and gives back
 what it did not use, as Lantern Quays' meter does
 (`docs/online-tables.md`, "Awake time"):
 
-- **`open` holds** the round's registered most by its seats (1,230, 1,830
-  or 2,430 requests: 600 a seat and the 30 others) and 130 s awake, in
-  its one batch. It refuses when the day's held and counted requests
+- **`open` holds** the round's registered most by its people (630,
+  1,230, 1,830 or 2,430 requests: 600 a person and the 30 others; a
+  bot's seat holds nothing) and 130 s awake, in its one batch. It refuses when the day's held and counted requests
   would pass 48,000 (`TABLE_LIMITS.arenaRequestsDay`), or its awake time
   21,875 s (`arenaAwakeMsDay`: 2,800 GB-s of the arena's 3,500, at 128
   MB): both from the split at switch-on, and 0 before it, so production
@@ -521,32 +558,58 @@ what it did not use, as Lantern Quays' meter does
   (`arena_holds`) says what a give-back may still take off. The hold's
   reference is minted by the platform at `open`, unique to the round
   (`service_rounds.hold`).
-- **Each account's share** is 12,000 requests a UTC day, a quarter of
-  production's line (`arenaRequestsPerAccountDay`; a quarter of a
-  deployment's own line would let the PoC's trial, with one round, open
-  none), taken at `open` for each human seat at the round's whole hold,
-  as Lantern Quays takes a game's whole time from each player
-  (`arena:<account>` in `rate_limits`; a share's window never moves back
-  for a table or room whose clock lags). A seat past it is answered
-  `daily_hands`.
+- **Each account's share** is 12,000 requests and 5,468,750 ms awake a
+  UTC day, a quarter of each of production's lines
+  (`arenaRequestsPerAccountDay`, `arenaAwakeMsPerAccountDay`; a quarter
+  of a deployment's own line would let the PoC's trial, with one round,
+  open none), taken at `open` for each person's seat at the round's
+  whole hold, as Lantern Quays takes a game's whole time from each
+  player. Both counters are on one row (`arena:<account>` in
+  `rate_limits`, its `count` and its `awake_ms`; a share's window never
+  moves back for a table or room whose clock lags). A seat past either
+  is answered `daily_hands`.
+- **The guests at one address share one account's caps**
+  (`arena:ip:<hash>`, `arenaRequestsPerAddressDay`,
+  `arenaAwakeMsPerAddressDay`): each address key with a guest in the
+  round takes the round's whole hold once, however many of its guests
+  sit in it. Accounts linked to Google are exempt, and their address is
+  charged nothing for their seat: the owner's rule for the card tables.
+  A full address is answered `daily_hands` with its guest seats. It
+  bounds one address key (an IPv4 address, or an IPv6 /56), not one
+  person: a class on one school address shares it, and so do strangers
+  behind one mobile carrier's address.
 - **`result` gives back** what the round did not use, and is accepted only
   from the room, by its binding. The room counts every incoming message
   and socket upgrade before any refusal, so its count is the server's
   own, not a client's word.
-- **The give-back is clamped in SQL**: the room's count is charged as a
-  whole number (rounded up), no lower than a floor and no higher than the
-  hold, so what goes back is a whole number from 0 to the hold less the
-  floor. A count that is negative, fractional, larger than the hold,
-  missing or not a number is clamped the same way; missing gives nothing
-  back. The floor is the hash reports each person's client must have sent
-  (one every `ARENA_HASH_EVERY` ticks) over as many ticks as the round can
-  have run by the platform's own clock, from `open` to `result`, and the
-  30 others.
+- **The charge is clamped in SQL**: the room's count is charged as a
+  whole number (rounded up), no lower than a floor and no higher than
+  twice the hold (`arenaChargeMost`). A count that is missing or not a
+  number is charged as exactly the hold: no request goes back, none is
+  added. The floor is the hash reports each person's client must have
+  sent (one every `ARENA_HASH_EVERY` ticks) over as many ticks as the
+  round can have run by the platform's own clock, from `open` to
+  `result`, and the 30 others.
+- **Up to the hold, what was not used goes back** to the day, to each
+  person's share and to each address the hold charged. **Above the hold,
+  the excess lands on the day's row only.** A share and an address never
+  end above what `open` put on them: a seat is closed at its 601st
+  message, so what is above the hold is requests from anyone who reaches
+  the room, and charged to the shares one flood would halve an honest
+  seat's day. The day's count may then end above its line. That refuses
+  the next `open`; no round in play is touched.
+- **Awake time goes back by the platform's own clock**: a round is
+  charged the time from its `open` to its `result` and 10 s
+  (`arenaAwakeUnseenMs`), at most the 130 s it held, and the rest goes
+  back to the day, each share and each address. The 10 s is an allowance
+  for what that clock does not see (the wake before `open` and after
+  `result`, a sitting's messages between rounds); it is not measured
+  (PR 10). A round of 7.5 s is charged 17,500 ms; one of 120 s or more
+  the whole 130,000; a `result` stamped before its `open` 10,000, never
+  0. Nothing the room sends is read for it.
 - **It goes back to the hold's own day** (`arena_holds.day`), even when
-  `result` arrives after 00:00 UTC, and to each person's share for that
-  day; a share that has moved on to a later day gets nothing back. The
-  awake time stays held: 130 s a round, so its line (21,875 s, about 168
-  rounds) never binds before the requests do.
+  `result` arrives after 00:00 UTC, and to each share for that day; a
+  share that has moved on to a later day gets nothing back.
 - **It happens once**: its statement runs only while the round's hold is
   there, before the statement that deletes it, in one batch, as
   `table_holds` does.
@@ -560,9 +623,66 @@ what it did not use, as Lantern Quays' meter does
   about **57 rounds of four** one after another (the last ones still need
   room for a whole hold; 59 by the mean alone); at most 19 can be held at
   once. An account's share holds 4 rounds of four at once, and about 12 a
-  day at the mean (the last still needs room for a whole hold).
+  day at the mean (the last still needs room for a whole hold). A class
+  of guests on one address has the same together: 4 rounds of four at
+  once and about 12 a day.
 - The PoC holds none (`ARENA_REQUESTS_DAY` 0 in its `wrangler.toml`)
-  until the trial takes a part of its 3,000.
+  until the trial takes a part of its 3,000; and its awake line is 0
+  with no variable to raise it ("Still open").
+
+**The numbers at switch-on** (48,000 requests of the arena's 60,000;
+21,875,000 ms awake). Before it, production's two lines are 0: every
+`open` answers `daily_limit`, nothing is held, and every row below is 0.
+
+| A round's hold and charge | 1 person | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- |
+| Held at `open`: n x 600 + 30 | 630 | 1,230 | 1,830 | 2,430 |
+| Most `result` can put on the day's row: 2 x hold | 1,260 | 2,460 | 3,660 | 4,860 |
+| Most on a share or an address | the hold | | | |
+| Awake held, and charged | 130,000 ms held; min(130,000, open-to-result + 10,000) charged | | | |
+
+| D1 rows a round (n people; g address keys with a guest; e people who earned) | Before | Now |
+| --- | --- | --- |
+| `open` | 4 + n | 4 + n + g |
+| `result`, and 4e + 1 when e > 0 | 5 + n | 5 + n + g |
+| A lone guest and a bot (it earns, or not) | 16 or 11 | 18 or 13 |
+| Four guests at one address, three earn | 30 | 32 |
+| Four guests at four addresses, three earn | 30 | 38 |
+| Four linked accounts, three earn | 30 | 30 |
+
+| Rounds of 7.5 s one after another (an example: 7.5 s is no constant) | Before | Now |
+| --- | --- | --- |
+| A lone host | 168 rounds in 21 min, then the arena is shut for everyone | 306 rounds in 38 min 15 s, 24.5% of the awake line. Then that account is refused and, if it is a guest, every guest at its address key |
+| 4 guest accounts at one address | 168 together | 306 together, 24.5% |
+| 4 linked accounts at one address | 168 together | 1,224 (4 x 306), 97.9% of the awake line: 3 opens are left |
+| 50 guest accounts at one address | 168 together | 306 together, 24.5% |
+| 5 lone guests at 5 addresses | 168 together | 1,243: the awake line is spent |
+
+- 168 = floor(21,875,000 / 130,000). 306: an `open` passes while 17,500
+  k + 130,000 <= 5,468,750, so for k = 0 to 305; 306 x 17,500 = 5,355,000,
+  24.5% of the line.
+- Whatever a room does, the least charge is 10,000 ms: 534 opens an
+  account (10,000 k + 130,000 <= 5,468,750) and 2,175 a day.
+- Rounds of full length: an account holds 42 a day (42 x 130,000 =
+  5,460,000). Four linked accounts: 168, the whole line. That is real
+  use.
+- For rounds of four the requests still bind first: about 12 a day an
+  account at the mean of 808.
+- **What a count above the hold can put on the day's row.** One key (an
+  account, or an address's guests) holds 19 lone rounds at once; each
+  charged twice is 23,940, half the line. The whole day: 76 lone holds,
+  each doubled, 95,760. With the card tables' 34,000 and the PoC's 3,000
+  the counts then sum to 132,760: **the charge above the hold records a
+  flood; it does not bound one.** What bounds one is PR 6's limit on what
+  reaches a room.
+- **D1 rows are now the arena's widest line.** Before, 168 opens a day
+  kept it near 5,040 rows. With awake time given back the awake line
+  allows 1,243 short rounds at up to 38 rows each, so the arena can fill
+  the 25,000 rows the card tables share (`d1RowsAllTablesDay`): four
+  linked accounts 19,584, five lone guests at five addresses 22,374, and
+  nine to eleven accounts in rounds of three or four reach the line.
+  Past it the tables' joins and deals are refused. `open` checks that
+  line; `result`'s rows are only counted. Not fixed here ("Still open").
 
 ### The arena's room
 
@@ -639,19 +759,35 @@ bots, the room closing) through the platform's real `open`, `seats`,
   18 ms (ADR 0011). Also: whether a timer's callback gets a CPU allowance
   of its own; what a lost arena's catch-up costs (about 50 ms of stepping
   inside 0.6 s); and the first tick in a cold isolate.
-- **Before `open` is routed (PR 6), on the platform:**
-  - **awake time is never given back, and no account has a share of
-    it** (`holdRound` and `giveBack` in `server/src/limits/arena.ts`). A
-    lone host with one bot ends a round in about 7.5 s, and 168 such
-    rounds spend the day's awake line in about 21 minutes. `result` must
-    give awake time back by the platform's own clock, and an account
-    must have a share;
-  - **`result` charges what the room counted above the hold**, so that a
-    flooding client's cost is seen: today the give-back stops at the
-    hold. The room counts every message, also from a socket it closed;
-    the PoC must measure whether the edge keeps delivering from a socket
-    that is half closed;
-  - the address's share, below.
+- **For PR 10: whether the edge keeps delivering from a socket that is
+  half closed.** The room counts every message, also from a socket it
+  closed, and that count now shows on the day's row.
+- **For PR 6, at `open`:**
+  - the address is the room's word until the admit route makes the key
+    and the platform keeps its own record of it;
+  - which day salts that key. On the card tables' key, salted on the
+    Vietnam day, an address has two keys in one UTC day and every
+    address number here doubles;
+  - the entrypoint passes its own `Date.now()` to `open` and `result`:
+    the awake charge is the difference of the two;
+  - a rate limit on what is passed on to a room in play (`/socket`):
+    every fetch is counted before any check, and now shows on the day's
+    row, up to twice the hold;
+  - `/admit`'s limit, which bounds opens never played.
+- **For PR 6 or 7: a guest refused by its address** is told
+  `daily_hands`, not the card tables' hint to sign in; and its seat is
+  closed with 4005 also when the address is full only by rounds still in
+  play.
+- **For PR 10: the wake a round leaves outside open-to-result**, a
+  waiting message's included, measured, and `arenaAwakeUnseenMs` set
+  from it. The arena's 20% kept back is 700 GB-s, 5,468.75 s a day: at
+  1,243 rounds a day that is 4.4 s a round, so the unseen wake must stay
+  under 10 s + 4.4 s. Also: the PoC cannot open a round at all, since
+  its awake line is 0 and no variable raises it.
+- **For PR 11, with the split: the arena has no D1 row line of its
+  own** and can fill the card tables' 25,000 ("The numbers at
+  switch-on", above). To close it: a count of the arena's own rows, a
+  cap on it in `open`, and a number from the owner.
 - **For PR 6, in the routing Worker:** the ticket's address hash is
   stored and never compared with the address the socket comes from; and
   the room's `/admit` and its test hook (`/test`, answered only under the
@@ -668,15 +804,18 @@ bots, the room closing) through the platform's real `open`, `seats`,
   architecture check refuses such a file in the service's folder, in
   `services/` and at the repo's root, and the tests' own dry run passes
   `--config`; a deploy script that does not is the one place left.
-- **A round opened and never played** keeps its hold to the end of its
-  UTC day: an `open` that got no answer, when the host does not start
-  again with the same seats that day (once the seats change, the kept
-  key is not used again); or a round whose seats had all left by the
-  `ok`. The contract counts it as any round with no result.
-- **An address's share of the arena** (`arena:ip:<hash>`, with its own
-  cap) in `holdRound`'s shares: without it four guest accounts from one
-  address can fill the arena's day. A blocker for the PR that routes
-  `open`.
+- **A round opened and never played** keeps its whole hold to the end
+  of its UTC day, requests and 130 s, on the day, on each account and on
+  each guest's address: an `open` that got no answer, when the host does
+  not start again with the same seats that day (once the seats change,
+  the kept key is not used again); or a round whose seats had all left
+  by the `ok`. The contract counts it as any round with no result. 19
+  lone ones lock an account and a guest's address for the day; 76 the
+  request line. Letting such a hold expire is a later PR.
+- **An address's share bounds a key, not a person.** A key's guests
+  hold a quarter of each line. Four linked accounts at one address can
+  still take 97.9% of the awake line and hold all 48,000 requests: the
+  owner's rule exempts them.
 - **A Durable Object's CPU limit on the Free plan**, above.
 - **A client that predicts its own robot** hides the delay: ADR 0011's
   fallback, for after the phone trial.
@@ -696,9 +835,12 @@ above:
 - the split chosen: `REQUEST_SPLIT` set to the switch-on split (the card
   tables' 30,000 and 34,000, the arena's 60,000), so that the stops sum to
   the account's 100,000;
-- the address's share of the arena, awake time given back and shared by
-  account, and `result` charging above the hold, before `open` is routed
-  (PR 6);
+- the address key made by the platform and recorded, the entrypoint's
+  own clock, and a limit on what reaches a room in play (PR 6);
+- the wake outside open-to-result measured and `arenaAwakeUnseenMs` set
+  from it, and an awake line the PoC can open a round under (PR 10);
+- a D1 row line of the arena's own, so that it cannot fill the card
+  tables' 25,000 (PR 11, with the split);
 - the room's `/admit` and test hook unreachable from a client, and the
   ticket's address compared (PR 6);
 - the honest client sending at once when quiet (PR 7);
@@ -813,3 +955,8 @@ settled before the first service is written.
 
 The contract only grows. A field is added on the platform first and used by
 a game service in a later change, so the two deploy on their own.
+
+Amended 2026-12-22, still v2: no call, field or answer is added. `open`
+also refuses, with `daily_hands`, a seat whose account has no awake time
+left or whose guest's address has no room; `result` gives awake time back
+and may raise the day's requests above the hold.

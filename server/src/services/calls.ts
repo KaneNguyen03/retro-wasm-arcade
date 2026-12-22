@@ -1,7 +1,7 @@
 import type { Env } from "../index";
-import { isRevoked } from "../auth/api";
+import { googleLinked, isRevoked } from "../auth/api";
 import { ARENA_ROUND_TICKS, ARENA_SEATS, ARENA_TICK_MS, DAY_MS } from "../gen/proto";
-import { giveBack, holdRound, tableBudgets, tallyRows } from "../limits/api";
+import { giveBack, heldAddresses, holdRound, tableBudgets, tallyRows } from "../limits/api";
 import { arenaPoints, bank, CREDIT_LASTS_MS } from "../runs/api";
 import { newId } from "../shared/crypto";
 import { utcDayOf } from "../shared/time";
@@ -27,17 +27,19 @@ function accountsOf(x: unknown, seats: number): string[] | null {
   return x as string[];
 }
 
-/** What `open` answers: the round is open (now, or by an earlier `open` with this key, room and seats), the day has no room, or the seats to close first: those whose key is revoked, or whose account has no room in its share of the day. */
+/** What `open` answers: the round is open (now, or by an earlier `open` with this key, room and seats), the day has no room, or the seats to close first: those whose key is revoked, or whose account, or as a guest whose address, has no room in its share of the day. */
 export type Opened = { answer: "ok" | "daily_limit" | "bad_request" } | { answer: "revoked" | "daily_hands"; seats: string[] };
 
 /**
  * `open`: a game service opens a round (docs/game-services.md). `seats` is
- * every seat of the round in seat order: a person, or null for a bot. One
- * D1 batch: the round's hold on the day's meter, its row (with that layout)
- * and each person's share are written together, only when the day and
- * every share have room and no person's key is revoked; otherwise nothing
- * is. `game` is the id the call's binding carries, never the caller's
- * word. `mint` makes the hold's reference.
+ * every seat of the round in seat order: a person, or null for a bot. A
+ * read through `auth` says which people are linked to Google; the others
+ * are guests, and each guest's address key holds a share too, once a
+ * round. Then one D1 batch: the round's hold on the day's meter, its row
+ * (with that layout) and each share are written together, only when the
+ * day and every share have room and no person's key is revoked; otherwise
+ * nothing is. `game` is the id the call's binding carries, never the
+ * caller's word. `mint` makes the hold's reference.
  */
 export async function open(env: Env, game: string, body: Record<string, unknown>, now: number, mint: () => string = newId): Promise<Opened> {
   const registered = Object.hasOwn(SERVICES, game) ? SERVICES[game] : null;
@@ -49,10 +51,13 @@ export async function open(env: Env, game: string, body: Record<string, unknown>
   }
   const keys = seats.map((s) => s.key as string);
   const [ref, list] = [mint(), JSON.stringify(layout.map((s) => (s === null ? null : s.account)))];
+  const linked = await googleLinked(env.DB, accounts);
+  const guests = seats.map((s, i) => (linked.has(accounts[i]) ? null : (s.address as string)));
   const meter = holdRound(env.DB, {
     now,
     ref,
     accounts,
+    addresses: [...new Set(guests.filter((a) => a !== null))],
     budgets: tableBudgets(env),
     when: {
       sql: `NOT EXISTS (SELECT 1 FROM service_rounds WHERE game = ? AND round = ?) AND (SELECT COUNT(*) FROM device_keys WHERE ${seats.map(() => "(hash = ? AND account_id = ?)").join(" OR ")}) = ?`,
@@ -70,7 +75,7 @@ export async function open(env: Env, game: string, body: Record<string, unknown>
   if (stored.length > 0) return { answer: stored[0].room === body.room && stored[0].seats === list ? "ok" : "bad_request" };
   const gone = accounts.filter((a, i) => !live.some((k) => k.hash === keys[i] && k.account_id === a));
   if (gone.length > 0) return { answer: "revoked", seats: gone };
-  const over = accounts.filter((a) => full.some((f) => f.key === `arena:${a}`));
+  const over = accounts.filter((a, i) => full.some((f) => f.key === `arena:${a}` || f.key === `arena:ip:${guests[i]}`));
   return over.length > 0 ? { answer: "daily_hands", seats: over } : { answer: "daily_limit" };
 }
 
@@ -85,11 +90,14 @@ export type Settled = { answer: "ok"; banked: Record<string, number> } | { answe
  * (`service_rounds.ranks`); every copy, racing or later, then banks that
  * one outcome, never its own. The points come from the places by the
  * game's registered rule and are banked by `bank()` in its one batch,
- * under the key `game:round`. Then, in a batch of its own, the round's
- * hold gives back what `used.requests` says the round did not take
- * (`giveBack`), and the round is marked settled; a fault there still
- * answers `ok`, and the hold stays counted. A settled round, or one
- * banked, is answered with what it banked, and nothing is written.
+ * under the key `game:round`. Then the hold's address keys are read, and
+ * in a batch of its own the round's hold gives back what the round did
+ * not use (`giveBack`): requests by `used.requests`, which may also raise
+ * the day's count to twice the hold; awake time by the platform's own
+ * clock, never the room's word. The round is then marked settled; a fault
+ * in that read or that batch still answers `ok`, and the hold stays
+ * counted. A settled round, or one banked, is answered with what it
+ * banked, and nothing is written.
  */
 export async function result(env: Env, game: string, body: Record<string, unknown>, now: number): Promise<Settled> {
   const registered = Object.hasOwn(SERVICES, game) ? SERVICES[game] : null;
@@ -128,10 +136,11 @@ export async function result(env: Env, game: string, body: Record<string, unknow
   const seats = outcome.flatMap((r, seat) => (r.account !== undefined && earned[seat] > 0 ? [{ seat, account: r.account, earned: earned[seat] }] : []));
   const banked = before.length > 0 || seats.length === 0 ? new Map(before.map((r) => [r.account_id, r.points])) : (await bank(env.DB, [{ key, game, at: round.opened_at, seats }], now)).get(key)!;
   const reported = body.used && typeof body.used === "object" ? (body.used as Record<string, unknown>).requests : undefined;
-  const used = typeof reported === "number" && Number.isFinite(reported) ? reported : Number.MAX_SAFE_INTEGER;
-  const ticks = Math.min(ARENA_ROUND_TICKS, Math.max(0, Math.floor((now - round.opened_at) / ARENA_TICK_MS)));
+  const used = typeof reported === "number" && Number.isFinite(reported) ? Math.min(reported, Number.MAX_SAFE_INTEGER) : null;
+  const elapsedMs = Math.max(0, now - round.opened_at);
+  const ticks = Math.min(ARENA_ROUND_TICKS, Math.floor(elapsedMs / ARENA_TICK_MS));
   try {
-    const back = giveBack(env.DB, { ref: round.hold, accounts: layout.filter((a) => a !== null), used, ticks });
+    const back = giveBack(env.DB, { ref: round.hold, accounts: layout.filter((a) => a !== null), addresses: await heldAddresses(env.DB, round.hold), used, ticks, elapsedMs });
     await env.DB.batch([
       ...back.statements,
       env.DB.prepare("UPDATE service_rounds SET settled_at = ? WHERE game = ? AND round = ? AND settled_at IS NULL").bind(now, game, body.round),

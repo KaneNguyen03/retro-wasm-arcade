@@ -1,6 +1,6 @@
 # 0013. A game hub: one platform Worker, and a service per real-time game
 
-- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, how a result reaches `bank()`, and the first game service with its two checks, below)
+- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, how a result reaches `bank()`, and the first game service with its two checks, below) and 2026-12-22 (what a game service's word can do to the quota, below)
 - Date: 2026-12-18
 - Source: the owner's decisions of 2026-12-18 on the game-hub plan, after three designs were compared and judged (the one that keeps today's Worker as the platform scored highest on the safety of money and of the free plan); this PR. Replaces the "one Worker" decision of [ADR 0010](0010-modular-monolith-not-microservices.md) and keeps the rest of it.
 
@@ -235,3 +235,23 @@ They also refuse some code that is fine, so that nobody is surprised: the
 types `Map<string, WebSocket>` and `(task: Function)`, a README or a
 `tsconfig.json` in a service's folder, and `.wrangler/cache`. Write around
 those, or change the rule and its self-test in the same pull request.
+
+Amended 2026-12-22 (Bomb Factory online, the meter before PR 6). The
+Consequences say of quota that a game service's usage is its own word,
+and that the platform counts every round at the game's registered most,
+"which bounds the count, not the use". For the arena, contract v2 now
+takes less on the room's word and measures more itself
+([`docs/game-services.md`](../game-services.md), "The meter: contract
+v2"):
+
+- **awake time** is charged by the platform's own clock, from its `open`
+  to its `result`, and 10 s; nothing the room sends is read for it. A
+  room that reports and stays awake is still counted low;
+- **requests** are the room's count between a floor the platform works
+  out and twice the hold it stored. Above the hold the count is added to
+  the day's row, so a flood shows there; it is still the room's word,
+  and it records a flood rather than bounding one;
+- **each account has a share of both**, and the guests at one address
+  share one account's caps together. Whether a seat is a guest is the
+  platform's own read of its accounts. The address's hash is the room's
+  word until PR 6.
