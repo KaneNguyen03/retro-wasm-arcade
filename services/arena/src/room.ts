@@ -17,7 +17,7 @@ import {
   CLOSE_TOO_MANY,
   DAY_MS,
 } from "../../../server/src/gen/proto";
-import { readInput, tickJson } from "./wire";
+import { readInput, readStart, type RoomMsg, tickJson } from "./wire";
 
 export interface Env {
   ROOMS: DurableObjectNamespace;
@@ -178,7 +178,7 @@ export class ArenaRoom extends DurableObject<Env> {
     }
   }
 
-  private say(message: unknown, to = this.metas().map((x) => x.ws)): void {
+  private say(message: RoomMsg, to = this.metas().map((x) => x.ws)): void {
     const text = JSON.stringify(message);
     for (const ws of to) {
       try {
@@ -379,17 +379,14 @@ export class ArenaRoom extends DurableObject<Env> {
   }
 
   private async command(meta: Meta, raw: string): Promise<void> {
-    let m: Record<string, unknown> | null = null;
-    try {
-      m = JSON.parse(raw) as Record<string, unknown>;
-    } catch {}
+    const start = readStart(raw);
     const room = await this.ctx.storage.get<Room>("room");
     const people = this.metas();
-    if (!m || m.t !== "start" || !room || this.host(room, people) !== meta.account || !Number.isInteger(m.bots) || (m.bots as number) < 0) return;
-    const seats = people.length + (m.bots as number);
+    if (!start || !room || this.host(room, people) !== meta.account) return;
+    const seats = people.length + start.bots;
     if (seats < 2 || seats > ARENA_SEATS) return;
     if ((await this.ctx.storage.list({ prefix: "result:", limit: UNSENT_MOST })).size >= UNSENT_MOST) return this.say({ t: "refused", reason: "busy" });
-    const layout = [...people.map((x) => x.meta.account), ...Array.from({ length: m.bots as number }, () => null)];
+    const layout = [...people.map((x) => x.meta.account), ...Array.from({ length: start.bots }, () => null)];
     const sent = [...people.map((x) => ({ account: x.meta.account, key: x.meta.keyHash, address: x.meta.ipKey })), ...layout.slice(people.length)];
     const [wire, at, pending] = [JSON.stringify(sent), this.now(), await this.ctx.storage.get<Pending>("pending")];
     const day = Math.floor(at / DAY_MS);
@@ -404,7 +401,7 @@ export class ArenaRoom extends DurableObject<Env> {
     const close = answer?.answer === "revoked" ? CLOSE_SIGNED_OUT : answer?.answer === "daily_hands" ? CLOSE_DAILY_HANDS : 0;
     const named = Array.isArray(answer?.seats) ? (answer.seats as string[]) : [];
     for (const x of people) if (close && named.includes(x.meta.account) && x.ws.readyState === WebSocket.OPEN) this.close(x.ws, close, String(answer?.answer));
-    this.say({ t: "refused", reason: answer?.answer ?? "busy" });
+    this.say({ t: "refused", reason: (answer?.answer as string | undefined) ?? "busy" });
     if (close || this.metas().length === 0) await this.settle();
   }
 
@@ -417,7 +414,7 @@ export class ArenaRoom extends DurableObject<Env> {
     const p: Play = { key, layout, seats: layout.map(seat), round: new ArenaRound(layout.length), log: new Uint32Array(2 * ARENA_ROUND_TICKS), ticks: 0, start: 0, openedAt, hashes: new Map(), over: false, broken: false };
     this.play = p;
     if (this.test) this.test.made = 1;
-    this.say({ t: "count", ms: COUNTDOWN_TICKS * this.tickMs(), players: layout.length });
+    for (const { ws, meta } of here) this.say({ t: "count", ms: COUNTDOWN_TICKS * this.tickMs(), players: layout.length, index: layout.indexOf(meta.account) }, [ws]);
     this.after(COUNTDOWN_TICKS * this.tickMs(), () => {
       p.start = Date.now();
       this.tick(p);

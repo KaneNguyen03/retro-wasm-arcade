@@ -134,7 +134,9 @@ it; LOBBY must lead back. Endings
 marked `everywhere: true` (Hook Miner's time-up) also run on the touch
 screens, where PLAY AGAIN must start a new run.
 
-**Bomb Factory** (`bomb_factory`). It has no `plays/` script, so the checks
+**Bomb Factory** (`bomb_factory`). Its online rooms (`?api=` pages only, bit
+32 of `arcade_net_flags`) have no browser scene yet (PR 9): their screens
+are tested in `cargo test` against a fake connection. It has no `plays/` script, so the checks
 every game has (above) give it generic input and do not ask it to score.
 Here it must be in `window.arcade.games`, its card must come into view
 in the lobby, and its link without `?seed=` must open it, running. Then a whole

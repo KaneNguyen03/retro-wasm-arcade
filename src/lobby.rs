@@ -1552,6 +1552,7 @@ mod tests {
         assert_eq!(games::card_start(Start::Table("poker:t-1".into())), ("poker", Start::Table("t-1".into())));
         assert_eq!(games::card_start(Start::Room("ABCDEFGH".into())), ("tien_len", Start::Room("ABCDEFGH".into())));
         assert_eq!(games::card_start(Start::Create), ("tien_len", Start::Create));
+        assert_eq!(games::card_start(Start::Room("bomb_factory:ABCDEFGH".into())), ("bomb_factory", Start::Room("ABCDEFGH".into())));
     }
 
     #[test]

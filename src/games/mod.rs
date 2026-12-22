@@ -325,7 +325,9 @@ pub const CARD_GAMES: [&str; 2] = ["tien_len", "poker"];
 pub fn card_start(start: crate::tables::Start) -> (&'static str, crate::tables::Start) {
     use crate::tables::Start;
     let strip = |s: String| {
-        if let Some(code) = s.strip_prefix("lantern_quays:") {
+        if let Some(code) = s.strip_prefix("bomb_factory:") {
+            ("bomb_factory", code.to_string())
+        } else if let Some(code) = s.strip_prefix("lantern_quays:") {
             ("lantern_quays", code.to_string())
         } else if let Some(code) = s.strip_prefix("poker:") {
             ("poker", code.to_string())
@@ -351,6 +353,7 @@ pub fn open_online(id: &str, start: crate::tables::Start) {
     match id {
         "poker" => poker::open_online(start),
         "lantern_quays" => lantern_quays::open_online(start),
+        "bomb_factory" => bomb_factory::open_online(start),
         _ => tien_len::open_online(start),
     }
 }

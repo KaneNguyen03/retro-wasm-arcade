@@ -130,7 +130,7 @@ function page({ hostname = POC_HOST, search = "" } = {}) {
   };
 }
 
-const room = (code, extra = {}) => ({ room: code, ticket: TICKET, socket: `/v1/arena/rooms/${code}/socket`, ...extra });
+const room = (code, extra = {}) => ({ room: code, ticket: TICKET, socket: `/elsewhere/${code}`, ...extra });
 
 async function seated(p, code = "ABCD2345") {
   p.join(3, "bomb_factory:" + code);
@@ -173,7 +173,7 @@ test("Create, join and the comeback post the arena's paths, open the answer's so
   await settle();
   assert.deepStrictEqual([p.posts[0].url, p.posts[0].body], [POC + "/v1/arena/rooms", { key: ACCOUNT.key }]);
   await p.answer("/v1/arena/rooms", 200, room("ABCD2345"));
-  assert.strictEqual(p.ws().url, POC.replace(/^http/, "ws") + "/v1/arena/rooms/ABCD2345/socket?ticket=" + TICKET);
+  assert.strictEqual(p.ws().url, POC.replace(/^http/, "ws") + "/elsewhere/ABCD2345?ticket=" + TICKET, "the answer's path, which the page could not have built");
   assert.deepStrictEqual([p.tables.table(), p.tables.link(), p.stored("net.table")], ["bomb_factory:ABCD2345", `https://${POC_HOST}/?room=ABCD2345&g=bomb_factory`, null]);
   p.join(3, "bomb_factory:WXYZ6789");
   await settle();
@@ -186,6 +186,9 @@ test("Create, join and the comeback post the arena's paths, open the answer's so
   assert.deepStrictEqual([p.posts.at(-1).path, p.posts.at(-1).body], ["/v1/arena/join", { code: "WXYZ6789", key: ACCOUNT.key }]);
   await p.answer("/v1/arena/join", 200, { room: "WXYZ6789", ticket: TICKET });
   assert.deepStrictEqual([p.env.arcade_tables_status(), p.tables.error(), p.sockets.length], [5, "http_200", 2], "an answer with no socket path is refused, never built");
+  p.join(3, "bomb_factory:WXYZ6789");
+  await p.answer("/v1/arena/join", 200, room("WXYZ6789", { socket: ".evil.example/x" }));
+  assert.deepStrictEqual([p.env.arcade_tables_status(), p.tables.error(), p.sockets.length], [5, "http_200", 2], "a socket path that does not start with / is refused: it would change the host");
 });
 
 test("No ping, no leave: a room hears nothing in 60 s of quiet, and leaving closes 1000 with nothing sent", async () => {

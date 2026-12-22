@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { core, judgeArena } from "../src/core";
 import { ARENA_LOG_MAX, ARENA_ROUND_TICKS, ARENA_SEATS } from "../src/gen/proto";
 import parity from "./fixtures/arena-parity.json";
-import wire from "./fixtures/arena-wire.json";
 
 const fixture = parity as unknown as { rounds: string[]; changes: [number, number, number, number, number, string][]; points: [number, number, number][] };
 const logs = fixture.rounds.map((hex) => Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16)));
@@ -46,14 +45,5 @@ describe("the bomb arena's judge in the server's wasm is the crate run natively"
       expect(Math.max(...unpack(packed))).toBeLessThanOrEqual(23);
       expect(unpack(packed).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(32);
     }
-  });
-});
-
-describe("the arena's wire as crates/proto writes it", () => {
-  it("holds what a client and a room send, and what no writer writes: PR 4's room reader must read every sent sample and refuse every other; until then they are only counted", () => {
-    const samples = wire as { sent: Record<string, unknown>[]; refused: Record<string, unknown>[]; mistyped: Record<string, unknown>[] };
-    expect(samples.sent.map((m) => m.t)).toEqual(["in", "in", "in", "tick", "tick", "tick"]);
-    for (const m of samples.sent) expect(String(m.i)).toMatch(/^(\d\d){0,4}$/);
-    expect([samples.refused.length, samples.mistyped.length]).toEqual([24, 2]);
   });
 });
