@@ -98,6 +98,17 @@ describe("turns across a reconnect", () => {
     expect(b.inbox.find((m) => m.t === "state" && m.hand?.ply === ply + 1)?.last).toMatchObject({ seat: 1, bot: false });
   });
 
+  it("a tab that closes its socket is answered at once with its own code; a close the table made first keeps the table's code", async () => {
+    const [a, b] = await privateRoom(1);
+    const answer = (ws: WebSocket) => Promise.race([new Promise<string>((done) => ws.addEventListener("close", (e) => done(`${e.code} ${e.reason}`))), new Promise<string>((done) => setTimeout(() => done("no answer"), 2_000))]);
+    const [gone, left] = [answer(b.ws!), answer(a.ws!)];
+    b.ws!.close(1001, "going away");
+    expect(await gone).toBe("1001 going away");
+    expect((await a.latest()).seats[1].connected).toBe(false);
+    a.send({ t: "leave" });
+    expect(await left).toBe("1000 left");
+  });
+
   it("SV-C-09: a tab closed on your turn shows offline and away, and the stand-in plays after 1.5 s", async () => {
     const [a, b] = await privateRoom(1);
     await start(a);

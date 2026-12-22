@@ -1259,6 +1259,20 @@ same option, bot level or amount again) is answered `already` and not
 counted as a refusal, so a double tap never closes the socket (it still
 counts as a message).
 
+A socket the page closes (a tab closed, a reconnect that drops the old
+socket, a leave) is answered by the table at once, in `webSocketClose`,
+with the page's own code and reason. A hibernating socket's close is not
+answered by the runtime, and Cloudflare's docs put the answer on the
+object
+(<https://developers.cloudflare.com/durable-objects/api/base/#websocketclose>):
+before the answer was there the browser waited out its closing handshake,
+about 10 s, and reported 1006. A socket the table closed first keeps the
+table's code: the table's later answer to the page's echo sends nothing.
+Not measured: what the unanswered close cost. By reading, the connection
+stayed half closed until the browser gave up, and its drop then reached
+the table as a second close event, one more wake of the object for each
+tab that closed.
+
 The table closes a socket for good with: 4001 another tab took the seat,
 4002 the table closed, 4003 the device key was revoked, 4004 the host removed
 the player, 4005 the player's or the address's daily number of hands was
