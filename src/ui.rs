@@ -364,6 +364,13 @@ pub fn wrap(s: &str, room: f32, measure: impl Fn(&str) -> f32) -> Vec<usize> {
     starts
 }
 
+/// `s` as the lines [`wrap`] breaks it into.
+pub fn lines(s: &str, room: f32, measure: impl Fn(&str) -> f32) -> Vec<&str> {
+    let starts = wrap(s, room, measure);
+    let ends = starts.iter().skip(1).copied().chain([s.len()]);
+    starts.iter().zip(ends).map(|(&a, b)| s[a..b].trim()).collect()
+}
+
 /// Text cut to fit `room` at `size`, with "…" ("..." in the built-in font,
 /// which has no "…"). Borrows when it fits, which is the usual case, and
 /// allocates once otherwise.

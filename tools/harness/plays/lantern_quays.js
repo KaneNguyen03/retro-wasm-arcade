@@ -1,35 +1,51 @@
 "use strict";
 
-const probe = (st) => JSON.parse(st.probe);
+const { BEACHES, invest } = require("../lib/quays");
+const STEP = 0.033;
+const DEALS = ["q_take", "q_build", "q_house2", "q_house3", "q_takeover", "q_keep", "q_alt"];
+const HOUSES = [
+  ["q_house3", "house3", 3],
+  ["q_house2", "house2", 2],
+  ["q_build", "house1", 1],
+];
 
-async function animate(d) {
-  await d.speed(48);
-  await d.frames(1);
-  await d.speed(1);
+const probe = (st) => JSON.parse(st.probe);
+const read = async (d) => probe(await d.state());
+
+async function animate(d, left = 0) {
+  for (let i = 0; i < 80; ++i) {
+    const v = await read(d);
+    const due = Math.ceil((v.moving - left) / STEP);
+    if (v.state !== "moving" || due <= 0) return v;
+    await d.speed(Math.min(64, due));
+    await d.frames(1);
+    await d.speed(1);
+  }
+  throw new Error("the animation never ended");
 }
 
 function ending(expect) {
+  const investor = expect === "won" ? 0 : 1;
   return {
     expect,
-    frames: 260,
+    frames: 2400,
     async step(d, _, st) {
       const v = probe(st);
       if (v.state === "setup") {
         await d.press("q_people2", 1);
         await d.press("q_start", 1);
       } else if (v.state === "results") {
+        if (!["beaches", "line"].includes(v.win) || v.winners !== 1 << investor) {
+          throw new Error(`seat ${investor + 1} should win by its lots: ${st.probe}`);
+        }
         await d.press("q_finish", 1);
-      } else if (v.state === "moving") {
-        await animate(d);
-      } else {
+      } else if (v.state === "roll") {
         await d.press("q_roll", 1);
-        await animate(d);
-        const { targets } = await d.state();
-        const build = (v.turn === 0) === (expect === "won");
-        const pass = targets.q_takeover ? "q_takeover" : targets.q_alt ? "q_alt" : "q_take";
-        await d.press(build && targets.q_build ? "q_build" : build ? "q_take" : pass, 1);
-        await animate(d);
+      } else if (v.state === "offer") {
+        const pass = st.targets.q_alt ? "q_alt" : "q_take";
+        await d.press(v.turn === investor ? invest(v) : pass, 1);
       }
+      await animate(d);
     },
   };
 }
@@ -37,20 +53,30 @@ function ending(expect) {
 module.exports = {
   lockstep: true,
   score: {
-    frames: 100,
+    frames: 200,
     async step(d, _, st) {
-      if (st.targets.q_start) {
-        await d.press("q_start", 1);
-        await d.frames(10);
-      } else if (st.targets.q_roll) await d.press("q_roll", 1);
-      else if (st.targets.q_take) await d.press("q_take", 1);
-      else await animate(d);
+      const { state } = probe(st);
+      if (state === "setup") await d.press("q_start", 1);
+      else if (state === "roll" && st.targets.q_roll) await d.press("q_roll", 1);
+      else if (state === "offer" && st.targets.q_take) await d.press("q_take", 1);
+      else {
+        await d.speed(48);
+        await d.frames(1);
+        await d.speed(1);
+      }
     },
   },
   endings: [ending("won"), ending("lost")],
   async extra({ d, viewport, check, shot, open }) {
     const key = "retro-wasm-arcade:ui.lang";
     const saved = await d.page.evaluate((k) => localStorage.getItem(k), key);
+    const roll = (keyboard) => (keyboard ? d.keys(["Space"], 1) : d.press("q_roll", 1));
+    const choose = async (keyboard, name) => {
+      if (!keyboard) return d.press(name, 1);
+      const { targets } = await d.state();
+      for (let i = DEALS.filter((k) => targets[k]).indexOf(name); i > 0; --i) await d.keys(["ArrowRight"], 1);
+      return d.keys(["Space"], 1);
+    };
     try {
       await d.page.evaluate((k) => localStorage.setItem(k, "2"), key);
       await open();
@@ -61,63 +87,101 @@ module.exports = {
       await d.press("q_back", 1);
       await d.press("q_people4", 1);
       await d.press("q_start", 1);
-      const start = probe(await d.state());
+      const start = await read(d);
       check("four people and no bots start together", start.people === 4 && start.bots === 0 && start.place === 0 && start.worth.every((x) => x === 2_000_000));
       await shot("start", "four players on Start");
       const turns = [];
-      for (let i = 0; i < 4; ++i) {
-        const st = await d.state();
-        turns.push(probe(st).turn);
-        if (!viewport.touch && !i) await d.keys(["Space"], 1);
-        else await d.press("q_roll", 1);
+      const seen = new Set();
+      const wanted = ["beach", "takeover", "house1", "house2", "house3", "pick", "arrows"];
+      for (let i = 0; i < 40 && !wanted.every((k) => seen.has(k)); ++i) {
+        const keyboard = !viewport.touch && i < 4;
+        const before = await read(d);
+        if (before.state !== "roll") break;
+        await roll(keyboard);
         if (!i) {
-          await d.frames(7);
+          const flying = await animate(d, 2.0);
+          const { targets } = await d.state();
+          check("no choice is offered while the dice fly", flying.state === "moving" && !Object.keys(targets).some((k) => DEALS.includes(k) || k === "q_roll"), Object.keys(targets).join(", "));
           await shot("dice", "two dice in flight");
+          const walking = await animate(d, 1.3);
+          await shot("walk", "the piece hops from square to square");
+          const further = await animate(d, 0.7);
+          check("the piece is still walking between the two pictures", walking.state === "moving" && further.state === "moving" && further.moving < walking.moving, `${walking.moving} then ${further.moving}`);
+          await shot("walk-on", "the same walk, a few squares on");
         }
         await animate(d);
-        const offer = await d.state();
-        const v = probe(offer);
-        check("seat " + (i + 1) + " moves by the sum of two dice", v.turn === i && v.place === v.dice[0] + v.dice[1] && v.dice.every((n) => n >= 1 && n <= 6) && !offer.targets.q_roll);
+        const { targets, probe: text } = await d.state();
+        const v = JSON.parse(text);
+        if (i < 4) {
+          turns.push(before.turn);
+          check("seat " + (i + 1) + " moves by the sum of two dice", v.turn === i && v.place === v.dice[0] + v.dice[1] && v.dice.every((n) => n >= 1 && n <= 6) && !targets.q_roll, text);
+        }
         if (!i) await shot("offer", "land and choose a transaction");
-        if (!viewport.touch && !i) {
-          if (offer.targets.q_build) await d.keys(["ArrowRight"], 1);
-          await d.keys(["Space"], 1);
-        } else await d.press(offer.targets.q_build ? "q_build" : "q_take", 1);
-        await animate(d);
-      }
-      const next = probe(await d.state());
-      check("one turn each, then the second player opens round two", turns.join() === "0,1,2,3" && next.turn === 1 && next.ply === 8);
-      await shot("four", "pass the device between four players");
-      await d.press("q_assets", 1);
-      await shot("ledger", "cash and property values");
-      await d.press("q_back", 1);
-      check("inspecting assets preserves the turn", probe(await d.state()).ply === 8);
-      const seen = { pick: false, takeover: false };
-      for (let i = 0; i < 160 && !(seen.pick && seen.takeover); ++i) {
-        const st = await d.state();
-        const v = probe(st);
-        if (v.state === "results") break;
-        if (st.targets.q_roll) {
-          await d.press("q_roll", 1);
-        } else if (st.targets.q_pick && !seen.pick) {
-          seen.pick = true;
-          check("a festival or flight offers arrows and a choice", !!(st.targets.q_prev && st.targets.q_next && st.targets.q_take));
-          await shot("pick", "choose a lot for the festival or a flight");
-          await d.press("q_next", 1);
-          await shot("pick-next", "the arrow moves the choice to another lot");
+        const at = v.place;
+        const house = HOUSES.find(([k, name]) => targets[k] && !seen.has(name));
+        if (targets.q_pick && !seen.has("pick")) {
+          seen.add("pick");
+          check("a festival or flight offers arrows and a choice", Boolean(targets.q_prev && targets.q_next && targets.q_take), Object.keys(targets).join(", "));
+          await shot("pick", "choose a lot for the festival, the crew or a flight");
           await d.press("q_pick", 1);
+          await animate(d, 0.55);
+          await shot("picked", "the festival, crew or flight is placed");
+          const after = await animate(d);
+          check("the choice is taken and the turn passes", after.ply === v.ply + 1 && after.state === "roll", JSON.stringify(after));
+        } else if (targets.q_pick && !seen.has("arrows")) {
+          await d.press("q_next", 1);
+          const next = await read(d);
+          if (next.picked && next.picked !== v.picked) {
+            seen.add("arrows");
+            await shot("pick-next", "another destination after the next arrow");
+          }
+          await d.press("q_prev", 1);
+          const previous = await read(d);
+          check("the arrows return to the first destination without using a turn", previous.picked === v.picked && previous.ply === v.ply);
+          await shot("pick-prev", "the original destination restored");
+          await d.press("q_take", 1);
           await animate(d);
-          await shot("picked", "the festival or flight is placed");
-        } else if (st.targets.q_takeover && !seen.takeover) {
-          seen.takeover = true;
+        } else if (targets.q_takeover && !seen.has("takeover")) {
+          seen.add("takeover");
           await shot("takeover", "pay rent or take the lot over");
-          await d.press("q_takeover", 1);
-        } else if (st.targets.q_take) {
-          await d.press(st.targets.q_build ? "q_build" : "q_take", 1);
+          await choose(keyboard, "q_takeover");
+          await animate(d, 0.55);
+          await shot("takeover-done", "the lot changes hands");
+          const after = await animate(d);
+          check("a takeover moves the lot to the payer as it stands", v.owners[at] >= 0 && v.owners[at] !== v.turn && after.owners[at] === v.turn && after.levels[at] === v.levels[at], `lot ${at}: seat ${v.owners[at]} to ${after.owners[at]}, level ${v.levels[at]} to ${after.levels[at]}`);
+        } else if (house) {
+          const [button, name, houses] = house;
+          seen.add(name);
+          await choose(keyboard, button);
+          await animate(d, 0.55);
+          await shot(name, `building up to house ${houses}`);
+          const after = await animate(d);
+          check(`${button} builds house ${houses}`, after.owners[at] === v.turn && v.levels[at] <= houses && after.levels[at] === houses + 1, `lot ${at}: level ${v.levels[at]} to ${after.levels[at]}, owner ${after.owners[at]}`);
+        } else if (BEACHES.includes(at) && v.owners[at] < 0 && !seen.has("beach")) {
+          seen.add("beach");
+          await choose(keyboard, "q_take");
+          await animate(d, 0.55);
+          await shot("beach", "buying a beach");
+          const after = await animate(d);
+          check("a beach is bought", after.owners[at] === v.turn && after.levels[at] === 1, `lot ${at}: level ${after.levels[at]}, owner ${after.owners[at]}`);
+        } else {
+          await choose(keyboard, "q_take");
+          await animate(d);
         }
-        await animate(d);
+        if (i === 3) {
+          const next = await read(d);
+          check("one turn each, then the second player opens round two", turns.join() === "0,1,2,3" && next.turn === 1 && next.ply === 8 && next.round === 2, JSON.stringify(next));
+          await shot("four", "pass the device between four players");
+          await d.press("q_assets", 1);
+          check("the property ledger opens", (await read(d)).state === "assets");
+          await shot("ledger", "cash and property values");
+          await d.press("q_back", 1);
+          const back = await read(d);
+          check("inspecting assets preserves the turn", back.state === "roll" && back.ply === 8 && back.turn === next.turn && back.worth.join() === next.worth.join());
+        }
       }
-      check("a festival or flight choice came up in play", seen.pick);
+      check("buy a beach, take it over, build houses 1 to 3, choose a lot and switch destinations", wanted.every((k) => seen.has(k)), `only ${[...seen].join(", ")}`);
+      await shot("built", "the board with its houses");
     } finally {
       await d.page.evaluate(([k, value]) => value === null ? localStorage.removeItem(k) : localStorage.setItem(k, value), [key, saved]);
     }

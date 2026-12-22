@@ -1,54 +1,76 @@
 # Lantern Quays
 
-Roll two dice, buy city lots and build houses or hotels. Take over rivals' lots, host the festival and fly between quays. A whole side of the board or three colour groups wins at once. Otherwise, the player with the most wealth after 12 rounds wins. Two to four people can share a device or join a private room. See the [Vietnamese research notes](research/co-ty-phu.vi.md) for the design references and [ADR 0012](adr/0012-private-market-replay.md) for the online design.
+Two to four players race to own four beaches or develop a whole side of a harbour. Each turn pairs a roll with one decision. You can play on one device or invite friends to a private room. See the [Vietnamese design notes](research/co-ty-phu.vi.md) for the choices behind the rules and [ADR 0012](adr/0012-private-market-replay.md) for the online design.
+
+## How to win
+
+| Goal | What counts |
+| --- | --- |
+| **Four beaches** | Own Ha Long, Pearl Bay, Nice and Rio at the same time. |
+| **Whole side** | Own the beach on one side and at least a level 1 house on every city on that side. Hotels count. Bare land does not. |
+
+The first player to complete either goal wins immediately. The two progress bars show the current player's beaches and closest side. Open the coin button to compare everyone's progress, cash and wealth. Owning an entire colour doubles that group's rent. Collecting three colours no longer ends the game.
+
+| Beach | Cities that need houses |
+| --- | --- |
+| Ha Long | Hue, Hoi An, Da Lat, Ha Noi, Sa Pa |
+| Pearl Bay | Bali, Manila, Kobe, Tokyo |
+| Nice | Lyon, Paris, Pisa, Rome, Milan |
+| Rio | Lima, Cusco, Miami, Boston |
+
+For example, a player with Pearl Bay, houses in Bali, Manila and Kobe, and bare land in Tokyo is one build away from winning. They can return to Tokyo, fly there, or send the festival crew.
 
 ## Start a game
 
-- **One device.** Select 1–4 people and enough bots for 2–4 seats in total. Choose **Play here**. Pass the device to the player marked with a star after their turn. A single person can play against 1–3 bots.
-- **Several devices.** Choose **Create room** and share the link or eight-character code. Friends can follow the link or select **Enter code**. The host can add or remove bots and start with at least two occupied seats. An eligible room starts automatically after three minutes. Rooms are private.
-- **Controls.** Click or tap, or use the arrow keys and Space. The coin button shows everyone's cash, number of lots and wealth. The question mark opens the rules. The local clock pauses when reading either sheet. The online clock keeps running.
+- On **one device**, select 1–4 people and enough bots for 2–4 seats. Choose **Play here**. A star marks the player whose turn you are watching.
+- In a **private room**, choose **Create room** and share the link or eight-character code. Friends can follow the link or choose **Enter code**. The host can adjust bots and start with at least two occupied seats. An eligible room starts automatically after three minutes.
+- Click or tap, or use the arrow keys and Space. The question mark opens the guide on one device. The guide and ledger pause local play. The room clock keeps running online.
 
-## One turn
+Everyone starts at Start with 2,000,000 in game cash. The board has 32 spaces, including 18 cities in eight colour groups and four beaches. Amounts ending in K are thousands. Choose **Roll dice**, move by the sum, and settle the destination. Each occupied seat takes one turn per round. The opening seat rotates each round. In a two-player game one player can end a round and open the next one.
 
-Everyone starts together with 2,000,000 in game cash. Choose **Roll dice** and move the sum of both dice. Settle the destination before passing the device. Doubles give no extra roll. They matter only for leaving the castaway isle. Each occupied seat plays once per round. The opening player rotates each round, so the same person can end one round and start the next on a two-player board.
+## Buying and building
 
-There are 22 cities in eight colour groups around a 32-space board. Each level costs the same on a given lot, starting at 120,000 in the first group and rising by 30,000 per group to 330,000 in the last.
+City land costs 120,000 in the first colour, rising by 30,000 per colour to 330,000. Each button shows the cost of the transaction and the rent after it. For a city with a base price of 150,000 the schedule is as follows.
 
-| Destination | Choice | Rent on a lot with a 150,000 price per level |
-| --- | --- | ---: |
-| Unowned | Buy land, buy it with a house for twice the price, or pass | 50,000 on bare land |
-| Your land | Add a house or sell the lot | 150,000 with a house |
-| Your house | Upgrade to a hotel or sell the lot | 300,000 with a hotel |
-| Your hotel | Keep it or sell it | 300,000 |
-| Another player's land or house | Pay rent, or pay rent plus twice the lot's cost to take it over | Double the above when the owner holds the entire colour group |
-| Another player's hotel | Pay rent. A hotel can never be taken over. | |
+| Property | Total invested | Rent before bonuses | How to reach it |
+| --- | ---: | ---: | --- |
+| Land | 150,000 | 50,000 | Buy an empty lot |
+| House 1 | 300,000 | 150,000 | Buy with a house or upgrade |
+| House 2 | 450,000 | 250,000 | Available even on the first lap |
+| House 3 | 600,000 | 400,000 | Walk past Start at least once |
+| Hotel | 900,000 | 650,000 | Upgrade an existing house 3 |
 
-Land rents for a third of the level price. A house rents for the level price and a hotel for twice as much. You can only buy, build or take over with cash in hand. A takeover pays the rent and then twice the total invested to the owner. The lot keeps its level. You may sell even if you cannot afford an upgrade. A sale returns 75% of the total invested and clears the lot. If you cannot cover a compulsory payment, the game sells your cheapest holding first, breaking ties in board order. It repeats until you can pay or have no property left. The recipient gets only the amount paid. Play continues at zero cash without debt or elimination.
+Pay only the difference when upgrading. You may skip levels up to the highest available house you can afford. Keep or sell a lot when you return to it. Only a hotel is protected from takeovers.
 
-| Other spaces | Effect |
+- A beach costs 200,000. It cannot host houses, hotels or festivals. Each beach rents for 50,000 with one beach, 100,000 with two and 200,000 with three.
+- On a rival's property, pay rent or take over the property at its current level. The owner gets the rent plus twice the total investment for a city or three times the purchase price for a beach. Purchases and upgrades require cash in hand.
+- Selling clears the property and returns 75% of its investment. To cover an unavoidable payment the game sells the cheapest holding first, breaking ties in board order. Sales continue until the bill is covered or the payer runs out of properties. Only the amount paid changes hands. A player with zero cash stays in the game.
+
+## Other spaces
+
+| Space | Effect |
 | --- | --- |
-| Start | Collect 300,000 on passing or reaching Start, plus 100,000 on landing there. |
-| Castaway isle | Landing strands you. Your next two rolls leave only on doubles. The third roll leaves on any total. You can take the ferry for 150,000 on the turn you land or on a turn you stay, and then the next roll moves you normally. |
-| Festival | Collect 100,000, or host the festival on one of your lots. Its rent doubles. Hosting again on the same lot raises it to triple. Hosting elsewhere moves the festival, back to double. The festival stays on the square when the lot changes hands or is sold. |
-| Airport | Stay, or pay 50,000 to book a flight to an unowned city or one of your lots. At your next turn you fly there instead of moving with the dice, even if a rival has bought the lot meanwhile. You collect the Start bonus if the flight passes Start. Then you settle the destination. |
-| Tax (two spaces) | Pay a tenth of the cost of your properties, rounded down to 10,000, at least 50,000. |
-| Fortune (four spaces) | One of six equally likely outcomes. Collect 150,000, 250,000, 300,000 or 100,000 plus 30,000 per lot, or pay 80,000 or 150,000. |
+| Start | Crossing or reaching Start on foot pays 500,000 and unlocks house 3. Landing on Start pays an additional 100,000. |
+| Castaway isle | Doubles let you leave on either of the next two rolls. After two misses any roll works. You can also pay 150,000 for the ferry before your next roll. Doubles never give an extra turn. |
+| Festival | Take 100,000, host the festival in one of your cities, or send a building crew. Hosting doubles rent. Hosting there again takes it to triple. Moving the festival starts at double. The bonus stays on the square through sales and takeovers. |
+| Building crew | At the festival, pay to upgrade one of your cities by one level if you own that side's beach. The same building and affordability rules apply. The crew can build the last house needed for a win. |
+| Airport | Stay or book a flight for 50,000. |
+| Fortune | Take the event on the button or book a flight instead. The six equally likely events pay 150,000, 250,000, 300,000 or 100,000 plus 30,000 per holding, or charge 80,000 or 150,000. |
+| Tax | Pay 10% of the cost of your properties rounded down to 10,000, with a minimum of 50,000. |
 
-To choose a festival lot or a flight, use the arrows and then the middle button. The board highlights the selected square. The first suggestion is the bot's choice.
+Use the arrows to preview a destination and the middle button to confirm. Flights can target a city or beach, including a rival's property that can be taken over. The next roll sends you directly there. Flying never pays a salary or unlocks house 3. Ownership at arrival determines the bill, even if the property changed hands after booking.
 
-## Final ranking
+## Time, results and points
 
-A purchase or takeover ends the game at once when the buyer then owns every city on one side of the board, or three complete colour groups. That player wins alone. Otherwise, the game ranks the players after 12 rounds.
+**One device** has no round or time limit. Once 20 minutes of play have passed and round one is complete, you may choose **Settle** in the ledger before a roll to rank by wealth. You can also keep playing. A roll takes 2.35 seconds including the dice, and the transaction stays visible for 1.15 seconds. The local bot shows its intended decision for 0.85 seconds.
 
-Wealth equals cash plus the full cost of the properties you still own. For example, buying a 150,000 lot with a house leaves 1,700,000 cash and 300,000 in property. Selling it returns 225,000 and reduces wealth by 75,000. All players tied at the top win. A local game also ranks the players if the 20-minute clock runs out.
+**Private rooms** allow 20 seconds to roll and another 20 to decide. A bot steps in on timeout. After two missed actions a connected player has eight seconds per action to take back control. A dropped connection allows up to eight seconds to reconnect within the original deadline. A returning player can resume from the same device while the seat is held. A late arrival waits for the next game.
 
-The first local seat earns 40 arcade score per purchase, construction or takeover, 20 per positive rent payment or takeover received and 120 for first place, including a tie. Buying land with a house in one action awards 40. Select **See arcade score** to finish the run. The [server caps](backend.md) apply to this score. Game cash and property expire with the game. Online rooms are practice with no points, stakes or transfers of arcade coins.
+At 20 minutes the server starts no more rolls. A bot resolves any outstanding decision. If nobody completes a goal, the room ranks by wealth. The same rule applies at the online replay bound of 720 actions.
 
-## Online play and recovery
+Wealth is cash plus the full investment in properties still owned. Tied leaders share first place. The first local seat earns 40 arcade score per purchase, build or takeover and 20 for receiving rent or a takeover payment. Those awards stop at 1,200. First place adds 120, including on a tie. A multi-level build counts once. Choose **See arcade score** to finish the run. [Score limits](backend.md) apply. Private rooms award no arcade points and use no stakes or arcade coins.
 
-The server gives each connected player 12 seconds to roll, then another 12 to settle the destination. A bot acts on timeout. The shared service shortens the wait for offline players or those who miss two actions. The 20-minute service limit aborts a stalled room. The maximum 96 normal action windows fit within that limit. A returning player can resume on their original device while their seat is held. A guest entering during play waits for the next game. At results, choose **Play again** or have the host return to **Room settings**.
-
-The server runs `crates/quays` in its rules WebAssembly module. It validates the choice against the authenticated seat, game number, action count and legal actions. The client reconstructs the same position from revealed rolls and accepted actions. The [room protocol](online-tables.md#lantern-quays-private-rooms) explains recovery. A release needs the matching Worker and client builds, and migration `0010_quays_awake.sql` (the column the deal counts [awake time](online-tables.md#awake-time-the-games-daily-line) in). No new binding is required. A stored game records no rules version. If a deploy changes the rules while a game is in progress, that game aborts with `rules_error` when the table replays it, and the next game deals normally.
+The [room protocol](online-tables.md#lantern-quays-private-rooms) covers deployment and recovery. The client and Worker need matching rules. A stored game from a different rules version ends with `rules_error` before replay. A new game can then start normally.
 
 ## Check it locally
 
@@ -60,7 +82,7 @@ cargo run --release -p core-wasm --example quays_balance
 cargo test -p retro-wasm-arcade lantern_quays
 cargo test -p proto --test quays_view
 scripts/build-rules-wasm.sh
-(cd server && npm test -- test/quays.test.ts)
+(cd server && npm test -- test/quays)
 trunk build --release
 node tools/harness/check.js --games lantern_quays
 node tools/harness/online.js --quays-only

@@ -140,7 +140,8 @@ reviews:
       instructions: |
         Lantern Quays uses one no_std engine for local play and the server. It depends only on proto.
         Check turn order with empty seats, money conservation on rent, sales before payment, the district
-        multiplier, tied winners and the arcade score limit. A refused move must leave the state unchanged.
+        multiplier, the four beaches, a house in every city on a winning shore, tied winners and the arcade
+        score limit. Keep the replay limit confined to rooms. A refused move must leave the state unchanged.
         Rule changes need simulation and replay tests. Keep clocks, RNG, rendering, networking and
         table accounts outside the crate. See docs/lantern-quays.md and ADR 0012.
 
@@ -269,8 +270,10 @@ reviews:
         the judge of a run, and the Vietnam day and week from the wasm through runs/games.ts and shared/time.ts:
         flag one defined again here, and any import in gen/proto.ts, or in the leaves tables/config.ts,
         limits/quota.ts and limits/budgets.ts beyond gen/proto.ts.
-        Lantern Quays is private only. The socket owns the seat and the move must match both hand and ply.
-        Keep this game out of stakes and table points. Only revealed rolls and accepted choices go to clients.
+        Lantern Quays is private only. The socket owns the seat and the move must match version, hand and ply.
+        Reject incompatible stored games before replay. Only tables/rules.ts calls the lq_ exports. The engine
+        ranks seats when the clock expires, after settling a pending landing. Keep this game out of stakes
+        and table points. Only revealed rolls and accepted choices go to clients.
         Debt here: tables/table.ts mixes the framework and three games (branches on game id); swallowed errors
         in alarms, commit or report paths; magic numbers outside tables/config.ts and limits/budgets.ts.
         Domains (docs/adr/0010 and 0013, docs/architecture.md "Server domains"): the platform Worker, the only

@@ -23,7 +23,7 @@ import { isRevoked } from "../auth/api";
 import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "../coins/api";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../shared/time";
-import { CLOSE_DAILY_HANDS, CLOSE_GUEST_SHARE, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
+import { CLOSE_DAILY_HANDS, CLOSE_GUEST_SHARE, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY, QUAYS_VERSION } from "../gen/proto";
 import { AWAKE_HOLD, charge, dailyLimitOf, dealRows, owedRequests, quotaResetAt, requestsCap, reserve, shareKey, shareWindow, TABLE_LIMITS, tableBudgets, takeRequests, tally } from "../limits/api";
 import { TimedOut, timedDb, within } from "./deadline";
 import { bank, Credit, CREDIT_LASTS_MS, CREDITS_PER_BATCH } from "../runs/api";
@@ -137,6 +137,7 @@ export interface HandState {
   seated?: number;
   /** Tiến lên: the rule options this hand is played by (RULES), fixed at the deal; absent: a hand dealt before options existed. */
   rules?: number;
+  quaysVersion?: number;
   /** Owners at the deal: a replacement seat must never see a previous occupant’s cards, nor their points. */
   owners?: (string | null)[];
   /** Random, made at the deal: the key its weekly points are banked under (never the room's code). */
@@ -306,6 +307,10 @@ function botSeed(seed: string, ply: number): bigint {
 
 function gameOf(s: TableState): GameId {
   return s.game ?? "tien_len";
+}
+
+function quaysExpired(s: TableState, now: number): boolean {
+  return gameOf(s) === "lantern_quays" && !!s.hand && now >= s.hand.startedAt + CLOCK.handMax;
 }
 
 /** A bot's level for the k-th bot to sit, by game and room. */
@@ -1143,7 +1148,8 @@ export class CardTable extends DurableObject<Env> {
         let move: number;
         const game = gameOf(s);
         if (game === "lantern_quays" && msg.t === "quays") {
-          if (msg.hand !== s.hand.n) return refuse("stale");
+          if (quaysExpired(s, now)) return this.tick();
+          if (msg.hand !== s.hand.n || msg.v !== QUAYS_VERSION) return refuse("stale");
           if (typeof msg.choice !== "number" || !Number.isInteger(msg.choice) || msg.choice < 0 || msg.choice > 255) return refuse("bad_input");
           move = msg.choice;
         } else if (game === "tien_len" && msg.t === "pass") move = PASS;
@@ -1579,7 +1585,9 @@ export class CardTable extends DurableObject<Env> {
       await this.commit();
     }
     const s = this.state;
-    if (s?.phase === "playing" && s.hand && !this.handOver() && (this.voidOnReload || this.now() - s.hand.turnSince > CLOCK.turn[gameOf(s)] + CLOCK.cutShort)) {
+    if (s?.phase === "playing" && !this.voidOnReload && quaysExpired(s, this.now())) {
+      await this.tick();
+    } else if (s?.phase === "playing" && s.hand && !this.handOver() && (this.voidOnReload || this.now() - s.hand.turnSince > CLOCK.turn[gameOf(s)] + CLOCK.cutShort)) {
       await this.abort("tables_full");
       await this.commit();
     }
@@ -1597,6 +1605,11 @@ export class CardTable extends DurableObject<Env> {
   private async replayable(): Promise<void> {
     const s = this.state;
     if (s?.phase !== "playing" || !s.hand) return;
+    if (gameOf(s) === "lantern_quays" && s.hand.quaysVersion !== QUAYS_VERSION) {
+      await this.abort("rules_error");
+      await this.commit();
+      return;
+    }
     try {
       this.live();
     } catch (e) {
@@ -1645,11 +1658,12 @@ export class CardTable extends DurableObject<Env> {
       }
       if (s.phase === "playing") {
         const h = s.hand!;
-        if (this.handOver()) {
+        const expired = quaysExpired(s, now);
+        if (this.handOver() || (expired && h.moves.length % 2 === 0)) {
           await this.endHand();
           continue;
         }
-        if (now - h.startedAt > CLOCK.handMax) {
+        if (!expired && now - h.startedAt > CLOCK.handMax) {
           await this.abort("too_long");
           continue;
         }
@@ -1772,6 +1786,16 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     const seat = s.seats[turn];
     const since = s.hand!.turnSince;
+    if (gameOf(s) === "lantern_quays") {
+      const h = s.hand!;
+      const botDue = since + (h.moves.length % 2 ? CLOCK.quaysDecision : CLOCK.quaysRoll);
+      let due = since + (seat.timeouts >= AWAY_AFTER ? CLOCK.quaysReturn : CLOCK.turn.lantern_quays);
+      if (seat.kind === "bot" || seat.left) due = botDue;
+      else if (seat.offlineSince !== null) {
+        due = Math.min(due, Math.max(botDue, seat.offlineSince + CLOCK.quaysReturn));
+      }
+      return Math.min(due, h.startedAt + CLOCK.handMax);
+    }
     if (seat.kind === "bot") return since + CLOCK.bot;
     if (this.autoPass() || (auto && this.autoMove(turn) !== null)) return since + CLOCK.auto;
     if (seat.left || seat.offlineSince !== null || seat.timeouts >= AWAY_AFTER) return since + CLOCK.away;
@@ -1995,6 +2019,7 @@ export class CardTable extends DurableObject<Env> {
       keyDays,
       hold: held ? holdRef : undefined,
       owners: s.seats.map((x) => x.account),
+      quaysVersion: gameOf(s) === "lantern_quays" ? QUAYS_VERSION : undefined,
       requestKeys: s.seats.flatMap((x) => (x.kind !== "human" || !x.account ? [] : [x.account, ...(x.guest !== false && x.ipKey ? [`ip:${x.ipKey}`] : [])])).filter((k, i, all) => all.indexOf(k) === i),
       key: token().slice(0, 16),
       ...(poker ? poker : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0), rules: gameOf(s) === "tien_len" ? dealtRules(s, this.env.TABLE_STAKES === "on") : undefined }),
@@ -2067,7 +2092,7 @@ export class CardTable extends DurableObject<Env> {
       h.escrow = "settled";
     }
     if (game === "lantern_quays") {
-      const winners = this.market().view().winners;
+      const winners = this.market().view().leaders;
       const finish = [...s.seats.keys()].filter((i) => (winners & (1 << i)) !== 0);
       h.result = { n: h.n, plies: h.moves.length, units, coins, finish, instant: null, aborted: null };
       s.lastWinner = finish[0] ?? -1;
@@ -2296,7 +2321,10 @@ export class CardTable extends DurableObject<Env> {
       const due = this.dueAt(turn);
       const limit = s.hand.startedAt + CLOCK.handMax + 1;
       at(Math.min(due, limit));
-      if (run && s.seats[turn].kind === "bot") fallback = Math.min(due + RUN_FALLBACK_MS, limit);
+      if (run && s.seats[turn].kind === "bot") {
+        const slack = gameOf(s) === "lantern_quays" ? CHAIN_MOVES * CLOCK.quaysDecision + FALLBACK_MS : RUN_FALLBACK_MS;
+        fallback = Math.min(due + slack, limit);
+      }
     } else if (s.phase === "results") {
       at(s.since + resultsTime(s));
     }
@@ -2681,21 +2709,26 @@ export class CardTable extends DurableObject<Env> {
     };
     const stake = { on: false, unit: 0, hold: 0, mine: 0, reason: null };
     if (game === "lantern_quays") {
-      const market = live ? this.market().view() : null;
+      const incompatible = live && h.quaysVersion !== QUAYS_VERSION;
+      const market = live && !incompatible ? this.market().view() : null;
       const playing = s.phase === "playing" && market && !market.over;
       return {
         ...header,
         hand: h && market ? {
           n: h.n,
+          v: h.quaysVersion,
           ply: h.moves.length,
           seated: h.seated,
           turn: playing ? market.turn : -1,
           turnLeft: playing ? Math.max(0, this.dueAt(market.turn) - now) : 0,
-          matchLeft: Math.max(0, h.startedAt + CLOCK.handMax - now),
+          matchLeft: playing ? Math.max(0, h.startedAt + CLOCK.handMax - now) : 0,
           rolls: market.rolls,
           choices: h.moves.map(([, choice]) => choice),
         } : null,
-        result: s.phase === "results" && h?.result ? { winners: market?.winners ?? 0, aborted: h.result.aborted } : null,
+        result: s.phase === "results" && h?.result ? {
+          winners: incompatible ? 0 : h.result.finish.reduce((mask, i) => mask | (1 << i), 0),
+          aborted: incompatible ? "rules_error" : h.result.aborted,
+        } : null,
         stake,
       };
     }

@@ -19,7 +19,7 @@ online play, written in Rust and compiled to WebAssembly.
 | Star Flock | An auto-firing glider against a sweeping flock of 24 creatures. | No |
 | Tiến lên | The Vietnamese shedding card game, against bots (easy, normal, hard). | Public tables and private rooms |
 | Poker | Texas Hold'em with practice chips, against bots. | Public tables and private rooms |
-| Lantern Quays | A dice and property board game for 2–4 seats (people or bots) on one device. | Private rooms |
+| [Lantern Quays](docs/lantern-quays.md) | Race to own four beaches or build a house in every city along one shore and own its beach. Play with 2–4 people or bots. | Private rooms |
 | Bomb Factory | An arena game against one to three robots (easy, normal): plant canisters, dodge their beams and outlast the rest as the floor switches off ring by ring. | No |
 | Xếp bài (Solitaire) | Klondike patience, draw one: every deal is one its hints can win; a hint costs 10 points of score, an undo 5. | No |
 | Xì dách | The Vietnamese twenty-one against a dealer bot: ten hands with practice chips, xì bàng, xì dách and ngũ linh. | No |

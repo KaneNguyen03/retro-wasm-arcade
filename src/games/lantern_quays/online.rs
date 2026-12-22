@@ -184,11 +184,18 @@ impl LanternQuays {
             }
             return;
         };
-        let Some((b, last)) = Game::replay(hand.seated, &hand.rolls, &hand.choices) else {
+        let timed_out = n
+            .table
+            .as_ref()
+            .is_some_and(|t| t.phase == Phase::Results);
+        let Some((mut b, last)) = Game::replay(hand.seated, &hand.rolls, &hand.choices) else {
             n.error = Some("bad_state".into());
             self.changed();
             return;
         };
+        if timed_out && !b.over() {
+            b.close();
+        }
         n.left = hand.turn_left;
         self.remaining = hand.match_left;
         if n.hand == hand.n && self.board.as_ref() == Some(&b) {
@@ -202,6 +209,9 @@ impl LanternQuays {
                 .board
                 .as_ref()
                 .is_some_and(|old| old.plies() + 1 == b.plies());
+        let ended = b.over()
+            && n.hand == hand.n
+            && self.board.as_ref().is_some_and(|old| !old.over());
         n.hand = hand.n;
         n.waiting = 0.0;
         n.notice = None;
@@ -210,12 +220,16 @@ impl LanternQuays {
         self.assets = false;
         self.guide = false;
         self.changed();
+        self.stage = 0.0;
         if let Some(r) = last.filter(|_| advance) {
             self.moved(r);
         } else {
             self.moving = 0.0;
             self.last = last;
             self.fx.clear();
+            if ended {
+                self.celebrate();
+            }
         }
     }
 }

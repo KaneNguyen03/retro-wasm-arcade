@@ -63,7 +63,10 @@ export function isRoom(x: unknown): x is RoomId {
 /** Timers, in milliseconds. */
 export const CLOCK = {
   /** A connected player's time to move, by game; then a bot plays for them. */
-  turn: { tien_len: 20_000, poker: 15_000, lantern_quays: 12_000 } satisfies Record<GameId, number>,
+  turn: { tien_len: 20_000, poker: 15_000, lantern_quays: 20_000 } satisfies Record<GameId, number>,
+  quaysRoll: 1_400,
+  quaysDecision: 2_800,
+  quaysReturn: 8_000,
   /** A seat that timed out twice in a row, or whose player is offline, moves after this. */
   away: 1_500,
   /** A bot's pause before its move. */
@@ -82,7 +85,7 @@ export const CLOCK = {
   seatHold: 120_000,
   /** A join ticket must open its socket within this. */
   ticket: 60_000,
-  /** A hand still going after this is aborted and its stakes refunded. */
+  /** Time limit for a game. Lantern Quays ranks by wealth, card tables refund their stakes. */
   handMax: 20 * 60_000,
   /** A table stopped by a spent daily quota answers from memory until this long after the stop (never past 00:00 UTC), then the next call reads its state again. */
   limitRecheck: 10 * 60_000,

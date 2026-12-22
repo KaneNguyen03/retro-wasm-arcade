@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { core, readOut } from "../src/core";
+import { QUAYS_MAX_PLIES } from "../src/gen/proto";
 import { QuaysHand } from "../src/tables/rules";
 import { mulberry32 } from "./tables-helpers";
 
@@ -7,31 +8,35 @@ function view(h: number): any {
   return JSON.parse(readOut(core().lq_view(h)));
 }
 
-const kind = (c: number) => (c === 0 ? "roll" : c < 4 ? "basic" : c === 4 ? "takeover" : c < 64 ? "host" : "fly");
+const kind = (c: number) => (c === 0 ? "roll" : c < 4 ? "basic" : c === 4 ? "takeover" : c < 7 ? "build" : c === 7 ? "keep" : c < 64 ? "host" : c < 96 ? "fly" : "crew");
 
 describe("Lantern Quays rules module", () => {
-  it("refuses every illegal choice from 0 through 255 without using a roll, over whole games", () => {
+  const masks = [3, 7, 15, 9, 11, 5];
+  it.each(masks)("refuses illegal choices from 0 through 255 without using a roll, over whole games with mask %i", (mask) => {
     const kinds = new Set<string>();
-    const masks = [3, 7, 15, 9, 11, 5];
-    for (let g = 0; g < 18; g++) {
+    for (let g = masks.indexOf(mask); g < 3 * masks.length; g += masks.length) {
       const r = mulberry32(100 + g);
-      const mask = masks[g % masks.length];
       const a = core().lq_new(g + 1, 7 * g + 3, mask);
       const b = core().lq_new(g + 1, 7 * g + 3, mask);
       expect(a).toBeGreaterThanOrEqual(0);
       const accepted: [number, number][] = [];
-      for (let guard = 0; guard < 200 && !view(a).over; guard++) {
-        const order = [...Array(256).keys()].sort(() => r() - 0.5);
+      for (let guard = 0; guard < QUAYS_MAX_PLIES && !view(a).over; guard++) {
+        const before = readOut(core().lq_view(a));
+        const order = [...Array(256).keys()];
+        for (let i = 255; i > 0; --i) {
+          const j = Math.floor(r() * (i + 1));
+          [order[i], order[j]] = [order[j], order[i]];
+        }
         let done = false;
         for (const c of order) {
           for (let seat = 0; seat < 4 && !done; seat++) {
-            const before = JSON.stringify(view(a));
             if (core().lq_apply(a, seat, c) > 0) {
               accepted.push([seat, c]);
               kinds.add(kind(c));
               done = true;
             } else {
-              expect(JSON.stringify(view(a))).toBe(before);
+              const after = readOut(core().lq_view(a));
+              if (after !== before) expect(after).toBe(before);
             }
           }
           if (done) break;
@@ -39,15 +44,14 @@ describe("Lantern Quays rules module", () => {
         expect(done).toBe(true);
       }
       expect(view(a).over).toBe(true);
-      const seated = mask.toString(2).split("1").length - 1;
-      expect(accepted.length).toBeLessThanOrEqual(2 * 12 * seated);
+      expect(accepted.length).toBeLessThanOrEqual(QUAYS_MAX_PLIES);
       for (const [seat, c] of accepted) expect(core().lq_apply(b, seat, c)).toBeGreaterThan(0);
       expect(view(b)).toEqual(view(a));
       for (let c = 0; c < 256; c++) expect(core().lq_apply(a, view(a).turn, c)).toBeLessThan(0);
       core().lq_free(a);
       core().lq_free(b);
     }
-    expect([...kinds].sort()).toEqual(["basic", "fly", "host", "roll", "takeover"]);
+    expect([...kinds].sort()).toEqual(["basic", "build", "crew", "fly", "host", "keep", "roll", "takeover"]);
   });
 
   it("refuses out-of-range handles, seats, masks and choices without a trap", () => {

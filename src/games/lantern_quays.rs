@@ -5,7 +5,7 @@ use crate::kit::Press;
 use crate::sound::{self, Sfx};
 use crate::tables::{self, Conn};
 use macroquad::prelude::*;
-use proto::{ClientMsg, Phase, SeatKind, TableView, QUAYS_ROUNDS, QUAYS_SEATS};
+use proto::{ClientMsg, Phase, SeatKind, TableView, QUAYS_SEATS};
 use quays::{Action, Game, Receipt, Roll, Square, ROLLS};
 use std::fmt::Write;
 
@@ -21,15 +21,20 @@ mod tests;
 use controls::Key;
 use online::Net;
 
-const WALK: f32 = 1.30;
-const DICE: f32 = 0.48;
-const TURN_END: f32 = 0.48;
+const WALK: f32 = 2.35;
+const DICE: f32 = 0.75;
+const TURN_END: f32 = 1.15;
+const BOT_DECISION: f32 = 0.85;
 const MATCH_SECONDS: f32 = 20.0 * 60.0;
 const PORT: Vec2 = vec2(354.0, 650.0);
 const LAND: Vec2 = vec2(660.0, 340.0);
 
 thread_local! {
     static START: std::cell::RefCell<Option<tables::Start>> = const { std::cell::RefCell::new(None) };
+}
+
+fn column(size: Vec2) -> f32 {
+    common::clampf(size.x * 0.36, 300.0, 340.0)
 }
 
 pub fn open_online(start: tables::Start) {
@@ -49,11 +54,14 @@ pub struct LanternQuays {
     focus: usize,
     axis: i32,
     pick: i32,
+    suggested: std::cell::Cell<Option<(u32, u8)>>,
+    unit: f32,
     // Presentation only.
     size: Vec2,
     fitted: Option<Vec2>,
     clock: f32,
     moving: f32,
+    stage: f32,
     last: Option<Receipt>,
     fx: Fx,
     keys: bool,
@@ -74,10 +82,13 @@ impl LanternQuays {
             focus: 0,
             axis: 0,
             pick: 0,
+            suggested: Default::default(),
+            unit: 1.0,
             size: LAND,
             fitted: None,
             clock: 0.0,
             moving: 0.0,
+            stage: 0.0,
             last: None,
             fx: Fx::default(),
             keys: false,
@@ -99,6 +110,7 @@ impl LanternQuays {
     fn changed(&mut self) {
         self.press.cancel();
         self.focus = 0;
+        self.suggested.set(None);
     }
 
     fn moved(&mut self, receipt: Receipt) {
@@ -119,16 +131,39 @@ impl LanternQuays {
             if !common::calm() && receipt.amount > 0 {
                 self.fx.ring(place, color, 26.0);
             }
-            sound::play_with(
-                if matches!(receipt.action, Action::Rent(_) | Action::Fee | Action::Tax) {
-                    Sfx::Hit
-                } else {
-                    Sfx::Select
-                },
-                0.6,
-                1.0,
-            );
+            let (sfx, volume) = match receipt.action {
+                Action::Rent(_) | Action::Fee | Action::Tax => (Sfx::Hit, 0.6),
+                Action::Reward | Action::Sell => (Sfx::Score, 0.5),
+                _ => (Sfx::Select, 0.6),
+            };
+            sound::play_with(sfx, volume, 1.0);
         }
+    }
+
+    fn settle(&mut self) {
+        if !self.can_settle() {
+            return;
+        }
+        let Some(b) = &mut self.board else { return };
+        b.close();
+        self.assets = false;
+        self.moving = 0.0;
+        self.stage = 0.0;
+        self.changed();
+        self.celebrate();
+    }
+
+    fn celebrate(&mut self) {
+        let Some(b) = self.board.as_ref().filter(|b| b.over()) else {
+            return;
+        };
+        let wins = b.winners();
+        let me = self.table().and_then(|t| t.you);
+        sound::play(match me {
+            Some(s) if self.net.is_some() && wins & (1 << s) != 0 => Sfx::Win,
+            Some(_) if self.net.is_some() => Sfx::Lose,
+            _ => Sfx::Bonus,
+        });
     }
 
     fn play(&mut self, choice: u8) {
@@ -151,6 +186,7 @@ impl LanternQuays {
 
     fn step(&mut self, dt: f32) {
         self.clock += dt;
+        self.stage += dt;
         self.fx.update(dt);
         if self.net.is_some() {
             self.poll(dt);
@@ -158,41 +194,48 @@ impl LanternQuays {
         if self.status != Status::Running || (self.guide || self.assets) && self.net.is_none() {
             return;
         }
-        if let Some(b) = self.board.as_mut().filter(|b| !b.over()) {
-            self.remaining = (self.remaining - dt).max(0.0);
-            if self.net.is_none() && self.remaining == 0.0 {
-                b.close();
-                self.moving = 0.0;
-                self.changed();
-                return;
+        if self.board.as_ref().is_some_and(|b| !b.over()) {
+            self.remaining -= dt;
+            if self.net.is_some() {
+                self.remaining = self.remaining.max(0.0);
             }
         }
         if self.moving > 0.0 {
-            let bot_roll = self.last.is_some_and(|r| {
-                r.action.roll()
-                    && self
-                        .table()
-                        .is_some_and(|t| t.seats[r.seat].kind == SeatKind::Bot)
-            });
-            self.moving = (self.moving - if bot_roll { 1.7 * dt } else { dt }).max(0.0);
+            let before = self.moving;
+            self.moving = (self.moving - dt).max(0.0);
+            let roll = self.last.filter(|r| r.action.roll());
+            let landed = WALK - DICE;
+            if before > landed
+                && self.moving <= landed
+                && roll.is_some_and(|r| r.action == Action::Move)
+            {
+                sound::play_with(Sfx::Hit, 0.3, 1.6);
+            }
             if self.moving == 0.0 {
+                self.stage = 0.0;
                 if self.board.as_ref().is_some_and(Game::over) {
-                    sound::play(Sfx::Bonus);
-                } else if self.last.is_some_and(|r| r.action.roll()) {
-                    sound::play_with(Sfx::Move, 0.55, 0.95);
+                    self.celebrate();
+                } else if let Some(r) = roll {
+                    if r.amount > 0 {
+                        sound::play_with(Sfx::Score, 0.5, 1.0);
+                    } else {
+                        sound::play_with(Sfx::Move, 0.55, 0.95);
+                    }
                 }
                 self.changed();
             }
         }
-        if self.net.is_none() && self.moving <= 0.0 {
-            if let Some(b) = self
-                .board
-                .as_ref()
-                .filter(|b| !b.over() && b.turn() >= self.people)
-            {
-                self.play(b.bot());
+        if let Some(choice) = self.local_bot() {
+            if choice == 0 || self.stage >= BOT_DECISION {
+                self.play(choice);
             }
         }
+    }
+
+    fn local_bot(&self) -> Option<u8> {
+        let b = self.board.as_ref()?;
+        (self.net.is_none() && self.moving <= 0.0 && !b.over() && !self.mine(b.turn()))
+            .then(|| self.suggest(b))
     }
 
     fn finish(&mut self) {
@@ -209,15 +252,16 @@ impl LanternQuays {
         }
     }
 
-    fn projected_rent(b: &Game, choice: u8) -> Option<u32> {
+    fn preview(b: &Game, choice: u8) -> Option<(Receipt, Game)> {
         let mut after = b.clone();
         let r = after.apply(b.turn(), choice, b.roll()?).ok()?;
-        Some(after.rent(r.at))
+        Some((r, after))
     }
 
-    fn preview_offer(b: &Game, choice: u8) -> Option<Receipt> {
-        let mut after = b.clone();
-        after.apply(b.turn(), choice, b.roll()?).ok()
+    fn actor(&self, b: &Game) -> usize {
+        self.last
+            .filter(|_| self.moving > 0.0)
+            .map_or(b.turn(), |r| r.seat)
     }
 
     fn screen(&self) -> &'static str {
@@ -288,6 +332,7 @@ impl ArcadeGame for LanternQuays {
                 .min(w / 590.0)
                 .min(h / 310.0)
         };
+        self.unit = (1.0 / scale).max(1.0);
         self.fitted = Some(vec2(w / scale, h / scale));
         false
     }
@@ -319,9 +364,10 @@ impl ArcadeGame for LanternQuays {
                 n.conn.leave();
             }
         }
-        let (size, people, bots) = (self.size, self.people, self.bots);
+        let (size, unit, people, bots) = (self.size, self.unit, self.people, self.bots);
         *self = Self {
             size,
+            unit,
             people,
             bots,
             net: start.map(Net::new),
@@ -373,7 +419,7 @@ impl ArcadeGame for LanternQuays {
     }
     fn hud_stats(&self, out: &mut Vec<Stat>) {
         if let Some(b) = &self.board {
-            out.push(Stat::Count(S::QRound, b.round().into()));
+            out.push(Stat::Count(S::QRound, b.round()));
         }
     }
     fn bar_line(&self, out: &mut String) -> (u32, Option<i32>) {
@@ -398,13 +444,7 @@ impl ArcadeGame for LanternQuays {
     fn end_reason(&self, out: &mut String) {
         if self.status != Status::Running {
             if let Some(b) = &self.board {
-                let _ = write!(
-                    out,
-                    "{} · {} {}",
-                    self.leader(b),
-                    tr(S::QWorth),
-                    b.worth(b.winners().trailing_zeros() as usize)
-                );
+                out.push_str(&self.outcome_line(b));
             }
         }
     }
@@ -425,7 +465,7 @@ impl ArcadeGame for LanternQuays {
         let code = t.and_then(|v| v.code.as_deref()).unwrap_or("");
         let _ = write!(
             out,
-            r#"{{"state":"{}","place":{},"dice":{:?},"people":{},"bots":{},"ply":{},"turn":{},"winners":{},"hand":{},"me":{},"seats":{},"code":"{}","worth":{:?}}}"#,
+            r#"{{"state":"{}","place":{},"dice":{:?},"people":{},"bots":{},"ply":{},"turn":{},"winners":{},"hand":{},"me":{},"seats":{},"code":"{}","worth":{:?},"round":{},"levels":{:?},"owners":{:?},"botChoice":{},"picked":{},"win":"{}","moving":{}}}"#,
             self.screen(),
             b.map_or(0, |g| g.players()[g.turn()].at),
             b.and_then(Game::roll).map_or([0, 0], Roll::dice),
@@ -442,7 +482,20 @@ impl ArcadeGame for LanternQuays {
                 .filter(|s| s.kind != SeatKind::Empty)
                 .count()),
             code,
-            core::array::from_fn::<_, QUAYS_SEATS, _>(|i| b.map_or(0, |g| g.worth(i)))
+            core::array::from_fn::<_, QUAYS_SEATS, _>(|i| b.map_or(0, |g| g.worth(i))),
+            b.map_or(0, Game::round),
+            b.map_or([0; quays::STOPS], |g| g.plots().map(|p| p.level)),
+            b.map_or([-1; quays::STOPS], |g| g
+                .plots()
+                .map(|p| p.owner.map_or(-1, |s| s as i32))),
+            b.filter(|g| !g.over()).map_or(0, |g| self.suggest(g)),
+            b.and_then(|g| self.picked(g)).unwrap_or(0),
+            b.filter(|g| g.over()).map_or("", |g| match g.victory() {
+                Some((_, quays::Win::Beaches)) => "beaches",
+                Some((_, quays::Win::Line)) => "line",
+                None => "wealth",
+            }),
+            common::fixed(self.moving, 3)
         );
     }
 }

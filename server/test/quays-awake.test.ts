@@ -7,7 +7,7 @@ import { utcDayOf } from "../src/shared/time";
 import { CLOCK } from "../src/tables/config";
 import { TimedOut } from "../src/tables/deadline";
 import { internals, snapshot, vars } from "./seams";
-import { advance, banked, coins, deal, plainDeals, Player, skew, until } from "./tables-helpers";
+import { advance, banked, coins, deal, plainDeals, Player, playQuays, shortQuays, skew, until } from "./tables-helpers";
 
 const LINE = TABLE_LIMITS.quaysAwakeMsDay;
 const GAME = CLOCK.handMax;
@@ -26,7 +26,8 @@ const MONEY = /accounts|coin_|hand_points|weekly|tickets|bests/;
 async function room(game = "lantern_quays", people = 2): Promise<Player[]> {
   const host = await Player.make({ aged: true });
   expect((await host.join("/v1/tables/rooms", { game, room: "standard" })).status).toBe(200);
-  await plainDeals(host.table);
+  if (game === "lantern_quays") await shortQuays(host.table);
+  else await plainDeals(host.table);
   const code = (await host.latest()).code;
   const all = [host];
   for (let i = 1; i < people; i++) {
@@ -91,19 +92,6 @@ async function batchesOf(table: string): Promise<string[][]> {
   return out;
 }
 
-async function playOut(players: Player[], pace: number): Promise<number> {
-  const [first] = players;
-  for (let ply = 0; ply < 200; ply++) {
-    await until(() => first.state.phase === "results" || first.state.hand?.ply === ply, `ply ${ply} or the results`);
-    if (first.state.phase === "results") return ply;
-    const mover = players.find((p) => p.state.you === first.state.hand.turn)!;
-    await until(() => mover.state.hand?.ply === ply, "the mover sees the turn");
-    await skew(first.table, pace);
-    mover.send({ t: "quays", hand: first.state.hand.n, ply, choice: ply % 2 });
-  }
-  throw new Error("the game did not end");
-}
-
 function stuckWhile(db: D1Database, stuck: { on: boolean }): D1Database {
   const never = () => new Promise<never>(() => {});
   const real = new WeakMap<object, D1PreparedStatement>();
@@ -158,7 +146,7 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     const batches = await batchesOf(a.table);
     const startedAt = await snapshot(a.table, (v) => v.state!.hand!.startedAt);
     const pace = 5_000;
-    const plies = await playOut(players, pace);
+    const plies = await playQuays(players, pace);
     const ended = await snapshot(a.table, (v) => v.state!.since);
     const { quays_ms } = await usage(day);
     expect(plies).toBeGreaterThan(20);
@@ -192,7 +180,7 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
       t.ioTimeoutMs = 200;
       t.env = { ...t.env, DB: stuckWhile(t.env.DB, stuck) };
     });
-    expect(await playOut(players, 5_000)).toBeGreaterThan(20);
+    expect(await playQuays(players, 5_000)).toBeGreaterThan(20);
     const kept = await snapshot(a.table, (v) => v.state!.awakeMs ?? 0);
     expect(kept).toBeGreaterThan(0);
     expect((await usage(day)).quays_ms).toBe(0);
@@ -216,7 +204,7 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     await internals(a.table, (t: any) => {
       t.billSoftly = async () => {};
     });
-    expect(await playOut(players, 5_000)).toBeGreaterThan(20);
+    expect(await playQuays(players, 5_000)).toBeGreaterThan(20);
     const kept = await snapshot(a.table, (v) => v.state!.awakeMs ?? 0);
     expect([kept > 0, (await usage(day)).quays_ms]).toEqual([true, 0]);
     await internals(a.table, (t: any) =>
@@ -239,7 +227,7 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     await deal(a, START);
     const day = await today(a.table);
     await skew(a.table, -10 * 60_000);
-    expect(await playOut(players, 1_000)).toBeGreaterThan(20);
+    expect(await playQuays(players, 1_000)).toBeGreaterThan(20);
     expect((await usage(day)).quays_ms).toBe(0);
     expect(await snapshot(a.table, (v) => v.state!.awakeMs ?? 0)).toBe(0);
     expect(await holds()).toEqual([]);
@@ -251,7 +239,9 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     const day = await today(a.table);
     await advance(a.table, GAME + 90_000);
     await until(() => a.state.phase === "results", "the game was cut off");
-    expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBe("too_long");
+    expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBeNull();
+    expect(a.state.result.winners).toBe(3);
+    expect(a.state.hand.choices).toEqual([]);
     expect(await usage(day)).toEqual({ hands: 1, quays_ms: GAME });
     expect(await holds()).toEqual([]);
   });

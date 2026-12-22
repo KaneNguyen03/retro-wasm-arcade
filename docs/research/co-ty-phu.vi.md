@@ -65,53 +65,63 @@ Các mốc trên dựa vào [luật Vintage và cách chơi ngắn của Hasbro]
 
 ## Tham khảo thể loại cờ tỷ phú trực tuyến
 
-Ngày 18/12/2026 nhóm khảo sát thêm các trò cờ tỷ phú trực tuyến miễn phí cho 2–4 người, chủ yếu qua hướng dẫn của cộng đồng người chơi. Các luật dưới đây là cách người chơi mô tả, chỉ dùng làm mốc tham khảo ở mức thể loại.
+Khảo sát ngày 18 và 22/12/2026 gồm mô tả trò chơi, hướng dẫn cộng đồng và hình ảnh công khai của các trò cờ tỷ phú cho 2–4 người. Hướng dẫn của người chơi có thể mô tả phiên bản cũ. Các mốc giá, thời gian và tỷ lệ bên dưới là của [Lantern Quays](../lantern-quays.md).
 
-| Cơ chế người chơi mô tả | Vì sao làm ván hấp dẫn |
-| --- | --- |
-| Đứng trên đất đối thủ có thể mua lại lô đó, khoảng gấp đôi số tiền chủ đã bỏ ra. Khách sạn và khu nghỉ dưỡng không bị mua lại. | Không lô nào an toàn cho đến khi lên khách sạn. Người chơi luôn có lý do để nâng cấp. |
-| Thắng ngay khi chiếm trọn một cạnh bàn, ba bộ cùng màu, toàn bộ khu nghỉ dưỡng hoặc làm mọi đối thủ phá sản. | Ván có thể kết thúc bất ngờ. Mỗi lô cuối nhóm thành điểm nóng. |
-| Đảo hoang giữ người chơi tối đa ba vòng. Có thể thoát bằng xúc xắc đôi, trả tiền hoặc thẻ. | Thêm lựa chọn giữa tiết kiệm và tiếp tục di chuyển. Cuối ván, đứng yên đôi khi lại có lợi. |
-| Ô giải vô địch cho chọn một thành phố để tăng tiền thuê. Hệ số tăng thêm mỗi lần chọn lại. | Người chơi tự tạo một lô nguy hiểm, nên lô đó đáng bị mua lại. |
-| Ô du lịch cho lượt sau đi tới một ô trống hoặc ô của mình, kèm một khoản phí. | Bớt phụ thuộc vào xúc xắc. Có thể nhắm lô còn thiếu trong nhóm. |
-| Thuế tính theo phần trăm giá trị tài sản. | Người dẫn đầu chịu nhiều hơn, khoảng cách giữa người chơi được thu hẹp. |
+| Cơ chế thường gặp | Câu hỏi thiết kế | Lựa chọn cho Lantern Quays |
+| --- | --- | --- |
+| Nhiều cấp nhà, khách sạn giữ đất | Mua sớm được lợi gì, khi nào nên để dành tiền? | Mua đất hoặc xây ngay nhà 1, 2. Đi bộ qua Xuất phát mới mở nhà 3. Nâng nhà 3 lên khách sạn để giữ lô trước đối thủ. |
+| Thắng bằng bộ sưu tập hoặc trọn một cạnh | Làm sao để người chơi thấy mình còn thiếu gì? | Mỗi phía có một bãi. Thanh tiến độ và sổ tài sản ghi số bãi đang giữ và số ô đã hoàn thành của dãy gần thắng nhất. |
+| Mua lại khi dừng trên đất đối thủ | Một người giữ hai bãi, người khác giữ hai bãi thì sao? | Bãi vẫn đổi chủ được. Người mua trả tiền thuê và ba lần giá bãi. Với thành phố, họ trả tiền thuê và hai lần vốn đã xây. |
+| Du lịch có điểm đến tự chọn | Khi chỉ thiếu một ô, có thể làm gì ngoài chờ xúc xắc? | Đặt vé ở sân bay hoặc đổi vận may lấy quyền bay. Được nhắm cả tài sản đối thủ trừ khách sạn. Ai đang giữ lô lúc đến thì nhận tiền. |
+| Chọn nơi tăng tiền thuê | Người cần xây nốt một nhà có làm gì được ở ô lễ hội? | Nhận thưởng, tổ chức lễ hội để tăng tiền thuê, hoặc trả phí đưa thuyền thợ tới nâng một cấp nhà ở dãy mình đã có bãi. |
+| Thiếu tiền, bán tài sản, phá sản | Người thua sớm phải chờ các bạn bao lâu? | Bán lô ít vốn nhất trước, thu về 75% vốn. Hết tài sản vẫn được tiếp tục, có thể gây dựng lại nhờ lương qua đích. |
 
-### Lựa chọn cho Lantern Quays
+### Vì sao bỏ mốc 12 vòng
 
-Arcade chỉ mượn cơ chế ở mức thể loại. Tên ô, bàn cờ, hình vẽ và con số đều là của dự án.
+Ở bản đầu, trong 25.000 ván máy cho mỗi số ghế, tỷ lệ thắng bằng trọn một cạnh chỉ khoảng 0,10–0,12%. Hầu hết các ván dừng để đếm tiền trước khi người chơi có cơ hội hoàn thành dãy.
 
-- **Mua lại** bằng tiền thuê cộng hai lần tổng vốn của lô. Lô giữ nguyên cấp. Khách sạn không thể bị mua lại.
-- **Thắng ngay** khi một lần mua hoặc mua lại giúp người chơi giữ trọn một cạnh bàn hoặc ba nhóm màu. Bỏ điều kiện phá sản vì người thiếu tiền vẫn ở lại bàn với 0 tiền mặt.
-- **Đảo hoang** ở góc thứ hai. Hai lần gieo sau chỉ rời đảo khi ra đôi, lần thứ ba đi theo tổng bất kỳ. Đi phà mất 150.000.
-- **Lễ hội** ở góc thứ ba. Chọn nhận 100.000 hoặc tổ chức lễ hội trên một lô của mình. Tiền thuê lô đó nhân đôi, chọn lại cùng lô thì nhân ba.
-- **Sân bay** ở góc thứ tư. Trả 50.000 để đặt chuyến bay tới đất trống hoặc đất của mình. Lượt sau bay thẳng tới đó thay cho việc gieo.
-- **Thuế** bằng một phần mười tổng vốn tài sản, tối thiểu 50.000.
-- **Giữ nhịp hai bước một lượt**: gieo, rồi một quyết định. Đặt chuyến bay hay đứng lại trên đảo vẫn dùng một lần gieo. Gieo đôi không được thêm lượt. Nhờ đó giới hạn 96 hành động, đồng hồ máy chủ và cách phát lại ván online vẫn giữ nguyên.
+Bản thử có bốn bãi và ba cấp nhà vẫn cho phép thắng bằng ba nhóm màu. Máy kết thúc theo đích này ở khoảng 55% ván hai người, 64% ván ba người và 66% ván bốn người. Vì vậy bản hiện tại chỉ có **hai cách thắng trên bàn**.
 
-## Ứng dụng cho Neon Arcade
+- **Bốn bãi biển** cần đồng thời giữ Hạ Long, Vịnh Ngọc, Nice và Rio. Mỗi bên bàn có đúng một bãi và bãi không xây nhà.
+- **Trọn một dãy** cần bãi và ít nhất nhà 1 ở tất cả các thành phố cùng cạnh. Đất chưa xây không được tính. Đủ nhóm màu vẫn giúp thu gấp đôi tiền thuê.
 
-[Lantern Quays](../lantern-quays.md) là trò chơi mua đất cho 2–4 người. Ảnh tham chiếu cho thấy bàn nhìn chéo, quân xuất phát cùng một góc, bốn bảng người chơi, số dư 2.000.000 và đồng hồ gần 20 phút. Ảnh tĩnh không cho biết công thức tiền thuê, xác suất sự kiện hay điều kiện thắng. Các con số dưới đây là lựa chọn thiết kế của Arcade. Nhân vật, địa danh, công trình và giao diện được vẽ bằng mã.
+Ví dụ, nếu đã có Vịnh Ngọc, nhà ở Bali, Manila, Kobe và một lô trống ở Tokyo, người chơi cần xây nhà ở Tokyo. Họ có thể đi bộ tới đó, đặt vé bay, hoặc gọi thuyền thợ khi gặp lễ hội. Nếu đang giữ ba bãi và đủ tiền mua lại bãi thứ tư thì chuyến bay tới bãi đối thủ có thể kết thúc ván nhanh hơn.
 
-- **Bàn cờ** có 32 ô, gồm 22 địa danh chia thành tám nhóm màu, bốn ô cơ hội, hai ô thuế và bốn góc: xuất phát, đảo hoang, lễ hội và sân bay. Cả bàn xuất phát cùng chỗ. Qua ô xuất phát nhận 300.000. Đứng đúng ô nhận thêm 100.000. Mỗi lượt đi theo tổng hai xúc xắc. Gieo đôi không được thêm lượt.
-- **Đầu tư** cho phép mua đất hoặc mua luôn nhà. Quay lại đất của mình có thể nâng cấp đến khách sạn hoặc bán cả lô lấy 75% vốn. Mỗi cấp có cùng chi phí trên một lô. Nếu giá đất là 150.000 thì đất trống, nhà và khách sạn lần lượt thu 50.000, 150.000 và 300.000. Đủ nhóm màu thu gấp đôi ở mọi cấp.
-- **Thanh toán** ưu tiên bán lô có tổng vốn thấp nhất khi thiếu tiền thuê, thuế hoặc phí. Nếu bán hết vẫn thiếu, người nhận chỉ được số tiền có thể trả. Người chơi còn ở lại bàn đến hết ván. Chế độ này bỏ đấu giá, giao dịch tự do, thế chấp và loại người giữa ván để rút ngắn thời gian chờ.
-- **Xếp hạng**: giữ trọn một cạnh bàn hoặc ba nhóm màu là thắng ngay. Nếu không ai đạt, sau 12 vòng người có nhiều tài sản nhất thắng. Tài sản là tiền mặt cộng nguyên giá đất và công trình. Người bằng tài sản cao nhất cùng thắng. Mỗi vòng đổi người đi đầu. Với hai người, một người có thể kết thúc vòng trước rồi mở vòng sau. Trên cùng máy, đồng hồ 20 phút hết thì chốt tài sản. Chỉ người thứ nhất ghi điểm arcade.
-- **Chơi cùng bạn** có chế độ chuyền máy và chế độ mời qua mã hoặc đường dẫn. Có thể bổ sung máy đến đủ bốn chỗ. Phòng online cho 12 giây để gieo và 12 giây để quyết định, quá giờ máy đi thay. Máy chủ xác nhận hành động, giữ kín các lần gieo tiếp theo và phục hồi ván khi kết nối lại. Bàn bốn người chơi đủ 48 lượt có 96 hành động. Nếu ván online bị treo quá 20 phút, máy chủ hủy ván. Phòng riêng không cộng điểm hay sử dụng xu tài khoản.
+### Giá đất, nhịp chơi và thời gian chờ
 
-### Kiểm tra lợi thế vị trí
+Bàn có 32 ô, gồm 18 thành phố, bốn bãi, bốn ô cơ hội, hai ô thuế, Xuất phát, sân bay, đảo và lễ hội. Mỗi người có 2.000.000 lúc bắt đầu. Cùng một lô giá 150.000 có chi phí và tiền thuê như sau, trước khi tính nhóm màu và lễ hội.
 
-Chạy `cargo run --release -p core-wasm --example quays_balance` cho từng số ghế, với 25.000 hạt giống từ 1 đến 25.000. Các ghế dùng cùng chiến thuật máy và cùng bộ luật Rust với game. Mỗi ván đóng góp một phần thắng, chia đều cho những người đồng hạng nhất.
+| Cấp | Tổng vốn | Tiền thuê |
+| --- | ---: | ---: |
+| Đất | 150.000 | 50.000 |
+| Nhà 1 | 300.000 | 150.000 |
+| Nhà 2 | 450.000 | 250.000 |
+| Nhà 3 | 600.000 | 400.000 |
+| Khách sạn | 900.000 | 650.000 |
 
-| Số ghế | Ghế 1 | Ghế 2 | Ghế 3 | Ghế 4 | Ván đồng hạng nhất |
+Chỉ phải trả phần vốn tăng thêm khi nâng cấp. Đi bộ qua Xuất phát nhận 500.000. Bay mất 50.000 và không tính là qua đích. Nút ở ô Cơ hội cho xem trước khoản được hoặc mất để cân nhắc đặt vé. Bãi giá 200.000, tiền thuê mỗi bãi tăng từ 50.000 lên 100.000 và 200.000 khi giữ lần lượt một, hai và ba bãi.
+
+Một lượt luôn có hai thao tác, gieo rồi quyết định. Mỗi vòng đổi người mở lượt. Quân nhảy từng ô trong lượt di chuyển dài 2,35 giây, bao gồm 0,75 giây tung xúc xắc. Giao dịch hiện trong 1,15 giây. Khi chơi chung máy, máy đánh dấu quyết định trong 0,85 giây để người xem kịp đọc.
+
+- **Chung máy** chơi tới khi đạt một trong hai đích. Sau 20 phút chơi và khi vòng đầu đã xong, người chơi có thêm lựa chọn chốt sổ theo tài sản trước một lần gieo. Có thể bỏ qua và tiếp tục. Thời gian xem sổ, xem hướng dẫn hoặc tạm dừng không tính vào 20 phút.
+- **Phòng riêng** cho 20 giây để gieo và 20 giây để quyết định. Máy đi thay khi hết hạn. Phòng giữ giới hạn 20 phút để quản lý chi phí máy chủ. Máy quyết định nốt nếu vừa gieo. Nếu chưa ai đạt đích, người giàu nhất thắng, kể cả đồng hạng. Mốc 720 thao tác chỉ để giới hạn lịch sử phát lại trên mạng. [Giao thức phòng](../online-tables.md#lantern-quays-private-rooms) ghi rõ cách nối lại ván.
+
+### Kết quả chơi thử bằng máy
+
+Chạy `cargo run --release -p core-wasm --example quays_balance` với 25.000 hạt giống từ 1 đến 25.000 cho từng số ghế. Các ghế dùng cùng chiến thuật máy trong `crates/quays`. Một vòng gồm một lượt của mỗi ghế. Cột 90% cho biết số vòng mà 90% số ván đã kết thúc.
+
+| Số ghế | Bốn bãi | Trọn dãy | Chạm 720 thao tác | Số vòng trung vị | Mốc 90% |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 | 50,85% | 49,15% | | | 0,35% |
-| 3 | 34,50% | 33,17% | 32,33% | | 0,46% |
-| 4 | 25,18% | 25,83% | 24,87% | 24,11% | 0,56% |
+| 2 | 61,22% | 38,78% | 0,00% | 30 | 56 |
+| 3 | 48,38% | 51,60% | 0,02% | 32 | 55 |
+| 4 | 44,06% | 55,69% | 0,25% | 32 | 54 |
 
-| Số ghế | Lần gặp đất đối thủ | Lần mua lại | Chuyến bay | Lượt kẹt trên đảo | Thắng ngay (cạnh / ba nhóm) |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 | 2,39 | 0,07 | 0,58 | 0,23 | 0,10% / 0,00% |
-| 3 | 6,51 | 0,27 | 0,89 | 0,23 | 0,10% / 0,01% |
-| 4 | 11,77 | 0,60 | 1,23 | 0,22 | 0,12% / 0,00% |
+| Số ghế | Ghế 1 | Ghế 2 | Ghế 3 | Ghế 4 | Số chuyến bay mỗi ván | Số lần mua lại mỗi ván |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 50,18% | 49,82% | | | 6,84 | 1,23 |
+| 3 | 34,42% | 34,34% | 31,24% | | 10,63 | 2,73 |
+| 4 | 25,56% | 26,26% | 24,56% | 23,62% | 14,05 | 5,59 |
 
-Các số ở bảng thứ hai là trung bình mỗi ván. Chênh lệch lớn nhất giữa các ghế là 2,17 điểm phần trăm, ở bàn ba người. Máy chỉ mua lại khi lô đó hoàn thành nhóm, mang lại chiến thắng, nằm trong nhóm máy đã có đất hoặc đang có lễ hội. Trong ván 12 vòng, thắng ngay hiếm vì mỗi người chỉ dừng khoảng 12 ô. Đây là một cú lật kèo, không phải cách kết thúc thường gặp. Cần thử với người chơi thật để đánh giá tác động của việc chọn mua, mua lại và thời gian ra quyết định. Mô phỏng chỉ đo một chiến thuật máy, không tính mất mạng hay người chơi rời bàn.
+Mỗi ván đóng góp một phần thắng, chia đều nếu có đồng hạng. Ở bàn ba người, ghế đầu hơn ghế cuối 3,18 điểm phần trăm. Ở bàn bốn người, trung bình mỗi ván có 4,21 khách sạn mới và chỉ 0,07 chuyến thuyền thợ. Cần theo dõi thêm lợi thế ghế và mức độ dễ nhận ra lựa chọn thuyền thợ.
+
+Mô phỏng đếm lượt, không chạy đồng hồ 20 phút và không đo thời gian suy nghĩ của người thật. Một ván bốn người đi đủ 32 vòng có 128 lượt. Nếu mỗi lượt mất 10 giây thì ván đó mất 21 phút 20 giây, nên một phòng có bốn người thật vẫn có thể phải chốt theo tài sản. Tỷ lệ chạm 720 thao tác không cho biết tỷ lệ hết giờ.

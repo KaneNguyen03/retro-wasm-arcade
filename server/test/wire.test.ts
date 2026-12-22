@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { CLOSE_DAILY_HANDS, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_MANY, RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
+import { CLOSE_DAILY_HANDS, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_MANY, QUAYS_VERSION, RUN_FINISH_PATH, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { CLOCK, PRACTICE, ROOMS, SOCKET_LIMITS } from "../src/tables/config";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { CALL, CHECK, FOLD, RULES } from "../src/tables/rules";
@@ -509,7 +509,7 @@ describe("lantern_quays", () => {
     expect((await b.join(TABLE_JOIN_PATH, { code: (await a.latest()).code, game })).status).toBe(200);
     a.send({ t: "start" });
     await quiet([a, b], dealt(1));
-    a.send({ t: "quays", hand: 1, ply: 0, choice: 0 });
+    a.send({ t: "quays", v: QUAYS_VERSION, hand: 1, ply: 0, choice: 0 });
     const s = await quiet([a, b], (x) => x.hand?.ply === 1);
     expect(s.hand.choices).toEqual([0]);
     await synced(a);

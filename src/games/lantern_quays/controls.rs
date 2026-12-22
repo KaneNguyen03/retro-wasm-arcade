@@ -20,6 +20,7 @@ pub(super) enum Key {
     Deal(u8),
     Pick(bool),
     Assets,
+    Settle,
     Finish,
 }
 use Key::*;
@@ -46,25 +47,42 @@ impl Key {
             Deal(2) => "q_alt",
             Deal(3) => "q_build",
             Deal(quays::TAKEOVER) => "q_takeover",
+            Deal(quays::HOUSE2) => "q_house2",
+            Deal(quays::HOUSE3) => "q_house3",
+            Deal(quays::KEEP) => "q_keep",
             Deal(_) => "q_pick",
             Pick(false) => "q_prev",
             Pick(true) => "q_next",
             Assets => "q_assets",
+            Settle => "q_settle",
             Finish => "q_finish",
         }
     }
 }
 
 impl LanternQuays {
-    pub(super) fn picks(b: &Game) -> Vec<u8> {
+    pub(super) fn suggest(&self, b: &Game) -> u8 {
+        let ply = b.plies();
+        if let Some((_, choice)) = self.suggested.get().filter(|s| s.0 == ply) {
+            return choice;
+        }
+        let choice = b.bot();
+        self.suggested.set(Some((ply, choice)));
+        choice
+    }
+
+    fn picks(&self, b: &Game) -> Vec<u8> {
         let mut all: Vec<u8> = b.choices().filter(|&c| c >= quays::HOST).collect();
-        let first = all.iter().position(|&c| c == b.bot()).unwrap_or(0);
-        all.rotate_left(first);
+        if !all.is_empty() {
+            let best = self.suggest(b);
+            let first = all.iter().position(|&c| c == best).unwrap_or(0);
+            all.rotate_left(first);
+        }
         all
     }
 
     pub(super) fn picked(&self, b: &Game) -> Option<u8> {
-        let all = Self::picks(b);
+        let all = self.picks(b);
         let n = all.len() as i32;
         (n > 0).then(|| all[self.pick.rem_euclid(n) as usize])
     }
@@ -88,29 +106,122 @@ impl LanternQuays {
         }
     }
 
-    pub(super) fn info(&self) -> Rect {
-        let w = (self.size.x - 24.).min(350.);
-        let y = if self.size.y > self.size.x {
-            self.size.y - 164. - (self.size.x * 0.155).max(54.) - 24.
+    pub(super) fn deals(b: &Game) -> Vec<u8> {
+        use quays::{HOUSE2, HOUSE3, KEEP, TAKEOVER};
+        [1, 3, HOUSE2, HOUSE3, TAKEOVER, KEEP, 2]
+            .into_iter()
+            .filter(|&c| b.offer(c).is_some())
+            .collect()
+    }
+
+    fn per_row(deals: usize) -> usize {
+        if deals == 4 {
+            2
         } else {
-            (self.size.y - 164.) * 0.5
-        };
-        Rect::new((self.size.x - w) * 0.5, y, w, 164.)
+            3
+        }
+    }
+
+    pub(super) fn tall(&self) -> bool {
+        self.size.y > self.size.x
+    }
+
+    pub(super) fn tight(&self) -> bool {
+        !self.tall() && self.size.y < 460.
+    }
+
+    pub(super) fn offer_lines(&self) -> [f32; 6] {
+        if self.tight() {
+            [13., 31., 47., 62., 68., 52.].map(|y| y * self.unit)
+        } else {
+            [17., 44., 68., 88., 98., 60. * self.unit]
+        }
+    }
+
+    fn below_cards(&self) -> Rect {
+        let last = self.board.as_ref().and_then(|b| b.seats().max());
+        let y = self.seat_card(last.unwrap_or(0)).bottom() + if self.tight() { 9. } else { 18. };
+        let w = column(self.size) - 14.;
+        Rect::new(self.size.x - w - 7., y, w, self.size.y - y - 9.)
+    }
+
+    pub(super) fn info(&self) -> Rect {
+        let (w, h) = (self.size.x, self.size.y);
+        let rows = self.board.as_ref().map_or(1, |b| {
+            if self.picked(b).is_some() {
+                2
+            } else {
+                let n = Self::deals(b).len();
+                n.div_ceil(Self::per_row(n))
+            }
+        });
+        let [.., top, row] = self.offer_lines();
+        let height = top + rows as f32 * (row + 6.) - 2.;
+        if self.tall() {
+            let width = (w - 24.).min(350.);
+            let y = h - height - (w * 0.155).max(54.) - 24.;
+            Rect::new((w - width) * 0.5, y, width, height)
+        } else {
+            Rect {
+                h: height,
+                ..self.below_cards()
+            }
+        }
+    }
+
+    pub(super) fn can_settle(&self) -> bool {
+        self.net.is_none()
+            && self.remaining <= 0.0
+            && self
+                .board
+                .as_ref()
+                .is_some_and(|b| !b.over() && b.roll().is_none() && b.round() > 1)
     }
 
     pub(super) fn roll_button(&self) -> Rect {
         let (w, h) = (self.size.x, self.size.y);
+        if !self.tall() {
+            let p = self.below_cards();
+            let height = if self.tight() { 52. * self.unit } else { 64. };
+            return Rect::new(p.x, p.y + 32. * self.unit, p.w, height);
+        }
         let r = scene::Board::new(self.size);
         let height = common::clampf(r.ry * 0.25, 50., 64.);
         let span = common::clampf(r.rx * 0.5, 159., 221.);
-        let y = if h > w {
-            (r.o.y + r.ry + 43.)
-                .max(self.info().center().y - 20.)
-                .min(h - 132.)
-        } else {
-            r.o.y + r.ry * 0.11 - height * 0.4
-        };
+        let y = (r.o.y + r.ry + 43.)
+            .max(h - 126. - (w * 0.155).max(54.))
+            .min(h - 132.);
         Rect::new((w - span) * 0.5, y, span, height)
+    }
+
+    pub(super) fn cap(&self) -> Rect {
+        let roll = self.roll_button();
+        let width = if self.tall() { roll.w * 1.38 } else { roll.w };
+        let height = 25. * self.unit;
+        Rect::new(
+            roll.center().x - width * 0.5,
+            roll.y - height - 6.,
+            width,
+            height,
+        )
+    }
+
+    pub(super) fn goals(&self) -> Rect {
+        let height = 42. * self.unit;
+        if self.tall() {
+            let width = (self.size.x - 24.).min(350.);
+            let y = self.cap().y - height - 10.;
+            Rect::new((self.size.x - width) * 0.5, y, width, height)
+        } else {
+            let p = self.below_cards();
+            let y = self.roll_button().bottom() + 48. * self.unit + 12.;
+            Rect::new(p.x, y, p.w, height)
+        }
+    }
+
+    pub(super) fn outcome(&self) -> Rect {
+        let (cap, roll, goals) = (self.cap(), self.roll_button(), self.goals());
+        Rect::new(goals.x, cap.y, goals.w, roll.bottom() - cap.y)
     }
 
     pub(super) fn buttons(&self) -> Vec<(Key, Rect, bool)> {
@@ -126,7 +237,12 @@ impl LanternQuays {
             return out;
         }
         if self.guide || self.assets {
-            out.push((Back, row(bottom), true));
+            if self.assets && self.can_settle() {
+                out.push((Back, sides(bottom, true), true));
+                out.push((Settle, sides(bottom, false), true));
+            } else {
+                out.push((Back, row(bottom), true));
+            }
         } else if let Some(n) = self
             .net
             .as_ref()
@@ -175,56 +291,63 @@ impl LanternQuays {
             if b.over() {
                 out.push((Finish, row(bottom), true));
             } else {
-                let turn = self.mine(b.turn()) && self.net.as_ref().is_none_or(Net::ready);
+                let turn = self.mine(b.turn())
+                    && self
+                        .net
+                        .as_ref()
+                        .is_none_or(|n| n.ready() && self.remaining > 0.0);
                 if b.roll().is_some() {
                     let p = self.info();
-                    let (y, h) = (p.bottom() - 67., 57.);
+                    let [.., top, h] = self.offer_lines();
+                    let cell = |row: usize, i: usize, n: usize| {
+                        let w = (p.w - 4. * (n - 1) as f32) / n as f32;
+                        Rect::new(
+                            p.x + (w + 4.) * i as f32,
+                            p.y + top + (h + 6.) * row as f32,
+                            w,
+                            h,
+                        )
+                    };
                     if let Some(c) = self.picked(b) {
-                        let arrow = 48.;
-                        let width = (p.w - 20. - 2. * arrow - 18.) * 0.5;
-                        let mut x = p.x + 10.;
-                        for (key, w) in [
-                            (Deal(1), width),
-                            (Pick(false), arrow),
-                            (Deal(c), width),
-                            (Pick(true), arrow),
-                        ] {
-                            out.push((key, Rect::new(x, y, w, h), turn));
-                            x += w + 6.;
-                        }
+                        let mid = cell(0, 0, 1);
+                        let arrow = 50. * self.unit;
+                        out.push((Deal(1), cell(1, 0, 1), turn));
+                        out.push((Pick(false), Rect { w: arrow, ..mid }, turn));
+                        out.push((
+                            Deal(c),
+                            Rect::new(mid.x + arrow + 6., mid.y, mid.w - 2. * arrow - 12., h),
+                            turn,
+                        ));
+                        out.push((
+                            Pick(true),
+                            Rect::new(mid.right() - arrow, mid.y, arrow, h),
+                            turn,
+                        ));
                     } else {
-                        let deals: Vec<u8> = [1, 3, quays::TAKEOVER, 2]
-                            .into_iter()
-                            .filter(|&i| b.offer(i).is_some())
-                            .collect();
-                        let count = deals.len();
-                        let width = (p.w - 20. - 6. * (count - 1) as f32) / count as f32;
-                        for (index, i) in deals.into_iter().enumerate() {
-                            out.push((
-                                Deal(i),
-                                Rect::new(p.x + 10. + (width + 6.) * index as f32, y, width, h),
-                                turn,
-                            ));
+                        let deals = Self::deals(b);
+                        let per = Self::per_row(deals.len());
+                        for (row, deals) in deals.chunks(per).enumerate() {
+                            for (i, &c) in deals.iter().enumerate() {
+                                out.push((Deal(c), cell(row, i, deals.len()), turn));
+                            }
                         }
                     }
                 } else {
-                    out.push((RollDice, self.roll_button(), turn));
-                    let portrait = self.size.y > self.size.x;
-                    let x = self.size.x - 54.;
-                    let y = if portrait {
-                        self.roll_button().y + (self.roll_button().h - 48.) * 0.5
+                    let roll = self.roll_button();
+                    out.push((RollDice, roll, turn));
+                    let side = 48. * self.unit;
+                    let (a, g) = if self.tall() {
+                        let y = roll.center().y - side * 0.5;
+                        (vec2(self.size.x - side - 6., y), vec2(6., y))
                     } else {
-                        self.size.y * 0.5 - 52.
+                        let y = roll.bottom() + 8.;
+                        let x = roll.center().x;
+                        (vec2(x + 8., y), vec2(x - side - 8., y))
                     };
-                    out.push((Assets, Rect::new(x, y, 48., 48.), true));
-                    let p = if portrait {
-                        vec2(6., y)
-                    } else {
-                        vec2(x, y + 54.)
-                    };
+                    out.push((Assets, Rect::new(a.x, a.y, side, side), true));
                     out.push((
                         if self.net.is_none() { Guide } else { Share },
-                        Rect::new(p.x, p.y, 48., 48.),
+                        Rect::new(g.x, g.y, side, side),
                         true,
                     ));
                 }
@@ -250,6 +373,10 @@ impl LanternQuays {
             out.push((Guide, sides(145.0, true), true));
             out.push((Host, sides(bottom, false), online));
             out.push((Code, sides(bottom, true), online));
+        }
+        let lift = self.lift();
+        for (_, r, _) in &mut out {
+            r.y += lift;
         }
         out
     }
@@ -294,7 +421,11 @@ impl LanternQuays {
     }
 
     fn act(&mut self, k: Key) {
+        let focus = self.focus;
         self.changed();
+        if matches!(k, Pick(_) | People(_) | Bots(_)) {
+            self.focus = focus;
+        }
         sound::play(if matches!(k, Back | Exit) {
             Sfx::Back
         } else {
@@ -305,6 +436,7 @@ impl LanternQuays {
                 let mask = (1u8 << (self.people + self.bots)) - 1;
                 self.board = Game::new(mask);
                 self.pick = 0;
+                self.stage = 0.0;
                 self.remaining = MATCH_SECONDS;
             }
             People(n) => {
@@ -328,6 +460,7 @@ impl LanternQuays {
             RollDice => self.play(0),
             Deal(i) => self.play(i),
             Pick(next) => self.pick += if next { 1 } else { -1 },
+            Settle => self.settle(),
             Finish => self.finish(),
             Exit => self.leave(),
             _ => {

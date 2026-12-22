@@ -28,7 +28,7 @@ fn tap(g: &mut LanternQuays, id: &str) {
 }
 
 fn wait(g: &mut LanternQuays) {
-    for _ in 0..42 {
+    for _ in 0..75 {
         g.update(1.0 / 30.0, &Input::default());
     }
 }
@@ -45,7 +45,7 @@ fn four_humans_start_together_and_alternate_rolls_and_decisions() {
         assert!(g.buttons().is_empty());
         wait(&mut g);
         let b = g.board.as_ref().unwrap();
-        assert_eq!(b.plies(), seat as u8 * 2 + 1);
+        assert_eq!(b.plies(), seat as u32 * 2 + 1);
         assert_eq!(b.players()[seat].at, b.roll().unwrap().steps());
         assert!(b.players().iter().skip(seat + 1).all(|p| p.at == 0));
         tap(&mut g, "q_take");
@@ -105,15 +105,11 @@ fn arrows_choose_and_space_confirms_without_a_pointer() {
     g.update(0.02, &space);
     g.update(0.02, &space);
     wait(&mut g);
+    assert_eq!(g.screen(), "offer");
+    g.board = Some(reach(|b| b.turn() == 0 && LanternQuays::deals(b).starts_with(&[1, 3])));
     let b = g.board.as_ref().unwrap();
-    let choice = if b.offer(3).is_some() {
-        3
-    } else if b.offer(2).is_some() {
-        2
-    } else {
-        1
-    };
-    let expected = LanternQuays::preview_offer(b, choice).unwrap();
+    let (choice, plies) = (3, b.plies());
+    let expected = LanternQuays::preview(b, choice).unwrap().0;
     g.update(
         0.02,
         &Input {
@@ -123,27 +119,102 @@ fn arrows_choose_and_space_confirms_without_a_pointer() {
     );
     g.update(0.02, &space);
     assert_eq!(g.last, Some(expected));
-    assert_eq!(g.board.as_ref().unwrap().plies(), 2);
+    assert_eq!(g.board.as_ref().unwrap().plies(), plies + 1);
+}
+
+fn local(people: usize) -> LanternQuays {
+    let mut g = LanternQuays::new();
+    g.people = people;
+    g.bots = 0;
+    tap(&mut g, "q_start");
+    g
+}
+
+fn shown(g: &LanternQuays, id: &str) -> bool {
+    let mut out = Vec::new();
+    g.targets(&mut out);
+    out.iter().any(|(key, _)| *key == id)
+}
+
+fn reach(want: impl Fn(&Game) -> bool) -> Game {
+    reach_with(3, want)
+}
+
+fn reach_with(seated: u8, want: impl Fn(&Game) -> bool) -> Game {
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    for _ in 0..1_000 {
+        let mut b = Game::new(seated).unwrap();
+        while !b.over() && b.plies() < 2_000 {
+            if want(&b) {
+                return b;
+            }
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let next = Roll::new((seed % ROLLS as u64) as usize).unwrap();
+            let roll = b.roll().unwrap_or(next);
+            b.apply(b.turn(), b.bot(), roll).unwrap();
+        }
+    }
+    panic!("requested position never occurred in 1,000 games, seat mask {seated}");
+}
+
+const SCREENS: [(f32, f32); 9] = [
+    (320., 568.),
+    (375., 667.),
+    (390., 844.),
+    (768., 1024.),
+    (568., 320.),
+    (667., 375.),
+    (844., 390.),
+    (1100., 700.),
+    (1440., 900.),
+];
+
+fn fit(g: &mut LanternQuays, (w, h): (f32, f32)) -> f32 {
+    let inset = crate::ui::Insets::default();
+    g.layout_fluid(vec2(w, h), inset);
+    let size = g.layout(h > w);
+    crate::hud::Layout::bar(w, h, inset).field_with(size, false).w / size.x
 }
 
 #[test]
-fn closing_the_ledger_preserves_the_pending_roll_and_timeout_scores_once() {
-    let mut g = LanternQuays::new();
-    tap(&mut g, "q_start");
+fn the_ledger_stops_the_clock_and_a_local_game_is_settled_only_by_hand_after_twenty_minutes() {
+    let mut g = local(2);
     tap(&mut g, "q_assets");
     let before = g.remaining;
     wait(&mut g);
     assert_eq!(before, g.remaining);
     tap(&mut g, "q_back");
-    tap(&mut g, "q_roll");
+    g.remaining = 0.0;
+    tap(&mut g, "q_assets");
+    assert!(!shown(&g, "q_settle"), "nobody has played a round yet");
+    tap(&mut g, "q_back");
+    g.remaining = MATCH_SECONDS;
+    while g.board.as_ref().unwrap().round() < 3 {
+        let choice = pass(g.board.as_ref().unwrap());
+        g.play(choice);
+        g.moving = 0.0;
+    }
+    tap(&mut g, "q_assets");
+    assert!(!shown(&g, "q_settle"), "before twenty minutes");
+    tap(&mut g, "q_back");
     g.remaining = 0.01;
     wait(&mut g);
+    assert_eq!(g.screen(), "roll");
+    tap(&mut g, "q_assets");
+    let plies = g.board.as_ref().unwrap().plies();
+    let ahead = g.board.as_ref().unwrap().leaders();
+    tap(&mut g, "q_settle");
     assert_eq!(g.screen(), "results");
+    let b = g.board.as_ref().unwrap();
+    assert_eq!((b.plies(), b.winners()), (plies, ahead));
+    let score = g.score();
     tap(&mut g, "q_finish");
-    assert_eq!(g.status(), Status::Won);
-    assert_eq!(g.score(), proto::QUAYS_WIN_SCORE);
+    assert_eq!(g.status() == Status::Won, ahead & 1 != 0);
     wait(&mut g);
-    assert_eq!(g.score(), proto::QUAYS_WIN_SCORE);
+    assert_eq!(g.score(), score);
+    assert!(score <= proto::QUAYS_MAX_SCORE);
 }
 
 #[test]
@@ -182,25 +253,38 @@ fn all_crew_sizes_and_results_have_a_valid_finish_and_reset() {
             g.people = humans;
             g.bots = bots;
             tap(&mut g, "q_start");
-            for _ in 0..120 {
+            for _ in 0..4_000 {
                 let b = g.board.as_ref().unwrap();
-                if b.over() {
+                if b.over() && g.moving <= 0.0 {
                     break;
                 }
-                if b.turn() < humans && g.moving <= 0.0 {
+                if !b.over() && b.turn() < humans && g.moving <= 0.0 {
                     let target = match b.bot() {
                         0 => "q_roll",
                         1 => "q_take",
                         2 => "q_alt",
                         3 => "q_build",
                         quays::TAKEOVER => "q_takeover",
+                        quays::HOUSE2 => "q_house2",
+                        quays::HOUSE3 => "q_house3",
+                        quays::KEEP => "q_keep",
                         _ => "q_pick",
                     };
                     tap(&mut g, target);
                 }
-                wait(&mut g);
+                g.moving = g.moving.min(0.01);
+                g.stage = BOT_DECISION;
+                g.update(0.02, &Input::default());
             }
-            wait(&mut g);
+            if !g.board.as_ref().unwrap().over() {
+                g.remaining = 0.0;
+                g.moving = 0.0;
+                if g.board.as_ref().unwrap().roll().is_some() {
+                    tap(&mut g, "q_take");
+                    g.moving = 0.0;
+                }
+                g.settle();
+            }
             let b = g.board.as_ref().unwrap();
             assert!(b.over());
             let won = b.winners() & 1 != 0;
@@ -231,7 +315,7 @@ fn a_new_authoritative_roll_closes_the_ledger_but_a_repeated_state_preserves_it(
     let mut g = LanternQuays::new();
     g.net = Some(Net::new(tables::Start::Create));
     let frame = |hand: &str| {
-        let text=format!("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nyou=0\nhand.n=1\nhand.seated=3\nhand.matchLeft=1200000\nhand.ply={hand}");
+        let text=format!("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nyou=0\nhand.v=2\nhand.n=1\nhand.seated=3\nhand.matchLeft=1200000\nhand.ply={hand}");
         proto::QuaysView::from_fields(&proto::Fields::parse(&text)).unwrap()
     };
     g.receive(frame("0"));
@@ -330,9 +414,27 @@ fn controls_fit_a_small_phone_and_the_safe_area_on_rotation() {
 fn buying_the_last_city_in_a_district_previews_the_doubled_rents() {
     let (b, _) = Game::replay(3, &[17, 2, 2, 0], &[0, 1, 0, 1, 0, 1, 0]).unwrap();
     assert_eq!(b.players()[0].at, 11);
-    assert_eq!(LanternQuays::projected_rent(&b, 1), Some(120_000));
-    assert_eq!(LanternQuays::projected_rent(&b, 3), Some(360_000));
+    assert_eq!(LanternQuays::preview(&b, 1).unwrap().1.rent(11), 120_000);
+    assert_eq!(LanternQuays::preview(&b, 3).unwrap().1.rent(11), 360_000);
     assert_eq!(b.rent(9), 60_000);
+}
+
+#[test]
+fn the_keyboard_steps_through_the_picker_without_ending_the_turn() {
+    let mut g = local(2);
+    g.board = Some(reach(|b| {
+        b.turn() == 0 && b.choices().filter(|&c| c >= quays::FLY).count() > 3
+    }));
+    g.changed();
+    let plies = g.board.as_ref().unwrap().plies();
+    for _ in 0..3 {
+        g.update(0.02, &Input { dx: 1, ..Input::default() });
+        g.update(0.02, &Input::default());
+    }
+    for step in 1..=2 {
+        g.update(0.02, &Input { action_pressed: true, ..Input::default() });
+        assert_eq!((g.pick, g.board.as_ref().unwrap().plies()), (step, plies));
+    }
 }
 
 #[test]
@@ -341,27 +443,10 @@ fn the_arrows_choose_where_a_festival_goes_and_the_choice_is_applied() {
     tap(&mut g, "q_people2");
     tap(&mut g, "q_bots0");
     tap(&mut g, "q_start");
-    let mut seed = 0x2545_f491_4f6c_dd1du64;
-    let mut next = || {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        Roll::new((seed % ROLLS as u64) as usize).unwrap()
-    };
-    let b = loop {
-        let mut b = Game::new(3).unwrap();
-        while !b.over() {
-            let open = b.roll().is_some() && b.turn() == 0;
-            if open && b.choices().filter(|c| (quays::HOST..quays::FLY).contains(c)).count() >= 2 {
-                break;
-            }
-            let roll = b.roll().unwrap_or_else(&mut next);
-            b.apply(b.turn(), b.bot(), roll).unwrap();
-        }
-        if !b.over() {
-            break b;
-        }
-    };
+    let b = reach(|b| {
+        let picks: Vec<u8> = b.choices().filter(|&c| c >= quays::HOST).collect();
+        b.turn() == 0 && picks.len() > 1 && picks.iter().all(|&c| c < quays::FLY)
+    });
     assert_eq!(quays::square(b.players()[0].at), Square::Festival);
     g.board = Some(b);
     let mut targets = Vec::new();
@@ -370,10 +455,14 @@ fn the_arrows_choose_where_a_festival_goes_and_the_choice_is_applied() {
         assert!(targets.iter().any(|(k, _)| *k == id), "{id}: {targets:?}");
     }
     let first = g.picked(g.board.as_ref().unwrap()).unwrap();
-    assert_eq!(first, g.board.as_ref().unwrap().bot());
+    let best = g.board.as_ref().unwrap().bot();
+    assert!(best == first || best == 1);
     tap(&mut g, "q_next");
     let second = g.picked(g.board.as_ref().unwrap()).unwrap();
     assert_ne!(first, second);
+    let mut probe = String::new();
+    g.probe(&mut probe);
+    assert!(probe.contains(&format!(r#""picked":{second},"#)), "{probe}");
     tap(&mut g, "q_prev");
     assert_eq!(g.picked(g.board.as_ref().unwrap()), Some(first));
     tap(&mut g, "q_next");
@@ -381,4 +470,467 @@ fn the_arrows_choose_where_a_festival_goes_and_the_choice_is_applied() {
     let b = g.board.as_ref().unwrap();
     assert_eq!(b.festival(), Some((usize::from(second - quays::HOST), 2)));
     assert_eq!(g.last.unwrap().action, Action::Host);
+}
+
+fn pass(b: &Game) -> u8 {
+    if b.roll().is_none() {
+        0
+    } else if b.players()[b.turn()].cash > 0 && b.offer(2).is_some_and(|r| r.action == Action::Skip) {
+        2
+    } else {
+        1
+    }
+}
+
+#[test]
+fn a_local_game_goes_on_past_round_twelve_and_past_twenty_minutes() {
+    let mut g = LanternQuays::new();
+    tap(&mut g, "q_people2");
+    tap(&mut g, "q_bots0");
+    tap(&mut g, "q_start");
+    for i in 0..4 * 20 {
+        let choice = pass(g.board.as_ref().unwrap());
+        g.play(choice);
+        g.moving = 0.0;
+        assert!(!g.board.as_ref().unwrap().over(), "over after {} actions", i + 1);
+    }
+    g.remaining = 0.01;
+    g.update(0.02, &Input::default());
+    assert!(!g.board.as_ref().unwrap().over(), "the clock closed the game");
+    assert_eq!(g.screen(), "roll");
+}
+
+#[test]
+fn a_roll_is_shown_long_enough_to_follow_for_people_and_online_bots() {
+    let mut g = LanternQuays::new();
+    tap(&mut g, "q_people2");
+    tap(&mut g, "q_bots0");
+    tap(&mut g, "q_start");
+    tap(&mut g, "q_roll");
+    g.step(2.2);
+    assert_eq!(g.screen(), "moving");
+    g.step(0.2);
+    assert_eq!(g.screen(), "offer");
+    let mut g = LanternQuays::new();
+    g.net = Some(Net::new(tables::Start::Create));
+    let frame = |hand: &str| {
+        let text = format!("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nyou=1\nseats.0.kind=bot\nseats.1.kind=human\nhand.v=2\nhand.n=1\nhand.seated=3\nhand.matchLeft=1200000\nhand.ply={hand}");
+        proto::QuaysView::from_fields(&proto::Fields::parse(&text)).unwrap()
+    };
+    g.receive(frame("0"));
+    g.receive(frame("1\nhand.rolls.0=1\nhand.choices.0=0"));
+    assert_eq!(g.table().unwrap().seats[0].kind, SeatKind::Bot);
+    let before = g.moving;
+    g.net.as_mut().unwrap().error = Some("x".into());
+    g.step(0.5);
+    assert!((before - g.moving - 0.5).abs() < 0.001, "a bot's roll runs faster");
+}
+
+#[test]
+fn every_level_has_its_own_button_and_each_builds_what_it_says() {
+    use quays::{HOUSE2, HOUSE3, KEEP};
+    let open = reach(|b| b.turn() == 0 && LanternQuays::deals(b) == [1, 3, HOUSE2, HOUSE3, 2]);
+    let own = reach(|b| b.turn() == 0 && LanternQuays::deals(b) == [1, HOUSE2, HOUSE3, KEEP, 2]);
+    for (b, id, level) in [
+        (&open, "q_take", 1),
+        (&open, "q_build", 2),
+        (&open, "q_house2", 3),
+        (&open, "q_house3", 4),
+        (&open, "q_alt", 0),
+        (&own, "q_take", 2),
+        (&own, "q_house2", 3),
+        (&own, "q_house3", 4),
+        (&own, "q_keep", 1),
+        (&own, "q_alt", 0),
+    ] {
+        let mut g = local(2);
+        let at = b.players()[0].at;
+        g.board = Some(b.clone());
+        tap(&mut g, id);
+        let after = g.board.as_ref().unwrap();
+        assert_eq!(after.plots()[at].level, level, "{id}");
+        assert_eq!(after.plies(), b.plies() + 1);
+    }
+}
+
+#[test]
+fn a_harbour_crew_is_picked_like_a_festival_and_builds_away_from_the_square() {
+    let b = reach(|b| b.turn() == 0 && b.choices().any(|c| c >= quays::CREW));
+    let mut g = local(2);
+    let from = b.players()[0].at;
+    g.board = Some(b);
+    while g.picked(g.board.as_ref().unwrap()).unwrap() < quays::CREW {
+        tap(&mut g, "q_next");
+    }
+    let choice = g.picked(g.board.as_ref().unwrap()).unwrap();
+    let at = usize::from(choice - quays::CREW);
+    let level = g.board.as_ref().unwrap().plots()[at].level;
+    tap(&mut g, "q_pick");
+    let last = g.last.unwrap();
+    assert_eq!((last.action, last.from, last.at), (Action::Upgrade, from, at));
+    assert_eq!(g.board.as_ref().unwrap().plots()[at].level, level + 1);
+}
+
+#[test]
+fn the_decision_never_covers_the_board_and_its_buttons_stay_large_on_every_screen() {
+    use crate::common::tests::font_width;
+    let five = reach_with(15, |b| b.turn() == 0 && LanternQuays::deals(b).len() == 5);
+    let pick = reach_with(15, |b| b.turn() == 0 && b.choices().any(|c| c >= quays::HOST));
+    let two = reach(|b| b.turn() == 0 && LanternQuays::deals(b).len() == 5);
+    let roll = Game::new(15).unwrap();
+    for screen in SCREENS {
+        for b in [&five, &pick, &two, &roll] {
+            let mut g = local(2);
+            let k = fit(&mut g, screen);
+            g.board = Some(b.clone());
+            let map = scene::Board::new(g.size);
+            let cards: Vec<Rect> = b.seats().map(|s| g.seat_card(s)).collect();
+            if b.roll().is_none() {
+                let strip = g.goals();
+                let covered = g.buttons().into_iter().map(|(_, r, _)| r);
+                for r in covered.chain(cards.iter().copied()).chain([g.cap(), g.outcome()]) {
+                    assert!(!r.overlaps(&strip), "{screen:?} {r:?} {strip:?}");
+                }
+            }
+            let mut boxes: Vec<Rect> = Vec::new();
+            for (key, r, _) in g.buttons() {
+                assert!(r.w.min(r.h) * k >= crate::ui::MIN_TARGET, "{screen:?} {key:?} {r:?} {k}");
+                assert!(boxes.iter().chain(&cards).all(|o| !o.overlaps(&r)), "{screen:?} {key:?}");
+                boxes.push(r);
+            }
+            if b.roll().is_some() {
+                boxes.push(g.info());
+                if boxes.len() == 6 {
+                    let cell = boxes[0].w * k - 2.;
+                    for name in ["House 3", "Nhà 3", "Bỏ qua", "Hotel", "Giữ", "−2,640K", "Rent 880K", "Thuê 880K"] {
+                        assert!(font_width(name, 13.) <= cell, "{screen:?} {name} {cell}");
+                    }
+                    for rent in ["Rent 1,760K", "Thuê 1.760K", "Rent 8,580K", "Thuê 8.580K"] {
+                        assert!(font_width(rent, 12.) <= cell, "{screen:?} {rent} {cell}");
+                    }
+                }
+            }
+            if b.roll().is_none() {
+                boxes.extend([g.cap(), g.goals(), g.outcome()]);
+            }
+            for r in boxes.iter().chain(&cards) {
+                assert!(
+                    r.x >= 0. && r.y >= 0. && r.right() <= g.size.x && r.bottom() <= g.size.y,
+                    "{screen:?} {r:?} {}",
+                    g.size
+                );
+            }
+            for r in &boxes {
+                if screen.0 > screen.1 {
+                    assert!(r.x >= map.o.x + map.rx, "{screen:?} {r:?}");
+                } else {
+                    assert!(r.y >= map.o.y + map.ry, "{screen:?} {r:?} {} {}", map.o, map.ry);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_result_panel_stays_in_view_while_sliding_in_on_a_short_screen() {
+    let mut g = local(2);
+    g.board.as_mut().unwrap().close();
+    for screen in SCREENS {
+        fit(&mut g, screen);
+        assert!(g.panel().bottom() + g.lift() + 5. <= g.size.y, "{screen:?}");
+    }
+}
+
+#[test]
+fn the_rules_and_the_ledger_fit_the_narrowest_panel_in_both_languages() {
+    use crate::common::tests::font_width;
+    let lines = [
+        S::QGuide1,
+        S::QGuide2,
+        S::QGuide3,
+        S::QGuide4,
+        S::QGuide5,
+        S::QGuide6,
+        S::QGuide7,
+        S::QGuide8,
+        S::QGuide9,
+        S::QGuide10,
+        S::QGuide11,
+        S::QGuide12,
+        S::QSettleAt,
+        S::QSettleNow,
+        S::QRoomTime,
+    ];
+    let hints = [
+        S::QLapFirst,
+        S::QStranded,
+        S::QFreeIsle,
+        S::QNoLots,
+        S::QNoFlight,
+        S::QLuckOrFly,
+        S::QSafe,
+        S::QShort,
+        S::QNoBuild,
+        S::QMax,
+    ];
+    let heads = [S::QSands, S::QSide];
+    let mut g = LanternQuays::new();
+    let k = fit(&mut g, (568., 320.));
+    let column = g.info().w * k;
+    let mut wide = Vec::new();
+    for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Vi] {
+        crate::i18n::set_lang(lang);
+        for s in lines {
+            let text = tr(s).replace("{}", &view::thousands(quays::SALARY));
+            let w = font_width(&text, 13.);
+            if w > 288. {
+                wide.push((tr(s), w));
+            }
+        }
+        for s in hints {
+            let w = font_width(tr(s), 13.);
+            if w > column {
+                wide.push((tr(s), w));
+            }
+        }
+        let first = font_width(tr(S::QPeople), 13.);
+        if first > 288. * view::COLUMNS[1] - 4. {
+            wide.push((tr(S::QPeople), first));
+        }
+        for (i, s) in heads.into_iter().enumerate() {
+            let room = 288. * (view::COLUMNS[i + 4] - view::COLUMNS[i + 3]) - 4.;
+            let w = font_width(tr(s), 13.);
+            if w > room + 0.5 {
+                wide.push((tr(s), w));
+            }
+        }
+    }
+    crate::i18n::set_lang(crate::i18n::Lang::En);
+    assert!(wide.is_empty(), "{wide:?}");
+}
+
+#[test]
+fn an_online_game_that_runs_out_of_time_is_replayed_and_ranked_by_wealth() {
+    let mut g = LanternQuays::new();
+    g.net = Some(Net::new(tables::Start::Create));
+    let frame = |phase: &str| {
+        let text = format!("t=state\ngame=lantern_quays\nkind=private\nphase={phase}\nyou=0\nhand.v=2\nhand.n=1\nhand.seated=3\nhand.matchLeft=0\nhand.ply=2\nhand.rolls.0=1\nhand.choices.0=0\nhand.choices.1=1");
+        proto::QuaysView::from_fields(&proto::Fields::parse(&text)).unwrap()
+    };
+    g.receive(frame("playing"));
+    assert_eq!(g.screen(), "roll");
+    assert!(!shown(&g, "q_roll"), "no stale roll once the time is up");
+    g.receive(frame("results"));
+    assert_eq!(g.screen(), "results");
+    let b = g.board.as_ref().unwrap();
+    assert_eq!((b.plies(), b.winners()), (2, b.leaders()));
+    assert_ne!(b.winners(), 0);
+    let before = g.board.clone();
+    g.receive(frame("results"));
+    assert_eq!(g.board, before);
+}
+
+#[test]
+fn cash_on_the_cards_runs_to_the_new_amounts_and_never_past_them() {
+    let mut b = Game::new(3).unwrap();
+    let roll = Roll::new(1).unwrap();
+    for choice in [0, 1, 0] {
+        b.apply(b.turn(), choice, roll).unwrap();
+    }
+    assert!(matches!(b.offer(1).unwrap().action, Action::Rent(0)));
+    let old = [b.players()[0].cash, b.players()[1].cash];
+    let mut g = local(2);
+    g.board = Some(b);
+    g.play(1);
+    let b = g.board.clone().unwrap();
+    let new = [b.players()[0].cash, b.players()[1].cash];
+    assert!(new[0] > old[0] && new[1] < old[1]);
+    assert_eq!([g.shown_cash(&b, 0), g.shown_cash(&b, 1)], old);
+    g.moving = TURN_END * 0.7;
+    let mid = [g.shown_cash(&b, 0), g.shown_cash(&b, 1)];
+    assert!(mid[0] > old[0] && mid[0] < new[0] && mid[1] < old[1] && mid[1] > new[1]);
+    g.moving = 0.0;
+    assert_eq!([g.shown_cash(&b, 0), g.shown_cash(&b, 1)], new);
+}
+
+#[test]
+fn the_probe_is_json_the_browser_check_can_read() {
+    let mut g = local(2);
+    g.board = Some(reach(|b| b.holdings(0).count() > 1 && b.roll().is_some()));
+    let mut out = String::new();
+    g.probe(&mut out);
+    for key in ["\"round\":", "\"levels\":[", "\"owners\":[", "\"botChoice\":", "\"win\":\"\"", "\"moving\":0.000}"] {
+        assert!(out.contains(key), "{key} {out}");
+    }
+}
+
+#[test]
+fn one_unit_is_used_for_every_price_and_a_sale_keeps_its_half_thousands() {
+    use crate::i18n::{set_lang, Lang};
+    set_lang(Lang::Vi);
+    assert_eq!([240_000, 2_640_000, 112_500].map(view::thousands), ["240K", "2.640K", "112,5K"]);
+    set_lang(Lang::En);
+    assert_eq!([240_000, 2_640_000, 112_500].map(view::thousands), ["240K", "2,640K", "112.5K"]);
+}
+
+#[test]
+fn the_player_shown_stays_the_one_who_acted_until_the_result_has_played_out() {
+    let mut g = local(2);
+    g.play(0);
+    assert_eq!(g.actor(g.board.as_ref().unwrap()), 0);
+    g.moving = 0.0;
+    g.play(1);
+    let b = g.board.as_ref().unwrap();
+    assert_eq!((b.turn(), g.actor(b)), (1, 0));
+    g.moving = 0.0;
+    assert_eq!(g.actor(g.board.as_ref().unwrap()), 1);
+}
+
+#[test]
+fn a_local_bot_leaves_its_decision_on_screen_before_acting() {
+    let mut g = LanternQuays::new();
+    tap(&mut g, "q_people1");
+    tap(&mut g, "q_start");
+    tap(&mut g, "q_roll");
+    g.step(WALK);
+    tap(&mut g, "q_take");
+    g.step(TURN_END);
+    assert_eq!(g.board.as_ref().unwrap().plies(), 3);
+    g.step(WALK);
+    g.step(0.7);
+    assert_eq!(g.screen(), "offer");
+    assert!(!shown(&g, "q_take"));
+    g.step(0.2);
+    assert_eq!(g.board.as_ref().unwrap().plies(), 4);
+    assert_eq!(g.screen(), "moving");
+}
+
+#[test]
+fn a_chance_offer_names_the_event_before_the_roll_is_cleared() {
+    let mut b = Game::new(3).unwrap();
+    let roll = Roll::new(3 * 6 + 3).unwrap();
+    b.apply(0, 0, roll).unwrap();
+    let (r, after) = LanternQuays::preview(&b, 1).unwrap();
+    assert_eq!(view::deal_name(r, after.plots()[r.at], b.roll()), tr(S::QGift));
+}
+
+#[test]
+fn a_fortune_square_offers_the_drawn_luck_or_a_flight() {
+    let b = reach(|b| {
+        b.turn() == 0
+            && quays::square(b.players()[0].at) == Square::Chance
+            && b.choices().any(|c| c >= quays::FLY)
+    });
+    for (id, flies) in [("q_take", false), ("q_pick", true)] {
+        let mut g = local(2);
+        g.board = Some(b.clone());
+        assert!(shown(&g, "q_prev") && shown(&g, "q_next"));
+        tap(&mut g, id);
+        assert_eq!(g.last.unwrap().action == Action::Flight, flies);
+        assert_eq!(g.board.as_ref().unwrap().players()[0].flight.is_some(), flies);
+    }
+}
+
+#[test]
+fn long_names_and_the_largest_amounts_fit_the_narrow_column_in_a_room() {
+    use crate::common::tests::font_width;
+    let mut g = LanternQuays::new();
+    let k = fit(&mut g, (568., 320.));
+    g.net = Some(Net::new(tables::Start::Create));
+    let names = ["Nguyễn Thị Hoa", "Alexandrina 99", "Trần Minh Khôi", "MMMMMMMMMMMMMMMM"];
+    let mut text = String::from("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nhand.v=2\nhand.n=1\nhand.seated=15\nhand.matchLeft=1200000\nhand.ply=0");
+    for (i, name) in names.iter().enumerate() {
+        let _ = write!(text, "\nseats.{i}.kind=human\nseats.{i}.name={name}");
+    }
+    g.receive(proto::QuaysView::from_fields(&proto::Fields::parse(&text)).unwrap());
+    let tag = |s| g.tag(s);
+    assert!((0..4).all(|s| tag(s).chars().count() <= 8 && names[s].starts_with(tag(s).trim_end_matches('…'))));
+    for (text, room) in [
+        (format!("{} trả {}", tag(0), tag(3)), g.outcome().w),
+        (format!("20s · {} · Vòng 90", tag(0)), g.cap().w - 16.),
+        (format!("{} · 6 + 6 = 12 · 20s", tag(1)), g.info().w),
+        (format!("Khách sạn · Thuê 8.580K · {}", tag(2)), g.info().w),
+        ("12 = 6 + 6 · Xuất phát".into(), g.roll_button().w - 16.),
+    ] {
+        assert!(font_width(&text, 13.) <= room * k, "{text}: {} in {}", font_width(&text, 13.), room * k);
+    }
+    for s in 0..4 {
+        let card = g.seat_card(s);
+        assert!(font_width("99.999K", 13.) <= (card.w - card.h - 7.) * k, "{card:?}");
+    }
+}
+
+#[test]
+fn the_end_reason_names_the_winners_briefly_and_the_one_thing_that_won() {
+    use crate::common::tests::font_width;
+    use crate::i18n::{set_lang, Lang};
+    let reason = |b: &Game, people: usize| {
+        let mut g = LanternQuays::new();
+        (g.people, g.bots) = (people, b.seats().count() - people);
+        g.board = Some(b.clone());
+        g.status = Status::Lost;
+        let mut out = String::new();
+        g.end_reason(&mut out);
+        let line = out.lines().find(|l| font_width(l, 13.) <= 245.);
+        line.unwrap_or_else(|| panic!("{out}")).to_owned()
+    };
+    let mut tie = Game::new(15).unwrap();
+    tie.close();
+    let mut ahead = Game::new(3).unwrap();
+    let roll = Roll::new(1).unwrap();
+    while ahead.leaders() != 2 {
+        ahead.apply(ahead.turn(), pass(&ahead), roll).unwrap();
+    }
+    ahead.close();
+    let mut seed = 7u64;
+    let goal = loop {
+        let mut b = Game::new(3).unwrap();
+        while !b.over() && b.plies() < 2_000 {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let next = Roll::new((seed >> 33) as usize % ROLLS).unwrap();
+            b.apply(b.turn(), b.bot(), b.roll().unwrap_or(next)).unwrap();
+        }
+        if b.victory().is_some() {
+            break b;
+        }
+    };
+    let (seat, how) = goal.victory().unwrap();
+    for (lang, wealth, bot, beaches, side) in [
+        (Lang::En, "Wealth", "Bot", "4 beaches", "Whole side"),
+        (Lang::Vi, "Tài sản", "Máy", "4 bãi biển", "Trọn một dãy"),
+    ] {
+        set_lang(lang);
+        let worth = view::thousands(ahead.worth(1));
+        assert_eq!(reason(&ahead, 2), format!("P2 · {wealth} {worth}"));
+        assert_eq!(reason(&ahead, 1), format!("{bot} 2 · {wealth} {worth}"));
+        let start = view::thousands(quays::START_CASH);
+        assert_eq!(reason(&tie, 4), format!("P1, P2, P3, P4 · {wealth} {start}"));
+        let tied = if lang == Lang::En { "Tied" } else { "Đồng hạng" };
+        assert_eq!(reason(&tie, 1), format!("{tied} · {wealth} {start}"));
+        let how = if how == quays::Win::Beaches { beaches } else { side };
+        assert_eq!(reason(&goal, 2), format!("P{} · {how}", seat + 1));
+    }
+    set_lang(Lang::En);
+}
+
+#[test]
+fn space_after_opening_the_ledger_goes_back_and_never_settles_the_game() {
+    let mut g = local(2);
+    while g.board.as_ref().unwrap().round() < 3 {
+        let choice = pass(g.board.as_ref().unwrap());
+        g.play(choice);
+        g.moving = 0.0;
+    }
+    g.remaining = 0.0;
+    let space = Input {
+        action_pressed: true,
+        ..Input::default()
+    };
+    g.update(0.02, &Input { dx: 1, ..Input::default() });
+    g.update(0.02, &space);
+    assert_eq!(g.screen(), "assets");
+    assert!(shown(&g, "q_settle"));
+    g.update(0.02, &space);
+    assert_eq!(g.screen(), "roll");
+    assert!(!g.board.as_ref().unwrap().over());
 }

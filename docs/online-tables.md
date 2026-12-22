@@ -123,8 +123,10 @@ is kept (a host's removal, say); then the table stops.
   but it can tell from what was stored, with no write: an alarm runs every
   turn when it is due, and a failed event tries again within 30 s, so a
   hand in play whose turn began more than a full turn (`CLOCK.turn`: 20 s
-  in Tiến lên, 15 s in Poker) plus `CLOCK.cutShort` (2 minutes) before the
-  next instance's first call was cut short, and is voided the same way.
+  in Tiến lên and Lantern Quays, 15 s in Poker) plus `CLOCK.cutShort`
+  (2 minutes) before the next instance's first call was cut short, and is voided the same way.
+  If a Lantern Quays room has already reached its 20-minute clock, the
+  table resolves it first as described under "Lantern Quays private rooms".
   The rule runs only where recovery runs: at a new instance's first call,
   at the first call after a timed-out event, and at the call that reads
   its state again after a stop (and again at the next call if recovery
@@ -193,31 +195,92 @@ are both required. There is no new binding or paid service; one migration
   New players arriving during a game or its results reserve a vacant
   seat or a bot's seat for the next game. They never take over that
   player's current turn or result.
-- Both rolling and settling the destination have a 12-second limit. The server
-  bot acts on timeout. An offline player or one with two consecutive timeouts
-  gets 1.5 seconds per action. The room aborts if a game exceeds 20 minutes.
-  Results last up to 60 seconds. Connected players can request a rematch
+- A turn has two actions, the roll and then the decision on the square it
+  reached. A connected player has 20 seconds for each
+  (`CLOCK.turn.lantern_quays`) before the server's bot acts for them. After
+  two timeouts in a row the seat is away and gets 8 seconds an action
+  (`CLOCK.quaysReturn`), enough for a returning player to take it back with
+  their next move. On a dropped connection the table allows up to eight
+  seconds from the disconnect to reconnect. Neither a disconnect nor a
+  reload extends the original action or game deadline. For a bot or a
+  player who explicitly left, the server rolls after 1.4 seconds and
+  decides after 2.8 seconds (`CLOCK.quaysRoll`, `CLOCK.quaysDecision`).
+  This pace also applies once the reconnect window has passed.
+- **There is no round limit.** A game ends in one of three ways, and none of
+  them is an abort.
+  - A player meets a winning condition of [the rules](lantern-quays.md) and
+    wins alone.
+  - 20 minutes have passed since the deal (`CLOCK.handMax`). No new roll
+    starts. If a player has rolled and not decided, the bot makes that one
+    decision, and a move that arrives late is dropped. A winning move still
+    wins. Otherwise everyone tied for the most wealth wins. A room that slept
+    through its deadline is ranked the same way when it wakes.
+  - The game reaches 720 actions, which is 360 turns
+    (`proto::QUAYS_MAX_PLIES`). A goal reached on the last action wins,
+    otherwise the room ranks by wealth. This cap only bounds
+    the stored moves and the size of a state.
+- Results last up to 60 seconds. Connected players can request a rematch
   with `again`. The host can use `setup` to return to the waiting room.
-- `state.hand` contains the game number `n`, the number of accepted moves
-  `ply`, the bit mask `seated`, the active seat `turn`, remaining milliseconds
-  `turnLeft` and `matchLeft`, revealed `rolls` and accepted `choices`. A roll
-  encodes two dice and one possible event in a number from 0 through 215.
-  A game has `ply` actions and `ceil(ply / 2)` rolls, at most 96 actions and
-  48 rolls. Odd counts mean a player has rolled and still has a decision.
-  A purchase or takeover that completes a side or a third colour group ends
-  the game early, so results can arrive with fewer actions.
-  The same `quays::Game` reconstructs cash, holdings, positions
-  and winners on every client. `result.winners` is a bit mask and can have
-  several bits set. An aborted game has `result.aborted` and no hand.
-- The Worker obtains the seat from the socket. It checks the game number,
-  move count and that the choice is a whole number from 0 through 255 before
-  the Rust rules accept or reject the move.
+- `state.hand` contains the rules version `v`, the game number `n`, the
+  number of accepted moves `ply`, the bit mask `seated`, the active seat
+  `turn`, remaining milliseconds `turnLeft` and `matchLeft`, revealed `rolls`
+  and accepted `choices`. A roll encodes two dice and one possible event in a
+  number from 0 through 215. A game has `ply` actions and `ceil(ply / 2)`
+  rolls, at most 720 and 360, so the two lists stay near 4 KB at the most.
+  Odd counts mean a player has rolled and still has a decision. The same
+  `quays::Game` reconstructs cash, holdings and positions on every client.
+- In the results `state.hand` stays, with the same `v` and the full lists,
+  `turn` at -1 and both clocks at 0. `result.winners` is a bit mask and can
+  have several bits set. A replay alone cannot tell that the clock ended a
+  game, so the client closes its copy when the phase is `results`. An aborted
+  game has `result.aborted`, no winners and no hand.
+- The Worker obtains the seat from the socket. It checks the rules version,
+  the game number, the move count and that the choice is a whole number from
+  0 through 255 before the Rust rules accept or reject the move.
   A replay after eviction uses the stored seed, seat mask and accepted
-  moves. Only the table sees the seed. See [ADR 0012](adr/0012-private-market-replay.md).
+  moves. The seed never leaves the table, and no state carries it. See
+  [ADR 0012](adr/0012-private-market-replay.md).
+- **The rules version is 2** (`proto::QUAYS_VERSION`). The table stores it
+  with each game at the deal, every `hand` carries it as `v`, during play and
+  in the results, and every `quays` message must send it back. A move without
+  it or with another number is refused as `stale`. A stored game of another
+  version is never replayed. One in play is aborted as `rules_error`, one
+  already in its results shows the same with no hand and no winners, and the
+  room can start a new game. A client that reads another `v` reports a bad
+  state and draws no board.
+- An abort is left for a game that cannot go on, such as one of another
+  rules version, a bot move that fails, a spent daily quota or a turn left
+  over 2 minutes past its limit while the 20 minutes were still running.
+- A run of bot moves works as at the card tables, with its fallback alarm
+  up to 21.8 seconds after the next bot move is due (`CHAIN_MOVES` decision
+  pauses and `FALLBACK_MS`), since these pauses are longer.
 - This game always runs as practice. It never holds coins or banks weekly
   table points, even when both features are enabled for Tiến lên. The game
   balances disappear with the game. The ordinary arcade run applies only
   to the first player on a shared device.
+- The table still saves accepted moves and charges for its writes through
+  the shared counters. The four-player test in `server/test/quays.test.ts`
+  checks that the first 96 actions use at most 200 counted writes with
+  one action a second and no reconnects. Longer games can cost more.
+
+### Deploying a rules change
+
+The site and the Worker each carry their own build of `crates/quays`, so
+the owner deploys both from the same commit. The interface version of the
+server's module is 17 (`ABI_VERSION` in `crates/core-wasm`, `ABI` in
+`server/src/core.ts`). It ties the Worker to its own `core.wasm`, which
+`scripts/deploy-api.sh` builds with it, and says nothing about the page. The
+page and the Worker agree through `v`.
+
+Between the two deploys, and for a page left open from before, private
+rooms do not work. An old page's moves are refused as `stale` by the new
+Worker, and a new page cannot read a game of the old one. A reload gets the
+new page. Games in play when the new Worker takes over end as `rules_error`
+without a result, so a quiet hour is the best time. Play on one device needs
+no server and goes on.
+
+Raise `QUAYS_VERSION` whenever a change to the rules, the bot excepted, or
+to the roll and choice codes would replay a stored game differently.
 
 ### Awake time: the game's daily line
 
@@ -1144,7 +1207,7 @@ The game builds each one as a `proto::ClientMsg` and writes it with
 | --- | --- |
 | `{"t":"play","cards":<mask>,"ply":<n>}` | your turn; `ply` is the move count you saw (a stale move is refused) |
 | `{"t":"pass","ply":<n>}` | your turn, not leading |
-| `{"t":"quays","hand":1,"ply":4,"choice":0}` | Lantern Quays on your turn. Send the current game number and action count. Choose 0 to roll, or to take a booked flight. Then choose 1 for the main action, 2 to decline a purchase, sell your lot or take the ferry off the isle, 3 to buy with a house, 4 to pay rent and take the lot over, 32 plus a square to host the festival there, or 64 plus a square to book a flight. |
+| `{"t":"quays","v":2,"hand":1,"ply":4,"choice":0}` | Lantern Quays on your turn. Send the rules version, the current game number and the action count. `choice` is a code from "Choice codes" below. |
 | `{"t":"start"}` | the host of a private room, while waiting, with two or more at the table |
 | `{"t":"practice","points":n}` or `{"t":"practice","chips":c,"blind":b}` | the host of a private room, between hands: practice amounts; see "Practice amounts" |
 | `{"t":"seat","seat":s,"bot":-1..2}` | the host of a private room, between hands: a bot of that level on seat `s`, or none (-1); see "Host bot controls" |
@@ -1161,6 +1224,23 @@ The game builds each one as a `proto::ClientMsg` and writes it with
 | `{"t":"kick","seat":s}` | the host of a private room, between hands: removes that player, who cannot rejoin the room (a ticket fetched before the kick opens no socket) |
 | `{"t":"setup"}` | the host of a private room, on the results: back to the waiting room, to change the setup before START (charged as a setup change) |
 | `{"t":"ping"}` | keep-alive: always answered `{"t":"pong"}`; counts toward both limits below |
+
+**Choice codes** of a `quays` message. Version 2 kept the numbers of
+version 1 and added 5, 6, 7 and the crew. The rules offer a code only where
+it does something distinct.
+
+| `choice` | Action | Since |
+| --- | --- | --- |
+| 0 | Roll, or take a booked flight | 1 |
+| 1 | The square's main action, such as buy, build the next level, pay or collect | 1 |
+| 2 | Decline a purchase, sell your own lot, or take the ferry off the isle | 1 |
+| 3 | Buy an unowned lot with one house | 1 |
+| 4 | Pay the rent and take the lot over | 1 |
+| 5, 6 | Build straight to two or three houses, on an unowned lot or your own | 2 |
+| 7 | Leave your own lot as it is when you could build on it | 2 |
+| 32 + square | Host the festival on one of your city lots | 1 |
+| 64 + square | Book a flight, from the airport or in place of the draw on a fortune square | 1, and on a fortune square from 2 |
+| 96 + square | From the festival, send a crew to build one level on your lot on a side whose beach you own | 2 |
 
 12 messages are handled per 10 seconds per player at a table, across the
 player's sockets. An accepted move is given back once its event completes;
@@ -1462,7 +1542,7 @@ and chat buttons.
 waiting ──(public: 8 s after the first player sits │ private: host START or 3 min)──> playing
 playing ──(the last card)──> results ──(everyone still at the table pressed PLAY AGAIN, or 15 s; a private room 60 s)──> playing (next hand)
 results ──(private room: the host's SETUP)──> waiting ──(START)──> playing
-playing ──(20 minutes and not over)──> results (aborted, stakes refunded)
+playing ──(20 minutes and not over)──> results (aborted, stakes refunded; Lantern Quays ranks by wealth instead)
 playing ──(a spent daily quota stopped the table, or a new instance's first call, or the first after a timed-out event, finds its turn begun more than a full turn plus 2 min before)──> results (aborted, stakes refunded)
 results ──(no one left)──> waiting ──(10 min empty)──> closed (storage deleted; a private code is free again; a table stopped by a spent daily quota that nobody calls again keeps its storage)
 ```
@@ -1774,7 +1854,7 @@ yet · no coins". With `"on"`:
   (`arcade_core::settle::payouts` in the server's wasm, through `coins/settle.ts`): a loser pays at most its stake; when one cannot pay
   in full the winners share what was paid in proportion; payouts add up to
   exactly the stakes held. `settleHand` runs once per hand (database CHECK).
-- **Abort:** a hand that cannot finish (20 minutes, a rules error, a stored
+- **Abort:** a card hand that cannot finish (20 minutes, a rules error, a stored
   hand the rules no longer replay, a bot move that fails, an eviction while
   stakes were being held) gives every stake back
   (`refundHand`); the daily clean-up refunds anything older than 2 hours.

@@ -640,6 +640,10 @@ function checkServer(root) {
       if (n > (read.get(t) || 0)) errors.push(`${shown}: names ${SERVER}/${t}, another domain's file, in a string the import scanner did not read as an import (a comment, or syntax it misread)`);
     }
     const tokens = tokenize(text);
+    if (rel !== WASM_IMPORTER && rel !== "tables/rules.ts") {
+      const direct = tokens.find((t) => (t.type === "name" || t.type === "string") && /^lq_\w+$/.test(t.value));
+      if (direct) errors.push(`${shown}:${direct.line}: use Lantern Quays exports through tables/rules.ts (docs/adr/0012)`);
+    }
     const perTable = (writes) => writes.reduce((m, w) => m.set(w.table, (m.get(w.table) || 0) + 1), new Map());
     const scanned = perTable(sqlWrites(tokens));
     for (const [table, n] of perTable(sqlWrites(quoted.map((value) => ({ type: "string", value, line: 0 }))))) {
