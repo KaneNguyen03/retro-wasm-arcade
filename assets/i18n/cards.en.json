@@ -322,5 +322,6 @@
   "BfPlayers": "Players",
   "BfResult": "Round over: getting the result…",
   "BfNewHost": "The host left: you are the host now",
+  "BfHostTag": "Host",
   "BfNeedTwo": "Add a bot or invite a friend: 2 players to start"
 }

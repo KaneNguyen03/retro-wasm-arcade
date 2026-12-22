@@ -723,7 +723,11 @@ impl ArcadeGame for BombFactory {
     }
 
     fn leave_words(&self) -> [S; 3] {
-        [S::BfLeaveAsk, S::BfLeaveBody, S::BfLeave]
+        if self.net.is_some() {
+            [S::BfLeaveAsk, S::BfLeaveBody, S::BfLeave]
+        } else {
+            [S::LeaveAsk, S::LeaveBody, S::LeaveGo]
+        }
     }
 
     fn left(&mut self) {

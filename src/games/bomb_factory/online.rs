@@ -277,11 +277,14 @@ impl BombFactory {
                 Some(_) if host => n.bots = (n.bots + 1).min(SEATS as u8 - n.people()),
                 _ => {}
             }
-        } else if (tapped == Some("start") || action) && n.can_start() && n.conn.status() == Link::Connected {
-            let mut json = String::new();
-            ArenaStart { bots: n.bots }.write_json(&mut json);
-            n.conn.send_raw(&json);
-            (n.start_wait, n.line, n.between, n.promoted) = (START_WAIT, None, n.between + 1, false);
+        } else if tapped == Some("start") || action {
+            n.promoted = false;
+            if n.can_start() && n.conn.status() == Link::Connected {
+                let mut json = String::new();
+                ArenaStart { bots: n.bots }.write_json(&mut json);
+                n.conn.send_raw(&json);
+                (n.start_wait, n.line, n.between) = (START_WAIT, None, n.between + 1);
+            }
         }
     }
 
@@ -391,7 +394,7 @@ impl BombFactory {
     fn take(&mut self, n: &mut Net, msg: ArenaRoomMsg, live: bool) {
         match msg {
             ArenaRoomMsg::Room { code, host, you, seats, .. } => {
-                n.promoted |= host && n.room.as_ref().is_some_and(|r| !r.host);
+                n.promoted = host && (n.promoted || n.room.as_ref().is_some_and(|r| !r.host));
                 n.bots = n.bots.min(SEATS as u8 - seats.len() as u8);
                 n.room = Some(Room { code, host, you, seats });
             }
@@ -454,7 +457,7 @@ impl BombFactory {
         let place = tr(PLACES[usize::from(self.ranks[usize::from(seat)].clamp(1, 4) - 1)]);
         match self.botted & 1 << seat {
             0 => place.to_string(),
-            _ => format!("{place} · {}", tr(S::TlBotTag)),
+            _ => format!("{place} · {bot}\n{bot}", bot = tr(S::TlBotTag)),
         }
     }
 
@@ -464,7 +467,7 @@ impl BombFactory {
         match (room.seats.get(i), i.checked_sub(room.seats.len())) {
             (Some((seat, nick)), _) => {
                 let lead = if room.host { *seat == room.you } else { *seat != room.you && others == 1 };
-                (if nick.is_empty() { tr(S::TlGuest).into() } else { nick.clone() }, lead.then_some(S::TlHostTag), false)
+                (if nick.is_empty() { tr(S::TlGuest).into() } else { nick.clone() }, lead.then_some(S::BfHostTag), false)
             }
             (None, Some(b)) if b < usize::from(self.net.as_ref().map_or(0, |n| n.bots)) => (table_ui::ROBOT_NAMES[b + 1].into(), Some(S::TlBotTag), room.host),
             _ if room.host => ("+".into(), None, true),
@@ -502,7 +505,7 @@ impl BombFactory {
         if screen == Screen::Round {
             if let Some(text) = line {
                 art::rect(0.0, FIELD.y - 12.0 * u - size * 1.2, FIELD.x, size * 1.7, alpha(DARK, STRIP));
-                kit::label(text, FIELD.x / 2.0, FIELD.y - 12.0 * u, size, FIELD.x - 24.0 * u, size, PAL.text_hi, 0.5);
+                kit::label(text, FIELD.x / 2.0, FIELD.y - 12.0 * u, size, FIELD.x - 24.0 * u, 12.0 * u, PAL.text_hi, 0.5);
             }
             return;
         }
@@ -945,18 +948,19 @@ mod tests {
     fn every_room_line_fits_its_box_at_12_px_in_both_languages() {
         use crate::common::tests::font_width;
         use crate::i18n::{set_lang, Lang};
-        let boxes: [(f32, &[S]); 3] = [
-            (270.0, &[S::BfDailyLimit, S::BfNotOpen, S::BfIdle, S::BfRoomGone, S::BfFull, S::BfPlaying, S::BfBusy, S::BfClosed, S::BfOtherTab, S::BfSignedOut, S::BfSeatClosed, S::BfNoRounds, S::BfBadCode, S::BfTooMany, S::BfNoName, S::BfDropped]),
-            (290.0, &[S::BfLeftRoom, S::BfNeedTwo, S::BfNewHost, S::BfVoid, S::BfRoundLost, S::TlWaitingHost]),
-            (300.0, &[S::BfOutOfStep, S::BfResult, S::BfReconnecting]),
+        let boxes: [(f32, usize, &[S]); 4] = [
+            (270.0, 9, &[S::BfDailyLimit, S::BfNotOpen, S::BfIdle, S::BfRoomGone, S::BfFull, S::BfPlaying, S::BfBusy, S::BfClosed, S::BfOtherTab, S::BfSignedOut, S::BfSeatClosed, S::BfNoRounds, S::BfBadCode, S::BfTooMany, S::BfNoName, S::BfDropped]),
+            (290.0, 9, &[S::BfLeftRoom, S::BfNeedTwo, S::BfNewHost, S::BfVoid, S::BfRoundLost, S::TlWaitingHost, S::BfReconnecting]),
+            (316.0, 1, &[S::BfOutOfStep, S::BfResult, S::BfReconnecting]),
+            (48.75, 1, &[S::BfHostTag, S::TlBotTag]),
         ];
         let mut over = Vec::new();
         for lang in [Lang::En, Lang::Vi] {
             set_lang(lang);
-            for (room, keys) in boxes {
+            for (room, forms, keys) in boxes {
                 for &key in keys {
                     let text = tr(key);
-                    if !text.split('\n').any(|form| font_width(form, 12.0) <= room) {
+                    if !text.split('\n').take(forms).any(|form| font_width(form, 12.0) <= room) {
                         over.push(format!("{lang:?} {key:?}: {:.0} px in {room}: {text}", font_width(text.split('\n').next().unwrap_or(""), 12.0)));
                     }
                 }
@@ -1005,22 +1009,29 @@ mod tests {
             assert!(game.places_shown() && names.contains(&"share") && names.contains(&"start") == host, "{host}: {names:?}");
             let chips: Vec<_> = (0..SEATS).map(|i| game.chip(i)).collect();
             let (mine, other) = if host { (0, 1) } else { (1, 0) };
-            assert_eq!((chips[mine].1, chips[other].1), (host.then_some(S::TlHostTag), (!host).then_some(S::TlHostTag)), "the host tag only where it is certain");
+            assert_eq!((chips[mine].1, chips[other].1), (host.then_some(S::BfHostTag), (!host).then_some(S::BfHostTag)), "the host tag only where it is certain");
             assert_eq!(chips[3], if host { ("+".to_string(), None, true) } else { ("—".to_string(), None, false) });
             if !host {
                 say(&conn, seated(true, 2, &[(2, "Mai")]));
                 frames(&mut game, 1);
+                targets.clear();
                 game.targets(&mut targets);
                 assert!(game.net.as_ref().unwrap().promoted && targets.iter().any(|t| t.0 == "share"), "a new host keeps the code and is told");
-                tap(&mut game, "slot_1");
                 tap(&mut game, "start");
-                assert!(!game.net.as_ref().unwrap().promoted, "the line goes at Start");
+                assert!(!game.net.as_ref().unwrap().promoted && sent(&conn).is_empty(), "a refused Start gives the line to the need-two hint");
+                say(&conn, seated(false, 2, &[(0, "Lan"), (2, "Mai")]));
+                say(&conn, seated(true, 2, &[(2, "Mai")]));
+                frames(&mut game, 1);
+                assert!(game.net.as_ref().unwrap().promoted, "promoted again");
+                say(&conn, seated(false, 2, &[(0, "Lan"), (2, "Mai")]));
+                frames(&mut game, 1);
+                assert!(!game.net.as_ref().unwrap().promoted, "the flag goes with the host's place");
             }
         }
         let (mut game, conn) = room(Start::Create);
         say(&conn, seated(false, 1, &[(0, "Lan"), (1, "Mai"), (2, "Kim")]));
         frames(&mut game, 1);
-        assert!((0..SEATS).all(|i| game.chip(i).1 != Some(S::TlHostTag)), "a guest with two others cannot know the host: no tag");
+        assert!((0..SEATS).all(|i| game.chip(i).1 != Some(S::BfHostTag)), "a guest with two others cannot know the host: no tag");
     }
 
     #[test]
@@ -1057,6 +1068,8 @@ mod tests {
 
     #[test]
     fn the_end_marks_a_seat_a_bot_finished_and_leaving_a_live_round_asks_first() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, Lang};
         let (mut game, conn) = room(Start::Create);
         counted(&mut game, &conn, 2, 0);
         let mut all = whole_round(2).0;
@@ -1066,11 +1079,22 @@ mod tests {
         assert_eq!((game.leave_asks(), game.keeps_seat(), game.leave_words()), (true, false, [S::BfLeaveAsk, S::BfLeaveBody, S::BfLeave]), "a live round asks, and the seat goes to a bot");
         say(&conn, ArenaRoomMsg::End { ranks: vec![2, 1] });
         frames(&mut game, 1);
-        assert_eq!((game.place_line(0), game.place_line(1), game.name_of(1)), (tr(S::BombPlace2).to_string(), format!("{} · {}", tr(S::BombPlace1), tr(S::TlBotTag)), "Mai"), "the bot tag on the place line; the name whole");
+        assert_eq!((game.place_line(0), game.place_line(1), game.name_of(1)), (tr(S::BombPlace2).to_string(), format!("{} · {bot}\n{bot}", tr(S::BombPlace1), bot = tr(S::TlBotTag)), "Mai"), "the bot tag on the place line; the name whole");
+        let (_, _, room) = board_of(game.rows()[2], 0.0, game.setup_unit(), 4).next().unwrap();
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            for rank in 1..=4 {
+                game.ranks[1] = rank;
+                let shown = kit::pick(&game.place_line(1), room, 13.0, font_width).to_string();
+                assert!(font_width(&shown, 13.0) <= room + 0.5 && shown.contains(tr(S::TlBotTag)), "{lang:?}: {shown} in {room} at 13 px, four seats");
+            }
+        }
+        set_lang(Lang::En);
         let mut stats = Vec::new();
         game.hud_stats(&mut stats);
         assert!(!game.leave_asks() && matches!(stats[..], [Stat::Time { secs, .. }, Stat::Count(S::BfPlayers, 2)] if secs == 120.0), "the waiting room leaves at once; the HUD reads 120 s and the players");
         assert!(!crate::games::left_to_hub(&mut game) && game.net.is_none() && conn.borrow().left);
+        assert_eq!(game.leave_words(), [S::LeaveAsk, S::LeaveBody, S::LeaveGo], "out of a room, the arcade's own words");
     }
 
     #[test]
