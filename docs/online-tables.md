@@ -1264,7 +1264,7 @@ socket, a leave) is answered by the table at once, in `webSocketClose`,
 with the page's own code and reason. A hibernating socket's close is not
 answered by the runtime, and Cloudflare's docs put the answer on the
 object
-(<https://developers.cloudflare.com/durable-objects/api/base/#websocketclose>):
+(<https://developers.cloudflare.com/workers/runtime-apis/websockets/#state-and-error-behavior>):
 before the answer was there the browser waited out its closing handshake,
 about 10 s, and reported 1006. A socket the table closed first keeps the
 table's code: the table's later answer to the page's echo sends nothing.
