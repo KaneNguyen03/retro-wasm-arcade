@@ -9,7 +9,7 @@ const END_LOST: f32 = 15.0;
 const MOST_TICKS: usize = 200;
 const SLOTS: [&str; SEATS] = ["slot_0", "slot_1", "slot_2", "slot_3"];
 const WAITING_MOST: u8 = 9;
-const REJOINS: u8 = 3;
+const REJOINS: u8 = 2;
 const REJOIN_GAP: f32 = 10.0;
 const ROUND_SECONDS: f32 = (ROUND_TICKS / TICKS_PER_SECOND) as f32;
 
@@ -885,7 +885,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drop_in_my_own_round_waits_for_the_round_to_end_then_sits_again_three_times_at_most() {
+    fn a_drop_in_my_own_round_waits_for_the_round_to_end_then_sits_again_twice_at_most() {
         let (mut game, conn) = room(Start::Create);
         counted(&mut game, &conn, 2, 0);
         conn.borrow_mut().status = Some(Link::Reconnecting);
@@ -902,16 +902,14 @@ mod tests {
         assert_eq!(joins(&conn), 1, "not before the count's start, the round's 120 s and 5 s more");
         frames(&mut game, 4);
         assert_eq!((joins(&conn), conn.borrow().joins.last().cloned()), (2, Some((Join::Code, "bomb_factory:ABCD2345".to_string()))));
-        for more in 3..=4 {
-            fail(&conn);
-            frames(&mut game, 195);
-            assert_eq!((joins(&conn), game.screen()), (more - 1, Screen::Connecting), "10 s apart");
-            frames(&mut game, 6);
-            assert_eq!(joins(&conn), more);
-        }
+        fail(&conn);
+        frames(&mut game, 195);
+        assert_eq!((joins(&conn), game.screen()), (2, Screen::Connecting), "10 s apart");
+        frames(&mut game, 6);
+        assert_eq!(joins(&conn), 3);
         fail(&conn);
         frames(&mut game, 400);
-        assert_eq!((joins(&conn), game.screen()), (4, Screen::Failed), "three joins for one drop, then the ordinary failed screen");
+        assert_eq!((joins(&conn), game.screen()), (3, Screen::Failed), "with the page's own comeback, three joins for one drop, then the ordinary failed screen");
     }
 
     #[test]

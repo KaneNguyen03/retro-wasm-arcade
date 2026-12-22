@@ -991,9 +991,9 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
 - **A drop in one's own round** ends, at the page, on `playing`: the wasm
   shows "You dropped out: a bot finishes your round" and joins the code
   again by itself once the round must be over (the count's start, the
-  round's 120 s and 5 s more), then at most twice more, 10 s apart: three
-  joins for one drop, each one of the day's count, then the ordinary
-  failed screen. Every other refusal has its own line and only the
+  round's 120 s and 5 s more), then once more 10 s later: with the page's
+  own comeback, three joins for one drop, each one of the day's count,
+  then the ordinary failed screen. Every other refusal has its own line and only the
   buttons that can help (`refusal` in `src/games/bomb_factory/online.rs`).
 
 ### Still open
