@@ -242,6 +242,13 @@ export async function signOut(env: Env, req: Request, key: string, now: number):
   return json({ ok: true });
 }
 
+/** The accounts among these that are linked to Google: any other is a guest. Reads only. */
+export async function googleLinked(db: D1Database, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = (await db.prepare(`SELECT id FROM accounts WHERE id IN (${ids.map(() => "?").join(",")}) AND google_sub IS NOT NULL`).bind(...ids).all<{ id: string }>()).results;
+  return new Set(rows.map((r) => r.id));
+}
+
 /** The key hashes among these that no device key matches any more. */
 export async function isRevoked(db: D1Database, hashes: string[]): Promise<Set<string>> {
   const want = [...new Set(hashes.filter((h) => /^[0-9a-f]{64}$/.test(h)))];

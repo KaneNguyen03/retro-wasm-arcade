@@ -1,4 +1,4 @@
-export { cleanupHolds, giveBack, holdRound, openRows, roundHold } from "./arena";
+export { cleanupHolds, giveBack, heldAddresses, holdRound, openRows, roundHold } from "./arena";
 export { dealRows, TABLE_LIMITS, tableBudgets } from "./budgets";
 export { dailyLimitOf, quotaResetAt } from "./quota";
 export { countIp, ipHashOf, limitIp, limitReads, overIpLimit } from "./rate";

@@ -1,9 +1,10 @@
 import { env as production } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { cleanUp } from "../src/index";
+import { ARENA_ROUND_AWAKE_MS, ARENA_ROUND_TICKS, ARENA_TICK_MS } from "../src/gen/proto";
 import { openRows, roundHold } from "../src/limits/arena";
 import { REQUEST_SPLITS, TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
-import { open, revoked, ROUND_KEPT_MS, seats } from "../src/services/calls";
+import { open, result, revoked, ROUND_KEPT_MS, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
 import { utcDayOf } from "../src/shared/time";
 import { DAY, newAccount, NOW } from "./helpers";
@@ -14,17 +15,21 @@ const GAME = "bomb_factory";
 const DAY_OF = utcDayOf(NOW);
 const WINDOW = DAY_OF * 24;
 const MONEY = /accounts|coin_|hand_points|weekly|tickets|bests/;
+const [AB, CD] = ["ab".repeat(16), "cd".repeat(16)];
+const AWAKE = TABLE_LIMITS.arenaAwakeMsPerAccountDay;
+const [IP_REQUESTS, IP_AWAKE] = [TABLE_LIMITS.arenaRequestsPerAddressDay, TABLE_LIMITS.arenaAwakeMsPerAddressDay];
 
 type Seat = { account: string; key: string; address: string };
 
 let made = 0;
 const roundKey = () => `round-${String(++made).padStart(6, "0")}-key`;
 
-async function people(n: number): Promise<Seat[]> {
+async function people(n: number, address = AB, linked = false): Promise<Seat[]> {
   const all: Seat[] = [];
   for (let i = 0; i < n; i++) {
     const a = await newAccount();
-    all.push({ account: a.id, key: await sha256(a.key), address: "ab".repeat(16) });
+    if (linked) await env.DB.prepare("UPDATE accounts SET google_sub = ? WHERE id = ?").bind(`sub-${a.id}`, a.id).run();
+    all.push({ account: a.id, key: await sha256(a.key), address });
   }
   return all;
 }
@@ -44,6 +49,29 @@ async function all<T>(sql: string): Promise<T[]> {
 }
 
 const share = async (account: string) => (await env.DB.prepare("SELECT count FROM rate_limits WHERE key = ? AND window_start = ?").bind(`arena:${account}`, WINDOW).first<{ count: number }>())?.count ?? 0;
+const counters = (key: string) => env.DB.prepare("SELECT count, awake_ms FROM rate_limits WHERE key = ?").bind(key).first<{ count: number; awake_ms: number }>();
+const setCounters = (key: string, count: number, awake: number, window = WINDOW) =>
+  env.DB.prepare("INSERT INTO rate_limits (key, window_start, count, awake_ms) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET count = excluded.count, awake_ms = excluded.awake_ms, window_start = excluded.window_start").bind(key, window, count, awake).run();
+
+function tapped(): { db: D1Database; sql: string[]; rows: () => number } {
+  const sql: string[] = [];
+  let rows = 0;
+  const db = new Proxy(env.DB, {
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (key === "prepare") return (q: string) => (sql.push(q), target.prepare(q));
+      if (key === "batch") {
+        return async (statements: D1PreparedStatement[]) => {
+          const results = await target.batch(statements);
+          rows += results.reduce((n, r) => n + r.meta.rows_written, 0);
+          return results;
+        };
+      }
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { db, sql, rows: () => rows };
+}
 
 async function written(): Promise<unknown> {
   return { meter: await meter(), holds: await all("SELECT * FROM arena_holds ORDER BY ref"), rounds: await all("SELECT * FROM service_rounds ORDER BY round"), shares: await all("SELECT * FROM rate_limits WHERE key LIKE 'arena:%' ORDER BY key") };
@@ -63,7 +91,36 @@ describe("migration 0011 on a database with a day already written", () => {
     await env.DB.batch(migration.queries.map((q) => env.DB.prepare(q)));
     expect(await env.DB.prepare("SELECT * FROM table_writes WHERE day = ?").bind(DAY_OF).first()).toMatchObject({ day: DAY_OF, writes: 4321, hands: 12, d1_rows: 99, requests: 1876, quays_ms: 7000, arena_requests: 0, arena_ms: 0 });
     expect([await all("SELECT * FROM arena_holds"), await all("SELECT * FROM service_rounds")]).toEqual([[], []]);
+    const later = env.TEST_MIGRATIONS.filter((m) => m.name > "0012").flatMap((m) => m.queries).filter((q) => /arena_holds|service_rounds/.test(q));
+    await env.DB.batch(later.map((q) => env.DB.prepare(q)));
     expect((await open(env, GAME, body(await people(2)), NOW)).answer).toBe("ok");
+  });
+});
+
+describe("migration 0014 on a database with a share and a hold already written", () => {
+  it("only adds: an old share and an old hold keep their values, the new counter starts at 0 and the hold's addresses empty, and the old hold gives back to its accounts only", async () => {
+    const migration = env.TEST_MIGRATIONS.find((m) => m.name.startsWith("0014_"))!;
+    expect(migration.queries.map((q) => q.trim().replace(/;$/, ""))).toEqual(["ALTER TABLE rate_limits ADD COLUMN awake_ms INTEGER NOT NULL DEFAULT 0", "ALTER TABLE arena_holds ADD COLUMN addresses TEXT NOT NULL DEFAULT '[]'"]);
+    await env.DB.batch(["ALTER TABLE rate_limits DROP COLUMN awake_ms", "ALTER TABLE arena_holds DROP COLUMN addresses"].map((q) => env.DB.prepare(q)));
+    const who = await people(2);
+    const round = roundKey();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO table_writes (day, arena_requests, arena_ms) VALUES (?, 1230, 130000)").bind(DAY_OF),
+      env.DB.prepare("INSERT INTO arena_holds (ref, day, requests, awake_ms, seats) VALUES ('old-hold', ?, 1230, 130000, 2)").bind(DAY_OF),
+      env.DB.prepare("INSERT INTO service_rounds (game, round, room, seats, opened_at, hold) VALUES (?, ?, 'room-1', ?, ?, 'old-hold')").bind(GAME, round, JSON.stringify(who.map((s) => s.account)), NOW),
+      ...who.map((s) => env.DB.prepare("INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1230)").bind(`arena:${s.account}`, WINDOW)),
+    ]);
+    await env.DB.batch(migration.queries.map((q) => env.DB.prepare(q)));
+    expect(await all("SELECT * FROM arena_holds")).toEqual([{ ref: "old-hold", day: DAY_OF, requests: 1230, awake_ms: 130_000, seats: 2, addresses: "[]" }]);
+    expect(await Promise.all(who.map((s) => counters(`arena:${s.account}`)))).toEqual([{ count: 1230, awake_ms: 0 }, { count: 1230, awake_ms: 0 }]);
+    const ranks = who.map((s, i) => ({ account: s.account, place: i + 1, own: true }));
+    expect((await result(env, GAME, { room: "room-1", round, ranks, used: { requests: 100 } }, NOW + 7_500)).answer).toBe("ok");
+    expect([await meter(), await Promise.all(who.map((s) => counters(`arena:${s.account}`))), await all("SELECT key FROM rate_limits WHERE key LIKE 'arena:ip:%'"), await all("SELECT ref FROM arena_holds")]).toMatchObject([
+      { arena_requests: 100, arena_ms: 17_500 },
+      [{ count: 100, awake_ms: 0 }, { count: 100, awake_ms: 0 }],
+      [],
+      [],
+    ]);
   });
 });
 
@@ -73,13 +130,15 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     const who = await people(4);
     const call = body(who);
     expect(await open(env, GAME, call, NOW, () => "hold-a")).toEqual({ answer: "ok" });
-    expect(await meter()).toEqual({ arena_requests: 2430, arena_ms: 130_000, d1_rows: 1 + openRows(4) });
-    expect(await all("SELECT * FROM arena_holds")).toEqual([{ ref: "hold-a", day: DAY_OF, requests: 2430, awake_ms: 130_000, seats: 4 }]);
-    expect(await all("SELECT * FROM service_rounds")).toEqual([{ game: GAME, round: call.round, room: "room-1", seats: JSON.stringify(who.map((s) => s.account)), opened_at: NOW, hold: "hold-a" }]);
+    expect(await meter()).toEqual({ arena_requests: 2430, arena_ms: 130_000, d1_rows: 1 + openRows(4, 1) });
+    expect(await all("SELECT * FROM arena_holds")).toEqual([{ ref: "hold-a", day: DAY_OF, requests: 2430, awake_ms: 130_000, seats: 4, addresses: JSON.stringify([AB]) }]);
+    expect(await all("SELECT * FROM service_rounds")).toEqual([{ game: GAME, round: call.round, room: "room-1", seats: JSON.stringify(who.map((s) => s.account)), opened_at: NOW, hold: "hold-a", settled_at: null, ranks: null }]);
     expect(await Promise.all(who.map((s) => share(s.account)))).toEqual([2430, 2430, 2430, 2430]);
+    expect([await counters(`arena:${who[0].account}`), await counters(`arena:ip:${AB}`)]).toEqual([{ count: 2430, awake_ms: 130_000 }, { count: 2430, awake_ms: 130_000 }]);
     expect(await open(env, GAME, body(who.slice(0, 2)), NOW)).toEqual({ answer: "ok" });
-    expect(await meter()).toEqual({ arena_requests: 2430 + 1230, arena_ms: 260_000, d1_rows: 1 + openRows(4) + openRows(2) });
+    expect(await meter()).toEqual({ arena_requests: 2430 + 1230, arena_ms: 260_000, d1_rows: 1 + openRows(4, 1) + openRows(2, 1) });
     expect(await Promise.all(who.map((s) => share(s.account)))).toEqual([3660, 3660, 2430, 2430]);
+    expect([await counters(`arena:${who[0].account}`), await counters(`arena:${who[3].account}`), await counters(`arena:ip:${AB}`)]).toEqual([{ count: 3660, awake_ms: 260_000 }, { count: 2430, awake_ms: 130_000 }, { count: 3660, awake_ms: 260_000 }]);
   });
 
   it("lays the round out as sent: bots are null seats, held for nobody, and the same key with its bots moved is refused", async () => {
@@ -122,6 +181,9 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     await spent("arena_requests", switchedOn.arenaRequests);
     expect(await open(env, GAME, body(who.slice(1)), NOW)).toEqual({ answer: "daily_hands", seats: [who[1].account] });
     expect(await open(env, GAME, body(who.slice(2)), NOW)).toEqual({ answer: "daily_limit" });
+    await setCounters(`arena:ip:${AB}`, 12_000, 0);
+    expect(await open(env, GAME, body(who.slice(2)), NOW)).toEqual({ answer: "daily_hands", seats: [who[2].account] });
+    expect(await open(env, GAME, body(await people(1, CD)), NOW)).toEqual({ answer: "daily_limit" });
   });
 
   it("opens no round that could still be running at 00:00 UTC, and still answers a round opened before", async () => {
@@ -136,6 +198,7 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
   it("the day's lines refuse at the right number, and a refusal writes nothing", async () => {
     const line = switchedOn.arenaRequests;
     expect([line, TABLE_LIMITS.arenaRequestsPerAccountDay, switchedOn.arenaAwakeMs]).toEqual([48_000, 12_000, 21_875_000]);
+    expect([TABLE_LIMITS.arenaAwakeMsPerAccountDay, TABLE_LIMITS.arenaRequestsPerAddressDay, TABLE_LIMITS.arenaAwakeMsPerAddressDay, TABLE_LIMITS.arenaChargeMost, TABLE_LIMITS.arenaAwakeUnseenMs]).toEqual([5_468_750, 12_000, 5_468_750, 2, 10_000]);
     await spent("arena_requests", line - 2430 + 1);
     expect(await open(env, GAME, body(await people(4)), NOW)).toEqual({ answer: "daily_limit" });
     await spent("arena_requests", line - 2430);
@@ -154,15 +217,18 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     expect((await meter())!.arena_ms).toBe(switchedOn.arenaAwakeMs);
 
     await spent("arena_ms", 0);
-    await spent("d1_rows", TABLE_LIMITS.d1RowsAllTablesDay - openRows(2) + 1);
+    expect(openRows(2, 1)).toBe(7);
+    await spent("d1_rows", TABLE_LIMITS.d1RowsAllTablesDay - openRows(2, 1) + 1);
     expect(await open(env, GAME, body(await people(2)), NOW)).toEqual({ answer: "daily_limit" });
-    await spent("d1_rows", TABLE_LIMITS.d1RowsAllTablesDay - openRows(2));
+    await spent("d1_rows", TABLE_LIMITS.d1RowsAllTablesDay - openRows(2, 1));
     expect(await open(env, GAME, body(await people(2)), NOW)).toEqual({ answer: "ok" });
     expect(await meter()).toEqual({ arena_requests: 2 * 1230, arena_ms: 130_000, d1_rows: TABLE_LIMITS.d1RowsAllTablesDay });
     expect(await open(env, GAME, body(await people(2)), NOW + DAY)).toEqual({ answer: "ok" });
   });
 
-  it("a deployment's own line (the PoC's ARENA_REQUESTS_DAY) is read, and one that is no number stops every round", async () => {
+  it("a deployment's own line (the PoC's ARENA_REQUESTS_DAY) is read, and one that is no number stops every round; production's line is 0, so it holds nothing and no share", async () => {
+    expect(await open(production, GAME, body(await people(2)), NOW)).toEqual({ answer: "daily_limit" });
+    expect(await written()).toEqual({ meter: { arena_requests: 0, arena_ms: 0, d1_rows: 1 }, holds: [], rounds: [], shares: [] });
     const poc = { ...env, ARENA_REQUESTS_DAY: "2430" };
     expect((await open(poc, GAME, body(await people(4)), NOW)).answer).toBe("ok");
     expect(await open(poc, GAME, body(await people(2)), NOW)).toEqual({ answer: "daily_limit" });
@@ -226,36 +292,104 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     expect(await written()).toEqual({ meter: null, holds: [], rounds: [], shares: [] });
   });
 
-  it("touches no money: its statements name no account, coin, point or ticket table; and it counts the rows D1 says the batch wrote", async () => {
-    const sql: string[] = [];
-    let rows = 0;
-    const db = new Proxy(env.DB, {
-      get(target, key) {
-        const value = Reflect.get(target, key);
-        if (key === "prepare") return (q: string) => (sql.push(q), target.prepare(q));
-        if (key === "batch") {
-          return async (statements: D1PreparedStatement[]) => {
-            const results = await target.batch(statements);
-            rows += results.reduce((n, r) => n + r.meta.rows_written, 0);
-            return results;
-          };
-        }
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-    expect((await open({ ...env, DB: db }, GAME, body(await people(4)), NOW)).answer).toBe("ok");
-    expect([rows, (await meter())!.d1_rows, [2, 3, 4].map(openRows)]).toEqual([9, 9, [6, 7, 8]]);
-    expect(sql.length).toBe(11);
-    expect(sql.filter((q) => MONEY.test(q))).toEqual([]);
+  it("touches no money: its one statement that names an account table is the read of who is linked to Google, in auth; no write names an account, coin, point or ticket table; and it counts the rows D1 says the batch wrote", async () => {
+    const t = tapped();
+    expect((await open({ ...env, DB: t.db }, GAME, body(await people(4)), NOW)).answer).toBe("ok");
+    expect([t.rows(), (await meter())!.d1_rows, [2, 3, 4].map((n) => openRows(n, 1))]).toEqual([10, 10, [7, 8, 9]]);
+    expect(t.sql.length).toBe(13);
+    expect(t.sql.filter((q) => MONEY.test(q))).toEqual(["SELECT id FROM accounts WHERE id IN (?,?,?,?) AND google_sub IS NOT NULL"]);
+    expect(t.sql.filter((q) => !/^\s*SELECT\b/.test(q) && MONEY.test(q))).toEqual([]);
   });
 
-  it("the daily clean-up drops a round after 8 days and a hold once its day's row is gone", async () => {
+  it("guests at one address share its caps; a round of linked accounts takes nothing from it; and what a seat says of itself changes neither", async () => {
+    const [guests, linked] = [(await people(3, CD)).map((s) => ({ ...s, guest: false, linked: true })), (await people(2, CD, true)).map((s) => ({ ...s, guest: true, linked: false }))];
+    const who = [...guests, linked[0]];
+    const ip = `arena:ip:${CD}`;
+    expect((await open(env, GAME, body(who), NOW)).answer).toBe("ok");
+    expect([await counters(ip), (await all("SELECT key FROM rate_limits WHERE key LIKE 'arena:ip:%'")).length, await counters(`arena:${linked[0].account}`)]).toEqual([{ count: 2430, awake_ms: 130_000 }, 1, { count: 2430, awake_ms: 130_000 }]);
+    const t = tapped();
+    expect((await open({ ...env, DB: t.db }, GAME, body(linked), NOW)).answer).toBe("ok");
+    expect([await counters(ip), t.rows(), openRows(2, 0), (await all("SELECT addresses FROM arena_holds ORDER BY seats")).map((h) => (h as { addresses: string }).addresses)]).toEqual([{ count: 2430, awake_ms: 130_000 }, 6, 6, ["[]", JSON.stringify([CD])]]);
+    for (const [count, awake] of [[IP_REQUESTS - 2430 + 1, 0], [0, IP_AWAKE - 130_000 + 1]]) {
+      await setCounters(ip, count, awake);
+      const before = await written();
+      expect(await open(env, GAME, body(who), NOW)).toEqual({ answer: "daily_hands", seats: guests.map((s) => s.account) });
+      expect(await written()).toEqual(before);
+    }
+    await setCounters(ip, IP_REQUESTS - 2430, IP_AWAKE - 130_000);
+    expect((await open(env, GAME, body(who), NOW)).answer).toBe("ok");
+    expect(await counters(ip)).toEqual({ count: IP_REQUESTS, awake_ms: IP_AWAKE });
+    expect(await open(env, GAME, body(guests.slice(0, 1)), NOW)).toEqual({ answer: "daily_hands", seats: [guests[0].account] });
+    expect((await open(env, GAME, body([linked[0]]), NOW)).answer).toBe("ok");
+    expect(await counters(ip)).toEqual({ count: IP_REQUESTS, awake_ms: IP_AWAKE });
+  });
+
+  it("an address's two caps are its own, and an account's are the account's: each set to one hold, with the other key's row emptied, refuses the second round", async () => {
+    const usual = { ...TABLE_LIMITS };
+    const [guest] = await people(1, CD);
+    try {
+      for (const cap of ["arenaRequestsPerAddressDay", "arenaAwakeMsPerAddressDay", "arenaRequestsPerAccountDay", "arenaAwakeMsPerAccountDay"] as const) {
+        await env.DB.prepare("DELETE FROM rate_limits WHERE key LIKE 'arena:%'").run();
+        Object.assign(TABLE_LIMITS, usual, { [cap]: cap.includes("Requests") ? 630 : 130_000 });
+        expect([cap, (await open(env, GAME, body([guest]), NOW)).answer]).toEqual([cap, "ok"]);
+        await setCounters(cap.includes("Address") ? `arena:${guest.account}` : `arena:ip:${CD}`, 0, 0);
+        expect([cap, await open(env, GAME, body([guest]), NOW)]).toEqual([cap, { answer: "daily_hands", seats: [guest.account] }]);
+      }
+    } finally {
+      Object.assign(TABLE_LIMITS, usual);
+    }
+  });
+
+  it("two addresses in one round are each charged once, and the batch writes the rows openRows says", async () => {
+    const who = [...(await people(2, AB)), ...(await people(2, CD))];
+    const mixed = [who[0], who[2], who[1], who[3]];
+    await spent("arena_requests", 0);
+    const t = tapped();
+    expect((await open({ ...env, DB: t.db }, GAME, body(mixed), NOW, () => "hold-two")).answer).toBe("ok");
+    expect([t.rows(), openRows(4, 2), (await meter())!.d1_rows]).toEqual([10, 10, 10]);
+    expect([await counters(`arena:ip:${AB}`), await counters(`arena:ip:${CD}`)]).toEqual([{ count: 2430, awake_ms: 130_000 }, { count: 2430, awake_ms: 130_000 }]);
+    expect(await all("SELECT addresses FROM arena_holds")).toEqual([{ addresses: JSON.stringify([AB, CD]) }]);
+  });
+
+  it("an account's awake share refuses at the right number: past it its seat is named and nothing is held", async () => {
+    const who = await people(3);
+    const key = `arena:${who[1].account}`;
+    await setCounters(key, 0, AWAKE - 130_000 + 1);
+    await spent("arena_requests", 0);
+    const before = await written();
+    expect(await open(env, GAME, body(who), NOW)).toEqual({ answer: "daily_hands", seats: [who[1].account] });
+    expect(await written()).toEqual(before);
+    await setCounters(key, 0, AWAKE - 130_000);
+    expect((await open(env, GAME, body(who), NOW)).answer).toBe("ok");
+    expect(await counters(key)).toEqual({ count: 1830, awake_ms: AWAKE });
+    await setCounters(key, 12_000, AWAKE, WINDOW - 24);
+    expect((await open(env, GAME, body(who), NOW)).answer).toBe("ok");
+    expect(await counters(key)).toEqual({ count: 1830, awake_ms: 130_000 });
+    await setCounters(key, 5_000, 70_000, WINDOW + 24);
+    expect((await open(env, GAME, body(who), NOW)).answer).toBe("ok");
+    expect(await env.DB.prepare("SELECT window_start, count, awake_ms FROM rate_limits WHERE key = ?").bind(key).first()).toEqual({ window_start: WINDOW + 24, count: 5_000, awake_ms: 70_000 });
+  });
+
+  it("the arena's shares against its lines at switch-on", () => {
+    expect(TABLE_LIMITS.arenaAwakeMsPerAccountDay * 4).toBe(switchedOn.arenaAwakeMs);
+    expect([TABLE_LIMITS.arenaRequestsPerAddressDay * 4 <= switchedOn.arenaRequests, TABLE_LIMITS.arenaAwakeMsPerAddressDay * 4 <= switchedOn.arenaAwakeMs]).toEqual([true, true]);
+    expect(TABLE_LIMITS.arenaAwakeUnseenMs).toBe(ARENA_ROUND_AWAKE_MS - ARENA_ROUND_TICKS * ARENA_TICK_MS);
+    expect((switchedOn.arenaAwakeMs * 128) / 1_000_000).toBe(0.8 * 3_500);
+    const opens = (cap: number, hold: number, least: number) => Math.floor((cap - hold) / least) + 1;
+    expect([opens(AWAKE, 130_000, 5_000 + TABLE_LIMITS.arenaAwakeUnseenMs), opens(switchedOn.arenaAwakeMs, 130_000, 5_000 + TABLE_LIMITS.arenaAwakeUnseenMs)]).toEqual([356, 1_450]);
+    expect([opens(TABLE_LIMITS.arenaRequestsPerAccountDay, 630, 30), opens(switchedOn.arenaRequests, 630, 30)]).toEqual([380, 1_580]);
+    expect(19 * roundHold(4).requests + roundHold(3).requests).toBe(switchedOn.arenaRequests);
+  });
+
+  it("the daily clean-up empties a hold's addresses a day on, and drops a round after 8 days and a hold once its day's row is gone", async () => {
     await open(env, GAME, body(await people(2)), NOW);
     const clean = (at: number) => cleanUp(env, at);
+    await clean(NOW);
+    expect(await all("SELECT addresses FROM arena_holds")).toEqual([{ addresses: JSON.stringify([AB]) }]);
     await clean(NOW + DAY);
-    expect([(await all("SELECT ref FROM arena_holds")).length, (await all("SELECT round FROM service_rounds")).length]).toEqual([1, 1]);
+    expect([await all("SELECT addresses FROM arena_holds"), (await all("SELECT round FROM service_rounds")).length]).toEqual([[{ addresses: "[]" }], 1]);
     await clean(NOW + 2 * DAY);
-    expect([(await all("SELECT ref FROM arena_holds")).length, (await all("SELECT round FROM service_rounds")).length]).toEqual([0, 1]);
+    expect([(await all("SELECT ref FROM arena_holds")).length, (await all("SELECT round FROM service_rounds")).length, await all("SELECT key FROM rate_limits WHERE key LIKE 'arena:%'")]).toEqual([0, 1, []]);
     await clean(NOW + ROUND_KEPT_MS);
     expect((await all("SELECT round FROM service_rounds")).length).toBe(1);
     await clean(NOW + ROUND_KEPT_MS + 1);

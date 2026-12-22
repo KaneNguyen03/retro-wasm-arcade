@@ -58,7 +58,8 @@ export const TABLE_LIMITS = {
    *  the rows of its own (the bill, released holds, charges), and each bank
    *  of a Tiến lên hand's weekly points its own (`CREDIT_ROWS` per person
    *  who earned, and 1: ./points.ts), and each bomb arena round the rows
-   *  of its `open` (`openRows`: 8 for four people). A deal needs
+   *  of its `open` (`openRows`: 8 for four people, and one for each
+   *  address key with a guest) and of its `result`. A deal needs
    *  room for its rows under this, and a join for a deal of one player.
    *  A hand of one player costs about 7 rows (12 with its weekly points),
    *  six people at six addresses about 17. Deals stop here; the hands
@@ -176,19 +177,42 @@ export const TABLE_LIMITS = {
    *  use in a UTC day, from the split: none until it is switched on, then
    *  80% of its 60,000. `open` holds a round's most (`roundHold`) and
    *  refuses a round that would pass it; `result` gives back what the round
-   *  did not use. */
+   *  did not use, or adds what it used above its hold
+   *  (`arenaChargeMost`), so the count may end above this line. */
   arenaRequestsDay: REQUEST_SPLIT.arenaRequests,
-  /** The bomb arena: each account's share of the requests held and counted
-   *  in a UTC day, held at `open` for each person's seat: a quarter of the
+  /** The bomb arena: each account's share of the requests held in a UTC
+   *  day, the round's whole hold for each person's seat: a quarter of the
    *  arena's line at switch-on, so four rounds of four at once. Not a
    *  quarter of a deployment's own line: with the PoC's one round it would
    *  open none. */
   arenaRequestsPerAccountDay: 12_000,
+  /** The bomb arena: the guests at one address key share one account's
+   *  share of the requests, whichever of them plays. Accounts linked to
+   *  Google count only against their own (the owner's rule, item 76). An
+   *  address with a guest in a round holds the round's whole hold once. */
+  arenaRequestsPerAddressDay: 12_000,
+  /** The bomb arena: the most `result` charges a round on the day's row,
+   *  in holds. The room's count above the hold is its word, so the day
+   *  shows a flood and no share pays for one. */
+  arenaChargeMost: 2,
   /** The bomb arena: the milliseconds its rounds may keep rooms awake in a
    *  UTC day, held and given back like its requests, from the split: none
    *  until it is switched on, then 80% of its 3,500 GB-s of the free plan's
    *  13,000, at 128 MB an object awake. */
   arenaAwakeMsDay: REQUEST_SPLIT.arenaAwakeMs,
+  /** The bomb arena: each account's share of the awake time held and
+   *  counted in a UTC day: a quarter of the arena's line at switch-on, as
+   *  its share of the requests is. */
+  arenaAwakeMsPerAccountDay: 5_468_750,
+  /** The bomb arena: the awake time the guests at one address key share:
+   *  one account's. */
+  arenaAwakeMsPerAddressDay: 5_468_750,
+  /** The bomb arena: the awake time a round is charged over the time from
+   *  its `open` to its `result` by the platform's own clock, for what that
+   *  clock does not see: the wake before `open` and after `result`, and
+   *  messages between rounds. An allowance, not a measurement; it equals
+   *  the hold less a round's 120 s. */
+  arenaAwakeUnseenMs: 10_000,
   /** Lantern Quays: the milliseconds its games may keep table objects awake
    *  in a UTC day, as the tables estimate them: a game counts from its deal
    *  to its end, and a game in play as the longest a game may last. A deal
