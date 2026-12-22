@@ -728,9 +728,8 @@ impl Hub {
         if restart || leave {
             leave_run(game.as_mut(), best);
         }
-        let kept = leave && game.leave_asks();
         if leave {
-            if kept {
+            if games::left_to_hub(game.as_mut()) {
                 self.lobby.toast(S::SeatKept);
                 self.ledger.refresh_after(HAND_LEFT_REFRESH);
             }
