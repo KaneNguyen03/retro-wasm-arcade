@@ -41,10 +41,21 @@ const COUNT_SECONDS: f32 = 3.0;
 const SETUP: [&str; 6] = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
 const PLACES: [S; 4] = [S::BombPlace1, S::BombPlace2, S::BombPlace3, S::BombPlace4];
 const PAL: &Palette = theme::CHROME;
-const FLOOR: Color = PAL.s3;
-const STEEL: Color = PAL.text_low;
-const TAPE: Color = PAL.face_edge;
 const DARK: Color = theme::BUMPER_EDGE;
+const PLUM: Color = art::hex(0x3a1f47);
+const INK: Color = art::hex(0x2a1633);
+const VANILLA: Color = art::hex(0xfff0d4);
+const BISCUIT: Color = art::hex(0xf9dfb5);
+const SEAM: Color = art::hex(0xe6c796);
+const CREAM: Color = art::hex(0xfff6e3);
+const STEEL: Color = art::hex(0x4f7fc4);
+const STEEL_TOP: Color = art::hex(0x7fa8e0);
+const STEEL_LOW: Color = art::hex(0x3b63a3);
+const PALE: Color = art::hex(0xbcd6f5);
+const CAP: Color = art::hex(0x5a3a78);
+const CRATES: [Color; 2] = [art::hex(0xf4525f), art::hex(0xf062a6)];
+const RIMS: [Color; 3] = [art::hex(0xf4525f), art::hex(0x3f7df0), art::hex(0xff8f3a)];
+const SHADOW: Color = Color::new(0.227, 0.122, 0.278, 0.25);
 const STRIP: f32 = 0.88;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,136 +115,144 @@ fn center(at: Cell) -> Vec2 {
 }
 
 fn ground(at: Cell) -> Color {
-    let edge = at.0.min(COLS - 1 - at.0).min(at.1).min(ROWS - 1 - at.1);
-    mix(PAL.s2, FLOOR, (edge as f32 / 3.0).min(1.0))
+    if (at.0 + at.1).rem_euclid(2) == 0 {
+        VANILLA
+    } else {
+        BISCUIT
+    }
 }
 
 fn under(at: Cell, tile: Tile, tick: u32, lit: bool) -> Color {
     let warned = arena::shutdown_tick(at).saturating_sub(tick) <= SHUTDOWN_WARNING;
     if warned && lit && tile != Tile::Pillar {
-        mix(ground(at), DARK, 0.4)
+        mix(ground(at), PLUM, 0.3)
     } else {
         ground(at)
     }
 }
 
 fn floor(f: &Frame, c: Color) {
-    f.rrect(-28.0, -28.0, 56.0, 56.0, 5.0, c);
-    f.rect(-23.0, -28.0, 46.0, 1.5, tint(c, 0.07));
-    for (x, y) in [(-23.0, -23.0), (21.0, -23.0), (-23.0, 21.0), (21.0, 21.0)] {
-        f.rect(x, y, 2.5, 2.5, mix(c, PAL.text_off, 0.35));
-    }
+    f.rect(-30.0, -30.0, 60.0, 60.0, SEAM);
+    f.rect(-29.0, -29.0, 58.0, 58.0, c);
 }
 
 fn pad(f: &Frame, hue: Color) {
-    let paint = mix(hue, FLOOR, 0.5);
-    for turn in 0..4 {
-        let g = f.sub(0.0, 0.0, turn as f32 * std::f32::consts::FRAC_PI_2, 1.0, 1.0);
-        g.rect(-21.0, -21.0, 14.0, 3.0, paint);
-        g.rect(-21.0, -21.0, 3.0, 14.0, paint);
-    }
+    f.disc(0.0, 0.0, 26.0, alpha(PLUM, 0.85));
+    f.disc(0.0, 0.0, 23.0, alpha(hue, 0.85));
+    f.ring(0.0, 0.0, 16.0, 2.5, alpha(PLUM, 0.5));
 }
 
 fn dark(f: &Frame) {
-    f.rrect(-28.0, -28.0, 56.0, 56.0, 5.0, DARK);
+    f.rect(-30.0, -30.0, 60.0, 60.0, INK);
     for y in [-10.0, 8.0] {
-        f.rect(-19.0, y, 38.0, 2.0, PAL.text_off);
+        f.rrect(-19.0, y, 38.0, 3.0, 1.5, CREAM);
     }
 }
 
 fn stripes(f: &Frame) {
     for x in [-13.0, 0.0, 13.0] {
-        f.quad((x, -25.0), (x + 12.0, -25.0), (x, 25.0), (x - 12.0, 25.0), DARK);
-        f.quad((x + 2.0, -23.0), (x + 10.0, -23.0), (x - 2.0, 23.0), (x - 10.0, 23.0), TAPE);
+        f.quad((x, -25.0), (x + 12.0, -25.0), (x, 25.0), (x - 12.0, 25.0), PLUM);
+        f.quad((x + 2.0, -23.0), (x + 10.0, -23.0), (x - 2.0, 23.0), (x - 10.0, 23.0), CREAM);
     }
+}
+
+fn block(f: &Frame, top: Color, front: Color) {
+    f.rrect(-26.0, -25.0, 58.0, 58.0, 9.0, SHADOW);
+    f.rrect(-29.0, -29.0, 58.0, 58.0, 9.0, PLUM);
+    f.rrect(-25.0, -25.0, 50.0, 50.0, 6.0, front);
+    f.rrect(-25.0, -25.0, 50.0, 39.0, 6.0, top);
 }
 
 fn pillar(f: &Frame, kind: u32) {
-    f.rrect(-27.0, -26.0, 54.0, 54.0, 6.0, DARK);
-    f.rrect(-25.0, -27.0, 50.0, 50.0, 5.0, STEEL);
-    f.rrect(-25.0, -27.0, 50.0, 12.0, 5.0, PAL.text_mid);
+    block(f, STEEL, STEEL_LOW);
+    f.rrect(-21.0, -22.0, 42.0, 3.0, 1.5, STEEL_TOP);
     match kind {
         0 => {
-            for y in [-6.0, 1.0, 8.0] {
-                f.rrect(-14.0, y, 28.0, 3.5, 1.5, PAL.s2);
-            }
+            f.disc(0.0, -5.0, 10.0, PLUM);
+            f.disc(0.0, -5.0, 7.5, CREAM);
         }
         1 => {
-            f.disc(0.0, 4.0, 10.0, PAL.s2);
-            f.disc(0.0, 4.0, 7.5, PAL.face_edge);
-            f.seg(0.0, 4.0, 4.5, -0.5, 2.0, PAL.black);
+            f.disc(0.0, -5.0, 12.0, PLUM);
+            f.disc(0.0, -5.0, 9.0, CREAM);
+            f.disc(-3.0, -8.0, 3.0, WHITE);
         }
         _ => {
-            f.rrect(-12.0, -6.0, 24.0, 20.0, 3.0, PAL.text_off);
-            for (x, y) in [(-18.0, -9.0), (18.0, -9.0), (-18.0, 17.0), (18.0, 17.0)] {
-                f.disc(x, y, 2.5, PAL.s2);
+            for (x, c) in [(-9.0, CREAM), (9.0, PALE)] {
+                f.rrect(x - 7.5, -18.0, 15.0, 22.0, 4.0, PLUM);
+                f.rrect(x - 5.0, -15.5, 10.0, 17.0, 3.0, c);
+                f.rect(x - 5.0, -8.0, 10.0, 2.5, alpha(PLUM, 0.35));
             }
         }
     }
 }
 
-fn crate_box(f: &Frame) {
-    f.rrect(-26.0, -25.0, 52.0, 52.0, 6.0, DARK);
-    f.rrect(-25.0, -26.0, 50.0, 49.0, 5.0, TAPE);
-    f.rrect(-25.0, -26.0, 50.0, 8.0, 5.0, PAL.face);
-    f.rrect(-19.0, -16.0, 38.0, 34.0, 2.0, PAL.text_mid);
-    f.rrect(-16.5, -13.5, 33.0, 29.0, 1.5, TAPE);
-    f.seg(-15.0, 14.0, 15.0, -12.0, 3.0, PAL.text_mid);
+fn crate_box(f: &Frame, c: Color) {
+    block(f, c, mix(c, PLUM, 0.3));
+    f.rect(-6.0, -25.0, 12.0, 50.0, CREAM);
+    f.disc(0.0, -6.0, 7.5, PLUM);
+    f.disc(0.0, -6.0, 5.0, CREAM);
 }
 
 fn chip(f: &Frame, kind: Tile) {
-    f.disc(0.0, 0.0, 18.0, PAL.black);
-    f.disc(0.0, 0.0, 16.0, PAL.face);
+    let rim = RIMS[match kind {
+        Tile::Stock => 0,
+        Tile::Range => 1,
+        _ => 2,
+    }];
+    f.disc(0.0, 0.0, 21.0, PLUM);
+    f.disc(0.0, 0.0, 17.5, rim);
+    f.disc(0.0, 0.0, 13.0, CREAM);
+    let f = f.sub(0.0, 0.0, 0.0, 0.8, 0.8);
     match kind {
         Tile::Stock => {
-            f.rect(-1.5, -12.0, 3.0, 4.0, PAL.black);
-            f.half(0.0, -5.0, 6.0, 4.0, true, PAL.black);
-            f.rrect(-6.0, -5.0, 12.0, 15.0, 3.0, PAL.black);
+            f.rect(-1.5, -12.0, 3.0, 4.0, PLUM);
+            f.half(0.0, -5.0, 6.0, 4.0, true, PLUM);
+            f.rrect(-6.0, -5.0, 12.0, 15.0, 3.0, PLUM);
         }
         Tile::Range => {
-            f.rect(-6.0, -1.5, 12.0, 3.0, PAL.black);
+            f.rect(-6.0, -1.5, 12.0, 3.0, PLUM);
             for s in [-1.0, 1.0] {
-                f.tri((s * 12.0, 0.0), (s * 5.0, -6.0), (s * 5.0, 6.0), PAL.black);
+                f.tri((s * 12.0, 0.0), (s * 5.0, -6.0), (s * 5.0, 6.0), PLUM);
             }
         }
         _ => {
             for x in [-9.0, 0.0] {
-                f.tri((x, -8.0), (x + 9.0, 0.0), (x, 8.0), PAL.black);
+                f.tri((x, -8.0), (x + 9.0, 0.0), (x, 8.0), PLUM);
             }
         }
     }
 }
 
 fn canister(f: &Frame, hue: Color, left: f32, blink: bool) {
-    f.ellipse(7.0, 15.0, 13.0, 6.0, alpha(DARK, 0.5));
-    f.half(0.0, -10.0, 15.0, 10.0, true, DARK);
-    f.rect(-15.0, -10.0, 30.0, 18.0, DARK);
-    f.rrect(-15.0, 2.0, 30.0, 20.0, 7.0, DARK);
-    f.half(0.0, -10.0, 13.0, 8.0, true, PAL.face);
-    f.rect(-13.0, -10.0, 26.0, 18.0, PAL.face);
-    f.rrect(-13.0, 2.0, 26.0, 18.0, 6.0, PAL.face);
-    f.rect(7.0, -9.0, 4.0, 26.0, PAL.face_edge);
-    f.rect(-13.0, 14.0, 26.0, 2.5, PAL.face_edge);
-    f.rect(-2.5, -23.0, 5.0, 6.0, STEEL);
-    f.ring(0.0, -25.0, 6.0, 2.5, hue);
-    f.seg(-6.0, -25.0, 6.0, -25.0, 2.0, hue);
-    f.seg(0.0, -31.0, 0.0, -19.0, 2.0, hue);
-    f.rrect(-3.5, -7.0, 7.0, 19.0, 3.0, DARK);
+    let shake = if left <= 1.0 / 3.0 && !blink { 1.5 } else { 0.0 };
+    f.ellipse(2.0, 21.0, 17.0, 5.0, SHADOW);
+    f.rrect(-18.0, -12.0, 36.0, 32.0, 9.0, PLUM);
+    f.rrect(-14.5, -8.5, 29.0, 25.0, 6.0, CREAM);
+    f.rrect(-14.5, -8.5, 29.0, 6.0, 3.0, CAP);
+    f.rrect(-14.5, 10.5, 29.0, 6.0, 3.0, CAP);
+    f.rrect(-8.0, -1.0, 16.0, 9.0, 3.0, INK);
     if left > 1.0 / 3.0 || blink {
-        let h = 15.0 * left.max(0.12);
-        f.rrect(-2.0, 10.0 - h, 4.0, h, 2.0, hue);
+        f.rrect(-6.0, 1.0, 12.0 * left.max(0.12), 5.0, 2.0, hue);
     }
+    f.rect(shake - 2.5, -19.0, 5.0, 8.0, PLUM);
+    f.disc(shake, -21.0, 8.0, PLUM);
+    f.disc(shake, -21.0, 5.5, mix(WHITE, hue, 0.55));
 }
 
 fn beam(f: &Frame, color: Color, left: f32, across: bool, along: bool) {
     let w = 10.0 + 14.0 * left;
-    for (on, turn) in [(across, 0.0), (along, std::f32::consts::FRAC_PI_2)] {
-        if on {
-            let g = f.sub(0.0, 0.0, turn, 1.0, 1.0);
-            g.rect(-30.0, -w / 2.0, 60.0, w, color);
-            g.rect(-30.0, -w / 6.0, 60.0, w / 3.0, tint(color, 0.6));
-        }
+    let bars = [(across, 0.0), (along, std::f32::consts::FRAC_PI_2)].into_iter().filter(|b| b.0).map(|b| f.sub(0.0, 0.0, b.1, 1.0, 1.0));
+    for g in bars.clone() {
+        g.rect(-30.0, -w / 2.0 - 3.0, 60.0, w + 6.0, PLUM);
     }
+    for g in bars {
+        g.rect(-30.0, -w / 2.0, 60.0, w, color);
+        g.rect(-30.0, -w / 6.0, 60.0, w / 3.0, tint(color, 0.6));
+    }
+}
+
+fn crate_of(at: Cell) -> usize {
+    (hash2(at.0 as u32 + 7, at.1 as u32) * 2.0) as usize % 2
 }
 
 fn step_of(dir: u8) -> Vec2 {
@@ -248,13 +267,51 @@ fn step_of(dir: u8) -> Vec2 {
 
 fn robot(c: Vec2, seat: u8, mine: bool, size: f32, t: f32, lean: Vec2) {
     art::disc(c, 24.0 * size, hue(seat));
-    art::disc(c, 20.5 * size, PAL.s1);
-    let head = c - vec2(0.0, 4.0 * size) + lean;
-    if mine {
-        ui::buddy_in(head, 19.0 * size, hue(seat), t);
-    } else {
-        table_ui::robot(head, 17.5 * size, seat, t);
+    art::disc(c, 20.5 * size, INK);
+    let (f, body) = (Frame::new(c + lean, 0.0, size), hue(seat));
+    f.ellipse(0.0, 20.0, 15.0, 4.0, SHADOW);
+    for x in [-9.5, 3.0] {
+        f.rrect(x, 9.0, 6.5, 11.0, 2.0, PLUM);
+        f.rect(x + 1.5, 10.5, 3.5, 7.0, body);
     }
+    f.rrect(-11.0, 1.0, 22.0, 14.0, 5.0, PLUM);
+    f.rrect(-8.0, 4.0, 16.0, 8.0, 3.0, body);
+    let h = f.sub(0.0, (t * 4.0 + f32::from(seat)).sin() * 0.8, 0.0, 1.0, 1.0);
+    let style = if mine { 0 } else { seat };
+    match style {
+        1 => {
+            for s in [-1.0, 1.0] {
+                h.disc(s * 23.0, -11.0, 6.5, PLUM);
+                h.disc(s * 23.0, -11.0, 3.5, body);
+            }
+        }
+        2 => {
+            for (a, b) in [((0.0, -23.0), (4.0, -28.0)), ((4.0, -28.0), (-2.0, -30.0)), ((-2.0, -30.0), (3.0, -36.0))] {
+                h.seg(a.0, a.1, b.0, b.1, 3.0, PLUM);
+            }
+        }
+        _ => {
+            h.seg(0.0, -23.0, 0.0, -30.0, 3.0, PLUM);
+            h.disc(0.0, -31.0, 4.5, PLUM);
+            h.disc(0.0, -31.0, 2.5, if style == 0 { body } else { CREAM });
+        }
+    }
+    h.rrect(-24.0, -26.0, 48.0, 30.0, 11.0, PLUM);
+    h.rrect(-20.5, -22.5, 41.0, 23.0, 8.0, body);
+    h.rrect(-16.0, -19.0, 32.0, 16.0, 5.0, INK);
+    match style {
+        2 => h.sub(0.0, -12.5, -0.12, 1.0, 1.0).rrect(-10.0, -3.0, 20.0, 6.0, 3.0, WHITE),
+        3 => {
+            h.disc(0.0, -11.5, 6.0, WHITE);
+            h.disc(1.5, -11.0, 2.5, INK);
+        }
+        _ => {
+            for x in [-7.0, 7.0] {
+                h.ellipse(x, -12.5, if style == 0 { 4.5 } else { 4.0 }, if style == 0 { 3.2 } else { 4.0 }, WHITE);
+            }
+        }
+    }
+    h.arc(0.0, -9.0, 3.5, 1.5, 0.4, std::f32::consts::PI - 0.4, WHITE);
 }
 
 fn badge(c: Vec2, seat: u8, mine: bool, lines: [&str; 2], u: f32, t: f32, scale: f32, room: f32) {
@@ -265,8 +322,8 @@ fn badge(c: Vec2, seat: u8, mine: bool, lines: [&str; 2], u: f32, t: f32, scale:
 }
 
 fn rim() {
-    art::frame_lines(Rect::new(0.0, 0.0, FIELD.x, FIELD.y), 5.0, PAL.bumper);
-    art::frame_lines(Rect::new(5.0, 5.0, FIELD.x - 10.0, FIELD.y - 10.0), 1.5, PAL.bumper_hi);
+    art::frame_lines(Rect::new(0.0, 0.0, FIELD.x, FIELD.y), 5.0, STEEL);
+    art::frame_lines(Rect::new(5.0, 5.0, FIELD.x - 10.0, FIELD.y - 10.0), 1.5, CREAM);
 }
 
 fn place_tag(placed: &[Rect], at: Vec2, w: f32, h: f32) -> Rect {
@@ -287,12 +344,12 @@ fn chevron(at: Vec2, px: f32) {
     let below = at.y < 28.0 + 11.0 * px;
     let f = Frame::new(at, if below { std::f32::consts::PI } else { 0.0 }, 1.0);
     let (w, base, apex) = (8.0 * px, -27.0 - 9.0 * px, -27.0 - 2.0 * px);
-    f.tri((-w - 2.0 * px, base - 1.5 * px), (w + 2.0 * px, base - 1.5 * px), (0.0, apex + 2.0 * px), DARK);
+    f.tri((-w - 2.0 * px, base - 1.5 * px), (w + 2.0 * px, base - 1.5 * px), (0.0, apex + 2.0 * px), PLUM);
     f.tri((-w, base), (w, base), (0.0, apex), theme::ACCENT);
 }
 
 fn tag(r: Rect, size: f32, name: &str) {
-    art::rrect(r, size * 0.65, DARK);
+    art::rrect(r, size * 0.65, PLUM);
     common::text_center(name, r.x + r.w / 2.0, r.y + size * 0.97, size, PAL.text_hi);
 }
 
@@ -602,9 +659,9 @@ impl BombFactory {
                 self.fx.shake(3.0);
                 sound::play(Sfx::Explosion);
             }
-            Event::CrateBroken { at, .. } => self.fx.shards(center(at), TAPE, 6, 160.0),
+            Event::CrateBroken { at, .. } => self.fx.shards(center(at), CRATES[crate_of(at)], 6, 160.0),
             Event::Pickup { seat, at, .. } => {
-                self.fx.ring(center(at), PAL.face, CELL * 0.5);
+                self.fx.ring(center(at), CREAM, CELL * 0.5);
                 if seat == self.me {
                     sound::play(Sfx::Pick(2));
                 }
@@ -799,9 +856,12 @@ impl ArcadeGame for BombFactory {
                     stripes(&f);
                 }
             }
+        }
+        for (at, &tile) in cells.clone().zip(&self.arena.tiles) {
+            let f = Frame::at(center(at));
             match tile {
                 Tile::Pillar => pillar(&f, (hash2(at.0 as u32, at.1 as u32) * 3.0) as u32),
-                Tile::Crate => crate_box(&f),
+                Tile::Crate => crate_box(&f, CRATES[crate_of(at)]),
                 Tile::Stock | Tile::Range | Tile::Speed => chip(&f, tile),
                 _ => {}
             }
@@ -884,10 +944,10 @@ impl ArcadeGame for BombFactory {
         let at = |col: f32, row: f32| vec2((w - 7.0 * CELL * k) / 2.0 + (col + 0.5) * CELL * k, (row + 0.5) * CELL * k);
         for (i, tile) in ".......+#.#+#+..+.o..".bytes().enumerate() {
             let f = Frame::new(at((i % 7) as f32, (i / 7) as f32), 0.0, k);
-            floor(&f, FLOOR);
+            floor(&f, if i % 2 == 0 { VANILLA } else { BISCUIT });
             match tile {
                 b'#' => pillar(&f, i as u32 % 3),
-                b'+' => crate_box(&f),
+                b'+' => crate_box(&f, CRATES[i % 2]),
                 b'o' => canister(&f, hue(1), 1.0 - (t * 0.3).fract(), true),
                 _ => {}
             }
@@ -1448,49 +1508,50 @@ mod tests {
     }
 
     #[test]
-    fn shapes_stand_out_from_the_floor_at_three_to_one_and_text_at_four_and_a_half() {
-        let lightest = (0..ROWS).flat_map(|row| (0..COLS).map(move |col| ground((col, row)))).fold(PAL.s1, |a, b| if contrast(b, DARK) > contrast(a, DARK) { b } else { a });
-        assert_eq!(lightest, FLOOR, "the middle of the floor is its lightest part, so pairs are measured there");
+    fn outlines_stand_out_from_the_floor_fills_from_their_outline_and_text_at_four_and_a_half() {
         let inner = (3, 4);
         let warned = arena::shutdown_tick(inner) - 10;
         let mut pairs = vec![
-            ("a crate on the floor", TAPE, FLOOR, 3.0),
-            ("a pillar on the floor", STEEL, FLOOR, 3.0),
-            ("a pillar on a tile that is closing", STEEL, under(inner, Tile::Pillar, warned, true), 3.0),
-            ("a chip or a canister on the floor", PAL.face, FLOOR, 3.0),
-            ("a chip's icon on the chip", PAL.black, PAL.face, 3.0),
-            ("a warning stripe on the floor", TAPE, FLOOR, 3.0),
-            ("a warning stripe on a tile that is closing", TAPE, under(inner, Tile::Floor, warned, true), 3.0),
-            ("a crate on a tile that is closing", TAPE, under(inner, Tile::Crate, warned, true), 3.0),
-            ("a slat on the dark floor", PAL.text_off, DARK, 3.0),
-            ("a name on its tag", PAL.text_hi, DARK, 4.5),
+            ("the plum outline on the vanilla floor", PLUM, VANILLA, 3.0),
+            ("the plum outline on the biscuit floor", PLUM, BISCUIT, 3.0),
+            ("the plum outline on a tile that is closing", PLUM, under(inner, Tile::Floor, warned, true), 3.0),
+            ("a pillar in its outline", STEEL, PLUM, 3.0),
+            ("a cream detail on a pillar", CREAM, STEEL, 3.0),
+            ("a canister's cream body in its outline", CREAM, PLUM, 3.0),
+            ("a badge's symbol on its face", PLUM, CREAM, 3.0),
+            ("a warning stripe's cream on its plum", CREAM, PLUM, 3.0),
+            ("a slat on the dark floor", CREAM, INK, 3.0),
+            ("a name on its tag", PAL.text_hi, PLUM, 4.5),
             ("a rival's name in the status panel", PAL.text_hi, PAL.s1, 4.5),
             ("a knocked-out rival's name, struck through", PAL.text_low, PAL.s1, 4.5),
-            ("the player's chevron on the floor", theme::ACCENT, FLOOR, 3.0),
+            ("the player's chevron in its outline", theme::ACCENT, PLUM, 3.0),
             ("a place in the standings over the results, white under the strip", PAL.text_hi, mix(WHITE, DARK, STRIP), 4.5),
             ("a name in the standings over the results, white under the strip", PAL.text_mid, mix(WHITE, DARK, STRIP), 4.5),
         ];
+        for (what, c) in [("a crate", CRATES[0]), ("the other crate", CRATES[1]), ("a stock badge's rim", RIMS[0]), ("a range badge's rim", RIMS[1]), ("a speed badge's rim", RIMS[2])] {
+            pairs.push((what, c, PLUM, 3.0));
+        }
         let fixed = pairs.len();
         for (seat, name) in table_ui::ROBOT_NAMES.iter().take(SEATS).enumerate() {
             let name: &'static str = if seat == 0 { "the player" } else { name };
             let hue = hue(seat as u8);
-            pairs.push((name, hue, FLOOR, 3.0));
-            pairs.push((name, hue, PAL.s1, 3.0));
-            pairs.push((name, tint(hue, 0.6), FLOOR, 3.0));
-            pairs.push((name, hue, DARK, 3.0));
+            pairs.push((name, hue, PLUM, 3.0));
+            pairs.push((name, hue, INK, 3.0));
+            pairs.push((name, tint(hue, 0.6), PLUM, 3.0));
+            pairs.push((name, WHITE, INK, 4.5));
         }
         for (i, (what, a, b, least)) in pairs.iter().enumerate() {
             let what = match (i.checked_sub(fixed).map(|k| k % 4), *what) {
-                (Some(0), robot) => format!("{robot}'s ring on the floor"),
-                (Some(1), robot) => format!("{robot}'s ring around its dark disc"),
-                (Some(2), robot) => format!("{robot}'s beam core on the floor"),
-                (Some(_), robot) => format!("{robot}'s gauge in its canister's slot"),
+                (Some(0), robot) => format!("{robot}'s body in its outline"),
+                (Some(1), robot) => format!("{robot}'s ring around its dark disc, and its gauge in a canister's slot"),
+                (Some(2), robot) => format!("{robot}'s beam core in its plum edge"),
+                (Some(_), robot) => format!("{robot}'s eyes on its face screen"),
                 (None, what) => what.to_string(),
             };
             println!("{what}: {:.2}:1 (at least {least}:1)", contrast(*a, *b));
             assert!(contrast(*a, *b) >= *least, "{what}: {:.2}:1, under {least}:1", contrast(*a, *b));
         }
-        println!("the lit floor beside the dark floor: {:.2}:1 (the dark tiles have slats too)", contrast(FLOOR, DARK));
+        assert!(ground((0, 0)) != ground((1, 0)) && ground((0, 0)) == ground((1, 1)), "the floor is a checkerboard of two tones");
     }
 
     #[test]
