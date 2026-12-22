@@ -11,7 +11,8 @@ const PANEL: Color = hex(0xfffaec);
 const TEAL: Color = hex(0x106e70);
 const RUST: Color = hex(0xab4229);
 const COUNT: f32 = 0.7;
-pub(super) const COLUMNS: [f32; 6] = [0., 0.22, 0.45, 0.70, 0.85, 1.];
+pub(super) const COLUMNS: [f32; 6] = [0., 0.22, 0.475, 0.73, 0.87, 1.];
+pub(super) const HEADS: [S; 5] = [S::QPeople, S::QCash, S::QWorth, S::QSands, S::QSide];
 
 fn raised(r: Rect, drop: f32, radius: f32, shade: f32, fill: Color, edge: Color) {
     art::rrect(Rect::new(r.x, r.y + drop, r.w, r.h), radius, alpha(INK, shade));
@@ -242,11 +243,16 @@ impl LanternQuays {
         if let Some(b) = self.board.as_ref().filter(|_| error.is_none()) {
             scene::board(self, b);
             self.fx.draw();
-            for seat in b.seats() {
-                self.status_card(b, seat);
+            let results = b.over() && self.moving <= 0.;
+            if !results {
+                for seat in b.seats() {
+                    self.status_card(b, seat);
+                }
             }
-            if self.assets || self.guide || b.over() && self.moving <= 0. {
-                art::rect(0., 0., w, h, alpha(INK, 0.48));
+            if self.assets || self.guide || results {
+                if !results {
+                    art::rect(0., 0., w, h, alpha(INK, 0.48));
+                }
                 box_at(p);
                 if self.guide {
                     self.instructions(p);
@@ -646,8 +652,7 @@ impl LanternQuays {
         line(&title, p, 24., size::HEAD - 3., RUST);
         let col =
             |start: f32, end: f32| Rect::new(p.x + p.w * start, p.y, p.w * (end - start) - 4., p.h);
-        let heads = [S::QPeople, S::QCash, S::QWorth, S::QSands, S::QSide];
-        for (i, head) in heads.into_iter().enumerate() {
+        for (i, head) in HEADS.into_iter().enumerate() {
             side(tr(head), col(COLUMNS[i], COLUMNS[i + 1]), 48., DIM, i > 0);
         }
         let ahead = if end { b.winners() } else { b.leaders() };
@@ -950,13 +955,21 @@ impl LanternQuays {
         }
     }
 
-    fn hint(&self, b: &Game, r: Receipt) -> Option<String> {
+    pub(super) fn hint(&self, b: &Game, r: Receipt) -> Option<String> {
         let plot = b.plots()[r.at];
         let me = b.players()[r.seat];
         let own = plot.owner == Some(r.seat);
         let lot = matches!(quays::square(r.at), Square::City(_) | Square::Beach);
         if r.sold > 0 {
             return Some(format!("{} {} · {}", tr(S::QSold), r.sold, amount(r)));
+        }
+        if matches!(r.action, Action::Rent(_)) {
+            if plot.level == quays::MAX_LEVEL {
+                return Some(tr(S::QSafe).into());
+            }
+            if b.offer(quays::TAKEOVER).is_none() {
+                return Some(tr(S::QShortBuy).into());
+            }
         }
         if lot && r.action == Action::Skip && !own
             || own
@@ -970,9 +983,7 @@ impl LanternQuays {
         if let Some(m) = self.last.filter(|m| m.action.roll() && m.amount > 0) {
             return Some(format!("{} {}", tr(S::QSalary), amount(m)));
         }
-        let hint = if matches!(r.action, Action::Rent(_)) && plot.level == quays::MAX_LEVEL {
-            S::QSafe
-        } else if own && quays::square(r.at) == Square::Beach {
+        let hint = if own && quays::square(r.at) == Square::Beach {
             S::QNoBuild
         } else if own && plot.level == quays::MAX_LEVEL {
             S::QMax

@@ -992,6 +992,9 @@ export class CardTable extends DurableObject<Env> {
       await this.save();
       return json({ error: took === "old" ? "busy" : this.signInHelps(who.guest) ? "guest_share" : "daily_hands" }, took === "old" ? 503 : 429);
     }
+    if (s.phase === "playing" && gameOf(s) === "lantern_quays" && this.now() >= this.dueAt(this.turnNow())) {
+      await this.tick();
+    }
     // One connection per player: a new tab replaces the old one.
     let carried: Pick<SocketMeta, "chat" | "fun" | "over"> = {};
     for (const old of this.ctx.getWebSockets(t.account)) {
@@ -1012,7 +1015,7 @@ export class CardTable extends DurableObject<Env> {
     if (seat) {
       seat.offlineSince = null;
       delete seat.graceUntil;
-      seat.timeouts = 0;
+      if (gameOf(s) !== "lantern_quays" || s.phase !== "playing") seat.timeouts = 0;
       seat.connectedOnce = true;
       seat.keyHash = t.keyHash;
       if (t.ipKey) {
@@ -1148,7 +1151,7 @@ export class CardTable extends DurableObject<Env> {
         let move: number;
         const game = gameOf(s);
         if (game === "lantern_quays" && msg.t === "quays") {
-          if (quaysExpired(s, now)) return this.tick();
+          if (now >= this.dueAt(this.turnNow())) return this.tick();
           if (msg.hand !== s.hand.n || msg.v !== QUAYS_VERSION) return refuse("stale");
           if (typeof msg.choice !== "number" || !Number.isInteger(msg.choice) || msg.choice < 0 || msg.choice > 255) return refuse("bad_input");
           move = msg.choice;
@@ -1321,8 +1324,7 @@ export class CardTable extends DurableObject<Env> {
         const last = this.reacted.get(meta.account) ?? 0;
         if (now - last < REACTION_GAP_MS) return refuse("too_soon");
         this.reacted.set(meta.account, now);
-        // A player who reacts is at the table: no longer "away".
-        if (seatIndex >= 0) s.seats[seatIndex].timeouts = 0;
+        if (gameOf(s) !== "lantern_quays" || s.phase !== "playing") s.seats[seatIndex].timeouts = 0;
         const out = JSON.stringify({ t: "react", seat: seatIndex, id: msg.id });
         for (const w of this.ctx.getWebSockets()) {
           try {

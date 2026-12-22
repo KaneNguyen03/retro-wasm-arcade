@@ -91,6 +91,13 @@ impl LanternQuays {
         let (w, h) = (self.size.x, self.size.y);
         if self.assets || self.guide || self.board.is_some() {
             let width = (w - 24.).min(354.);
+            if self.board.as_ref().is_some_and(Game::over) {
+                if self.tall() {
+                    return Rect::new((w - width) * 0.5, h - 306., width, 292.);
+                }
+                let side = column(self.size);
+                return Rect::new(w - side + 6., (h - 292.) * 0.5, side - 12., 292.);
+            }
             return Rect::new((w - width) * 0.5, (h - 292.) * 0.5, width, 292.);
         }
         if h > w {
@@ -295,7 +302,7 @@ impl LanternQuays {
                     && self
                         .net
                         .as_ref()
-                        .is_none_or(|n| n.ready() && self.remaining > 0.0);
+                        .is_none_or(|n| n.ready() && n.left > 0.0 && self.remaining > 0.0);
                 if b.roll().is_some() {
                     let p = self.info();
                     let [.., top, h] = self.offer_lines();
@@ -434,14 +441,19 @@ impl LanternQuays {
         match k {
             Local => {
                 let mask = (1u8 << (self.people + self.bots)) - 1;
+                let seed = crate::harness::param("seed")
+                    .map_or_else(|| common::rnd_index(u32::MAX as usize) as u64, u64::from);
+                self.rng = Rng::new(seed);
                 self.board = Game::new(mask);
                 self.pick = 0;
                 self.stage = 0.0;
                 self.remaining = MATCH_SECONDS;
             }
             People(n) => {
-                self.people = n;
-                self.bots = usize::from(n == 1);
+                if n != self.people {
+                    self.people = n;
+                    self.bots = usize::from(n == 1);
+                }
             }
             Bots(n) => self.bots = n,
             Guide => self.guide = true,

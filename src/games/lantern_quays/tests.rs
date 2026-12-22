@@ -335,9 +335,58 @@ fn a_new_authoritative_roll_closes_the_ledger_but_a_repeated_state_preserves_it(
 }
 
 #[test]
+fn local_rolls_match_the_room_generator_despite_intervening_effects() {
+    let mut g = local(2);
+    g.rng = Rng::new(1);
+    let mut expected = Rng::new(1);
+    g.play(1);
+    for _ in 0..12 {
+        g.play(0);
+        let b = g.board.as_ref().unwrap();
+        assert_eq!(b.roll(), Roll::new(expected.below(ROLLS)));
+        g.play(b.bot());
+        wait(&mut g);
+    }
+}
+
+#[test]
+fn rent_explains_why_the_player_cannot_buy_the_property() {
+    let g = LanternQuays::new();
+    for affordable in [false, true] {
+        let b = reach(|b| {
+            b.offer(1).is_some_and(|r| {
+                matches!(r.action, Action::Rent(_))
+                    && b.plots()[r.at].level < quays::MAX_LEVEL
+                    && b.players()[r.seat].cash >= r.amount
+                    && b.offer(quays::TAKEOVER).is_some() == affordable
+            })
+        });
+        let hint = g.hint(&b, b.offer(1).unwrap());
+        assert_eq!(hint.is_some(), !affordable);
+    }
+}
+
+#[test]
+fn selecting_the_same_player_count_keeps_the_chosen_bots() {
+    let mut g = LanternQuays::new();
+    assert_eq!((g.people, g.bots), (1, 3));
+    tap(&mut g, "q_people1");
+    assert_eq!((g.people, g.bots), (1, 3));
+    tap(&mut g, "q_people2");
+    tap(&mut g, "q_bots2");
+    tap(&mut g, "q_people2");
+    tap(&mut g, "q_start");
+    assert_eq!((g.people, g.bots), (2, 2));
+    assert_eq!(g.board.as_ref().unwrap().seats().count(), 4);
+}
+
+#[test]
 fn seat_picker_only_enables_games_of_two_to_four() {
     for human in 1..=QUAYS_SEATS {
         let mut g = LanternQuays::new();
+        if human == 1 {
+            tap(&mut g, "q_people2");
+        }
         tap(&mut g, &format!("q_people{human}"));
         assert_eq!(g.bots, usize::from(human == 1));
         for bot in 0..QUAYS_SEATS {
@@ -348,6 +397,7 @@ fn seat_picker_only_enables_games_of_two_to_four() {
             assert_eq!(targets.iter().any(|(id, _)| *id == key), enabled);
             if enabled {
                 tap(&mut g, &key);
+                tap(&mut g, &format!("q_people{human}"));
                 assert_eq!((g.people, g.bots), (human, bot));
             }
         }
@@ -632,6 +682,26 @@ fn the_decision_never_covers_the_board_and_its_buttons_stay_large_on_every_scree
 }
 
 #[test]
+fn the_final_standings_leave_all_four_sides_in_view() {
+    let mut g = local(4);
+    g.board.as_mut().unwrap().close();
+    for screen in SCREENS {
+        fit(&mut g, screen);
+        let m = scene::Board::new(g.size);
+        let p = g.panel();
+        assert!(p.w >= 288.);
+        assert!(
+            if g.tall() {
+                p.y >= m.o.y + m.ry + 10.
+            } else {
+                p.x >= m.o.x + m.rx + 9.
+            },
+            "{screen:?}: {p:?}"
+        );
+    }
+}
+
+#[test]
 fn a_result_panel_stays_in_view_while_sliding_in_on_a_short_screen() {
     let mut g = local(2);
     g.board.as_mut().unwrap().close();
@@ -670,10 +740,10 @@ fn the_rules_and_the_ledger_fit_the_narrowest_panel_in_both_languages() {
         S::QLuckOrFly,
         S::QSafe,
         S::QShort,
+        S::QShortBuy,
         S::QNoBuild,
         S::QMax,
     ];
-    let heads = [S::QSands, S::QSide];
     let mut g = LanternQuays::new();
     let k = fit(&mut g, (568., 320.));
     let column = g.info().w * k;
@@ -693,12 +763,8 @@ fn the_rules_and_the_ledger_fit_the_narrowest_panel_in_both_languages() {
                 wide.push((tr(s), w));
             }
         }
-        let first = font_width(tr(S::QPeople), 13.);
-        if first > 288. * view::COLUMNS[1] - 4. {
-            wide.push((tr(S::QPeople), first));
-        }
-        for (i, s) in heads.into_iter().enumerate() {
-            let room = 288. * (view::COLUMNS[i + 4] - view::COLUMNS[i + 3]) - 4.;
+        for (i, s) in view::HEADS.into_iter().enumerate() {
+            let room = (288. * (view::COLUMNS[i + 1] - view::COLUMNS[i]) - 4.) * k;
             let w = font_width(tr(s), 13.);
             if w > room + 0.5 {
                 wide.push((tr(s), w));
@@ -933,4 +999,41 @@ fn space_after_opening_the_ledger_goes_back_and_never_settles_the_game() {
     g.update(0.02, &space);
     assert_eq!(g.screen(), "roll");
     assert!(!g.board.as_ref().unwrap().over());
+}
+
+fn seat_news(away: bool, hand: &str) -> proto::QuaysView {
+    let text = format!("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nyou=0\nseats.0.kind=human\nseats.1.kind=human\nseats.1.away={away}\nhand.v=2\nhand.n=1\nhand.seated=3\nhand.matchLeft=1200000\nhand.ply={hand}");
+    let view = proto::QuaysView::from_fields(&proto::Fields::parse(&text)).unwrap();
+    assert_eq!(view.table.seats[1].away, away);
+    view
+}
+
+#[test]
+fn another_seats_news_keeps_the_keyboard_focus_and_a_new_board_resets_it() {
+    let mut g = LanternQuays::new();
+    g.net = Some(Net::new(tables::Start::Create));
+    g.receive(seat_news(false, "0"));
+    g.update(0.02, &Input { dx: 1, ..Input::default() });
+    g.pick = 1;
+    assert_eq!(g.focus, 1);
+    g.receive(seat_news(true, "0"));
+    assert_eq!((g.focus, g.pick), (1, 1));
+    g.receive(seat_news(true, "1\nhand.rolls.0=1\nhand.choices.0=0"));
+    assert_eq!((g.focus, g.pick), (0, 0));
+}
+
+#[test]
+fn another_seats_news_does_not_drop_a_tap_under_way() {
+    let mut g = LanternQuays::new();
+    g.net = Some(Net::new(tables::Start::Create));
+    g.receive(seat_news(false, "0"));
+    let mut targets = Vec::new();
+    g.targets(&mut targets);
+    let pointer = targets.iter().find(|(id, _)| *id == "q_assets").unwrap().1.center();
+    g.press.feed(0.02, pointer, true, true);
+    g.input(&Input { pointer, pointer_pressed: true, pointer_down: true, ..Input::default() });
+    g.receive(seat_news(true, "0"));
+    g.press.feed(0.02, pointer, false, false);
+    g.input(&Input { pointer, ..Input::default() });
+    assert_eq!(g.screen(), "assets");
 }

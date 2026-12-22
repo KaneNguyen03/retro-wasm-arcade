@@ -364,7 +364,7 @@ What the players reach, all asserted through `window.arcade`:
 | Link Tiles | solving a pair from the probed board | time-up (fast-forwarded) | solving all 48 pairs |
 | Star Flock | sliding under the flock | worn down when parked (fast-forwarded) | the game has no win |
 | Tiến lên | tapping the cards the HINT button would pick (from the probed hand), then PLAY or PASS, until it wins a round | playing the whole `?seed=1` hand that way in the beginner room: 3rd place (unit test `the_browser_script_plays_the_seed_one_deal_to_a_loss`) | **not played**: a win depends on the deal; unit tests `going_out_first_wins_and_last_loses`, `a_full_hand_ends_with_a_ranking_and_the_place_scores` |
-| Lantern Quays | starting with one bot, rolling and buying a property | two people, the second invests while the first passes or sells | reverse the strategies and win by four beaches or a completed side |
+| Lantern Quays | starting with three bots, rolling and buying a property | two people, the second invests while the first passes or sells | reverse the strategies and win by four beaches or a completed side |
 | Xì dách | Deal, then Hit under 17 points, else Stand, then Next, each tap once the probed `ready` is true, until a hand is won | **not in this loop**: the `xi_dach-run` scene plays a run to its results (a test run is never ranked, so the loop's points check cannot apply) | as Lost |
 | Xếp bài (Solitaire) | tapping the pile the hint moves from (the probed `hint`) until a card is home | **not in this loop**: the `solitaire-nomove` scene plays a stalled deal to New deal (a test run is never ranked, so the loop's points check cannot apply) | **not in this loop**: the `solitaire` scene wins a deal by the hints' piles, with one hint and one undo |
 
@@ -374,13 +374,17 @@ wealth per seat. It includes each lot's owner and level, the bot's advice,
 the selected destination (`picked`, zero when absent) and seconds left in
 the animation (`moving`). Online it includes the game number, local seat,
 occupied count and room code. Both endings require an actual property win.
+The ending script saves the board and standings before the arcade score card.
 
 The extra run opens the Vietnamese guide, checks movement against both dice,
 and checks the opening seat rotates after four people play on one device.
 It opens the ledger, buys a beach, takes it over, builds all three house
 levels and checks the resulting owners and levels. It confirms a lot choice
 and uses both arrows to switch destinations and return. It uses the keyboard
-and clicks on desktop, and taps on touch screens.
+and clicks on desktop, and taps on touch screens. On desktop the first
+round is repeated with reduced motion and different purchases. The same
+seed must give all four seats the same dice as before. Local play draws
+from the same seeded generator as the room, separately from visual effects.
 
 Scoring runs at every screen size, with that size's input. Endings run on
 the desktop only: they do not depend on the screen size and cost frames.

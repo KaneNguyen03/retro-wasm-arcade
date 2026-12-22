@@ -29,7 +29,7 @@ function ending(expect) {
   return {
     expect,
     frames: 2400,
-    async step(d, _, st) {
+    async step(d, _, st, shot) {
       const v = probe(st);
       if (v.state === "setup") {
         await d.press("q_people2", 1);
@@ -38,6 +38,8 @@ function ending(expect) {
         if (!["beaches", "line"].includes(v.win) || v.winners !== 1 << investor) {
           throw new Error(`seat ${investor + 1} should win by its lots: ${st.probe}`);
         }
+        await d.frames(10);
+        await shot(`board-${expect}`, `player ${investor + 1} wins by ${v.win}`);
         await d.press("q_finish", 1);
       } else if (v.state === "roll") {
         await d.press("q_roll", 1);
@@ -69,7 +71,8 @@ module.exports = {
   endings: [ending("won"), ending("lost")],
   async extra({ d, viewport, check, shot, open }) {
     const key = "retro-wasm-arcade:ui.lang";
-    const saved = await d.page.evaluate((k) => localStorage.getItem(k), key);
+    const motion = "retro-wasm-arcade:ui.motion";
+    const saved = await d.page.evaluate((keys) => keys.map((k) => [k, localStorage.getItem(k)]), [key, motion]);
     const roll = (keyboard) => (keyboard ? d.keys(["Space"], 1) : d.press("q_roll", 1));
     const choose = async (keyboard, name) => {
       if (!keyboard) return d.press(name, 1);
@@ -82,6 +85,8 @@ module.exports = {
       await open();
       const setup = (await d.state()).targets;
       check("offline room controls are inactive", !setup.q_create && !setup.q_join);
+      await d.press("q_people1", 1);
+      check("selecting one person again keeps all three bots", (await read(d)).bots === 3);
       await d.press("q_help", 1);
       await shot("guide", "How to play in Vietnamese");
       await d.press("q_back", 1);
@@ -91,6 +96,7 @@ module.exports = {
       check("four people and no bots start together", start.people === 4 && start.bots === 0 && start.place === 0 && start.worth.every((x) => x === 2_000_000));
       await shot("start", "four players on Start");
       const turns = [];
+      const opening = [];
       const seen = new Set();
       const wanted = ["beach", "takeover", "house1", "house2", "house3", "pick", "arrows"];
       for (let i = 0; i < 40 && !wanted.every((k) => seen.has(k)); ++i) {
@@ -114,6 +120,7 @@ module.exports = {
         const v = JSON.parse(text);
         if (i < 4) {
           turns.push(before.turn);
+          opening.push(v.dice);
           check("seat " + (i + 1) + " moves by the sum of two dice", v.turn === i && v.place === v.dice[0] + v.dice[1] && v.dice.every((n) => n >= 1 && n <= 6) && !targets.q_roll, text);
         }
         if (!i) await shot("offer", "land and choose a transaction");
@@ -182,8 +189,27 @@ module.exports = {
       }
       check("buy a beach, take it over, build houses 1 to 3, choose a lot and switch destinations", wanted.every((k) => seen.has(k)), `only ${[...seen].join(", ")}`);
       await shot("built", "the board with its houses");
+      if (!viewport.touch) {
+        await d.page.evaluate((k) => localStorage.setItem(k, "2"), motion);
+        await open();
+        await d.press("q_people4", 1);
+        await d.press("q_start", 1);
+        const replay = [];
+        for (let i = 0; i < opening.length; ++i) {
+          await roll(false);
+          replay.push((await animate(d)).dice);
+          await d.press("q_take", 1);
+          await animate(d);
+        }
+        check("reduced motion and different purchases leave the same dice for all four players", opening.length === 4 && replay.join() === opening.join(), JSON.stringify({ opening, replay }));
+      }
     } finally {
-      await d.page.evaluate(([k, value]) => value === null ? localStorage.removeItem(k) : localStorage.setItem(k, value), [key, saved]);
+      await d.page.evaluate((items) => {
+        for (const [k, value] of items) {
+          if (value === null) localStorage.removeItem(k);
+          else localStorage.setItem(k, value);
+        }
+      }, saved);
     }
   },
 };

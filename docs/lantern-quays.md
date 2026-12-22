@@ -70,6 +70,8 @@ At 20 minutes the server starts no more rolls. A bot resolves any outstanding de
 
 Wealth is cash plus the full investment in properties still owned. Tied leaders share first place. The first local seat earns 40 arcade score per purchase, build or takeover and 20 for receiving rent or a takeover payment. Those awards stop at 1,200. First place adds 120, including on a tie. A multi-level build counts once. Choose **See arcade score** to finish the run. [Score limits](backend.md) apply. Private rooms award no arcade points and use no stakes or arcade coins.
 
+When the arcade records points online, a run ticket expires two hours after issue, including pauses. A longer game on one device can still finish and show its winner, but the server will decline that score.
+
 The [room protocol](online-tables.md#lantern-quays-private-rooms) covers deployment and recovery. The client and Worker need matching rules. A stored game from a different rules version ends with `rules_error` before replay. A new game can then start normally.
 
 ## Check it locally

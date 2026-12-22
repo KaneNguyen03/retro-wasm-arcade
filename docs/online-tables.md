@@ -200,7 +200,9 @@ are both required. There is no new binding or paid service; one migration
   (`CLOCK.turn.lantern_quays`) before the server's bot acts for them. After
   two timeouts in a row the seat is away and gets 8 seconds an action
   (`CLOCK.quaysReturn`), enough for a returning player to take it back with
-  their next move. On a dropped connection the table allows up to eight
+  their next move. A reaction or reload keeps that shorter deadline. The
+  table checks the deadline on an incoming move or reconnect, even if its
+  alarm is late. On a dropped connection the table allows up to eight
   seconds from the disconnect to reconnect. Neither a disconnect nor a
   reload extends the original action or game deadline. For a bot or a
   player who explicitly left, the server rolls after 1.4 seconds and
@@ -278,6 +280,13 @@ Worker, and a new page cannot read a game of the old one. A reload gets the
 new page. Games in play when the new Worker takes over end as `rules_error`
 without a result, so a quiet hour is the best time. Play on one device needs
 no server and goes on.
+
+For a rollback, wait until the version 2 rooms have finished and are empty.
+Restore the site and Worker together from the same earlier commit, then
+reload the page and open a fresh room. The version 1 Worker predates the
+version check. If it reads a version 2 game it may replay moves under the
+wrong rules or abort the game. If rooms are still active, keep the version
+check in place and ship a compatible fix.
 
 Raise `QUAYS_VERSION` whenever a change to the rules, the bot excepted, or
 to the roll and choice codes would replay a stored game differently.
@@ -502,6 +511,17 @@ move a lot cost more (each move of a person is a save), so:
   and the save after a bill that went records it as sent. This also
   covers four people at a Tiến lên table (up to about 200 moves a hand, the
   review's L2), which before was counted as one hand.
+- **A long Lantern Quays game can use several hands' worth of writes.**
+  Each human action saves the table. In local Miniflare runs with a simulated
+  clock, four people playing 720 actions used 732 writes at 0.3 seconds per
+  action and 800 at 1.6 seconds, including alarms. Both runs counted as ten
+  hands. One person with three bots used 168 writes for 286 actions. Reloads
+  and reconnects can add writes. A deal reserves 80 and the table bills
+  actual usage as above. At the awake-time limit of 15 games running at
+  once, 800 writes apiece would mean 10,800 more writes than reserved.
+  Near the daily limit that could reach the hard stop and interrupt games
+  at other tables too. One long game can do this under the PoC limits
+  (2,500 and 3,000).
 - **All tables together count every write, on Cloudflare's day:** the free
   plan's limits reset at 00:00 UTC (07:00 in Vietnam), so the caps at all
   tables are kept per UTC day (`table_writes`, `utcDayOf`).
@@ -1924,8 +1944,10 @@ between people who talk; the caps above bound what collusion can move.
 
 - `crates/core-wasm`: the interface (refusals change nothing, handles,
   settlement balanced), and `the_checked_in_parity_fixture_is_current`.
-- `server/test/quays-awake.test.ts`: Lantern Quays' awake time. A played
-  game's estimate and its one batch, the cut-off at 20 minutes, the refusal
+- `server/test/quays-awake.test.ts`: Lantern Quays' awake time, and that a
+  game past its deal's 80 writes is charged for them and ends at the hard
+  stop. A played game's estimate and its one batch, the cut-off at 20
+  minutes, the refusal
   at the line with nothing else changed, games in play counted, the UTC
   day's rollover, D1 stuck for whole events, a bill followed by a timed-out
   event, a clock that moves back, and the card tables' statements pinned

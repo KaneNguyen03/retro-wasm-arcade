@@ -71,6 +71,22 @@ describe("Lantern Quays private rooms", () => {
     expect(await snapshot(a.table, (v) => v.viewFor(b.id))).toMatchObject({ phase: "results", hand: null, result: { winners: 0, aborted: "rules_error" } });
   });
 
+  it("lets the bot act at the action deadline even if its alarm is delayed", async () => {
+    const [a, b] = await open(2);
+    await clock(a.table, (c) => c.hold(c.now() - c.skew));
+    await deal(a, { t: "start" });
+    await skew(a.table, CLOCK.turn.lantern_quays);
+    a.send(quays(0));
+    await until(() => b.state.hand?.ply === 1, "one roll");
+    expect(await snapshot(a.table, (v) => v.state!.hand!.last?.bot)).toBe(true);
+    const bot = await internals(a.table, (t) => t.market().bot());
+    await skew(a.table, CLOCK.turn.lantern_quays + 1);
+    a.send(quays(1, 1));
+    await until(() => b.state.hand?.ply === 2, "one decision");
+    expect(b.state.hand.choices).toEqual([0, bot]);
+    expect(b.state.seats[0].away).toBe(true);
+  });
+
   it("lets a returning player reclaim a seat after both steps timed out", async () => {
     const [a, b] = await open(2);
     await clock(a.table, (c) => c.hold(c.now() - c.skew));
@@ -85,6 +101,13 @@ describe("Lantern Quays private rooms", () => {
     expect(a.state.seats[0].away).toBe(true);
     expect(a.state.hand.turnLeft).toBe(CLOCK.quaysReturn);
     await advance(a.table, 3_000);
+    a.close();
+    await settle();
+    expect((await a.join(TABLE_RESUME_PATH, { table: b.table })).status).toBe(200);
+    expect((await a.latest()).hand.turnLeft).toBe(CLOCK.quaysReturn - 3_000);
+    a.send({ t: "react", id: 1 });
+    await settle();
+    expect(await snapshot(a.table, (v) => v.viewFor(a.id))).toMatchObject({ hand: { turnLeft: CLOCK.quaysReturn - 3_000 } });
     a.send(quays(6));
     await until(() => b.state.hand?.ply === 7, "the player has taken control");
     expect(b.state.seats[0].away).toBe(false);
@@ -177,6 +200,20 @@ describe("Lantern Quays private rooms", () => {
     a.send(quays(1, 1));
     await until(() => b.state.hand?.ply === 2, "the player settled their own roll");
     expect(b.state.hand.choices).toEqual([0, 1]);
+  });
+
+  it("does not reopen a decision when the player reconnects after the grace period before the alarm", async () => {
+    const [a, b] = await open(2);
+    await clock(a.table, (c) => c.hold(c.now() - c.skew));
+    await deal(a, { t: "start" });
+    a.send(quays(0));
+    await until(() => b.state.hand?.ply === 1, "rolled");
+    a.close();
+    await until(() => b.state.seats[0].away, "the browser disconnected");
+    const bot = await internals(a.table, (t) => t.market().bot());
+    await skew(b.table, CLOCK.quaysReturn + 1);
+    expect((await a.join(TABLE_RESUME_PATH, { table: b.table })).status).toBe(200);
+    expect((await a.latest()).hand).toMatchObject({ ply: 2, choices: [0, bot], turn: 1 });
   });
 
   it("keeps the same public history after reconnect and lets a bot move on timeout", async () => {

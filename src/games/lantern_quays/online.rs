@@ -168,7 +168,7 @@ impl LanternQuays {
             t.phase != view.table.phase
                 || t.host != view.table.host
                 || t.you != view.table.you
-                || t.seats != view.table.seats
+                || (t.phase != Phase::Playing && t.seats != view.table.seats)
         });
         n.table = Some(view.table);
         let Some(hand) = view.hand else {

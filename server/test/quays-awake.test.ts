@@ -1,12 +1,13 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CLOSE_TABLES_FULL, DAY_MS, TABLE_JOIN_PATH } from "../src/gen/proto";
+import { CLOSE_TABLES_FULL, DAY_MS, QUAYS_VERSION, TABLE_JOIN_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { AWAKE_HOLD, reserve, tally } from "../src/limits/tables";
-import { utcDayOf } from "../src/shared/time";
+import { dayOf, utcDayOf } from "../src/shared/time";
 import { CLOCK } from "../src/tables/config";
 import { TimedOut } from "../src/tables/deadline";
-import { internals, snapshot, vars } from "./seams";
+import { handsOn, setTableWrites, tableWrites } from "./connection-helpers";
+import { clock, internals, seeds, snapshot, vars } from "./seams";
 import { advance, banked, coins, deal, plainDeals, Player, playQuays, shortQuays, skew, until } from "./tables-helpers";
 
 const LINE = TABLE_LIMITS.quaysAwakeMsDay;
@@ -316,5 +317,62 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     expect([quays[1][0].startsWith(CARD_DEAL + AWAKE_ROOM), quays[1][1].slice(0, binds.length + 4)]).toEqual([true, [...binds, GAME, 10_000_000 - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, LINE]]);
     const card = statements((db) => reserve(db, d)).map(([sql]) => sql);
     expect(quays.map(([sql]) => sql).filter((sql) => !sql.startsWith("INSERT INTO rate_limits") && !sql.startsWith("SELECT key FROM rate_limits")).map((sql) => (sql.startsWith(CARD_DEAL) ? CARD_DEAL : sql))).toEqual(card);
+  });
+});
+
+describe("Lantern Quays: a game that writes more than the 80 writes its deal holds", () => {
+  const PLIES = 100;
+
+  async function longGame(): Promise<Player[]> {
+    const players = await room();
+    await clock(players[0].table, (c) => {
+      const now = c.now();
+      const beforeMidnight = (utcDayOf(now) + 1) * DAY_MS - 2 * GAME;
+      c.hold(Math.min(now, beforeMidnight) - c.skew);
+    });
+    await seeds(players[0].table, () => 0n);
+    await deal(players[0], START);
+    return players;
+  }
+
+  async function play(players: Player[]): Promise<void> {
+    const [a] = players;
+    for (let ply = 0; ply < PLIES; ply++) {
+      await until(() => a.closedWith !== null || players.every((p) => p.state.hand?.ply === ply), `ply ${ply} or a close`);
+      if (a.closedWith !== null) return;
+      expect(a.state.phase).toBe("playing");
+      await skew(a.table, 1_000);
+      players[a.state.hand.turn].send({ t: "quays", v: QUAYS_VERSION, hand: 1, ply, choice: ply % 2 });
+    }
+    await until(() => a.state.hand.ply === PLIES, "the last move");
+  }
+
+  it("is counted write by write, and charged as that many more hands to each player when it ends", async () => {
+    const players = await longGame();
+    const [a] = players;
+    const vietnamDay = await snapshot(a.table, (v) => dayOf(v.now));
+    await play(players);
+    await advance(a.table, GAME);
+    await until(() => a.state.phase === "results", "the game is ranked on its clock");
+    const writes = await snapshot(a.table, (v) => v.state!.hand!.writes!);
+    expect(writes).toBeGreaterThanOrEqual(PLIES);
+    const hands = await handsOn(vietnamDay);
+    for (const p of players) expect(hands.get(p.id)).toBe(Math.ceil(writes / TABLE_LIMITS.writesPerHand));
+    expect(await tableWrites(await today(a.table))).toBeGreaterThanOrEqual(writes);
+  });
+
+  it("is ended by the day's hard stop, less than one bill past it, and ranks nobody", async () => {
+    const players = await longGame();
+    const [a, b] = players;
+    const billed = TABLE_LIMITS.writesStopDay - 30;
+    await setTableWrites(await today(a.table), billed);
+    const before = await snapshot(a.table, (v) => v.written);
+    await play(players);
+    await until(() => b.closedWith !== null, "both are closed out");
+    expect([a.closedWith, b.closedWith]).toEqual([CLOSE_TABLES_FULL, CLOSE_TABLES_FULL]);
+    expect(await snapshot(a.table, (v) => v.state!.hand!.result)).toMatchObject({ aborted: "tables_full", finish: [] });
+    const written = (await snapshot(a.table, (v) => v.written)) - before;
+    expect(billed + written).toBeLessThan(TABLE_LIMITS.writesStopDay + TABLE_LIMITS.writesBilledEvery);
+    expect(await holds()).toEqual([]);
   });
 });

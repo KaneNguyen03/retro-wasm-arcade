@@ -189,11 +189,12 @@ strings! {
     QRent => "Rent", "Tiền thuê";
     QPay => "Pay", "Thanh toán";
     QCollect => "Collect", "Nhận tiền";
-    QSalary => "Lap bonus", "Lương qua đích";
+    QSalary => "Lap bonus", "Qua Xuất phát";
     QMax => "Highest level", "Đã xây tối đa";
     QNoBuild => "Beaches have no houses", "Biển không xây nhà";
     QLapFirst => "House 3: finish a lap first", "Nhà 3: đi hết 1 vòng trước";
     QShort => "Not enough cash", "Không đủ tiền mặt";
+    QShortBuy => "Not enough cash to take over", "Không đủ tiền mua lại";
     QSold => "Auto-sale", "Tự bán";
     QGift => "Prize draw", "Trúng thưởng";
     QDividend => "Dividends", "Cổ tức";
@@ -229,7 +230,7 @@ strings! {
     QFinish => "See arcade score", "Xem điểm arcade";
     QFirst => "Winner", "Thắng cuộc";
     QTie => "Tied", "Đồng hạng";
-    QGuide1 => "Roll two dice. Passing Start pays {}.", "Gieo hai xúc xắc. Đi qua đích nhận {}.";
+    QGuide1 => "Roll two dice. Passing Start pays {}.", "Gieo 2 xúc xắc. Qua Xuất phát nhận {}.";
     QGuide2 => "Buy land alone, or with house 1 or 2.", "Mua riêng đất, hoặc kèm nhà 1 hay nhà 2.";
     QGuide3 => "House 3: after one lap. Hotel: from house 3.", "Nhà 3: sau vòng đầu. Khách sạn: từ nhà 3.";
     QGuide4 => "Pay rent or take over. Hotels are safe.", "Trả thuê hoặc mua lại, trừ khách sạn.";

@@ -4,6 +4,7 @@ use crate::i18n::{tr, S};
 use crate::kit::Press;
 use crate::sound::{self, Sfx};
 use crate::tables::{self, Conn};
+use cards::Rng;
 use macroquad::prelude::*;
 use proto::{ClientMsg, Phase, SeatKind, TableView, QUAYS_SEATS};
 use quays::{Action, Game, Receipt, Roll, Square, ROLLS};
@@ -45,6 +46,7 @@ pub struct LanternQuays {
     people: usize,
     bots: usize,
     board: Option<Game>,
+    rng: Rng,
     net: Option<Net>,
     remaining: f32,
     guide: bool,
@@ -73,6 +75,7 @@ impl LanternQuays {
             people: 1,
             bots: 3,
             board: None,
+            rng: Rng::new(0),
             net: None,
             remaining: MATCH_SECONDS,
             guide: false,
@@ -175,10 +178,12 @@ impl LanternQuays {
                 choice,
             });
         } else {
+            let mut rng = self.rng.clone();
             let next = b
                 .roll()
-                .unwrap_or_else(|| Roll::new(common::rnd_index(ROLLS)).unwrap());
+                .unwrap_or_else(|| Roll::new(rng.below(ROLLS)).unwrap());
             if let Ok(r) = b.apply(b.turn(), choice, next) {
+                self.rng = rng;
                 self.moved(r)
             }
         }
