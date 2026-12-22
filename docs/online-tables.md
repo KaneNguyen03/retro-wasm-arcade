@@ -1221,6 +1221,14 @@ it pings at once, makes a waiting reconnect go now (never before a 4008
 pause ends), or tries again after it gave up. Only one join is ever in
 flight: a newer one supersedes it, and an older socket is closed.
 
+**A Bomb Factory room** goes through the same plugin
+(`docs/game-services.md`, "The page") and gets no ping and no leave: the
+arena's room has neither message, and each message it gets counts, one of
+ten a sitting between rounds (the eleventh closes 4008) or of a seat's
+600 in a round. Leaving a room is closing its socket with 1000. A card
+table is unchanged (`tools/harness/lib/arena-page.test.js`, "A card table
+is as before").
+
 **One socket, two games.** The page has one socket, and each game holds a
 `JsConn`. The last `JsConn` to join a table, or to begin one from the code
 prompt, owns the socket (`Conn::current`). A game whose table is still the

@@ -15,7 +15,9 @@
 //
 //   arcade_net_flags()                1 server set, 2 Google set, 4 signed in
 //                                     with Google, 8 an account is stored,
-//                                     16 its recovery code is known here
+//                                     16 its recovery code is known here,
+//                                     32 Bomb Factory rooms (a server that is
+//                                     not the live one: the PoC, a local one)
 //   arcade_net_account_changes()      goes up when the account on this device
 //                                     changes (recovery, Google, sign-out,
 //                                     another tab)
@@ -73,6 +75,7 @@
   } catch (e) {
     /* no override */
   }
+  var arena = Boolean(base) && base !== API_BASE;
 
   var requests = {};
   var nextHandle = 1;
@@ -528,7 +531,7 @@
         return 0;
       }
       var acct = load("net.account");
-      return 1 | (GOOGLE_CLIENT_ID ? 2 : 0) | (googleLinked ? 4 : 0) | (acct ? 8 : 0) | (acct && acct.recovery ? 16 : 0);
+      return 1 | (GOOGLE_CLIENT_ID ? 2 : 0) | (googleLinked ? 4 : 0) | (acct ? 8 : 0) | (acct && acct.recovery ? 16 : 0) | (arena ? 32 : 0);
     };
     importObject.env.arcade_net_account_changes = function () {
       return changes;
@@ -594,7 +597,7 @@
   // What the browser check reads: whether the page talks to a server.
   // web/arcade_tables.js (online card tables) joins through `authorised`, so
   // the device key stays in this file's hands.
-  window.arcadeNet = { base: base, google: Boolean(GOOGLE_CLIENT_ID), authorised: function (method, path, body) { return authorised(path, body); }, flatten: flatten };
+  window.arcadeNet = { base: base, arena: arena, google: Boolean(GOOGLE_CLIENT_ID), authorised: function (method, path, body) { return authorised(path, body); }, flatten: flatten };
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_net_crate_version` (src/online.rs) with the same number.
   miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_net", version: 1 });

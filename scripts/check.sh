@@ -14,6 +14,7 @@
 #            forbidden dependencies between layers) and its self-test,
 #            the online check's own-play rule (tools/harness/lib/table.test.js),
 #            the page's account rules (tools/harness/lib/net.test.js),
+#            the page's Bomb Factory rooms (tools/harness/lib/arena-page.test.js),
 #            the files generated from crates/proto are up to date
 #            (scripts/gen-proto.sh --check),
 #            every game has tests and is registered,
@@ -157,6 +158,7 @@ step_lint() {
     node tools/architecture/test.js || { fail "architecture self-test (above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/table.test.js || { fail "the online check's own-play rule (tools/harness/lib/table.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/net.test.js || { fail "the page's account rules (tools/harness/lib/net.test.js, above)"; bad=1; }
+    node --test --test-reporter=dot tools/harness/lib/arena-page.test.js || { fail "the page's Bomb Factory rooms (tools/harness/lib/arena-page.test.js, above)"; bad=1; }
   else
     fail "node is not installed"
     bad=1
