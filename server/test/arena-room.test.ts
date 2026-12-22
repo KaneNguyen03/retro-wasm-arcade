@@ -243,6 +243,18 @@ describe("a bomb arena room asleep between rounds", () => {
     await until(() => a.closed !== null, "the idle sitting closed");
     expect([a.closed, idle.room, idle.alarm, await lastSeats(code)]).toEqual([CLOSE_TABLE_CLOSED, null, null, { room: code, accounts: [], host: null, closed: true }]);
   });
+  it("a person who leaves is answered at once: the page's close comes back clean, with its own code, and the others are told", async () => {
+    const { code, clients } = await table(2);
+    const [a, b] = clients;
+    b.ws.close(1000, "left");
+    await until(() => b.closed !== null, "the leaver's close answered", 2_000);
+    expect(b.closed).toBe(1000);
+    await until(() => said(a, "room").at(-1)?.seats.length === 1, "the other told");
+    expect((await lastSeats(code)).accounts).toEqual([a.account]);
+    a.ws.close();
+    await until(() => a.closed !== null, "a close with no code answered too", 2_000);
+    expect([a.closed, (await hook(code)).room]).toEqual([1005, null]);
+  });
   it("a seat report due while a start waits for open closes nobody, and the round begins", async () => {
     const code = fresh("room").slice(0, 10);
     const [a, b] = [await join(code, true), await join(code)];
@@ -402,6 +414,30 @@ describe("inputs: stamped, paced, capped", () => {
     expect([used, (await calls("seats", code)).length]).toEqual([2 + 2 + 1 + ARENA_SEAT_MESSAGES + 100 + 1, 3]);
   });
 
+  it("holds a message's last code without its plant: a plant on a window's last tick is played once", async () => {
+    const { clients } = await table(2);
+    start(clients[0], 0);
+    await until(() => clients[0].ticks.length > 5, "the clock");
+    clients[0].ws.send('{"t":"in","i":"01010126"}');
+    const mine = () => clients[0].ticks.map((t) => t.codes[0]);
+    await until(() => mine().indexOf(26) > 0 && mine().length > mine().indexOf(26) + 6, "the window and six ticks after it");
+    const plant = mine().indexOf(26);
+    expect(mine().slice(plant - 3, plant + 7)).toEqual([1, 1, 1, 26, 1, 1, 1, 1, 1, 1]);
+  });
+  it("takes as a seat's end message only the report of the round's last tick: another tick's report after the end is dropped", async () => {
+    const { code, clients } = await table(2);
+    start(clients[0], 0);
+    await until(() => clients[0].ticks.length > 5, "the clock");
+    await hook(code, "hold=1");
+    clients[0].ws.send('{"t":"in","i":"25252525"}');
+    await until(() => said(clients[1], "over").length > 0, "the round's last tick", 30_000);
+    const n = said(clients[1], "over")[0].n as number;
+    clients[1].ws.send(`{"t":"in","i":"","k":${n - 1},"h":"0000000000000000"}`);
+    clients[1].ws.send(`{"t":"in","i":"","k":${n},"h":"0000000000000000"}`);
+    await until(() => said(clients[1], "step").length > 0, "the end message read");
+    expect(said(clients[1], "step")).toEqual([{ t: "step", k: n }]);
+    await hook(code, "hold=0");
+  });
   it("lets one end message through past the cap after the round's last tick, and no second", async () => {
     const { code, clients } = await table(2);
     start(clients[0], 0);

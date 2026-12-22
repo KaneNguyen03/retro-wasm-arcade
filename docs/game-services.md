@@ -936,6 +936,7 @@ the room reads as no answer.
 | The end | The room's arena ends the round: `{"t":"over","n":ticks}`, 40 ticks (2 s) for the end messages, then the places from that arena. The result is saved in storage under its round's key, with its alarm, then sent. `ok` deletes it; a permanent answer deletes it and is logged; any other is tried again on an alarm, 30 s after, twice as long after each failure, at most 6 hours apart, until 7 days after `open` was sent. When nobody sits at the end the room closes |
 | `used` | Every request the room receives, counted before anything is refused: each message, each socket upgrade and close, each admit and each alarm. From the start on they are counted in memory. What a sitting cost while it waited (its admit, its upgrade and each message) is kept on its socket, which outlives the room's sleep, and is added at the next start for every seat then seated. Not counted: a sitting that left before the start, and the admits, alarms and closes that came while the room waited |
 | Seat reports | On every seat taken or left, when the room empties (`closed`), and again 20 minutes after the last report while anyone sits, on an alarm, which first closes (4002) each sitting that has played no round for 20 minutes; one after the other, each with the seats as they then are. `host` is null when nobody sits. A report nobody answered is sent again 30 s later, then twice as long after each failure, 20 minutes at most. One refused for good (`bad_request`) is logged and not sent again: the next report is the next one due. A closing report nobody answered is not sent again, and the lobby forgets a room 30 minutes after its last report |
+| A socket the page closes | The room answers the close at once, in `webSocketClose`, with the page's own code and reason (a close with no code is answered with none), then settles the seat. A hibernating socket's close is not answered by the runtime: without the answer the page waited about 10 s and saw 1006 (the PoC's QA, before PR 8a). A socket the room closed first is not answered a second time, so its 4001 to 4009 reach the page unchanged |
 | A socket the room closed | Settled at once, not when its close comes back: the host passes on, the seats are reported, and mid-round a bot takes the seat (not after the cap: a capped seat plays code 0). What the socket still sends is counted and dropped |
 | Alarms | One function says what the room must wake for: each unsent result at its time, the next seat report while anyone sits, and the closing of a room nobody sits in, at its last ticket's end. A room that plays or opens with nobody seated wakes for no ticket: its one alarm is set for 130 s after its `open`, when the round is over or lost, so a room evicted mid-round with nobody seated is still closed. No alarm is set sooner than 10 s from now, whatever is due, so an alarm that set itself again could not run away |
 | Test-only state | The test clock, the hold on the two waits and the counter of arenas made again live in one object that exists only under the tests' `TEST_HOOKS` binding, as `/test` answers only under it; `TICK_MS` is read only with it. The service's config can set neither: the config test refuses any vars, and the guardrail names both |
@@ -1032,13 +1033,37 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
 - **For PR 7c, from the review of PR 7b:** the first offline round after
   a room link takes no run ticket (before PR 11 opens links on the live
   site); a plant on a send window's fourth tick is held by the room and
-  can plant twice (the page keeps it for the next live tick; the room,
-  PR 8a, holds `code % 25`); whole names in the seat slots (two rows of
+  can plant twice (the page keeps it for the next live tick; the room
+  holds a message's last code without its plant since PR 8a); whole names in the seat slots (two rows of
   two); a rival on seat 0 drawn with seat 1's face; the pause sheet says
   the round goes on outside a round too; the out-of-step line at 300 px;
   a socket that dies silently in a round (about 2 s with no tick: drop
-  and come back). For the room, PR 8a: take as the end message only a
-  report whose `k` is the round's ticks.
+  and come back).
+- **Done in PR 8a, in the room:** a peer's close is answered at once
+  ("The arena's room", above); the code held between two messages is the
+  last one without its plant, so a plant on a window's last tick is played
+  once; and a seat's end message is only the hash report whose `k` is the
+  round's last tick, so an earlier tick's report that arrives after the
+  end no longer takes its place. A room still gives up its code at the
+  report after its last seat leaves (a test holds it), unless a ticket
+  waits or the 60 s keep runs.
+- **Return into a live round: not built.** A person whose socket closes
+  mid-round is refused `playing` at the admit until the round ends, and a
+  bot finishes the seat. The client can already read "the person takes
+  the seat back" (tick code 52), but the room never sends it. Coming back
+  needs the missed ticks sent again and costs requests; it waits for the
+  measurements of PR 10. PR 7c makes the page wait and join again by
+  itself after the round, at most three joins for one drop.
+- **A rule for every settle step: a seat a bot finished earns nothing.**
+  A person who left or dropped is never credited with the bot's place
+  (in the PoC's QA the leaver's seat came first three times out of
+  three). Today `own` holds it for points: such a seat has `own` false
+  and the platform's `result` banks nothing for it (`result`, above; the
+  end-to-end test of PR 5). Whatever settles a round later, coins or a
+  results card, keeps the rule.
+- **The bot count is known only to the host's page** until the start, so
+  a guest cannot see bots in the waiting room. Sending it would eat the
+  ten messages a sitting has between rounds; left as it is.
 - **For PR 10:** measure a mostly idle round's CPU, not only a whole-log
   judge call: sending the ticks cost about 3.3 ms a second in the PoC and
   stepping the arena adds about 0.4 ms; a quiet 5-second stretch is about

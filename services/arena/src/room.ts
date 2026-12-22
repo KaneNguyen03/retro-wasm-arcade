@@ -3,6 +3,7 @@ import { ARENA_REPLAY_MOST, ArenaRound, guarded } from "../../../server/src/core
 import {
   ARENA_BOT_TAKES,
   ARENA_HASH_EVERY,
+  ARENA_INPUT_CODES,
   ARENA_ROUND_AWAKE_MS,
   ARENA_ROUND_TICKS,
   ARENA_SEAT_MESSAGES,
@@ -351,7 +352,7 @@ export class ArenaRoom extends DurableObject<Env> {
 
   private input(ws: WebSocket, p: Play, seat: Seat, raw: string): Promise<void> | void {
     const input = readInput(raw);
-    if (p.over && !seat.ended && input && !input.codes && input.hash) {
+    if (p.over && !seat.ended && input && !input.codes && input.hash?.tick === p.ticks) {
       seat.ended = true;
       this.compare(ws, p, input.hash);
       return;
@@ -430,9 +431,9 @@ export class ArenaRoom extends DurableObject<Env> {
     }
     if (seat.bot) return 0;
     const code = seat.codes[n];
-    if (code >= 0) seat.held = code;
+    if (code >= 0) seat.held = code % (ARENA_INPUT_CODES / 2);
     else if (seat.capped) seat.held = 0;
-    return seat.held;
+    return code >= 0 ? code : seat.held;
   }
 
   private tick(p: Play): void {
@@ -526,9 +527,15 @@ export class ArenaRoom extends DurableObject<Env> {
     } else await this.schedule();
   }
 
-  async webSocketClose(ws: WebSocket): Promise<void> {
+  async webSocketClose(ws: WebSocket, code?: number, reason?: string): Promise<void> {
     this.used += 1;
-    if (!(ws.deserializeAttachment() as Meta | null)?.gone) await this.left(ws);
+    if ((ws.deserializeAttachment() as Meta | null)?.gone) return;
+    // A hibernating socket's close is answered by the object, or the page waits and sees 1006: https://developers.cloudflare.com/durable-objects/api/base/#websocketclose
+    try {
+      if (code !== undefined && code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) ws.close(code, reason);
+      else ws.close();
+    } catch {}
+    await this.left(ws);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
