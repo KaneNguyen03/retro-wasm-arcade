@@ -1481,16 +1481,26 @@ export class CardTable extends DurableObject<Env> {
     }
   }
 
-  async webSocketClose(ws: WebSocket): Promise<void> {
-    return this.exclusive(() => this.closed(ws), () => undefined);
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    const meta = ws.deserializeAttachment() as SocketMeta | null;
+    // A hibernating socket's close is answered by the object, or the page waits and sees 1006: https://developers.cloudflare.com/workers/runtime-apis/websockets/#state-and-error-behavior
+    try {
+      if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) ws.close(code, reason);
+      else ws.close();
+    } catch {
+      try {
+        ws.close();
+      } catch {}
+    }
+    return this.exclusive(() => this.closed(ws, meta), () => undefined);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
-    return this.exclusive(() => this.closed(ws), () => undefined);
+    return this.exclusive(() => this.closed(ws, null), () => undefined);
   }
 
-  private async closed(ws: WebSocket): Promise<void> {
-    const meta = ws.deserializeAttachment() as SocketMeta | null;
+  private async closed(ws: WebSocket, early: SocketMeta | null): Promise<void> {
+    const meta = (ws.deserializeAttachment() as SocketMeta | null) ?? early;
     const s = this.state;
     if (!meta) return;
     this.stray.messages += meta.stray ?? 0;

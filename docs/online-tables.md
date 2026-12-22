@@ -1259,6 +1259,21 @@ same option, bot level or amount again) is answered `already` and not
 counted as a refusal, so a double tap never closes the socket (it still
 counts as a message).
 
+A socket the page closes (a tab closed, a reconnect that drops the old
+socket, a leave) is answered by the table at once, in `webSocketClose`,
+with the page's own code and reason. A hibernating socket's close is not
+answered by the runtime, and Cloudflare's docs put the answer on the
+object
+(<https://developers.cloudflare.com/workers/runtime-apis/websockets/#state-and-error-behavior>):
+before the answer was there the page got no answer and saw 1006 about
+10 s later. A socket the table closed first keeps the table's code: the
+table's later answer to the page's echo sends nothing. A close with no
+code is answered with none (the page sees 1005), and so is one whose
+reason the runtime refuses to send back. The unanswered close cost the
+table nothing more that was seen: after a Close frame the runtime reads
+no further from the socket and drops it, so no second close event
+follows.
+
 The table closes a socket for good with: 4001 another tab took the seat,
 4002 the table closed, 4003 the device key was revoked, 4004 the host removed
 the player, 4005 the player's or the address's daily number of hands was
@@ -2181,6 +2196,11 @@ hand first (`scripts/deploy-api.sh`) closes that gap.
 - Lantern Quays' awake time is the tables' estimate (deal to end), not
   Cloudflare's billed duration; the two were not compared on Cloudflare.
   Card tables' and the lobby's duration is not metered.
+- A leave still in the table's queue when its own socket's close arrives
+  is dropped as a stray message: the page sends `leave` and closes at
+  once, so at a busy table the seat goes offline instead of leaving, and
+  a host's room waits out the 30 s clock before it is handed on. On
+  `main` before the table answered closes, and after alike.
 - The Durable Object request count is the tables' own, not Cloudflare's:
   whether a socket's close is billed, and how often a server-closed socket's
   close never comes back, were not seen on Cloudflare.
