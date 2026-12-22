@@ -385,7 +385,7 @@ describe("repeats and the socket limits", () => {
     await until(() => guest.closedWith !== null, "the close");
     await settle(60);
     expect(guest.closedWith).toBe(1000);
-    expect((await actions()) - before).toBe(1);
+    expect((await actions()) - before, "a LEAVE is not counted against the actions a minute").toBe(0);
     expect(await quick(host, { t: "start" })).toBeNull();
   });
 });

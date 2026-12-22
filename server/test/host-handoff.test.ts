@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { CLOCK } from "../src/tables/config";
 import { CALL, CHECK } from "../src/tables/rules";
-import { call, NOW } from "./helpers";
+import { call, newAccount, NOW } from "./helpers";
 import { internals, patch, seeds, snapshot } from "./seams";
-import { advance, deal, Msg, Player, playOut, privateRoom, settle, skew, until } from "./tables-helpers";
+import { advance, deal, Msg, Player, playOut, privateRoom, refusal, settle, skew, until } from "./tables-helpers";
 
 const told = (p: Player, phase: string) => p.inbox.some((m: Msg) => m.t === "state" && m.phase === phase && m.host === true);
 const hostOf = (p: Player) => snapshot(p.table, (v) => v.state!.host);
@@ -166,6 +166,41 @@ describe("a private room's host who leaves the table hands it on", () => {
     host.send({ t: "leave" });
     await until(async () => (await hostOf(host)) !== host.id, "the room handed on");
     expect([await hostOf(host), (await late.latest()).host]).toEqual([late.id, true]);
+  });
+
+  it("a lone host whose turns were played for them, back at the table with SETUP on the results, keeps the room when a friend connects", async () => {
+    const [host] = await privateRoom(0);
+    await deal(host, { t: "start" });
+    expect((await playOut(host.table, [host], { idle: [host] })).phase).toBe("results");
+    expect(await snapshot(host.table, (v) => v.state!.seats[0].missed! >= 2)).toBe(true);
+    expect(await refusal(host, { t: "setup" })).toBeNull();
+    const friend = await Player.make();
+    expect((await friend.join(TABLE_JOIN_PATH, { code: host.state.code })).status).toBe(200);
+    expect([await hostOf(host), (await host.latest()).host]).toEqual([host.id, true]);
+  });
+
+  it("a host who inherited the room cannot remove the person who opened it", async () => {
+    const [host, guest] = await privateRoom(1);
+    host.close();
+    await settle(60);
+    await skew(host.table, CLOCK.hostOffline + 1_000);
+    await pinged(guest);
+    expect(await hostOf(host)).toBe(guest.id);
+    expect(await refusal(guest, { t: "kick", seat: 0 })).toBe("bad_seat");
+  });
+
+  it("a host chosen from the waiting list whose socket is not open is passed over for a connected person", async () => {
+    const [opener] = await privateRoom(0);
+    await deal(opener, { t: "start" });
+    const code = opener.state.code;
+    opener.send({ t: "leave" });
+    await until(async () => (await hostOf(opener)) === null, "nobody to host");
+    const ghost = await newAccount();
+    expect((await call("POST", TABLE_JOIN_PATH, { key: ghost.key, body: { code }, now: NOW })).data.waiting).toBeGreaterThanOrEqual(0);
+    expect(await hostOf(opener)).toBe(ghost.id);
+    const friend = await Player.make();
+    expect((await friend.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
+    expect([await hostOf(opener), (await friend.latest()).host]).toEqual([friend.id, true]);
   });
 
   it("is never handed to a seat that is itself away: with the other person's tab closed, a host whose turns are played for them keeps it", async () => {

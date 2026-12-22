@@ -55,7 +55,7 @@ export interface Seat {
   offlineSince: number | null;
   /** Turns in a row a bot played for this human because they did not move. */
   timeouts: number;
-  /** The same across hands, while connected: only a move of their own sets it back (a private room's host at AWAY_AFTER hands the room on). */
+  /** The same across hands, while connected: only the seat's own socket sets it back, by a move, PLAY AGAIN or a host's command (a private room's host at AWAY_AFTER hands the room on). */
   missed?: number;
   /** The human left during the hand: a bot plays it out, then the seat is freed. */
   left: boolean;
@@ -159,6 +159,8 @@ export interface TableState {
   room: RoomId;
   code: string | null;
   host: string | null;
+  /** Who opened the private room: no host who inherited it may remove them. Absent in rooms opened before. */
+  opener?: string;
   createdAt: number;
   seats: Seat[];
   phase: "waiting" | "playing" | "results" | "closed";
@@ -280,6 +282,8 @@ export interface AdmitRequest {
 function emptySeat(): Seat {
   return { kind: "empty", account: null, name: "", level: 1, offlineSince: null, timeouts: 0, left: false, next: null, acted: false, ready: false, connectedOnce: false, idleHands: 0, keyHash: null, ipKey: null };
 }
+
+const HOST_COMMANDS = ["start", "seat", "practice", "rules", "setup", "kick", "funcfg", "chatcfg"];
 
 function away(x: Seat): boolean {
   return x.left || x.offlineSince !== null || x.timeouts >= AWAY_AFTER || (x.missed ?? 0) >= AWAY_AFTER;
@@ -886,6 +890,7 @@ export class CardTable extends DurableObject<Env> {
         room: a.room,
         code: a.kind === "private" ? (a.code ?? null) : null,
         host: a.kind === "private" ? a.account : null,
+        ...(a.kind === "private" ? { opener: a.account } : {}),
         createdAt: now,
         seats: Array.from({ length: size }, emptySeat),
         phase: "waiting",
@@ -1137,6 +1142,7 @@ export class CardTable extends DurableObject<Env> {
     if (traffic.n - traffic.moves > SOCKET_LIMITS.messagesPer10s && !exempt) return this.reply(ws, kind ? { t: "refused", reason: "too_fast", for: kind } : { t: "refused", reason: "too_fast" });
     // A start that one player alone cannot use never locks the room's setup.
     if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
+    if (seatIndex >= 0 && (kind === "again" || (s.host === meta.account && HOST_COMMANDS.includes(kind ?? "")))) delete s.seats[seatIndex].missed;
     if (this.passAwayHost()) await this.commit();
     switch (msg.t) {
       case "ping":
@@ -1286,7 +1292,7 @@ export class CardTable extends DurableObject<Env> {
         if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
         if (s.phase === "playing") return refuse("not_now");
         const target = typeof msg.seat === "number" ? s.seats[msg.seat] : undefined;
-        if (!target || target.kind !== "human" || !target.account || target.account === meta.account) return refuse("bad_seat");
+        if (!target || target.kind !== "human" || !target.account || target.account === meta.account || target.account === s.opener) return refuse("bad_seat");
         if (!action()) return;
         const gone = target.account;
         s.kicked = [...(s.kicked ?? []), gone].slice(-500);
@@ -1448,7 +1454,6 @@ export class CardTable extends DurableObject<Env> {
         return this.tick();
       }
       case "leave":
-        if (!action()) return;
         await this.leave(meta.account);
         traffic.left = true;
         try {
@@ -1671,6 +1676,7 @@ export class CardTable extends DurableObject<Env> {
             const start = chain % CHAIN_MOVES === 0 || n !== hand;
             if (start) await this.billSoftly(false);
             if (this.stopped() && this.occupied()) continue;
+            this.passAwayHost();
             await this.schedule(true);
             if (start) {
               await this.save();
@@ -1836,7 +1842,10 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     if (s.kind !== "private") return false;
     const host = s.seats.find((x) => x.kind === "human" && x.account === s.host);
-    const gone = host && (host.left || (host.offlineSince !== null && this.now() - host.offlineSince >= CLOCK.hostOffline) || (host.missed ?? 0) >= AWAY_AFTER);
+    const waiting = !host && !!s.host && s.seats.some((x) => x.next?.account === s.host);
+    const gone = host
+      ? host.left || (host.offlineSince !== null && this.now() - host.offlineSince >= CLOCK.hostOffline) || (host.missed ?? 0) >= AWAY_AFTER
+      : waiting && !this.ctx.getWebSockets(s.host!).some((w) => w.readyState === WebSocket.OPEN);
     const next = gone ? this.present() : null;
     if (next) s.host = next;
     return !!next;
@@ -1850,7 +1859,7 @@ export class CardTable extends DurableObject<Env> {
   private nextHost(): string | null {
     const s = this.state!;
     if (s.kind !== "private") return null;
-    return this.present() ?? s.seats.find((x) => x.kind === "human" && !x.left)?.account ?? null;
+    return this.present() ?? s.seats.find((x) => x.kind === "human" && !x.left && x.offlineSince === null)?.account ?? s.seats.find((x) => x.kind === "human" && !x.left)?.account ?? null;
   }
 
   /**
@@ -2325,7 +2334,8 @@ export class CardTable extends DurableObject<Env> {
       at(s.since + resultsTime(s));
     }
     const offlineHost = s.kind === "private" ? s.seats.find((x) => x.kind === "human" && x.account === s.host)?.offlineSince : null;
-    if (typeof offlineHost === "number" && offlineHost + CLOCK.hostOffline > this.now()) at(offlineHost + CLOCK.hostOffline);
+    const others = s.seats.some((x) => (x.kind === "human" && x.account !== s.host) || (!!x.next && x.next.account !== s.host));
+    if (typeof offlineHost === "number" && others && offlineHost + CLOCK.hostOffline > this.now()) at(offlineHost + CLOCK.hostOffline);
     // Alarms run on the real clock; tests move `clockSkew` and run the alarm
     // themselves. An unchanged alarm is not set again (it is a storage write).
     this.nextDue = next === null ? null : (next as number) - this.clockSkew;

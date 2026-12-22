@@ -348,6 +348,13 @@ impl ArcadeGame for LanternQuays {
         self.table()
             .is_some_and(|v| v.phase == Phase::Playing && v.you.is_some())
     }
+    fn left(&mut self) {
+        if !self.leave_asks() {
+            if let Some(n) = self.net.as_mut().filter(|n| n.conn.current()) {
+                n.conn.leave();
+            }
+        }
+    }
 
     fn draw(&self) {
         self.paint();

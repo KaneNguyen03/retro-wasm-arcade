@@ -843,21 +843,28 @@ quick-join tables are unchanged: bots fill their empty seats at the deal.
     changes network for less keeps the room;
   - played by a bot for two turns in a row because its time ran out
     (`AWAY_AFTER`). This is counted across hands while connected, and only
-    a move of the host's own sets it back (`Seat.missed`). It is the hub's
+    the seat's own socket sets it back: a move, PLAY AGAIN or a host's
+    command (`Seat.missed`). It is the hub's
     "a bot plays for you": a host who goes to the hub during a hand
     leaves the table open, so the seat is not offline.
 
-  The check runs whenever the table saves (a turn's deadline, a move, the
-  hand's end or an aborted hand, between hands, a join, a socket that opens
-  or closes) and at every message from any seat, a ping included. An offline
-  host also sets the table's alarm for their 30 s mark, so the room is
-  handed on then even in a quiet waiting room. That costs one alarm run (one
-  counted request) and at most one storage write for the alarm, for each
-  host who drops and stays away; nothing when they come back sooner.
+  The check runs whenever the table saves (a turn's deadline, a move, a
+  bot's move, the hand's end or an aborted hand, between hands, a join, a
+  socket that opens or closes) and at every message from any seat, a ping
+  included. An offline host also sets the table's alarm for their 30 s
+  mark, while another person is seated or waiting, so the room is handed
+  on then even in a quiet waiting room.
+
+  What it costs: each host change is two state writes and one counted
+  request to the lobby (its listing names the host). During a hand both are
+  charged to the hand. The 30 s alarm, when it comes earlier than the
+  table's own next alarm, runs once.
 
   It goes to a seated person who is not away, else to a person waiting for
   a seat whose socket is open, never to nobody and never to a seat that is
-  itself away. A seat freed by its hold, two idle hands, a revoked key or a
+  itself away. A host chosen from the waiting list whose socket is not open
+  counts as gone too. A host who inherited the room cannot remove the
+  person who opened it (`TableState.opener`). A seat freed by its hold, two idle hands, a revoked key or a
   spent share hands the room on the same way. The old host does not get it
   back when they return.
 
@@ -870,7 +877,10 @@ quick-join tables are unchanged: bots fill their empty seats at the deal.
   The hub's back arrow, Esc or the ⋯ sheet's leave, with no hand in play
   (the waiting room, the results), gives the table up as LEAVE does
   (`ArcadeGame::left`), so the server knows the host has gone. During a
-  hand the seat is kept and a bot plays it, as before.
+  hand the seat is kept and a bot plays it, as before. Lantern Quays' page
+  does the same. A LEAVE is not counted against the table's actions a
+  minute: a socket sends it once, and a refused LEAVE would leave the seat
+  held while the page forgets the table.
 
   Not built yet: handing the room over by choice.
 
@@ -2102,7 +2112,10 @@ database id, and the script is what puts the real one in.
 With `DEPLOY_API=true` in Jenkins, its `Deploy API` stage runs
 `scripts/deploy-api.sh` after the site on every push to `main`.
 
-Coins stay off (`TABLE_STAKES = "off"`). To turn stakes on later: set
+Coins stay off (`TABLE_STAKES = "off"`). Before they go on, a private
+room's handover needs a rule for stakes: today a host who inherited the room
+can deal hands in which the old host's held seat is staked and played by a
+stand-in. To turn stakes on later: set
 `TABLE_STAKES = "on"` in `[vars]` of `server/wrangler.toml`, merge, deploy the
 Worker. Weekly points for online hands ("Weekly points") are on
 (`TABLE_POINTS = "on"`, `migrations/0009_hand_points.sql` applied with the
