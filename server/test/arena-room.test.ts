@@ -244,16 +244,18 @@ describe("a bomb arena room asleep between rounds", () => {
     expect([a.closed, idle.room, idle.alarm, await lastSeats(code)]).toEqual([CLOSE_TABLE_CLOSED, null, null, { room: code, accounts: [], host: null, closed: true }]);
   });
   it("a person who leaves is answered at once: the page's close comes back clean, with its own code, and the others are told", async () => {
-    const { code, clients } = await table(2);
-    const [a, b] = clients;
+    const { code, clients } = await table(3);
+    const [a, b, c] = clients;
+    const reason = new Promise<string>((done) => b.ws.addEventListener("close", (e) => done(e.reason)));
     b.ws.close(1000, "left");
     await until(() => b.closed !== null, "the leaver's close answered", 2_000);
-    expect(b.closed).toBe(1000);
-    await until(() => said(a, "room").at(-1)?.seats.length === 1, "the other told");
-    expect((await lastSeats(code)).accounts).toEqual([a.account]);
-    a.ws.close();
-    await until(() => a.closed !== null, "a close with no code answered too", 2_000);
-    expect([a.closed, (await hook(code)).room]).toEqual([1005, null]);
+    expect([b.closed, await reason]).toEqual([1000, "left"]);
+    await until(() => said(a, "room").at(-1)?.seats.length === 2, "the others told");
+    c.ws.close();
+    await until(() => c.closed !== null, "a close with no code answered too", 2_000);
+    a.ws.close(CLOSE_SIGNED_OUT, "a page's own 4003");
+    await until(async () => (await hook(code)).room === null, "the room gone: an echoed 4003 keeps no record");
+    expect([c.closed, a.closed, (await lastSeats(code)).closed]).toEqual([1005, CLOSE_SIGNED_OUT, true]);
   });
   it("a seat report due while a start waits for open closes nobody, and the round begins", async () => {
     const code = fresh("room").slice(0, 10);

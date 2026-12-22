@@ -422,7 +422,7 @@ impl ArenaSender {
         }
         self.filled = 0;
         let changed = self.window.iter().any(|c| *c != self.held);
-        self.held = self.window[ARENA_SEND_WINDOW - 1];
+        self.held = self.window[ARENA_SEND_WINDOW - 1] % 25;
         let hash = self.hash.take();
         if (!changed && hash.is_none()) || self.sent >= self.cap {
             return None;

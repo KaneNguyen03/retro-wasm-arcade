@@ -336,12 +336,12 @@ export class ArenaRoom extends DurableObject<Env> {
   }
 
   private shut(ws: WebSocket, code: number, reason: string): Promise<void> {
+    const meta = ws.deserializeAttachment() as Meta | null;
     this.close(ws, code, reason);
-    return this.left(ws);
+    return this.left(ws, meta);
   }
 
-  private async left(ws: WebSocket): Promise<void> {
-    const meta = ws.deserializeAttachment() as Meta | null;
+  private async left(ws: WebSocket, meta: Meta | null): Promise<void> {
     if (!meta) return;
     const p = this.play;
     const s = p ? p.layout.indexOf(meta.account) : -1;
@@ -529,13 +529,18 @@ export class ArenaRoom extends DurableObject<Env> {
 
   async webSocketClose(ws: WebSocket, code?: number, reason?: string): Promise<void> {
     this.used += 1;
-    if ((ws.deserializeAttachment() as Meta | null)?.gone) return;
-    // A hibernating socket's close is answered by the object, or the page waits and sees 1006: https://developers.cloudflare.com/durable-objects/api/base/#websocketclose
+    const meta = ws.deserializeAttachment() as Meta | null;
+    if (meta?.gone) return;
+    // A hibernating socket's close is answered by the object, or the page waits and sees 1006: https://developers.cloudflare.com/workers/runtime-apis/websockets/#state-and-error-behavior
     try {
       if (code !== undefined && code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) ws.close(code, reason);
       else ws.close();
-    } catch {}
-    await this.left(ws);
+    } catch {
+      try {
+        ws.close();
+      } catch {}
+    }
+    await this.left(ws, meta);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {

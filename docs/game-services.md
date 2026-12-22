@@ -928,15 +928,15 @@ the room reads as no answer.
 | The wait after `ok` | `open` is cut 4 s after the room sent it, the countdown is 60 ticks (3 s), a round 120 s at most: the last tick comes at most 127 s after the room sent the `open` that was answered. An `ok` that comes later than 4 s is never seen: the seats are told `busy`, and the next start sends the same `open` (Start, above). An eviction voids the round, so the wait has no longer path. The room stays awake a little longer than the last tick: 2 s for the end messages, then the `result` call |
 | The clock | A timer in memory, a tick every 50 ms. Each tick: each seat's code, a random number, the packet to every socket, the log in memory (8 bytes a tick), and one step of the room's own arena (`ArenaRound`, the judge's steps) |
 | Messages | Besides the tick, the room sends `room` (`{"t":"room","code","host","you","seats":[{"seat","name"}],"playing"}`, to each seat after every seat report and after a round), `count` (`ms` until tick 0, `players`, and to each seat its own `index`), `step` (`k`, Out of step below), `over` (`n`, the ticks played), `end` (`ranks`, each round seat's place from round seat 0), `void` and `refused` (`reason`: `busy` or `open`'s answer), and reads the host's `start` (`bots`). Each is defined once in proto (`ArenaRoomMsg`, `ArenaStart`), carried in `server/test/fixtures/arena-wire.json`, and read by `services/arena/src/wire.ts` (`readRoomMsg`, `readStart`) only as its writer writes it: a key more or one less is not read. Two numberings: `you` and `seats` are room seats, taken at sitting and kept, so they can have gaps; `index`, `players`, `ranks` and a tick's codes are round seats, the people seated at the start in room-seat order, then the bots. A seat's place is `ranks[index]` |
-| Inputs | Read by `services/arena/src/wire.ts`, exactly as proto's writer writes them, or not at all. A message's codes play one a tick from the next tick, and no sooner than one window after the previous message's began; the last code holds between messages |
-| The cap | A seat's message past 600 closes its socket (4008); once the seat has sent 600, it plays code 0 after its last codes, never its last code. After the round's last tick one end message (its hash) is let through and does not count |
+| Inputs | Read by `services/arena/src/wire.ts`, exactly as proto's writer writes them, or not at all. A message's codes play one a tick from the next tick, and no sooner than one window after the previous message's began; the last code holds between messages, without its plant: a plant is played on its own tick only, and the sender remembers the same (`proto::ArenaSender`), so a plant held over a window is sent again |
+| The cap | A seat's message past 600 closes its socket (4008); once the seat has sent 600, it plays code 0 after its last codes, never its last code. After the round's last tick one end message is let through and does not count: the hash report whose `k` is the round's last tick. Any other report after the end counts as a message and is dropped |
 | A dropped seat | A bot takes it from the next tick (code 50 + its level), for the rest of the round: from tick 0 if the seat left in the countdown or while `open` was in flight. Only a seat no open socket holds is dropped: the late close of a socket its account replaced takes nothing. A round nobody sits in when `ok` comes does not begin. A comeback during the round is refused: the person sits again for the next round. `own` is false if the bot played while the seat's robot stood (the judge's mask) |
 | Out of step | A client that reports a hash the room's arena did not have at that tick is told (`{"t":"step","k":tick}`) and plays on. The room's arena decides the round, so a client's word cannot change it, and dropping the seat would hand an honest player's glitch to a bot |
 | A lost arena | A trap throws the module away with every room's arena in the isolate. Each room steps a new one from its own log, at most 200 ticks an event (`ARENA_REPLAY_MOST`), while its clock goes on; the round is not voided. More than 64 rounds never freed in one module (rooms evicted mid-round) throw the module away the same way |
 | The end | The room's arena ends the round: `{"t":"over","n":ticks}`, 40 ticks (2 s) for the end messages, then the places from that arena. The result is saved in storage under its round's key, with its alarm, then sent. `ok` deletes it; a permanent answer deletes it and is logged; any other is tried again on an alarm, 30 s after, twice as long after each failure, at most 6 hours apart, until 7 days after `open` was sent. When nobody sits at the end the room closes |
 | `used` | Every request the room receives, counted before anything is refused: each message, each socket upgrade and close, each admit and each alarm. From the start on they are counted in memory. What a sitting cost while it waited (its admit, its upgrade and each message) is kept on its socket, which outlives the room's sleep, and is added at the next start for every seat then seated. Not counted: a sitting that left before the start, and the admits, alarms and closes that came while the room waited |
 | Seat reports | On every seat taken or left, when the room empties (`closed`), and again 20 minutes after the last report while anyone sits, on an alarm, which first closes (4002) each sitting that has played no round for 20 minutes; one after the other, each with the seats as they then are. `host` is null when nobody sits. A report nobody answered is sent again 30 s later, then twice as long after each failure, 20 minutes at most. One refused for good (`bad_request`) is logged and not sent again: the next report is the next one due. A closing report nobody answered is not sent again, and the lobby forgets a room 30 minutes after its last report |
-| A socket the page closes | The room answers the close at once, in `webSocketClose`, with the page's own code and reason (a close with no code is answered with none), then settles the seat. A hibernating socket's close is not answered by the runtime: without the answer the page waited about 10 s and saw 1006 (the PoC's QA, before PR 8a). A socket the room closed first is not answered a second time, so its 4001 to 4009 reach the page unchanged |
+| A socket the page closes | The room answers the close at once, in `webSocketClose`, before it settles the seat: with the page's own code and reason when the code is one that may be sent (1000 to 4999 but 1004, 1005, 1006 and 1015), with no code otherwise or when that reply is refused. A hibernating socket's close is not answered by the runtime: without the answer the page waited about 10 s and saw 1006 (the PoC's QA, before PR 8a). A socket the room closed itself and marked gone (4002, 4003, 4005, 4008, 4009) is not answered again; one it replaced (4001) gets a second call, which the runtime ignores. Either way the room's code reaches the page unchanged |
 | A socket the room closed | Settled at once, not when its close comes back: the host passes on, the seats are reported, and mid-round a bot takes the seat (not after the cap: a capped seat plays code 0). What the socket still sends is counted and dropped |
 | Alarms | One function says what the room must wake for: each unsent result at its time, the next seat report while anyone sits, and the closing of a room nobody sits in, at its last ticket's end. A room that plays or opens with nobody seated wakes for no ticket: its one alarm is set for 130 s after its `open`, when the round is over or lost, so a room evicted mid-round with nobody seated is still closed. No alarm is set sooner than 10 s from now, whatever is due, so an alarm that set itself again could not run away |
 | Test-only state | The test clock, the hold on the two waits and the counter of arenas made again live in one object that exists only under the tests' `TEST_HOOKS` binding, as `/test` answers only under it; `TICK_MS` is read only with it. The service's config can set neither: the config test refuses any vars, and the guardrail names both |
@@ -1032,9 +1032,7 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   room's hash would tell it nothing.
 - **For PR 7c, from the review of PR 7b:** the first offline round after
   a room link takes no run ticket (before PR 11 opens links on the live
-  site); a plant on a send window's fourth tick is held by the room and
-  can plant twice (the page keeps it for the next live tick; the room
-  holds a message's last code without its plant since PR 8a); whole names in the seat slots (two rows of
+  site); whole names in the seat slots (two rows of
   two); a rival on seat 0 drawn with seat 1's face; the pause sheet says
   the round goes on outside a round too; the out-of-step line at 300 px;
   a socket that dies silently in a round (about 2 s with no tick: drop
@@ -1046,14 +1044,19 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   round's last tick, so an earlier tick's report that arrives after the
   end no longer takes its place. A room still gives up its code at the
   report after its last seat leaves (a test holds it), unless a ticket
-  waits or the 60 s keep runs.
+  waits, the 60 s keep runs or a round plays. The sender's half of the
+  plant change is in the same PR (`crates/proto/src/arena.rs`): it
+  remembers what the room holds, so a second identical plant window is
+  sent again. The room is deployed before the page: the new sender
+  against the old room would plant until the stick moves.
 - **Return into a live round: not built.** A person whose socket closes
   mid-round is refused `playing` at the admit until the round ends, and a
   bot finishes the seat. The client can already read "the person takes
   the seat back" (tick code 52), but the room never sends it. Coming back
   needs the missed ticks sent again and costs requests; it waits for the
-  measurements of PR 10. PR 7c makes the page wait and join again by
-  itself after the round, at most three joins for one drop.
+  measurements of PR 10. PR 7c (#228, open, not on `main`) is to make
+  the page wait and join again by itself after the round, at most three
+  joins for one drop.
 - **A rule for every settle step: a seat a bot finished earns nothing.**
   A person who left or dropped is never credited with the bot's place
   (in the PoC's QA the leaver's seat came first three times out of
@@ -1217,6 +1220,13 @@ above:
   give-back's rows tallied once (PR 11, with the split);
 - the ticket's address compared, and the lobby's cap asked again at the
   socket (PR 8b);
+- **messages from a socket the room has closed:** after its own close
+  (4001, 4002, 4008, 4009) the room counts what the socket still sends
+  and drops it, with no cap, and outside a round nothing meters it. A
+  seated attacker who never returns the Close can keep sending. High at
+  the switch-on if the edge still delivers such messages: PR 10 measures
+  that ("whether the edge keeps delivering from a socket that is half
+  closed", above);
 - the split set anew, which ends the PoC's trial week numbers (the card
   tables' 65,000 and 75,000, the address share's 27,500, the PoC's arena
   lines): with the switch-on split the sum would be 119,000 (PR 11);
