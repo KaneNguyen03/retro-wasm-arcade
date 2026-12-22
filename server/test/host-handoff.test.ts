@@ -156,6 +156,16 @@ describe("a private room's host who leaves the table hands it on", () => {
     expect([await hostOf(alone), next > passed]).toEqual([alone.id, true]);
   });
 
+  it("an offline host with nobody present to take the room keeps it, and the 30 s alarm does not come back once its time has passed", async () => {
+    const [host, guest] = await privateRoom(1);
+    guest.close();
+    host.close();
+    await settle(60);
+    await advance(host.table, CLOCK.hostOffline);
+    const next = await internals(host.table, async (t: any) => (await t.ctx.storage.getAlarm()) - Date.now());
+    expect([await hostOf(host), next > 10_000]).toEqual([host.id, true]);
+  });
+
   it("a host who leaves while the only other seated person is offline hands the room to a connected person waiting for a seat", async () => {
     const [host, guest] = await privateRoom(1);
     await deal(host, { t: "start" });
