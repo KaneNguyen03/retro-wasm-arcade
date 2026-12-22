@@ -6,13 +6,17 @@
  * 80% of it). Which split runs when the arena is switched on is the owner's
  * choice, with real numbers (`docs/game-services.md`). In each, the tables'
  * stop, the arena's 60,000 or none, the PoC's 3,000 and what is kept back
- * sum to 100,000 at most, and one address of guests of 20 accounts, drawing
+ * sum to 100,000 at most; before the switch-on so do they with the PoC's
+ * arena rounds (15,200 held, 19,000 used at most): for the PoC's trial
+ * week the owner lowered the card tables' line to 65,000 and their stop to
+ * 75,000 to free it. At switch-on that would be 119,000; PR 11 sets the
+ * split anew and ends these trial numbers. And one address of guests of 20 accounts, drawing
  * on two Vietnam days' shares, each overrun and past its comeback margin,
  * stays under the tables' line (`wrangler-config.test.ts`; recomputed at the
  * switch-on, PR 11).
  */
 export const REQUEST_SPLITS = {
-  beforeSwitchOn: { tablesLine: 80_000, tablesStop: 90_000, addressShare: 30_000, arenaRequests: 0, arenaAwakeMs: 0, keptBack: 7_000 },
+  beforeSwitchOn: { tablesLine: 65_000, tablesStop: 75_000, addressShare: 28_000, arenaRequests: 0, arenaAwakeMs: 0, keptBack: 3_000 },
   atSwitchOn: { tablesLine: 30_000, tablesStop: 34_000, addressShare: 10_000, arenaRequests: 48_000, arenaAwakeMs: 21_875_000, keptBack: 3_000 },
 } as const;
 
@@ -138,8 +142,8 @@ export const TABLE_LIMITS = {
    *  share of its address. */
   requestsPerSignedInDay: 5_000,
   /** The share of each address key (IPv4, or an IPv6 /56) for its guest
-   *  accounts together, from the split: 30,000 before the arena is switched
-   *  on, so 30 guests on one school address have about 30 hands each alone
+   *  accounts together, from the split: 28,000 before the arena is switched
+   *  on (lowered from 30,000 for the PoC's trial week), so 30 guests on one school address have about 30 hands each alone
    *  with bots (about 31 a hand) or 50 at tables of four (about 74 a
    *  table's hand); accounts linked to Google take nothing from it. Two
    *  Vietnam days touch a UTC day, so one address of guests counts at most
@@ -217,14 +221,15 @@ export const TABLE_LIMITS = {
    *  outside a round, counted at its admit: the lobby's check and the
    *  room's admit, the seat report when it sits, the eleven messages a room
    *  takes between two rounds (ten read, the eleventh closes the socket),
-   *  the close, and the seat report when it leaves. The socket's own
-   *  request is counted when the upgrade is passed on. */
-  arenaSittingRequests: 16,
+   *  the close, the seat report when it leaves, and the alarm at which the
+   *  room closes it when it has sat 20 minutes with no round. The socket's
+   *  own request is counted when the upgrade is passed on. */
+  arenaSittingRequests: 17,
   /** The bomb arena: the Durable Object requests it may cost outside its
    *  rounds in a UTC day (`rate_limits`, `arena:outside`), where no round's
-   *  hold counts them. Past it the admit routes refuse (`daily_limit`)
-   *  before any object is touched. A room that stays seated wakes for its
-   *  seat report every 20 minutes, which this does not count. Production
+   *  hold counts them, and one address key may take half of it. Past
+   *  either the admit routes refuse (`daily_limit`) before any object is
+   *  touched, and so does the socket's route. Production
    *  binds no arena before the switch-on, which sets this number again
    *  with the split (PR 11); the PoC's variable sets 1,000. */
   arenaOutsideDay: 20_000,
@@ -257,11 +262,15 @@ export function dealRows(keys: number): number {
 /**
  * One deployment's budgets at all tables, from its TABLE_WRITES_DAY,
  * TABLE_WRITES_STOP_DAY, TABLE_D1_ROWS_DAY, TABLE_REQUESTS_DAY,
- * TABLE_REQUESTS_STOP_DAY, ARENA_REQUESTS_DAY and ARENA_OUTSIDE_DAY vars (the PoC sets them
- * small: its quota is the account's). A var left out gives production's
- * limit; one set to anything but a positive whole number gives 0, so a
- * typo stops the tables rather than lift their budget; none goes above
- * production's limit; and a line never sits above its stop.
+ * TABLE_REQUESTS_STOP_DAY, ARENA_OUTSIDE_DAY and the other vars below (the
+ * PoC sets them small: its quota is the account's). A var left out gives
+ * production's limit; one set to anything but a positive whole number gives
+ * 0, so a typo stops the tables rather than lift their budget; none goes
+ * above production's limit; and a line never sits above its stop. The two
+ * lines of the arena's rounds are the one exception: ARENA_REQUESTS_DAY and
+ * ARENA_AWAKE_MS_DAY may lift them above the running split's, up to the
+ * switch-on split's and no further, so the PoC can play rounds before the
+ * switch-on. Production's config sets neither (`wrangler-config.test.ts`).
  */
 export function tableBudgets(vars: {
   TABLE_WRITES_DAY?: string;
@@ -273,6 +282,7 @@ export function tableBudgets(vars: {
   TABLE_REQUESTS_SIGNED_IN_DAY?: string;
   TABLE_REQUESTS_ADDRESS_DAY?: string;
   ARENA_REQUESTS_DAY?: string;
+  ARENA_AWAKE_MS_DAY?: string;
   ARENA_OUTSIDE_DAY?: string;
   REQUEST_SPLIT?: string;
 }): {
@@ -300,8 +310,8 @@ export function tableBudgets(vars: {
     guestShare: budget(vars.TABLE_REQUESTS_GUEST_DAY, TABLE_LIMITS.requestsPerGuestDay),
     signedInShare: budget(vars.TABLE_REQUESTS_SIGNED_IN_DAY, TABLE_LIMITS.requestsPerSignedInDay),
     addressShare: budget(vars.TABLE_REQUESTS_ADDRESS_DAY, split.addressShare),
-    arenaRequests: budget(vars.ARENA_REQUESTS_DAY, split.arenaRequests),
-    arenaAwakeMs: split.arenaAwakeMs,
+    arenaRequests: vars.ARENA_REQUESTS_DAY === undefined ? split.arenaRequests : budget(vars.ARENA_REQUESTS_DAY, REQUEST_SPLITS.atSwitchOn.arenaRequests),
+    arenaAwakeMs: vars.ARENA_AWAKE_MS_DAY === undefined ? split.arenaAwakeMs : budget(vars.ARENA_AWAKE_MS_DAY, REQUEST_SPLITS.atSwitchOn.arenaAwakeMs),
     arenaOutside: budget(vars.ARENA_OUTSIDE_DAY, TABLE_LIMITS.arenaOutsideDay),
   };
 }

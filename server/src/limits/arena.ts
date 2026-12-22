@@ -113,27 +113,34 @@ export function arenaAddressKey(env: Env, req: Request, now: number): Promise<st
 }
 
 /**
- * An admit's count, in one batch. The UTC day's row of the arena's requests
- * outside a round (`arena:outside`) takes a sitting's most
- * (`TABLE_LIMITS.arenaSittingRequests`) only while the day has room for it
- * under `line`. Then, for a guest (`address` is its address key, null for
- * an account linked to Google), the platform's own record of the address
- * it was admitted from, which `open` reads: one row an account, replaced by
- * each admit. Says whether the day had room; when it had none, nothing is
- * written.
+ * A count of the arena's requests outside a round, in one batch: the UTC
+ * day's row (`arena:outside`) takes `cost` only while it has room under
+ * `line`, and the row of the request's address key (`arena:outside:` and
+ * the key) has room under half of it; then that row takes it too. An admit
+ * counts a sitting's most (`TABLE_LIMITS.arenaSittingRequests`) and a
+ * socket passed on to a room counts 1. Says whether both had room; when
+ * either had none, nothing is written.
  */
-export async function countSitting(db: D1Database, o: { account: string; address: string | null; line: number; now: number }): Promise<boolean> {
+export async function countOutside(db: D1Database, o: { cost: number; line: number; address: string; now: number }): Promise<boolean> {
+  const room = "?2 <= ?5 AND NOT EXISTS (SELECT 1 FROM rate_limits WHERE key = ?4 AND window_start = ?1 AND count + ?2 > ?5)";
   const [counted] = await db.batch<{ count: number }>([
     db
       .prepare(
-        "INSERT INTO rate_limits (key, window_start, count) SELECT 'arena:outside', ?1, ?2 WHERE ?2 <= ?3 ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = excluded.window_start THEN count + excluded.count ELSE excluded.count END, window_start = excluded.window_start WHERE window_start < excluded.window_start OR (window_start = excluded.window_start AND count + excluded.count <= ?3) RETURNING count",
+        `INSERT INTO rate_limits (key, window_start, count) SELECT 'arena:outside', ?1, ?2 WHERE ?2 <= ?3 AND ${room} ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = excluded.window_start THEN count + excluded.count ELSE excluded.count END, window_start = excluded.window_start WHERE (window_start < excluded.window_start OR (window_start = excluded.window_start AND count + excluded.count <= ?3)) AND ${room} RETURNING count`,
       )
-      .bind(shareWindow(o.now), TABLE_LIMITS.arenaSittingRequests, o.line),
-    ...(o.address === null
-      ? []
-      : [db.prepare("INSERT INTO arena_addresses (account_id, day, address) SELECT ?, ?, ? WHERE changes() > 0 ON CONFLICT(account_id) DO UPDATE SET day = excluded.day, address = excluded.address").bind(o.account, utcDayOf(o.now), o.address)]),
+      .bind(shareWindow(o.now), o.cost, o.line, `arena:outside:${o.address}`, Math.floor(o.line / 2)),
+    db
+      .prepare(
+        "INSERT INTO rate_limits (key, window_start, count) SELECT ?, ?, ? WHERE changes() > 0 ON CONFLICT(key) DO UPDATE SET count = count + excluded.count",
+      )
+      .bind(`arena:outside:${o.address}`, shareWindow(o.now), o.cost),
   ]);
   return counted.results.length > 0;
+}
+
+/** The platform's own record of the address key a guest was admitted from on the UTC day of `now`, which `open` reads: one row an account, replaced by each admit the room took. */
+export async function recordAddress(db: D1Database, account: string, address: string, now: number): Promise<void> {
+  await db.prepare("INSERT INTO arena_addresses (account_id, day, address) VALUES (?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET day = excluded.day, address = excluded.address").bind(account, utcDayOf(now), address).run();
 }
 
 /** The address key each of `accounts` was admitted from, for those whose last admit as a guest was on the UTC day of `now`. Reads only. */

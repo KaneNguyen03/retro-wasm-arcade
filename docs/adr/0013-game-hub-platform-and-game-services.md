@@ -1,6 +1,6 @@
 # 0013. A game hub: one platform Worker, and a service per real-time game
 
-- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, how a result reaches `bank()`, and the first game service with its two checks, below) and 2026-12-22 (what a game service's word can do to the quota; and the platform's door, the admit routes and when production gets its first game service, below)
+- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, how a result reaches `bank()`, and the first game service with its two checks, below) and 2026-12-22 (what a game service's word can do to the quota; the platform's door, the admit routes and when production gets its first game service; and the PoC's pair, below)
 - Date: 2026-12-18
 - Source: the owner's decisions of 2026-12-18 on the game-hub plan, after three designs were compared and judged (the one that keeps today's Worker as the platform scored highest on the safety of money and of the free plan); this PR. Replaces the "one Worker" decision of [ADR 0010](0010-modular-monolith-not-microservices.md) and keeps the rest of it.
 
@@ -282,3 +282,27 @@ the admit routes).
   on a line of the UTC day, because limits per address do not hold the
   account's quota and the PoC spends the same quota as production
   ("The day's count outside a round").
+
+Amended 2026-12-22 (Bomb Factory online, PR 6b: the PoC's pair).
+
+- **The PoC twin.** The arena's config holds a PoC twin
+  (`neon-arcade-arena-poc`, no address) whose `PLATFORM` binding names
+  the PoC platform, and the PoC platform binds the twin's rooms by
+  `script_name`. A test pins both names, and `scripts/deploy-arena.sh`
+  refuses a twin that names any other platform: a PoC room bound to
+  production would write production's points. The account then holds a
+  third Worker script, with no address and no route.
+- **The order when two Workers bind each other.** The first time: the
+  platform that exports `ArenaCalls` and binds no rooms, then the game
+  service, then the platform that binds them. After that, either first,
+  unless a call's shape changes: then the platform first, since the
+  contract only grows on its side.
+- **The PoC can play rounds before the switch-on.** Two variables lift
+  its round lines above the running split's 0, up to the switch-on
+  split's and no further; production's config sets neither. For the
+  PoC's trial week the owner gave them the room of the card tables'
+  requests: production's split before the switch-on is lowered to a line
+  of 65,000 and a stop of 75,000, so the PoC's 15,200 held (19,000 at
+  most) fit the account's 100,000 exactly. That is a change to
+  production. At switch-on these numbers would make 119,000: PR 11 sets
+  the split anew and ends them.

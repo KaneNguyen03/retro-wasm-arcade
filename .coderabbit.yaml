@@ -322,7 +322,8 @@ reviews:
         read of a client's word where the room's own arena decides (places, own, a hash), an input played that
         proto's writer would not write, a seat that can pass its cap or outpace its window, a request not
         counted in used, a pending call or a retry that waits on a promise rather than an alarm, and a round
-        whose ArenaRound is never freed.
+        whose ArenaRound is never freed. Its config's PoC twin ([env.poc]) binds the PoC platform only: flag a
+        twin that names production's.
 
     - path: "server/src/services/**"
       instructions: |
@@ -340,7 +341,9 @@ reviews:
         is the door a game service's binding names (ArenaCalls): a POST of one of the four calls and nothing
         else, the game its own constant, its own clock. rooms.ts is the bomb arena's admit routes: flag a
         write, or a call to the lobby or a room, that comes before the key and the address's limits, a call to
-        an object before the day's count (countSitting), and an address key or a guest flag taken from the client.
+        an object before the day's count (countOutside), and an address key or a guest flag taken from the client.
+        Its socket route passes the room only /socket with the ticket alone, in a URL it writes: flag any part of
+        the client's path or query passed on, and a room touched before the shapes, the hourly limit and the count.
 
     - path: "server/src/runs/**"
       instructions: |
@@ -432,6 +435,8 @@ reviews:
         Bash (macOS bash 3.2 compatible: no associative arrays, no ${var,,}) behind set -uo pipefail.
         check.sh is the one command; guardrails.sh and security.sh have self-tests (test-*.sh) that must grow
         with every new rule. Deploy scripts never print a secret and are tested against a fake wrangler.
+        deploy-arena.sh deploys the arena's PoC twin only, refuses a twin bound to any platform but the PoC's,
+        installs nothing, and passes no --var and no d1 or secret command.
         Network only in security.sh, install-security-tools.sh, the deploy scripts, check-live.sh, wasm-opt.sh
         (the pinned, checksum-verified Binaryen download on a cold cache) and the npm ci installs in check.sh's
         server, browser and online steps; flag any other new network use.

@@ -63,6 +63,8 @@ export const LIMITS = {
   arenaAdmitsPerIpHour: 60,
   /** Bomb arena rooms opened per address and hour, as `roomsPerIpHour`. */
   arenaRoomsPerIpHour: 10,
+  /** Bomb arena socket upgrades passed on to a room per address and hour: each wakes a room whether or not its ticket is good. Set again with the split at the switch-on (PR 11). */
+  arenaSocketsPerIpHour: 120,
 };
 
 export const HOUR_MS = 3600 * 1000;

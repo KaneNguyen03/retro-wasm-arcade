@@ -49,7 +49,7 @@ export async function open(env: Env, game: string, body: Record<string, unknown>
   const layout = Array.isArray(body.seats) ? (body.seats as (Record<string, unknown> | null)[]) : [];
   const seats = layout.filter((s) => s !== null);
   const accounts = registered && layout.length <= registered.seats && seats.every((s) => s && typeof s === "object") ? accountsOf(seats.map((s) => s.account), registered.seats) : null;
-  if (!accounts || accounts.length === 0 || !text(body.room, ROOM) || !text(body.round, ROUND) || !seats.every((s) => text(s.key, KEY_HASH) && text(s.address, ADDRESS_HASH))) {
+  if (!accounts || accounts.length === 0 || !text(body.room, ROOM) || !text(body.round, ROUND) || !seats.every((s) => text(s.key, KEY_HASH) && (s.address === null || text(s.address, ADDRESS_HASH)))) {
     return { answer: "bad_request" };
   }
   const keys = seats.map((s) => s.key as string);

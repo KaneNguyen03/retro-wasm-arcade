@@ -2,14 +2,14 @@
 // a weekly leaderboard, on Cloudflare Workers (free plan) with D1.
 // docs/backend.md describes the API, the data model, the caps and the deploy.
 
-import { RUN_FINISH_PATH } from "./gen/proto";
+import { ARENA_ROOMS_PATH, ARENA_SOCKET_END, RUN_FINISH_PATH } from "./gen/proto";
 import type { KeySource } from "./auth/api";
 import { createAccount, googleKeys, googleLink, googleNonce, keyOf, newRecovery, profile, recover, requireAccount, setNickname, signOut } from "./auth/api";
 import { invalidate, leaderboard } from "./board/api";
 import { claimDaily, CoinError, coinSummary, cleanupCoins, refundStaleHands } from "./coins/api";
 import { cleanupRuns, finishRun, startRun } from "./runs/api";
 import { cleanupHolds, cleanupLimits, dailyLimitOf, limitIp, limitReads, quotaResetAt } from "./limits/api";
-import { arenaRooms, cleanupRounds } from "./services/api";
+import { arenaRooms, arenaSocket, cleanupRounds } from "./services/api";
 import { LIMITS } from "./shared/config";
 import { dailyLimitReached, HttpError, json, jsonBody } from "./shared/http";
 import { tables, tableSocket } from "./tables/api";
@@ -53,6 +53,8 @@ export interface Env {
   TABLE_REQUESTS_STOP_DAY?: string;
   /** The Durable Object requests the bomb arena's rounds may hold and use in a UTC day, when not TABLE_LIMITS.arenaRequestsDay (see tableBudgets). */
   ARENA_REQUESTS_DAY?: string;
+  /** The milliseconds the bomb arena's rounds may keep rooms awake in a UTC day, when not the running split's; with ARENA_REQUESTS_DAY, the PoC's round lines before the switch-on (see tableBudgets). */
+  ARENA_AWAKE_MS_DAY?: string;
   /** The bomb arena's rooms, in the game service's own Worker (`services/arena`, bound by `script_name`). A deployment without this binding has no arena: its routes answer `arena_off`. */
   ARENA_ROOMS?: DurableObjectNamespace;
   /** The Durable Object requests the bomb arena may cost outside its rounds in a UTC day, when not TABLE_LIMITS.arenaOutsideDay (see tableBudgets). */
@@ -117,6 +119,10 @@ export async function handle(req: Request, env: Env, now: number, deps: Deps = {
   if (socket && req.method === "GET") {
     return tableSocket(req, env, socket[1], (r) => withCors(r, origin, env));
   }
+  const room = new URL(req.url).pathname;
+  if (req.method === "GET" && room.startsWith(`${ARENA_ROOMS_PATH}/`) && room.endsWith(ARENA_SOCKET_END)) {
+    return arenaSocket(req, env, room.slice(ARENA_ROOMS_PATH.length + 1, -ARENA_SOCKET_END.length), now, (r) => withCors(r, origin, env));
+  }
   let res: Response;
   try {
     res = await route(req, env, now, deps);
@@ -139,7 +145,7 @@ export async function handle(req: Request, env: Env, now: number, deps: Deps = {
 async function route(req: Request, env: Env, now: number, deps: Deps): Promise<Response> {
   const path = new URL(req.url).pathname.replace(/\/+$/, "");
   const m = req.method;
-  if (path.startsWith("/v1/arena/") && !env.ARENA_ROOMS) {
+  if ((path === "/v1/arena" || path.startsWith("/v1/arena/")) && !env.ARENA_ROOMS) {
     throw new HttpError(503, "arena_off", "the bomb arena is not switched on");
   }
   const input = await jsonBody(req);

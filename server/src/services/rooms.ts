@@ -1,7 +1,7 @@
 import type { Env } from "../index";
 import { requireAccount } from "../auth/api";
 import { ARENA_JOIN_PATH, ARENA_ROOMS_PATH, ARENA_SOCKET_END, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../gen/proto";
-import { arenaAddressKey, countSitting, limitIp, overIpLimit, tableBudgets } from "../limits/api";
+import { arenaAddressKey, countOutside, dailyLimitOf, limitIp, overIpLimit, recordAddress, tableBudgets, TABLE_LIMITS } from "../limits/api";
 import { LIMITS } from "../shared/config";
 import { sha256 } from "../shared/crypto";
 import { dailyLimitReached, HttpError, json } from "../shared/http";
@@ -26,10 +26,12 @@ function newCode(): string {
  * and the path its socket opens on (docs/game-services.md, "The path of a
  * player"). `rooms` is the binding to the game service's rooms. In order:
  * the key, the address's hourly limits, a join's code, the day's count of
- * the arena's requests outside a round and a guest's address record
- * (`countSitting`), the lobby's cap of two tables and two hosted rooms, and
+ * the arena's requests outside a round and its address's part
+ * (`countOutside`), the lobby's cap of two tables and two hosted rooms, and
  * only then the room. Nothing is written before the hourly limits, and no
- * object is touched before the day's count.
+ * object is touched before the day's count. A guest's address record is
+ * written only when the room has taken the admit; a linked account's
+ * address key is not sent to the room.
  */
 export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: Request, key: string, b: Record<string, unknown>, path: string, now: number): Promise<Response> {
   const create = path === ARENA_ROOMS_PATH;
@@ -48,15 +50,19 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
     }
   }
   const ipKey = await arenaAddressKey(env, req, now);
-  if (!(await countSitting(env.DB, { account: account.id, address: account.google_sub === null ? ipKey : null, line: tableBudgets(env).arenaOutside, now }))) {
+  const guest = account.google_sub === null;
+  if (!(await countOutside(env.DB, { cost: TABLE_LIMITS.arenaSittingRequests, line: tableBudgets(env).arenaOutside, address: ipKey, now }))) {
     throw dailyLimitReached();
   }
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
   const cap = (await (await lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account: account.id, table: create ? "" : `${GAME}:${code}`, creating: create }) })).json()) as { ok: boolean; error?: string };
   if (!cap.ok) throw new HttpError(409, cap.error ?? "too_many_tables", cap.error === "too_many_rooms" ? "you already host two open rooms" : "you are already at two tables");
-  const res = await rooms.get(rooms.idFromName(code)).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: account.id, name: account.nickname, keyHash: await sha256(key), ipKey, code, create }) });
+  const res = await rooms.get(rooms.idFromName(code)).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: account.id, name: account.nickname, keyHash: await sha256(key), ipKey: guest ? ipKey : null, code, create }) });
   const data = (await res.json()) as { ticket?: unknown; error?: unknown };
-  if (res.status === 200 && typeof data.ticket === "string" && /^[A-Za-z0-9_-]{24}$/.test(data.ticket)) return json({ room: code, ticket: data.ticket, socket: `${ARENA_ROOMS_PATH}/${code}${ARENA_SOCKET_END}` });
+  if (res.status === 200 && typeof data.ticket === "string" && /^[A-Za-z0-9_-]{24}$/.test(data.ticket)) {
+    if (guest) await recordAddress(env.DB, account.id, ipKey, now);
+    return json({ room: code, ticket: data.ticket, socket: `${ARENA_ROOMS_PATH}/${code}${ARENA_SOCKET_END}` });
+  }
   if (res.status === 404) {
     await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     throw new HttpError(404, "unknown_room", "no room has this code");
@@ -64,4 +70,32 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
   if (res.status === 409 && typeof data.error === "string" && Object.hasOwn(REFUSED, data.error)) throw new HttpError(409, data.error, REFUSED[data.error]);
   if (res.status === 429) throw new HttpError(429, "busy", "the room is busy; try again");
   throw new Error(`the room answered ${res.status}`);
+}
+
+/**
+ * GET /v1/arena/rooms/<code>/socket?ticket=...: a room's socket, passed on
+ * to the room untouched (a 101 answer's headers cannot be changed), as a
+ * card table's is. In order, before a room is touched: an upgrade and the
+ * code's shape, the ticket's shape, the arena's presence, the address's
+ * hourly limit, and the day's count of the arena's requests outside a
+ * round with its address's part. The room is asked for `/socket` with the
+ * ticket alone, in a URL written here: no part of the client's path or
+ * query goes on. The room's answer comes back as it is. A browser sees no
+ * status of a refused upgrade: the page asks for a ticket again, and the
+ * admit says why.
+ */
+export async function arenaSocket(req: Request, env: Env, code: string, now: number, cors: (res: Response) => Response): Promise<Response> {
+  try {
+    const ticket = new URL(req.url).searchParams.get("ticket") ?? "";
+    if (req.headers.get("upgrade")?.toLowerCase() !== "websocket" || code.length !== ROOM_CODE_LENGTH || ![...code].every((c) => ROOM_CODE_ALPHABET.includes(c))) throw new HttpError(400, "bad_request");
+    if (!/^[A-Za-z0-9_-]{24}$/.test(ticket)) throw new HttpError(403, "bad_ticket");
+    if (!env.ARENA_ROOMS) throw new HttpError(503, "arena_off", "the bomb arena is not switched on");
+    await limitIp(env, req, "arena-socket", LIMITS.arenaSocketsPerIpHour, now);
+    if (!(await countOutside(env.DB, { cost: 1, line: tableBudgets(env).arenaOutside, address: await arenaAddressKey(env, req, now), now }))) throw dailyLimitReached();
+    return await env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code)).fetch(new Request(`https://room/socket?ticket=${ticket}`, { headers: req.headers }));
+  } catch (e) {
+    const known = e instanceof HttpError ? e : dailyLimitOf(e) ? dailyLimitReached() : null;
+    if (!known) console.error("internal error", e instanceof Error ? e.message : String(e));
+    return cors(json(known ? { error: known.code, message: known.message } : { error: "internal" }, known ? known.status : 500));
+  }
 }
