@@ -3,7 +3,7 @@ import config from "../wrangler.toml?raw";
 import arenaConfig from "../../services/arena/wrangler.toml?raw";
 import { REQUEST_SPLIT, REQUEST_SPLITS, TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
 
-const BUDGETS = ["TABLE_D1_ROWS_DAY", "TABLE_WRITES_DAY", "TABLE_WRITES_STOP_DAY", "TABLE_REQUESTS_DAY", "TABLE_REQUESTS_STOP_DAY", "TABLE_REQUESTS_GUEST_DAY", "TABLE_REQUESTS_SIGNED_IN_DAY", "TABLE_REQUESTS_ADDRESS_DAY", "ARENA_REQUESTS_DAY", "ARENA_AWAKE_MS_DAY", "ARENA_OUTSIDE_DAY"];
+const BUDGETS = ["TABLE_D1_ROWS_DAY", "TABLE_WRITES_DAY", "TABLE_WRITES_STOP_DAY", "TABLE_REQUESTS_DAY", "TABLE_REQUESTS_STOP_DAY", "TABLE_REQUESTS_GUEST_DAY", "TABLE_REQUESTS_SIGNED_IN_DAY", "TABLE_REQUESTS_ADDRESS_DAY", "ARENA_REQUESTS_DAY", "ARENA_AWAKE_MS_DAY", "ARENA_OUTSIDE_DAY", "ARENA_OPENS_DAY", "ARENA_OPENS_KEY_DAY"];
 
 const header = (line: string) => /^\[\[?\s*([\w.-]+)\s*\]\]?\s*(?:#.*)?$/.exec(line)?.[1];
 
@@ -61,9 +61,11 @@ describe("server/wrangler.toml: production and the PoC share one account's daily
       ARENA_REQUESTS_DAY: "15200",
       ARENA_AWAKE_MS_DAY: "5200000",
       ARENA_OUTSIDE_DAY: "1000",
+      ARENA_OPENS_DAY: "80",
+      ARENA_OPENS_KEY_DAY: "80",
     });
     const budgets = tableBudgets(poc);
-    expect(budgets).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_800, requestsStop: 3_000, guestShare: 600, signedInShare: 700, addressShare: 1_200, arenaRequests: 15_200, arenaAwakeMs: 5_200_000, arenaOutside: 1_000 });
+    expect(budgets).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_800, requestsStop: 3_000, guestShare: 600, signedInShare: 700, addressShare: 1_200, arenaRequests: 15_200, arenaAwakeMs: 5_200_000, arenaOutside: 1_000, arenaOpens: 80, arenaOpensKey: 80 });
     for (const most of [2 * 2 * budgets.guestShare, 2 * budgets.addressShare, 2 * 2 * budgets.signedInShare]) expect(most).toBeLessThanOrEqual(budgets.requests);
   });
 

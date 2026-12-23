@@ -2082,7 +2082,8 @@ Object requests (`TABLE_REQUESTS_DAY`) and their hard stop is at 3,000
 production runs, up to the switch-on split's and no further; production
 sets neither), and its sittings outside a round may cost 1,000 requests a
 day (`ARENA_OUTSIDE_DAY`; `docs/game-services.md`, "The meter: contract
-v2" and "The day's count outside a round"). A var set to anything but a positive
+v2" and "The day's count outside a round"), and it opens 80 rounds a day,
+80 a key (`ARENA_OPENS_DAY`, `ARENA_OPENS_KEY_DAY`). A var set to anything but a positive
 whole number stops the PoC's tables instead of lifting their budget, no
 var goes above production's line, and no line sits above its stop. A var
 left out would give the PoC production's lines, so
