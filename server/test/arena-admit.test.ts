@@ -127,7 +127,7 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
     b.ws.close();
   });
 
-  it("checks in order, cheapest first: nothing is written and no object is touched before the address's limits, and no object before the day's count", async () => {
+  it("checks in order, cheapest first: nothing is written and no object is touched before the address's limits, and no object before the day's count; a release the lobby does not take still counts the wrong code", async () => {
     const [who, ip] = [await newAccount(), freshIp()];
     const tried = async (vars: Partial<Env>, act: (e: Partial<Env>) => Promise<{ status: number; data: { error?: string } }>) => {
       const spy = spied(vars);
@@ -158,6 +158,8 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
 
     expect(await tried({}, (e) => create(who, { env: e }))).toEqual([200, undefined, ["account", "limit", "limit", "salt", "salt", "count", "count", "lobby /check", "room /admit", "record"]]);
     expect(await tried({}, (e) => join(who, "ABCDEFGH", { env: e }))).toEqual([404, "unknown_room", ["account", "limit", "limit read", "salt", "salt", "count", "count", "lobby /check", "room /admit", "lobby /release", "limit"]]);
+    const noRelease = (e: Partial<Env>) => ({ ...e, LOBBY: { idFromName: (n: string) => e.LOBBY!.idFromName(n), get: (id: DurableObjectId) => ({ fetch: (to: string, init?: RequestInit) => (to.endsWith("/release") ? Promise.reject(new Error("no lobby")) : e.LOBBY!.get(id).fetch(to, init)) }) } as unknown as Env["LOBBY"] });
+    expect(await tried({}, (e) => join(who, "ABCDEFGH", { env: noRelease(e) }))).toEqual([404, "unknown_room", ["account", "limit", "limit read", "salt", "salt", "count", "count", "lobby /check", "room /admit", "limit"]]);
   });
 
   it("holds an address to 60 admits an hour, 10 new rooms and 20 wrong codes, the card tables' own count of them", async () => {
@@ -248,18 +250,28 @@ describe("the lobby's cap holds a seat from the admit, before any socket or repo
     }
   });
 
-  it("ends a promise at a seat report that lists the account or closes the table, and gives one back for a code no room has", async () => {
-    const [who, other] = [await newAccount(), await newAccount()];
+  it("no seat report ends a promise, whether it lists the account, lists nobody or closes the table; a code no room has gives one back", async () => {
+    const [who, other, guesser] = [await newAccount(), await newAccount(), await newAccount()];
     const mine = [(await create(who)).data.room, (await create(who)).data.room] as string[];
     await seats(env, GAME, { room: mine[0], accounts: [who.id], host: who.id });
-    expect(await create(who)).toMatchObject({ status: 409, data: { error: "too_many_rooms" } });
     await seats(env, GAME, { room: mine[0], accounts: [], host: null });
-    expect((await create(who)).status).toBe(200);
-    expect(await create(who)).toMatchObject({ status: 409, data: { error: "too_many_rooms" } });
     await seats(env, GAME, { room: mine[1], accounts: [], host: null, closed: true });
+    expect(await create(who)).toMatchObject({ status: 409, data: { error: "too_many_rooms" } });
     const theirs = (await create(other)).data.room as string;
-    expect([(await join(who, "ZZZZZZZY")).status, (await join(who, "ZZZZZZZX")).status, (await join(who, theirs)).status]).toEqual([404, 404, 200]);
-    expect(await join(who, "ZZZZZZZW")).toMatchObject({ status: 409, data: { error: "too_many_tables" } });
+    expect(await join(who, theirs)).toMatchObject({ status: 409, data: { error: "too_many_tables" } });
+    expect([(await join(guesser, "ZZZZZZZY")).status, (await join(guesser, "ZZZZZZZX")).status, (await join(guesser, theirs)).status, (await create(guesser)).status]).toEqual([404, 404, 200, 200]);
+    expect(await join(guesser, "ZZZZZZZW")).toMatchObject({ status: 409, data: { error: "too_many_tables" } });
+  });
+
+  it("a seated account admitted again, then reported, then gone, cannot take two more tables while its second ticket lives", async () => {
+    const [who, hostA, hostB] = [await newAccount(), await newAccount(), await newAccount()];
+    const [a, b, c] = [(await create(hostA)).data.room, (await create(hostB)).data.room, (await create(hostB)).data.room] as string[];
+    expect((await join(who, a)).status).toBe(200);
+    await seats(env, GAME, { room: a, accounts: [hostA.id, who.id], host: hostA.id });
+    expect((await join(who, a)).status).toBe(200);
+    await seats(env, GAME, { room: a, accounts: [hostA.id, who.id], host: hostA.id });
+    await seats(env, GAME, { room: a, accounts: [hostA.id], host: hostA.id });
+    expect([(await join(who, b)).status, (await join(who, c)).status]).toEqual([200, 409]);
   });
 
   it("counts for every game: an account with two promised arena rooms is refused a card room", async () => {

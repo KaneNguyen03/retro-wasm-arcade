@@ -29,7 +29,6 @@ type Rooms = Record<string, Record<string, Listed>>;
 /** Every live table (public and private): who sits there, who hosts it. */
 type Live = Record<string, { accounts: string[]; host: string | null; at: number }>;
 
-/** Seats a check held (`hold`) for an account at a table no report has named it at yet; `host` when it made the room. */
 type Promised = { table: string; account: string; host: boolean; until: number }[];
 
 const PENDING_MS = 30_000;
@@ -74,13 +73,6 @@ export class TableLobby extends DurableObject<Env> {
     return { tables: tables.size, rooms: rooms.size };
   }
 
-  private async release(drop: (p: Promised[number]) => boolean): Promise<void> {
-    const kept = this.promised!.filter((p) => !drop(p));
-    if (kept.length === this.promised!.length) return;
-    this.promised = kept;
-    await this.ctx.storage.put("promised", kept);
-  }
-
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const body = (await req.json()) as Record<string, unknown>;
@@ -95,7 +87,6 @@ export class TableLobby extends DurableObject<Env> {
       if (body.closed || (accounts0.length === 0 && !body.host)) delete this.live![table];
       else this.live![table] = { accounts: accounts0, host: typeof body.host === "string" ? body.host : null, at: now };
       await this.ctx.storage.put("live", this.live);
-      await this.release((p) => p.table === table && (body.closed === true || accounts0.includes(p.account)));
       if (body.kind === "private") return Response.json({ ok: true });
       const game: GameId = isGame(body.game) ? body.game : "tien_len";
       const key = game === "poker" ? `poker:${room}` : room;
@@ -122,7 +113,11 @@ export class TableLobby extends DurableObject<Env> {
       return Response.json({ ok: true });
     }
     if (url.pathname === "/release") {
-      await this.release((p) => p.table === String(body.table) && p.account === String(body.account));
+      const kept = this.promised!.filter((p) => p.table !== String(body.table) || p.account !== String(body.account));
+      if (kept.length < this.promised!.length) {
+        this.promised = kept;
+        await this.ctx.storage.put("promised", kept);
+      }
       return Response.json({ ok: true });
     }
     if (url.pathname === "/assign") {

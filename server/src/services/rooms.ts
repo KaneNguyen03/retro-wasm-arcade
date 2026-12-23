@@ -67,7 +67,7 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
     return json({ room: code, ticket: data.ticket, socket: `${ARENA_ROOMS_PATH}/${code}${ARENA_SOCKET_END}` });
   }
   if (res.status === 404) {
-    await lobby.fetch("https://lobby/release", { method: "POST", body: JSON.stringify({ account: account.id, table: `${GAME}:${code}` }) });
+    await lobby.fetch("https://lobby/release", { method: "POST", body: JSON.stringify({ account: account.id, table: `${GAME}:${code}` }) }).catch(() => undefined);
     await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     throw new HttpError(404, "unknown_room", "no room has this code");
   }

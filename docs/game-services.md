@@ -91,9 +91,15 @@ no object is touched, before step 3; no object is touched before step
 6. **The lobby's cap** of two tables and two hosted rooms an account, the
    card tables' own: 409 `too_many_tables`, `too_many_rooms`. The check
    holds the seat it passes: the lobby counts it as taken for 90 s
-   (`SEAT_PROMISE_MS`), or until a seat report names the account there,
-   the room closes, or the room answers that it has no such code. So
-   admits raced inside a ticket's 60 s count each other (PR 8b).
+   (`SEAT_PROMISE_MS`) from the admit, whatever is reported of the seat
+   in that time. Only the room's answer that it has no such code gives
+   it back sooner. So admits raced inside a ticket's 60 s count each
+   other (PR 8b). Every other refusal of the room keeps the promise for
+   its 90 s, since an earlier ticket of that account may still wait
+   there, and a seat left inside 90 s of its admit stays counted. So a
+   player who tries three rooms inside 90 s can read "you are already at
+   two tables" while sitting nowhere. A promise counts for the card
+   tables' caps too.
 7. **The room's admit.** Its refusals come back as they are: 404
    `unknown_room` (one wrong code counted), 409 `room_full`, `playing`,
    `room_exists`, 429 `busy`. Only once the room has taken the admit is a
@@ -453,11 +459,11 @@ digits.
   rooms, and so hold that account's two tables and two hosted rooms in
   the lobby until it reports them gone, or for 30 minutes after its last
   report. It cannot seat anyone at a card table, nor credit or charge
-  anything. Since PR 8b its report also ends the lobby's promised seats
-  of the accounts it lists at that room, and all of that room's when it
-  says `closed`: at its own game's rooms only, since the platform names
-  the table by the binding's game. So it can free a promise early at its
-  own rooms, and at no other game's.
+  anything. The room's name is its to choose too (any 1 to 40 letters,
+  digits, `_` and `-`), under its own game: the platform names the table
+  by the binding's game. Its report ends no promised seat of the lobby
+  (PR 8b): a promise ends by its time or by the platform's own release,
+  so a service can free no seat early.
 
 ## Once only
 
@@ -1050,11 +1056,23 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   any of the lobby's storage writes.
 - **The lobby's promised seats are storage writes nothing counts**
   (PR 8b): one for each admit that passes the lobby's check, and one
-  more when the promise ends by a seat report or by a 404's release
-  (none when it runs out). At production's line of 20,000 outside a
-  round that is up to 1,176 admits a day (20,000 / 17), so up to about
-  2,350 writes, beside the 4,350 of about 7,000 kept back that the
-  rooms' own writes may take ("a cap on the arena's opens", below).
+  more when a code no room has gives the promise back. None when a
+  promise runs out and none at a seat report, which ends no promise.
+- **The sum of the lobby's unmetered writes for the arena.** One admit
+  costs the lobby at most three storage writes: the promise, and then
+  either its release or the two `live` writes of the sitting's two
+  reports. Two bounds stand in front of them: 60 admits an address an
+  hour, and the 17 an admit takes of the day's count outside a round. At
+  production's line of 20,000 that is up to 1,176 admits a day
+  (20,000 / 17), so up to about 3,530 writes. With the 4,350 that the
+  rooms' own writes may take that is about 7,900, above the about 7,000
+  kept back ("a cap on the arena's opens", below, decides it). One more
+  `live` write comes with every report the 17 does not hold: every 20
+  minutes of a sitting, at a refused start, at a round nobody sits in
+  and at a round's end.
+- **The lobby reads a third storage key,** `promised`, at its first
+  request after an eviction, for the card tables' requests as well: one
+  more read, no write and no changed answer.
 - **Decided in PR 5, and not built: no sealed, signed log.** The room
   decides with its own arena; a client out of step is told and plays on;
   nothing sends a log out of the room, so nothing signs one and the room
@@ -1156,12 +1174,17 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   as a table (and as a hosted room for the room's maker) for 90 s
   (`SEAT_PROMISE_MS`: the ticket's 60 s, the room's call to the platform
   before it accepts the socket and the seat report after it, 10 s each
-  at most, and a margin). A seat report that lists the account ends its
-  promise there, a `closed` one ends the room's, and a code the room does
-  not know gives the promise back. The socket asks nothing: its request
-  carries no account, and the two shapes that would have asked there (the
-  room's call to the platform naming the account, or the account in the
-  URL) each change the contract or the path the client is built against.
+  at most, and a margin). A promise ends by its time, or sooner when the
+  room answers that it has no such code, and by nothing else. No seat
+  report ends one: a report tells of a sitting that can be older than
+  the promise, since the room gives a seated account a new ticket, and a
+  room works out `closed` before its call to the platform and can admit
+  someone before the answer. The cost: a seat left inside 90 s of its
+  admit stays counted until the 90 s are over. The socket asks nothing:
+  its request carries no account, and the two shapes that would have
+  asked there (the room's call to the platform naming the account, or
+  the account in the URL) each change the contract or the path the
+  client is built against.
   Nothing changes in the room, the contract or the admit's count of 17.
   A card table's check holds nothing and writes nothing, as before. What
   is left:
@@ -1169,7 +1192,10 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
     soonest: if the promise has run out by then, the lobby counts the
     seat neither as promised nor as sat until the report arrives;
   - **a report that waits** in the room's queue behind earlier ones can
-    arrive after the promise ran out, the same way.
+    arrive after the promise ran out, the same way;
+  - **`seats` takes any account id and any room name** of its game
+    ("Money", above): a faulty service can still hold an account's cap
+    with seats it made up. It can end no promise.
 - **Done in PR 7c: a 4003 from a room is not a revoked key.** A guest
   whose sitting crosses 00:00 UTC is closed with 4003 at the next `open`
   (`open`, above). The page never forgets its key on a close with 4003
