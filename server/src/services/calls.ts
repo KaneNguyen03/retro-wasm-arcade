@@ -90,29 +90,36 @@ export type Settled = { answer: "ok"; banked: Record<string, number> } | { answe
  * `result`: a game service reports how a round it opened ended
  * (docs/game-services.md). `ranks` holds every seat of the round as `open`
  * laid it out: a person's account, place and `own`, and a bot's place
- * alone. The first copy that fits the round claims its outcome
- * (`service_rounds.ranks`); every copy, racing or later, then banks that
- * one outcome, never its own. The points come from the places by the
- * game's registered rule and are banked by `bank()` in its one batch,
- * under the key `game:round`. Then the hold's address keys are read, and
- * in a batch of its own the round's hold gives back what the round did
- * not use (`giveBack`): requests by `used.requests`, which may also raise
- * the day's count to twice the hold; awake time by the platform's own
- * clock, never the room's word. The round is then marked settled; a fault
- * in that read or that batch still answers `ok`, and the hold stays
- * counted. A settled round, or one banked, is answered with what it
- * banked, and nothing is written.
+ * alone. Or it is an empty array, "an empty result": the round was opened
+ * and never began. Of an empty result only the room is held to the round;
+ * with no `ranks`, or one that is not an array, the call is refused. The
+ * first copy that fits the round claims its outcome
+ * (`service_rounds.ranks`, `[]` for an empty result); every copy, racing
+ * or later, then banks that one outcome, never its own. The points come
+ * from the places by the game's registered rule and are banked by `bank()`
+ * in its one batch, under the key `game:round`; an empty outcome has no
+ * places, so the rule is not asked and `bank()` is not called. Then the
+ * hold's address keys are read, and in a batch of its own the round's hold
+ * gives back what the round did not use (`giveBack`): requests by
+ * `used.requests`, which may also raise the day's count to twice the hold;
+ * awake time by the platform's own clock, never the room's word; an empty
+ * result is charged as any result is at that instant. The round is then
+ * marked settled. A fault in that read or that batch still answers `ok`
+ * for an outcome with places, and the hold stays counted; for an empty
+ * outcome the fault is thrown again, so the room gets no answer and sends
+ * the result again. A settled round, or one banked, is answered with what
+ * it banked, and nothing is written.
  */
 export async function result(env: Env, game: string, body: Record<string, unknown>, now: number): Promise<Settled> {
   const registered = Object.hasOwn(SERVICES, game) ? SERVICES[game] : null;
-  const ranks = Array.isArray(body.ranks) ? (body.ranks as Record<string, unknown>[]) : [];
+  const ranks = Array.isArray(body.ranks) ? (body.ranks as Record<string, unknown>[]) : null;
   const shaped =
     registered !== null &&
-    ranks.length >= 1 &&
+    ranks !== null &&
     ranks.length <= registered.seats &&
     ranks.every((r) => r && typeof r === "object" && Number.isInteger(r.place) && (r.place as number) >= 1 && (r.place as number) <= registered.seats && (r.account === undefined ? r.own === undefined : text(r.account, ACCOUNT) && typeof r.own === "boolean"));
-  const people = shaped ? ranks.flatMap((r) => (r.account === undefined ? [] : [r.account as string])) : [];
-  if (!registered || !shaped || !text(body.room, ROOM) || !text(body.round, ROUND) || new Set(people).size !== people.length) return { answer: "bad_request" };
+  const people = ranks && shaped ? ranks.flatMap((r) => (r.account === undefined ? [] : [r.account as string])) : [];
+  if (!registered || !ranks || !shaped || !text(body.room, ROOM) || !text(body.round, ROUND) || new Set(people).size !== people.length) return { answer: "bad_request" };
   const key = `${game}:${body.round}`;
   const [rounds, credits] = await env.DB.batch<Record<string, string | number | null>>([
     env.DB.prepare("SELECT room, seats, opened_at, hold, settled_at FROM service_rounds WHERE game = ? AND round = ?").bind(game, body.round),
@@ -126,7 +133,7 @@ export async function result(env: Env, game: string, body: Record<string, unknow
   if (old) return { answer: "too_old" };
   const layout = JSON.parse(round.seats) as (string | null)[];
   const places = ranks.map((r) => r.place as number);
-  if (round.room !== body.room || ranks.length !== layout.length || !ranks.every((r, seat) => (r.account ?? null) === layout[seat]) || !places.every((p) => p === 1 + places.filter((q) => q < p).length)) {
+  if (round.room !== body.room || (ranks.length > 0 && ranks.length !== layout.length) || !ranks.every((r, seat) => (r.account ?? null) === layout[seat]) || !places.every((p) => p === 1 + places.filter((q) => q < p).length)) {
     return { answer: "bad_result" };
   }
   const told = JSON.stringify(ranks.map((r) => (r.account === undefined ? { place: r.place } : { account: r.account, place: r.place, own: r.own })));
@@ -135,8 +142,8 @@ export async function result(env: Env, game: string, body: Record<string, unknow
     env.DB.prepare("SELECT ranks FROM service_rounds WHERE game = ? AND round = ?").bind(game, body.round),
   ]);
   const outcome = JSON.parse(claimed.results[0].ranks) as { account?: string; place: number; own?: boolean }[];
-  const empty = Array.from({ length: registered.seats - outcome.length }, () => 0);
-  const earned = registered.points([...outcome.map((r) => r.place), ...empty], [...outcome.map((r) => r.own === true), ...empty.map(() => false)]);
+  const unseated = Array.from({ length: registered.seats - outcome.length }, () => 0);
+  const earned = outcome.length === 0 ? [] : registered.points([...outcome.map((r) => r.place), ...unseated], [...outcome.map((r) => r.own === true), ...unseated.map(() => false)]);
   const seats = outcome.flatMap((r, seat) => (r.account !== undefined && earned[seat] > 0 ? [{ seat, account: r.account, earned: earned[seat] }] : []));
   const banked = before.length > 0 || seats.length === 0 ? new Map(before.map((r) => [r.account_id, r.points])) : (await bank(env.DB, [{ key, game, at: round.opened_at, seats }], now)).get(key)!;
   const reported = body.used && typeof body.used === "object" ? (body.used as Record<string, unknown>).requests : undefined;
@@ -151,6 +158,7 @@ export async function result(env: Env, game: string, body: Record<string, unknow
       tallyRows(env.DB, utcDayOf(now), back.rows + 3, true),
     ]);
   } catch (e) {
+    if (outcome.length === 0) throw e;
     console.error("a round's give-back failed; its hold stays counted", e instanceof Error ? e.message : String(e));
   }
   return { answer: "ok", banked: Object.fromEntries(banked) };

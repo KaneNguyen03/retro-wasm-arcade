@@ -256,10 +256,10 @@ is there.** A room keeps its record 60 s after an `open` answered
 `revoked` (`TICKET_MS`), so the code still admits those seats for that
 long even when all of them were closed. After that a room nobody sits in
 is gone, and its code answers `unknown_room` and counts a wrong code. A round already open is not touched: a repeated `open`
-with its key is answered `ok` whatever the records say by then. Where the
-daily clean-up runs, the record is kept until the first one (20:17 UTC)
-after its UTC day, 44 h 17 min at most, and its salt goes with it. The
-PoC has no daily clean-up: there both stay until its database is wiped.
+with its key is answered `ok` whatever the records say by then. The record
+is kept until the first daily clean-up (20:17 UTC) after its UTC day, 44 h
+17 min at most, and its salt goes with it. The PoC runs that clean-up too
+(`17 20 * * *`, `[env.poc.triggers]` in `server/wrangler.toml`).
 
 ### `seats`: report seats
 
@@ -293,7 +293,7 @@ calls.
 | --- | --- |
 | `room` | The room's id |
 | `round` | The round key given to `open` |
-| `ranks` | Exactly the seats `open` laid out, in the same order: for a person's seat, its account, its place and `own`; for a bot's, the place alone |
+| `ranks` | Exactly the seats `open` laid out, in the same order: for a person's seat, its account, its place and `own`; for a bot's, the place alone. Or an empty array, **an empty result**: the round was opened and never began |
 | `used` | What the round cost, as the room counted it: `requests`, its count of every request it received for the round (messages, socket upgrades and closes, admits, alarms), with what the wait before the round cost ("The arena's room"). The platform charges it between a floor and twice the hold; above the hold it raises the day's count only, never a share ("The meter: contract v2") |
 
 Not sent: the game's id, a time, points, coins, totals, a day or a week.
@@ -358,7 +358,19 @@ The platform:
   (`service_rounds.settled_at`, migration `0012`). A settled round, or
   one whose credit is banked, is answered with what it banked and
   nothing more is written, even when a later copy names other places,
-  and even past the 7 days.
+  and even past the 7 days;
+- **takes an empty result for a round that was opened and never began**
+  (PR 8c): `ranks` is an empty array. Only the room is held to the
+  round's row, so another room's empty result is `bad_result`; no seat is
+  compared, since none is named. `[]` is claimed as the round's one
+  outcome, as any outcome is. No points are worked out: the game's rule
+  is not asked and `bank()` is not called. The hold gives back as for any
+  result at that instant, requests by the room's count and awake time by
+  the platform's own clock, and the round is settled. It is final: a
+  later copy with places is answered `ok` with nothing banked, and writes
+  nothing. If a copy with places claimed the outcome first and its credit
+  failed, an empty copy banks that outcome, as every copy does. No
+  `ranks`, or one that is not an array, is `bad_request`.
 
 **Why the count is made at `open` and never settled** (v1; for the arena
 the hold and give-back of contract v2 replace it, below). A count that waited
@@ -377,10 +389,18 @@ day. That errs on the safe side and is meant, with one exception: a round
 that used more than its hold is then counted at the hold, and what it used
 above it is missed. A fault in the read of the hold's addresses is the
 same case. A copy sent anyway before the round is settled gives back then.
+**An empty outcome's failed give-back is not answered `ok`:** the call
+fails, so the room gets no answer, keeps its saved result and sends it
+again (30 s later, then twice as long each time, "The arena's room"), and
+the copy that gets through gives back. The give-back is all an empty
+result is for, and no credit waits on its answer.
 
 **A round with no result**, voided by a deploy or by a room lost for good,
 needs no call. Its cost was counted at `open`, nobody is credited, and its
-row is cleaned up with the `hand_points` rows of its age.
+row is cleaned up with the `hand_points` rows of its age. A round that was
+opened and never began is the other case, and it has a result: the room
+reports it with an empty result, so its hold does not wait for the day's
+end.
 
 **Its answers, and what the room does with each:**
 
@@ -423,6 +443,10 @@ digits.
   registered points credited, per round it opened, to seats that sat in
   that round, inside each account's daily cap. `own` is the room's word,
   whether or not the person played.
+- An empty result gives a room nothing that `own` false did not: either
+  banks nothing for the round and is charged the same. A room that sent
+  one for a round that was played would lose its seats that round's
+  points, for good; the room makes one only where no round begins.
 - The worst it can do with quota, in v2, by what the platform measures
   itself and what it takes the room's word for:
   - **awake time:** the platform charges the time from its own `open` to
@@ -775,9 +799,11 @@ what it did not use, as Lantern Quays' meter does
   about 83. **These are the whole line's rounds:** one account's share,
   and one address's guests' share, of 12,000 bind first. The owner's two
   guest phones on one Wi-Fi get about 55 lone rounds, 27 of two and 12 of
-  four. **A hold never played stays to the end of the UTC day**
-  ("Still open"): six lone starts whose seats all left before `ok` hold
-  3,780 of the 15,200.
+  four. **A round whose seats all left before `ok` no longer keeps its
+  hold** (PR 8c; the room reports it with an empty result): six such lone
+  starts held 3,780 of the 15,200 to the end of the UTC day, and now leave
+  180, 30 each, when each result lands within 5 s of its `open`. What
+  still keeps a hold to the day's end is under "Still open".
 
 **The numbers at switch-on** (48,000 requests of the arena's 60,000;
 21,875,000 ms awake). Before it, production's two lines are 0: every
@@ -953,7 +979,7 @@ the room reads as no answer.
 | Messages | Besides the tick, the room sends `room` (`{"t":"room","code","host","you","seats":[{"seat","name"}],"playing"}`, to each seat after every seat report and after a round), `count` (`ms` until tick 0, `players`, and to each seat its own `index`), `step` (`k`, Out of step below), `over` (`n`, the ticks played), `end` (`ranks`, each round seat's place from round seat 0), `void` and `refused` (`reason`: `busy` or `open`'s answer), and reads the host's `start` (`bots`). Each is defined once in proto (`ArenaRoomMsg`, `ArenaStart`), carried in `server/test/fixtures/arena-wire.json`, and read by `services/arena/src/wire.ts` (`readRoomMsg`, `readStart`) only as its writer writes it: a key more or one less is not read. Two numberings: `you` and `seats` are room seats, taken at sitting and kept, so they can have gaps; `index`, `players`, `ranks` and a tick's codes are round seats, the people seated at the start in room-seat order, then the bots. A seat's place is `ranks[index]` |
 | Inputs | Read by `services/arena/src/wire.ts`, exactly as proto's writer writes them, or not at all. A message's codes play one a tick from the next tick, and no sooner than one window after the previous message's began; the last code holds between messages, without its plant: a plant is played on its own tick only, and the sender remembers the same (`proto::ArenaSender`), so a plant held over a window is sent again |
 | The cap | A seat's message past 600 closes its socket (4008); once the seat has sent 600, it plays code 0 after its last codes, never its last code. After the round's last tick one end message is let through and does not count: the hash report whose `k` is the round's last tick. Any other report after the end counts as a message and is dropped |
-| A dropped seat | A bot takes it from the next tick (code 50 + its level), for the rest of the round: from tick 0 if the seat left in the countdown or while `open` was in flight. Only a seat no open socket holds is dropped: the late close of a socket its account replaced takes nothing. A round nobody sits in when `ok` comes does not begin. A comeback during the round is refused: the person sits again for the next round. `own` is false if the bot played while the seat's robot stood (the judge's mask) |
+| A dropped seat | A bot takes it from the next tick (code 50 + its level), for the rest of the round: from tick 0 if the seat left in the countdown or while `open` was in flight. Only a seat no open socket holds is dropped: the late close of a socket its account replaced takes nothing. A round nobody of its layout sits in when `ok` comes does not begin, and the room reports it with an empty result (`ranks` `[]`, the round's key, what the sitting cost), saved before it is sent and sent again as any result is, so the platform gives the hold back. A comeback during the round is refused: the person sits again for the next round. `own` is false if the bot played while the seat's robot stood (the judge's mask) |
 | Out of step | A client that reports a hash the room's arena did not have at that tick is told (`{"t":"step","k":tick}`) and plays on. The room's arena decides the round, so a client's word cannot change it, and dropping the seat would hand an honest player's glitch to a bot |
 | A lost arena | A trap throws the module away with every room's arena in the isolate. Each room steps a new one from its own log, at most 200 ticks an event (`ARENA_REPLAY_MOST`), while its clock goes on; the round is not voided. More than 64 rounds never freed in one module (rooms evicted mid-round) throw the module away the same way |
 | The end | The room's arena ends the round: `{"t":"over","n":ticks}`, 40 ticks (2 s) for the end messages, then the places from that arena. The result is saved in storage under its round's key, with its alarm, then sent. `ok` deletes it; a permanent answer deletes it and is logged; any other is tried again on an alarm, 30 s after, twice as long after each failure, at most 6 hours apart, until 7 days after `open` was sent. When nobody sits at the end the room closes |
@@ -1047,7 +1073,9 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   host when it passes on); for a round, its result saved, the alarm, the
   result deleted, and one write for each retry; and the room's records
   deleted when it closes. About ten for one person's first round, not
-  few. A later PR registers them.
+  few. A start that never begins cost none of a round's writes before
+  PR 8c; it now costs its empty result saved, that record's delete and
+  two alarm sets. A later PR registers them.
 - **What `seats` costs the lobby** is a request and a storage write a
   call. A sitting's two reports, on sitting and on leaving, are requests
   inside the admit's 17 ("The day's count outside a round"). Nothing
@@ -1244,7 +1272,12 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   give-back of awake time leaves open:
   - **D1 rows.** The arena has no row line of its own and can fill the
     25,000 it shares with the card tables' deals and joins and the
-    board's rank counts ("The numbers at switch-on", above);
+    board's rank counts ("The numbers at switch-on", above). Since
+    PR 8c a start that never begins no longer stops at the request line
+    (76 such starts, 456 rows): it writes a lone guest's 13 rows, 6 at
+    `open` and 7 at `result`, and only admits bound it. The outside
+    line's 1,111 sittings a day are 14,443 of the 25,000 at switch-on;
+    the PoC's 55 are 715 of its 1,500;
   - **a room's storage writes,** which nothing registers: about 3 a
     round, so at least 4,350 a day at 1,450 rounds, against about 7,000
     kept back;
@@ -1263,14 +1296,35 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   honest client must send at once when it has been quiet for a window
   ("Sending at once when idle", below), and the messages a seat then
   sends must be counted again against the cap of 600.
-- **A round opened and never played** keeps its whole hold to the end
-  of its UTC day, requests and 130 s, on the day, on each account and on
-  each guest's address: an `open` that got no answer, when the host does
-  not start again with the same seats that day (once the seats change,
-  the kept key is not used again); or a round whose seats had all left
-  by the `ok`. The contract counts it as any round with no result. 19
-  lone ones lock an account and a guest's address for the day; 76 the
-  request line. Letting such a hold expire is a later PR.
+- **A round opened and never played: what still keeps its whole hold**
+  to the end of its UTC day, requests and 130 s, on the day, on each
+  account and on each guest's address. Done in PR 8c: a round whose seats
+  had all left by the `ok` is reported with an empty result and gives its
+  hold back as any result does (19 lone ones had locked an account and a
+  guest's address for the day; 76 the request line). What is left, each
+  erring high:
+  - **a kept key the room gives up:** an `open` that got no answer, when
+    the host does not start again with the same seats that day (once the
+    seats change, the kept key is not used again; `open`, above).
+    Planned as PR 8d;
+  - **a host who leaves after `ok`:** the round plays with bots and is
+    charged by use, if a room with no socket lives to its `result`,
+    which is not measured ("What blocks the switch-on"). A client can do
+    this on purpose;
+  - **an eviction between `open` and `result`, and a broken arena:** no
+    result is sent;
+  - **a result refused for good, a real result's failed give-back, and
+    late results;**
+  - **starts that never begin are now bound by admits and the cap on
+    opens** ("a cap on the arena's opens", above), not by the request
+    line: 14,443 of the 25,000 D1 rows at switch-on and 715 of 1,500 on
+    the PoC, and in the room a saved record, its delete and two alarm
+    sets a start, which nothing meters.
+- **To design next, as its own PR: a round that no person watches any
+  more ends at once,** with the places of those who played kept and
+  nothing credited to a seat a bot held. It would close the lever of
+  leaving after `ok` and save the awake time of bots playing to an empty
+  room. Not built.
 - **An address's share bounds a key, not a person.** A key's guests
   hold a quarter of each line. Four linked accounts at one address can
   still take 97.9% of the awake line and hold all 48,000 requests: the
@@ -1298,6 +1352,11 @@ above:
   again with the split, sized for a class of 30 on one address (PR 11);
 - the wake outside open-to-result measured and `arenaAwakeUnseenMs` set
   from it (PR 10);
+- whether a round with no open socket lives to its `result`, measured on
+  the PoC (PR 10): a client can make one by leaving after `ok`. If such a
+  room is evicted, its whole hold stays to the day's end as before
+  PR 8c, and a hold expiry or a stop rule is needed first; if it lives,
+  the round is charged by use;
 - a cap on the arena's opens in a UTC day, which bounds its D1 rows,
   its rooms' storage writes and a faulty room's real awake time, and the
   credit's rows tallied once for racing copies of a `result` (PR 11,
@@ -1435,3 +1494,10 @@ Amended 2026-12-22, still v2: no call, field or answer is added. `open`
 also refuses, with `daily_hands`, a seat whose account has no awake time
 left or whose guest's address has no room; `result` gives awake time back
 and may raise the day's requests above the hold.
+
+Amended 2026-12-23, still v2: no call, field or answer is added. `ranks`
+in `result` may be an empty array, an empty result: the round was opened
+and never began, nothing is banked and the hold gives back. The
+platform's change and the room's use land in one change (PR 8c), and the
+platform deploys first, with no round in play: until it has, an empty
+result is refused `bad_request` and dropped, and the hold stays as before.
