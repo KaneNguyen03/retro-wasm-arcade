@@ -59,6 +59,10 @@ export interface Env {
   ARENA_ROOMS?: DurableObjectNamespace;
   /** The Durable Object requests the bomb arena may cost outside its rounds in a UTC day, when not TABLE_LIMITS.arenaOutsideDay (see tableBudgets). */
   ARENA_OUTSIDE_DAY?: string;
+  /** The rounds the bomb arena may open in a UTC day, when not TABLE_LIMITS.arenaOpensDay (see tableBudgets). */
+  ARENA_OPENS_DAY?: string;
+  /** Each account's, and each guest address's, share of the rounds the bomb arena may open in a UTC day, when not TABLE_LIMITS.arenaOpensPerKeyDay (see tableBudgets). */
+  ARENA_OPENS_KEY_DAY?: string;
   /** Each guest account's, each Google-linked account's and each guest address's share of the tables' requests in a Vietnam day, when not TABLE_LIMITS' (the PoC's smaller ones; see tableBudgets). */
   TABLE_REQUESTS_GUEST_DAY?: string;
   TABLE_REQUESTS_SIGNED_IN_DAY?: string;

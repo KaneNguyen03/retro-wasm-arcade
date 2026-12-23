@@ -40,8 +40,8 @@ export type Opened = { answer: "ok" | "daily_limit" | "bad_request" } | { answer
  * a guest with no such record is answered as a revoked key is, and nothing
  * is written. Then one D1 batch: the round's hold on the day's meter, its row
  * (with that layout) and each share are written together, only when the
- * day and every share have room and no person's key is revoked; otherwise
- * nothing is. `game` is the id the call's binding carries, never the
+ * day and every share have room (for its requests, its awake time, and one
+ * more round opened) and no person's key is revoked; otherwise nothing is. `game` is the id the call's binding carries, never the
  * caller's word. `mint` makes the hold's reference.
  */
 export async function open(env: Env, game: string, body: Record<string, unknown>, now: number, mint: () => string = newId): Promise<Opened> {

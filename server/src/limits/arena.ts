@@ -5,7 +5,7 @@ import { TABLE_LIMITS } from "./budgets";
 import { addressKey, shareWindow } from "./tables";
 
 const counter = (column: string) => `${column} = CASE WHEN window_start = excluded.window_start THEN ${column} + excluded.${column} WHEN window_start < excluded.window_start THEN excluded.${column} ELSE ${column} END`;
-const SHARE_UPSERT = `ON CONFLICT(key) DO UPDATE SET ${counter("count")}, ${counter("awake_ms")}, window_start = MAX(window_start, excluded.window_start)`;
+const SHARE_UPSERT = `ON CONFLICT(key) DO UPDATE SET ${counter("count")}, ${counter("awake_ms")}, ${counter("opens")}, window_start = MAX(window_start, excluded.window_start)`;
 
 /** What a bomb arena round opened with `seats` people holds of the day's meter: each seat's cap on messages and the round's other requests, and the longest a round keeps its room awake. */
 export function roundHold(seats: number): { requests: number; awakeMs: number } {
@@ -21,41 +21,47 @@ export function openRows(seats: number, addresses: number): number {
  * A round's hold on the bomb arena's meter, for `open`'s one batch: the
  * day's row takes the round's most (`roundHold`) and the batch's rows only
  * when the day has room for them (`budgets.arenaRequests`,
- * `budgets.arenaAwakeMs`, `budgets.d1Rows`), the round can end
+ * `budgets.arenaAwakeMs`, `budgets.d1Rows`) and has opened fewer rounds
+ * than `budgets.arenaOpens`, the round can end
  * before the UTC day does (its most is the day's own), each of `accounts`
  * and each of `addresses` (the address keys of the round's guests, each
  * once) has room for it in both counters of its share, requests and awake
  * time (`TABLE_LIMITS.arenaRequestsPerAccountDay` and its three
- * neighbours), and the caller's own condition `when` holds. Then the hold
- * `ref` is written with the addresses it charged, and each share takes the
- * round's whole hold. `ref` must be new: the statements after the first
- * two act only when it is there. `full` lists the shares with no room.
+ * neighbours), and has opened fewer rounds than `budgets.arenaOpensKey`
+ * (a key with no share yet has opened none, so a cap of 0 there stops the
+ * day instead), and the caller's own condition `when` holds. Then the hold
+ * `ref` is written with the addresses it charged, the day counts one more
+ * round opened, and each share takes the round's whole hold and counts
+ * the round. No give-back takes a round opened off a count. `ref` must be
+ * new: the statements after the first two act only when it is there.
+ * `full` lists the shares with no room.
  */
 export function holdRound(
   db: D1Database,
-  o: { now: number; ref: string; accounts: string[]; addresses: string[]; budgets: { arenaRequests: number; arenaAwakeMs: number; d1Rows: number }; when: { sql: string; binds: (string | number)[] } },
+  o: { now: number; ref: string; accounts: string[]; addresses: string[]; budgets: { arenaRequests: number; arenaAwakeMs: number; arenaOpens: number; arenaOpensKey: number; d1Rows: number }; when: { sql: string; binds: (string | number)[] } },
 ): { statements: D1PreparedStatement[]; full: D1PreparedStatement } {
   const { requests, awakeMs } = roundHold(o.accounts.length);
   const [day, window, rows] = [utcDayOf(o.now), shareWindow(o.now), openRows(o.accounts.length, o.addresses.length)];
+  const opens = o.budgets.arenaOpensKey > 0 ? o.budgets.arenaOpens : 0;
   const groups = [
     { keys: o.accounts.map((a) => `arena:${a}`), requests: TABLE_LIMITS.arenaRequestsPerAccountDay, awakeMs: TABLE_LIMITS.arenaAwakeMsPerAccountDay },
     { keys: o.addresses.map((a) => `arena:ip:${a}`), requests: TABLE_LIMITS.arenaRequestsPerAddressDay, awakeMs: TABLE_LIMITS.arenaAwakeMsPerAddressDay },
   ].filter((g) => g.keys.length > 0);
-  const full = `SELECT key FROM rate_limits WHERE window_start = ? AND (${groups.map((g) => `(key IN (${g.keys.map(() => "?").join(", ")}) AND (count + ? > ? OR awake_ms + ? > ?))`).join(" OR ")})`;
-  const fullBinds = [window, ...groups.flatMap((g) => [...g.keys, requests, g.requests, awakeMs, g.awakeMs])];
+  const full = `SELECT key FROM rate_limits WHERE window_start = ? AND (${groups.map((g) => `(key IN (${g.keys.map(() => "?").join(", ")}) AND (count + ? > ? OR awake_ms + ? > ? OR opens >= ?))`).join(" OR ")})`;
+  const fullBinds = [window, ...groups.flatMap((g) => [...g.keys, requests, g.requests, awakeMs, g.awakeMs, o.budgets.arenaOpensKey])];
   return {
     statements: [
       db.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands, d1_rows) VALUES (?, 0, 0, 1)").bind(day),
       db
         .prepare(
-          `UPDATE table_writes SET arena_requests = arena_requests + ?, arena_ms = arena_ms + ?, d1_rows = d1_rows + ? WHERE day = ? AND arena_requests + ? <= ? AND arena_ms + ? <= ? AND d1_rows + ? <= ? AND ? < ? AND NOT EXISTS (${full}) AND ${o.when.sql}`,
+          `UPDATE table_writes SET arena_requests = arena_requests + ?, arena_ms = arena_ms + ?, arena_opens = arena_opens + 1, d1_rows = d1_rows + ? WHERE day = ? AND arena_requests + ? <= ? AND arena_ms + ? <= ? AND arena_opens < ? AND d1_rows + ? <= ? AND ? < ? AND NOT EXISTS (${full}) AND ${o.when.sql}`,
         )
-        .bind(requests, awakeMs, rows, day, requests, o.budgets.arenaRequests, awakeMs, o.budgets.arenaAwakeMs, rows, o.budgets.d1Rows, o.now + awakeMs, (day + 1) * DAY_MS, ...fullBinds, ...o.when.binds),
+        .bind(requests, awakeMs, rows, day, requests, o.budgets.arenaRequests, awakeMs, o.budgets.arenaAwakeMs, opens, rows, o.budgets.d1Rows, o.now + awakeMs, (day + 1) * DAY_MS, ...fullBinds, ...o.when.binds),
       db.prepare("INSERT INTO arena_holds (ref, day, requests, awake_ms, seats, addresses) SELECT ?, ?, ?, ?, ?, ? WHERE changes() > 0").bind(o.ref, day, requests, awakeMs, o.accounts.length, JSON.stringify(o.addresses)),
       ...groups.flatMap((g) => g.keys).map((key) =>
         db
           .prepare(
-            `INSERT INTO rate_limits (key, window_start, count, awake_ms) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM arena_holds WHERE ref = ?) ${SHARE_UPSERT}`,
+            `INSERT INTO rate_limits (key, window_start, count, awake_ms, opens) SELECT ?, ?, ?, ?, 1 WHERE EXISTS (SELECT 1 FROM arena_holds WHERE ref = ?) ${SHARE_UPSERT}`,
           )
           .bind(key, window, requests, awakeMs, o.ref),
       ),

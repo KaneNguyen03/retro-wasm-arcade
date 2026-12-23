@@ -233,6 +233,24 @@ export const TABLE_LIMITS = {
    *  binds no arena before the switch-on, which sets this number again
    *  with the split (PR 11); the PoC's variable sets 1,000. */
   arenaOutsideDay: 20_000,
+  /** The bomb arena: the rounds `open` may hold in a UTC day, whatever
+   *  became of them. A round that never began, or that nobody watched and
+   *  ended at once, costs few requests and little awake time, so those
+   *  lines no longer bound such starts; each still writes its D1 rows and
+   *  its room's storage writes. The smaller of what two lines allow,
+   *  rounded down to four shares of 160: the D1 rows the card tables share
+   *  (`d1RowsAllTablesDay`, at 38 rows a round at most: 657) and the
+   *  storage writes kept back for what nothing meters (about 7,000, less
+   *  about 3,530 the lobby may write for the arena's admits, at 4 a round:
+   *  867). No give-back takes one off. PR 11 sets it again with the split;
+   *  the PoC's variable sets 80. */
+  arenaOpensDay: 640,
+  /** The bomb arena: each account's share of those opens, and the share of
+   *  the guests at one address key: a quarter of the day's, as its other
+   *  shares are of their lines, so four keys can fill the day. The PoC's
+   *  variable sets 80, its whole day: a quarter would leave two phones on
+   *  one address 20 rounds. */
+  arenaOpensPerKeyDay: 160,
   /** Lantern Quays: the milliseconds its games may keep table objects awake
    *  in a UTC day, as the tables estimate them: a game counts from its deal
    *  to its end, and a game in play as the longest a game may last. A deal
@@ -262,7 +280,8 @@ export function dealRows(keys: number): number {
 /**
  * One deployment's budgets at all tables, from its TABLE_WRITES_DAY,
  * TABLE_WRITES_STOP_DAY, TABLE_D1_ROWS_DAY, TABLE_REQUESTS_DAY,
- * TABLE_REQUESTS_STOP_DAY, ARENA_OUTSIDE_DAY and the other vars below (the
+ * TABLE_REQUESTS_STOP_DAY, ARENA_OUTSIDE_DAY, ARENA_OPENS_DAY,
+ * ARENA_OPENS_KEY_DAY and the other vars below (the
  * PoC sets them small: its quota is the account's). A var left out gives
  * production's limit; one set to anything but a positive whole number gives
  * 0, so a typo stops the tables rather than lift their budget; none goes
@@ -284,6 +303,8 @@ export function tableBudgets(vars: {
   ARENA_REQUESTS_DAY?: string;
   ARENA_AWAKE_MS_DAY?: string;
   ARENA_OUTSIDE_DAY?: string;
+  ARENA_OPENS_DAY?: string;
+  ARENA_OPENS_KEY_DAY?: string;
   REQUEST_SPLIT?: string;
 }): {
   writes: number;
@@ -297,6 +318,8 @@ export function tableBudgets(vars: {
   arenaRequests: number;
   arenaAwakeMs: number;
   arenaOutside: number;
+  arenaOpens: number;
+  arenaOpensKey: number;
 } {
   const split = vars.REQUEST_SPLIT === "at-switch-on" ? REQUEST_SPLITS.atSwitchOn : REQUEST_SPLIT;
   const stop = budget(vars.TABLE_WRITES_STOP_DAY, TABLE_LIMITS.writesStopDay);
@@ -313,6 +336,8 @@ export function tableBudgets(vars: {
     arenaRequests: vars.ARENA_REQUESTS_DAY === undefined ? split.arenaRequests : budget(vars.ARENA_REQUESTS_DAY, REQUEST_SPLITS.atSwitchOn.arenaRequests),
     arenaAwakeMs: vars.ARENA_AWAKE_MS_DAY === undefined ? split.arenaAwakeMs : budget(vars.ARENA_AWAKE_MS_DAY, REQUEST_SPLITS.atSwitchOn.arenaAwakeMs),
     arenaOutside: budget(vars.ARENA_OUTSIDE_DAY, TABLE_LIMITS.arenaOutsideDay),
+    arenaOpens: budget(vars.ARENA_OPENS_DAY, TABLE_LIMITS.arenaOpensDay),
+    arenaOpensKey: budget(vars.ARENA_OPENS_KEY_DAY, TABLE_LIMITS.arenaOpensPerKeyDay),
   };
 }
 
