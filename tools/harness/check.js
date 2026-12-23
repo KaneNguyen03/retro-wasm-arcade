@@ -673,6 +673,27 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.close();
         }
       }
+      {
+        const tab = await context.newPage();
+        watch(tab);
+        try {
+          let release;
+          const held = new Promise((r) => (release = r));
+          await tab.route("**/retro-wasm-arcade.wasm", async (r) => {
+            await held;
+            await r.continue();
+          });
+          await tab.goto(at({}), { waitUntil: "domcontentloaded" });
+          const sign = tab.locator("#arcade-loading");
+          const waiting = await sign.isVisible();
+          await shot("wasm-loading", "the first load with the wasm still on its way: the loading sign", tab);
+          release();
+          const ready = await up(tab);
+          check("while the wasm is on its way a loading sign shows, and it goes at the first frame", waiting && ready && !(await sign.isVisible()), `shown ${waiting}, ready ${ready}`);
+        } finally {
+          await tab.close();
+        }
+      }
       const tab = await context.newPage();
       watch(tab, "fonts/BeVietnamPro-SemiBold.ttf");
       try {
