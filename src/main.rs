@@ -657,11 +657,11 @@ impl Hub {
         if taps.pressed {
             session.fresh_press = sheet_up && listening;
         }
+        let (words, live, going) = sheet_words(&mut session.words, game.as_ref(), busy);
         if session.paused {
             let mut sheet_taps = taps;
             sheet_taps.enabled = taps.enabled && !busy && session.fresh_press;
             let rise = ui::opening(session.pause_age, theme::motion::SHEET_IN);
-            let (words, live, going) = sheet_words(&mut session.words, game.as_ref(), busy);
             let asked = if session.leave_sheet {
                 hud::leave_sheet(&sheet_taps, w, h, inset, rise, words, ui.scale)
             } else {

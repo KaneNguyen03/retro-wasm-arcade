@@ -264,7 +264,7 @@ fn robot(c: Vec2, seat: u8, mine: bool, size: f32, t: f32, lean: Vec2) {
     }
 }
 
-const BADGE_LINES: [f32; 2] = [-2.0, 13.0];
+const BADGE_LINES: [f32; 2] = [-2.0, 14.0];
 
 fn badge(c: Vec2, seat: u8, mine: bool, lines: [&str; 2], u: f32, t: f32, scale: f32, room: f32) {
     robot(c, seat, mine, scale * u, t, Vec2::ZERO);
@@ -420,7 +420,7 @@ impl BombFactory {
 
     fn setup_extra(&self) -> f32 {
         if self.net.is_some() && self.places_shown() {
-            46.0
+            47.0
         } else if self.net.is_some() || self.friends {
             22.0
         } else if self.rounds > 0 {

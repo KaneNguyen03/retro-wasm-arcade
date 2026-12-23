@@ -396,11 +396,8 @@ impl BombFactory {
         match msg {
             ArenaRoomMsg::Room { code, host, you, seats, .. } => {
                 let guest = n.room.as_ref().is_some_and(|r| !r.host);
-                n.promoted = match n.promoted.take() {
-                    Some(at) if host && at == seats => Some(at),
-                    None if host && guest => Some(seats.clone()),
-                    _ => None,
-                };
+                let kept = n.promoted.as_ref().is_some_and(|at| *at == seats || n.round.is_some());
+                n.promoted = (host && (kept || guest)).then(|| seats.clone());
                 n.bots = n.bots.min(SEATS as u8 - seats.len() as u8);
                 n.room = Some(Room { code, host, you, seats });
             }
@@ -468,7 +465,7 @@ impl BombFactory {
     }
 
     fn line_y(&self) -> f32 {
-        self.rows()[2].bottom() + (4.5 + ui::size::LABEL) * self.setup_unit()
+        self.rows()[2].bottom() + (4.0 + ui::size::LABEL) * self.setup_unit()
     }
 
     fn places_y(&self) -> f32 {
@@ -1098,7 +1095,8 @@ mod tests {
                 let place_up = PLACES.iter().map(|&k| rise(tr(k)).0).fold(0.0, f32::max);
                 let name_down = rise("gjpqyạỵ").1;
                 let at = board_of(c, game.places_y(), u, 2).next().unwrap().1;
-                let strip_top = (at.y + BADGE_LINES[0] * u - place_up).min(at.y - 12.5 * u - 1.5);
+                let bolt = at.y - (4.0 + 17.5 * 40.0 / 30.0) * 0.5 * u - 1.5;
+                let strip_top = (at.y + BADGE_LINES[0] * u - place_up).min(bolt);
                 let gaps = [
                     ("lip", game.line_y() - up - (c.bottom() + 2.0 * u), 2.0),
                     ("strip", strip_top - (game.line_y() + down), 3.0),
@@ -1128,6 +1126,23 @@ mod tests {
         assert!(!crate::games::left_to_hub(&mut game) && game.net.is_none());
         assert_eq!(crate::sheet_words(&mut kept, &game, true), open, "while the screen fades: the words the sheet opened with");
         assert_eq!(crate::sheet_words(&mut kept, &game, false), offline, "once nothing moves, the game's own words again");
+    }
+
+    #[test]
+    fn a_promotion_in_a_round_lasts_through_its_leaves_and_goes_when_the_old_host_returns() {
+        let (mut game, conn) = room(Start::Create);
+        say(&conn, seated(false, 2, &[(0, "Lan"), (1, "Kim"), (2, "Mai")]));
+        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 3, index: 2 });
+        frames(&mut game, 1);
+        let promoted = |game: &BombFactory| game.net.as_ref().unwrap().promoted.is_some();
+        say(&conn, seated(true, 2, &[(1, "Kim"), (2, "Mai")]));
+        say(&conn, seated(true, 2, &[(2, "Mai")]));
+        say(&conn, ArenaRoomMsg::End { ranks: vec![3, 2, 1] });
+        frames(&mut game, 1);
+        assert!(promoted(&game), "the host and then another player left in the round: the new host still reads it after the end");
+        say(&conn, seated(true, 2, &[(0, "Lan"), (2, "Mai")]));
+        frames(&mut game, 1);
+        assert!(!promoted(&game), "the old host back after the round: no longer news");
     }
 
     #[test]
