@@ -8,6 +8,7 @@ const { Driver } = require("./lib/driver");
 const { writeReport } = require("./lib/report");
 const wire = require("./lib/wire");
 const { probeOf, tableMove, nameFirst } = require("./lib/table");
+const { SOCKETS } = require("./lib/sockets");
 
 const REPO = path.resolve(__dirname, "../..");
 const STEP_MS = 33;
@@ -15,28 +16,6 @@ const QUIET_MS = 20_000;
 const ANSWER_MS = 10_000;
 const DESKTOP = { name: "desktop", width: 1100, height: 700, dpr: 1, touch: false };
 const PHONE = { name: "phone-portrait", width: 390, height: 844, dpr: 2, touch: true };
-
-const SOCKETS = `(() => {
-  const Native = window.WebSocket;
-  window.__sockets = [];
-  window.__flap = false;
-  class Watched extends Native {
-    constructor(...args) {
-      super(...args);
-      window.__sockets.push(this);
-      this.addEventListener("message", (e) => {
-        if (this.__frozen) e.stopImmediatePropagation();
-      });
-      this.addEventListener("open", () => {
-        if (window.__flap) setTimeout(() => this.close(3000, "flap"), 100);
-      });
-    }
-    send(data) {
-      if (!this.__frozen) super.send(data);
-    }
-  }
-  window.WebSocket = Watched;
-})();`;
 
 async function runReconnect(browser, site, api, opts) {
   wire.scenario("reconnect");

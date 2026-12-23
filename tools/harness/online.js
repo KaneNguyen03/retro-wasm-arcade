@@ -12,7 +12,7 @@
 // and a phone) sit at one private online Tiến lên table and play a hand to
 // its end and start the next (runTable below; --table-only for just that).
 //
-//   node tools/harness/online.js [--quick] [--table-only | --quays-only] [--viewports a,b] [--out dir] [--dist dir]
+//   node tools/harness/online.js [--quick] [--table-only | --quays-only | --arena-only] [--viewports a,b] [--out dir] [--dist dir]
 //
 // Report: harness-out/online/index.html. Exit status as check.js: 0 passed,
 // 1 failed, 2 bad usage, 3 Chromium or the server's packages are missing.
@@ -29,6 +29,7 @@ const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const runQuays = require("./quays-online");
+const runArena = require("./arena-online");
 const wire = require("./lib/wire");
 const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, handAfter, lastHand, startDealt, playAgain } = require("./lib/table");
 
@@ -40,6 +41,7 @@ const MIN_RUN_MS = 3000;
 const MIN_TARGET = 44;
 const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "combo", "reason"]);
 const ACCOUNT_KEY = "retro-wasm-arcade:net.account";
+const ARENA_SPEND_MOST = 250;
 // Players already on the board, so the podium and the rows have names.
 const SEEDED = [
   ["Lan", 1100],
@@ -67,6 +69,7 @@ function parseArgs(argv) {
     if (arg === "--quick") opts.viewports = ["desktop"];
     else if (arg === "--table-only") opts.tableOnly = true;
     else if (arg === "--quays-only") opts.quaysOnly = true;
+    else if (arg === "--arena-only") opts.arenaOnly = true;
     else if (arg === "--viewports") opts.viewports = value().split(",");
     else if (arg === "--out") opts.out = path.resolve(value());
     else if (arg === "--dist") opts.dist = path.resolve(value());
@@ -80,7 +83,7 @@ function parseArgs(argv) {
 
 function usage(message) {
   console.error(`online.js: ${message}`);
-  console.error("usage: node tools/harness/online.js [--quick] [--table-only | --quays-only] [--viewports a,b] [--out dir] [--dist dir]");
+  console.error("usage: node tools/harness/online.js [--quick] [--table-only | --quays-only | --arena-only] [--viewports a,b] [--out dir] [--dist dir]");
   process.exit(2);
 }
 
@@ -108,19 +111,22 @@ function wranglerEnv() {
 }
 
 // Starts `wrangler dev --local` on a free port with a fresh database.
-async function startApi() {
-  const state = fs.mkdtempSync(path.join(os.tmpdir(), "arcade-api-"));
+async function startApi({ arena = false } = {}) {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), arena ? "arcade-arena-" : "arcade-api-"));
   const env = wranglerEnv();
+  const poc = arena ? ["--env", "poc"] : [];
   // The card rules as WebAssembly, for the tables' Durable Object.
   const rules = spawnSync(path.join(REPO, "scripts", "build-rules-wasm.sh"), [], { cwd: REPO, encoding: "utf8" });
   if (rules.status !== 0) throw new Error(`scripts/build-rules-wasm.sh failed:\n${(rules.stdout || "") + (rules.stderr || "")}`.slice(0, 2000));
-  const migrate = spawnSync(WRANGLER, ["d1", "migrations", "apply", "DB", "--local", "--persist-to", state], { cwd: SERVER_DIR, env, encoding: "utf8" });
+  const migrate = spawnSync(WRANGLER, ["d1", "migrations", "apply", "DB", "--local", ...poc, "--persist-to", state], { cwd: SERVER_DIR, env, encoding: "utf8" });
   if (migrate.status !== 0) {
     throw new Error(`wrangler d1 migrations apply failed:\n${(migrate.stdout || "") + (migrate.stderr || "")}`.slice(0, 2000));
   }
   const port = await freePort();
   const log = [];
-  const child = spawn(WRANGLER, ["dev", "--local", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", state, "--show-interactive-dev-session=false", "--var", "ALLOW_LOCALHOST:true", "--var", "RANK_BUDGET_TEST:1"], {
+  const configs = arena ? ["-c", "wrangler.toml", "-c", path.join("..", "services", "arena", "wrangler.toml"), ...poc] : [];
+  const vars = arena ? [] : ["--var", "RANK_BUDGET_TEST:1"];
+  const child = spawn(WRANGLER, ["dev", ...configs, "--local", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", state, "--show-interactive-dev-session=false", "--var", "ALLOW_LOCALHOST:true", ...vars], {
     cwd: SERVER_DIR,
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -136,6 +142,7 @@ async function startApi() {
         return {
           url,
           log,
+          state,
           close: async () => {
             child.kill("SIGTERM");
             await sleep(500);
@@ -151,6 +158,45 @@ async function startApi() {
   }
   child.kill("SIGKILL");
   throw new Error(`wrangler dev did not answer on ${url}:\n${log.join("").slice(-2000)}`);
+}
+
+async function withArena(browser, site, opts) {
+  const rec = { viewport: "arena server", screen: "arena-no-preflight", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
+  let arena;
+  try {
+    arena = await startApi({ arena: true });
+  } catch (e) {
+    rec.issues.push({ kind: "arena server", text: e.message });
+    rec.ok = false;
+    printRecord(rec);
+    return [rec];
+  }
+  console.log(`Local arena session: ${arena.url} (wrangler dev --local --env poc, both configs)`);
+  try {
+    const records = await runArena(browser, site, arena, opts, VIEWPORTS, targetProblems);
+    const lines = arena.log.join("").split("\n");
+    const preflights = lines.filter((l) => /\] OPTIONS \//.test(l));
+    const created = lines.filter((l) => /\] POST \/v1\/arena\/rooms 200 /.test(l)).length;
+    const admits = lines.filter((l) => /\] POST \/v1\/arena\/(rooms|join) 200 /.test(l)).length;
+    const sockets = lines.filter((l) => /\] GET \/v1\/arena\/rooms\/\w+\/socket 101 /.test(l)).length;
+    const counted = spawnSync(WRANGLER, ["d1", "execute", "DB", "--local", "--env", "poc", "--persist-to", arena.state, "--json", "--command", "SELECT key, count FROM rate_limits WHERE key LIKE 'arena:outside:%'"], { cwd: SERVER_DIR, env: wranglerEnv(), encoding: "utf8" });
+    let rows = null;
+    try {
+      rows = JSON.parse(counted.stdout)[0].results;
+    } catch (e) {
+      rec.issues.push({ kind: "arena server", text: `reading rate_limits: ${(counted.stdout || "") + (counted.stderr || "")}`.slice(0, 600) });
+    }
+    const spent = rows ? rows.reduce((n, r) => n + r.count, 0) : NaN;
+    rec.checks.push({ name: "the arena session's log holds the page's own room call (POST /v1/arena/rooms)", ok: created > 0, detail: `${created} rooms opened` });
+    rec.checks.push({ name: "no CORS preflight reached the arena session (its wrangler dev log)", ok: preflights.length === 0, detail: `${preflights.length} OPTIONS: ${preflights.slice(0, 3).join(" | ")}` });
+    rec.checks.push({ name: `the scene spent under ${ARENA_SPEND_MOST} of the address's part outside rounds (rate_limits, arena:outside:<address>)`, ok: spent < ARENA_SPEND_MOST, detail: `${spent} on ${rows ? rows.length : 0} address keys` });
+    rec.notes.push(`${admits} admits and ${sockets} sockets in the log; ${spent} counted of the address's part; ${preflights.length} OPTIONS`);
+    rec.ok = !rec.issues.length && rec.checks.every((c) => c.ok);
+    printRecord(rec);
+    return [...records, rec];
+  } finally {
+    await arena.close();
+  }
 }
 
 // A small client for the API from Node, as a second device would be.
@@ -1540,35 +1586,40 @@ async function main() {
   const records = [];
   const viewports = VIEWPORTS.filter((v) => !opts.viewports || opts.viewports.includes(v.name));
   try {
-    // Players already on this week's board.
-    const c = client(api.url);
-    const players = await Promise.all(SEEDED.map(([name, score]) => c.player(name, score)));
-    await sleep(3200);
-    for (const p of players) {
-      const r = await c.finish(p);
-      if (r.status !== 200) throw new Error(`seeding ${p.id}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
-    }
-    if (!opts.tableOnly && !opts.quaysOnly) {
-      for (const viewport of viewports) {
-        records.push(...(await runViewport(browser, site, api, viewport, opts)));
+    if (!opts.arenaOnly) {
+      // Players already on this week's board.
+      const c = client(api.url);
+      const players = await Promise.all(SEEDED.map(([name, score]) => c.player(name, score)));
+      await sleep(3200);
+      for (const p of players) {
+        const r = await c.finish(p);
+        if (r.status !== 200) throw new Error(`seeding ${p.id}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
       }
+      if (!opts.tableOnly && !opts.quaysOnly) {
+        for (const viewport of viewports) {
+          records.push(...(await runViewport(browser, site, api, viewport, opts)));
+        }
+      }
+      if (!opts.quaysOnly) {
+        records.push(...(await runTable(browser, site, api, opts)));
+        records.push(...(await runPoker(browser, site, api, opts, Driver)));
+      }
+      records.push(...(await runQuays(browser, site, api, opts, VIEWPORTS, players, targetProblems)));
     }
-    if (!opts.quaysOnly) {
-      records.push(...(await runTable(browser, site, api, opts)));
-      records.push(...(await runPoker(browser, site, api, opts, Driver)));
+    if (!opts.tableOnly && !opts.quaysOnly) records.push(...(await withArena(browser, site, opts)));
+    if (!opts.arenaOnly) {
+      const lines = api.log.join("").split("\n");
+      const preflights = lines.filter((l) => /\] OPTIONS \//.test(l));
+      const rec = { viewport: "server", screen: "no-preflight", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
+      const requests = lines.filter((l) => /\] (GET|POST|PUT) \//.test(l)).length;
+      const pages = lines.filter((l) => /\] POST \/v1\/tables\/(quick|rooms|resume) /.test(l)).length;
+      rec.checks.push({ name: "the wrangler dev log holds the pages' own calls (a quick join, a room opened, a resume)", ok: pages > 0, detail: `${pages} of ${requests} requests` });
+      rec.checks.push({ name: "no CORS preflight reached the server in the whole run (the wrangler dev log)", ok: preflights.length === 0, detail: `${preflights.length} OPTIONS: ${preflights.slice(0, 3).join(" | ")}` });
+      rec.notes.push(`${requests} requests in the log, ${preflights.length} OPTIONS`);
+      rec.ok = rec.checks.every((c) => c.ok);
+      printRecord(rec);
+      records.push(rec);
     }
-    records.push(...(await runQuays(browser, site, api, opts, VIEWPORTS, players, targetProblems)));
-    const lines = api.log.join("").split("\n");
-    const preflights = lines.filter((l) => /\] OPTIONS \//.test(l));
-    const rec = { viewport: "server", screen: "no-preflight", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
-    const requests = lines.filter((l) => /\] (GET|POST|PUT) \//.test(l)).length;
-    const pages = lines.filter((l) => /\] POST \/v1\/tables\/(quick|rooms|resume) /.test(l)).length;
-    rec.checks.push({ name: "the wrangler dev log holds the pages' own calls (a quick join, a room opened, a resume)", ok: pages > 0, detail: `${pages} of ${requests} requests` });
-    rec.checks.push({ name: "no CORS preflight reached the server in the whole run (the wrangler dev log)", ok: preflights.length === 0, detail: `${preflights.length} OPTIONS: ${preflights.slice(0, 3).join(" | ")}` });
-    rec.notes.push(`${requests} requests in the log, ${preflights.length} OPTIONS`);
-    rec.ok = rec.checks.every((c) => c.ok);
-    printRecord(rec);
-    records.push(rec);
   } finally {
     await wire.save();
     await browser.close().catch(() => {});
