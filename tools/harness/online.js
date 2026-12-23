@@ -113,11 +113,29 @@ function wranglerEnv() {
 // Starts `wrangler dev --local` on a free port with a fresh database.
 async function startApi({ arena = false } = {}) {
   const state = fs.mkdtempSync(path.join(os.tmpdir(), arena ? "arcade-arena-" : "arcade-api-"));
+  const forget = () => {
+    try {
+      fs.rmSync(state, { recursive: true, force: true });
+    } catch (e) {
+      console.error(`online.js: ${state} stays: ${e.message}`);
+    }
+  };
+  try {
+    return await serveApi(state, arena);
+  } catch (e) {
+    forget();
+    throw e;
+  }
+}
+
+async function serveApi(state, arena) {
   const env = wranglerEnv();
   const poc = arena ? ["--env", "poc"] : [];
-  // The card rules as WebAssembly, for the tables' Durable Object.
-  const rules = spawnSync(path.join(REPO, "scripts", "build-rules-wasm.sh"), [], { cwd: REPO, encoding: "utf8" });
-  if (rules.status !== 0) throw new Error(`scripts/build-rules-wasm.sh failed:\n${(rules.stdout || "") + (rules.stderr || "")}`.slice(0, 2000));
+  if (!arena) {
+    // The card rules as WebAssembly, for the tables' Durable Object.
+    const rules = spawnSync(path.join(REPO, "scripts", "build-rules-wasm.sh"), [], { cwd: REPO, encoding: "utf8" });
+    if (rules.status !== 0) throw new Error(`scripts/build-rules-wasm.sh failed:\n${(rules.stdout || "") + (rules.stderr || "")}`.slice(0, 2000));
+  }
   const migrate = spawnSync(WRANGLER, ["d1", "migrations", "apply", "DB", "--local", ...poc, "--persist-to", state], { cwd: SERVER_DIR, env, encoding: "utf8" });
   if (migrate.status !== 0) {
     throw new Error(`wrangler d1 migrations apply failed:\n${(migrate.stdout || "") + (migrate.stderr || "")}`.slice(0, 2000));
@@ -147,7 +165,11 @@ async function startApi({ arena = false } = {}) {
             child.kill("SIGTERM");
             await sleep(500);
             if (child.exitCode === null) child.kill("SIGKILL");
-            fs.rmSync(state, { recursive: true, force: true });
+            try {
+              fs.rmSync(state, { recursive: true, force: true });
+            } catch (e) {
+              console.error(`online.js: ${state} stays: ${e.message}`);
+            }
           },
         };
       }
@@ -189,7 +211,7 @@ async function withArena(browser, site, opts) {
     const spent = rows ? rows.reduce((n, r) => n + r.count, 0) : NaN;
     rec.checks.push({ name: "the arena session's log holds the page's own room call (POST /v1/arena/rooms)", ok: created > 0, detail: `${created} rooms opened` });
     rec.checks.push({ name: "no CORS preflight reached the arena session (its wrangler dev log)", ok: preflights.length === 0, detail: `${preflights.length} OPTIONS: ${preflights.slice(0, 3).join(" | ")}` });
-    rec.checks.push({ name: `the scene spent under ${ARENA_SPEND_MOST} of the address's part outside rounds (rate_limits, arena:outside:<address>)`, ok: spent < ARENA_SPEND_MOST, detail: `${spent} on ${rows ? rows.length : 0} address keys` });
+    rec.checks.push({ name: `the scene spent under ${ARENA_SPEND_MOST} of the address's part outside rounds (rate_limits, arena:outside:<address>)`, ok: spent > 0 && spent < ARENA_SPEND_MOST, detail: `${spent} on ${rows ? rows.length : 0} address keys` });
     rec.notes.push(`${admits} admits and ${sockets} sockets in the log; ${spent} counted of the address's part; ${preflights.length} OPTIONS`);
     rec.ok = !rec.issues.length && rec.checks.every((c) => c.ok);
     printRecord(rec);

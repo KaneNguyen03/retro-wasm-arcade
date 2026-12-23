@@ -71,9 +71,7 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
       else await sleep(100);
     }
   };
-  const until = async (p, name, label, frames = 120) => {
-    if (!(await p.d.until(new Function("a", `return Boolean(a.targets && a.targets[${JSON.stringify(name)}])`), frames))) throw new Error(`${p.name}: no ${name} target (${label})`);
-  };
+  const until = (p, name, label, ms = 20_000) => wait(p, async () => Boolean((await p.d.state()).targets[name]), `${name} target (${label})`, ms);
   const turn = async (p, view) => {
     await p.page.setViewportSize({ width: view.width, height: view.height });
     await p.d.frames(2);
@@ -89,6 +87,12 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     rec.shots.push({ file, label: `${as} · Bomb Factory room · ${label}` });
   };
   const probe = async (p) => JSON.parse((await p.d.state()).probe || "{}");
+  const playing = (p, label) => wait(p, async () => (await probe(p)).phase === "Play", `play (${label})`, 10_000);
+  const coded = (p, from) => p.sent.slice(from).filter((m) => m.t === "in" && /[1-9]/.test(m.i || ""));
+  const roundShot = async (p, as) => {
+    check(`${as} round: the page is in play when the still is taken (probe phase Play)`, (await probe(p)).phase === "Play", (await probe(p)).phase);
+    await shot(p, "round", as, false);
+  };
   const roomOf = (p, seats) => p.wire.findLast((m) => m.t === "room" && m.seats.length === seats);
   const count = (p, t) => p.wire.filter((m) => m.t === t).length;
   const gate = (p, after) => p.page.evaluate((g) => {
@@ -123,7 +127,7 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     const alphabet = await a.page.evaluate(() => ARCADE_PROTO.ROOM_CODE_ALPHABET);
     check("A creates a room: a room code of eight letters of the room alphabet (A's room frame)", code.length === 8 && [...code].every((c) => alphabet.includes(c)), code);
     link = await a.page.evaluate(() => window.arcadeTables.link());
-    check("the share link is ?room=CODE&g=bomb_factory (window.arcadeTables.link())", new URL(link).search === `?room=${code}&g=bomb_factory`, link);
+    check("the share link is ?room=CODE&g=bomb_factory on the site's own origin (window.arcadeTables.link())", new URL(link).search === `?room=${code}&g=bomb_factory` && new URL(link).origin === new URL(site.url).origin, link);
     await until(a, "start", "the waiting room");
     await shot(a, "waiting-alone", "desktop", true);
 
@@ -172,15 +176,15 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     await shot(a, "count", "desktop", false);
     await shot(b, "count", LANDSCAPE.name, false);
     for (const p of [a, b]) await gate(p, { at: "end" });
-    if (!(await b.d.until((x) => JSON.parse(x.probe || "{}").phase === "Play", 120))) throw new Error("B's round did not start");
+    await playing(b, "the first round");
+    await roundShot(b, LANDSCAPE.name);
+    await turn(b, portrait);
+    await roundShot(b, portrait.name);
+    await playing(a, "the first round");
+    await roundShot(a, "desktop");
     const sentBefore = b.sent.length;
     await b.d.action(1);
     const planted = Date.now();
-    await shot(b, "round", LANDSCAPE.name, false);
-    await turn(b, portrait);
-    await shot(b, "round", portrait.name, false);
-    await a.d.frames(2);
-    await shot(a, "round", "desktop", false);
     try {
       await wait(a, () => count(a, "over") === 1, "over", Math.max(1, ROUND_MS - (Date.now() - planted)), [a, b]);
     } catch (e) {
@@ -194,7 +198,9 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     await shot(a, "result", "desktop", false);
     for (const p of [a, b]) await gate(p, null);
     const end = a.wire.find((m) => m.t === "end");
+    check("B's plant left its page: an in frame with a code after the press (B's sent frames)", coded(b, sentBefore).length > 0, JSON.stringify(coded(b, sentBefore).slice(0, 2)));
     check("B planted and stood still: end.ranks is [1,2] (A's end frame)", JSON.stringify(end.ranks) === "[1,2]", JSON.stringify(end.ranks));
+    check("neither page was told it is out of step (no step frame on either wire)", ![a, b].some((p) => p.wire.some((m) => m.t === "step")));
     await until(a, "share", "the waiting room after the round");
     await shot(a, "end", "desktop", true);
     await turn(b, LANDSCAPE);
@@ -216,40 +222,48 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
       await a.d.press("slot_2");
       let comeback;
       const heldJoin = new Promise((r) => (comeback = r));
-      await b.page.route("**/v1/arena/join", (route) => comeback(route));
+      await b.page.route("**/v1/arena/join", (route) => comeback({ route, at: Date.now() }), { times: 1 });
+      const startFrom = a.sent.length;
       await a.d.press("start");
-      const asked = a.sent.findLast((m) => m.t === "start");
-      check("the bot chip came off again: Start asks for no bots (A's start frame)", asked && asked.bots === 0, JSON.stringify(asked));
+      const asked = a.sent.slice(startFrom).find((m) => m.t === "start");
       const counted = await wait(b, () => count(b, "count") === 2 && b.wire.findLast((m) => m.t === "count"), "the second count", 15_000);
+      check("the bot chip came off again: Start asks for no bots and the count says two players (A's start frame, B's count frame; the chip itself is shown by the still only)", asked && asked.bots === 0 && counted.players === 2, `${JSON.stringify(asked)}, ${counted.players} players`);
       const seat = counted.index;
       await wait(b, () => b.wire.slice(b.wire.lastIndexOf(counted)).filter((m) => m.t === "tick").length >= 10, "ticks of the second round", 15_000);
       await b.page.evaluate(() => window.__sockets.at(-1).close(3000, "drop"));
       const status = await wait(b, () => b.page.evaluate(() => window.arcadeTables.status() === 4), "status 4", 5_000, []);
       check("B's socket closed: the page reconnects (window.arcadeTables.status() is 4)", status);
-      const route = await Promise.race([heldJoin, sleep(5_000).then(() => null)]);
-      if (!route) throw new Error("B's page did not join again within 5 s of the close");
+      const hold = await Promise.race([heldJoin, sleep(5_000).then(() => null)]);
+      if (!hold) throw new Error("B's page did not join again within 5 s of the close");
+      const { route } = hold;
       await b.d.frames(2);
       check("the comeback join is still held while the reconnecting line is drawn (status 4; the still shows the line)", (await b.page.evaluate(() => window.arcadeTables.status())) === 4);
       await shot(b, "reconnecting", LANDSCAPE.name, false);
+      if (Date.now() - hold.at > 9_000) throw new Error(`the comeback join was held ${((Date.now() - hold.at) / 1000).toFixed(1)} s: the page gives a join up after 10 s and joins again`);
       const answer = await route.fetch();
       const refused = await answer.json().catch(() => ({}));
       check("the comeback join answers 409 playing (its answer)", answer.status() === 409 && refused.error === "playing", `${answer.status()} ${JSON.stringify(refused)}`);
       b.expect = "409";
       await route.fulfill({ response: answer });
-      await b.page.unroute("**/v1/arena/join");
       await until(b, "cancel", "the dropped card");
       check("B reads the dropped card with Cancel (the targets)", true);
       await shot(b, "dropped", LANDSCAPE.name, true);
       const took = await wait(a, () => a.wire.find((m) => m.t === "tick" && Number(m.i.slice(2 * seat, 2 * seat + 2)) >= BOT_TAKES), "a bot's code in B's seat", 10_000);
       check(`a bot took B's seat: a tick's i holds ${BOT_TAKES} or more in B's two digits (A's tick frames)`, took, took && took.i);
+      await playing(a, "the second round");
+      const plantFrom = a.sent.length;
       await a.d.action(1);
       const pressed = Date.now();
       await wait(a, () => count(a, "end") === 2, "the second round's end", ROUND_MS);
-      check("A planted and stood still: the round ended inside 30 s (A's end frame)", Date.now() - pressed <= ROUND_MS, `${((Date.now() - pressed) / 1000).toFixed(1)} s`);
+      const second = a.wire.filter((m) => m.t === "end")[1];
+      check("A's plant left its page: an in frame with a code after the press (A's sent frames)", coded(a, plantFrom).length > 0, JSON.stringify(coded(a, plantFrom).slice(0, 2)));
+      check("A planted and stood still: the bot in B's seat came first, end.ranks is [2,1], inside 30 s (A's end frame)", JSON.stringify(second.ranks) === "[2,1]", `${JSON.stringify(second.ranks)} after ${((Date.now() - pressed) / 1000).toFixed(1)} s`);
+      check("neither page was told it is out of step (no step frame on either wire)", ![a, b].some((p) => p.wire.some((m) => m.t === "step")));
       await until(a, "share", "the waiting room after the round");
       await shot(a, "end", "desktop", true);
       await b.d.press("cancel");
       const mark = b.wire.length;
+      if (new URL(link).origin !== new URL(site.url).origin) throw new Error(`the share link ${link} is not on the site's origin`);
       await b.d.open(link, query, 180_000);
       const back = await wait(b, () => b.wire.slice(mark).find((m) => m.t === "room" && m.code === code && m.seats.length === 2), "room frame after the link", 30_000);
       const table = await b.page.evaluate(() => window.arcadeTables.table());

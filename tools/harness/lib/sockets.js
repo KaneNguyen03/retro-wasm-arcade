@@ -36,11 +36,11 @@ const SOCKETS = `(() => {
         }
         const gate = window.__gate;
         const kind = (/"t":"(\\w+)"/.exec(typeof e.data === "string" ? e.data : "") || [])[1];
-        if (gate && gate.at === kind) this.__holding = true;
+        if (gate && kind !== undefined && gate.at === kind) this.__holding = true;
         if (this.__holding) {
           this.__held.push(e.data);
           e.stopImmediatePropagation();
-        } else if (gate && gate.after === kind) this.__holding = true;
+        } else if (gate && kind !== undefined && gate.after === kind) this.__holding = true;
       });
       this.addEventListener("open", () => {
         if (window.__flap) setTimeout(() => this.close(3000, "flap"), 100);

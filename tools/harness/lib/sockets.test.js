@@ -47,6 +47,8 @@ test("a gate after count lets the count through and holds every later message un
   const { window, open } = page();
   const { ws, read } = open();
   window.__gate = { after: "count" };
+  ws.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ n: 1 }) }));
+  assert.deepEqual(read.splice(0), [undefined], "a message with no kind passes and starts no hold");
   say(ws, "room", "count", "tick", "tick", "over");
   assert.deepEqual(read, ["room", "count"]);
   assert.equal(ws.__held.length, 3);
@@ -61,6 +63,8 @@ test("a gate at end holds end itself and what follows, and lets earlier messages
   const { window, open } = page();
   const { ws, read } = open();
   window.__gate = { at: "end" };
+  ws.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ n: 1 }) }));
+  assert.deepEqual(read.splice(0), [undefined], "a message with no kind passes and starts no hold");
   say(ws, "tick", "over", "end", "room");
   assert.deepEqual(read, ["tick", "over"]);
   window.__release();

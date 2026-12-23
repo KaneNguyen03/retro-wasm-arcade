@@ -447,14 +447,21 @@ hooks and the room's real 50 ms tick. A desktop host opens a room and a
 phone joins by code, after a well-formed wrong code (the failed screen, then
 Try again with the code sheet filled with what was typed). They play one
 round with no bots, where the phone plants and stands still (`end.ranks` is
-`[1,2]`), then a second where the phone's socket is closed: its comeback join
+`[1,2]`), then a second, after the host puts a bot chip on a slot and
+takes it off (the chip itself is shown by the still only; Start then asks
+for no bots and the count says two players), where the phone's socket is
+closed: its comeback join
 is held with `page.route` while the reconnecting line is shown, answers 409
-`playing`, a bot takes the seat (the room's tick codes), and the phone comes
-back by the share link. Three windows the room keeps for seconds only, the
+`playing`, a bot takes the seat (the room's tick codes), the host plants
+and stands still (`end.ranks` is `[2,1]`), and the phone comes back by the
+share link. Each plant must leave its page (an `in` frame with a code), the
+`round` stills are taken in play before the plant, and neither page may be
+told it is out of step (a `step` frame). Three windows the room keeps for seconds only, the
 count, the result line between `over` and `end`, and the reconnecting line,
 are held open by the shared socket hook (`lib/sockets.js`: `__gate` holds
 messages back and `__release()` hands them on in order) or by the held join,
-never by racing the clock. Records: `online-arena` (16 stills: friends,
+never by racing the clock; the held join is let go within 9 s, since the
+page gives a join up after 10 s and joins again. Records: `online-arena` (16 stills: friends,
 failed, code, waiting-alone, waiting, count, round, result, end) and
 `online-arena-drop` (5: bot, reconnecting, dropped, end, back), the phone's
 at 390x844 and turned to 844x390. The 44 px check does
