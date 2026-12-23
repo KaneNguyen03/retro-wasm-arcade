@@ -1042,8 +1042,12 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   result deleted, and one write for each retry; and the room's records
   deleted when it closes. About ten for one person's first round, not
   few. A later PR registers them.
-- **What `seats` costs the lobby**, a request and a storage write a call,
-  is counted by nothing: the room's `used` counts only its own requests.
+- **What `seats` costs the lobby** is a request and a storage write a
+  call. A sitting's two reports, on sitting and on leaving, are requests
+  inside the admit's 17 ("The day's count outside a round"). Nothing
+  counts the reports every 20 minutes and their retries, the reports at
+  a refused start, at a round nobody sits in and at a round's end, or
+  any of the lobby's storage writes.
 - **The lobby's promised seats are storage writes nothing counts**
   (PR 8b): one for each admit that passes the lobby's check, and one
   more when the promise ends by a seat report or by a 404's release
@@ -1094,9 +1098,9 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   bot finishes the seat. The client can already read "the person takes
   the seat back" (tick code 52), but the room never sends it. Coming back
   needs the missed ticks sent again and costs requests; it waits for the
-  measurements of PR 10. PR 7c (#228, open, not on `main`) is to make
-  the page wait and join again by itself after the round, at most three
-  joins for one drop.
+  measurements of PR 10. Since PR 7c (#228, merged; PR 7d, #230, after
+  it) the page waits and joins again by itself after the round, at most
+  three joins for one drop.
 - **A rule for every settle step: a seat a bot finished earns nothing.**
   A person who left or dropped is never credited with the bot's place
   (in the PoC's QA the leaver's seat came first three times out of
@@ -1166,12 +1170,13 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
     seat neither as promised nor as sat until the report arrives;
   - **a report that waits** in the room's queue behind earlier ones can
     arrive after the promise ran out, the same way.
-- **For PR 7: a 4003 from a room is not a revoked key.** A guest whose
-  sitting crosses 00:00 UTC is closed with 4003 at the next `open`
-  (`open`, above). The client must never forget its key on a close with
-  4003 from a room: it asks for a ticket again, once. Only the
-  platform's own 401 `key_revoked` makes it forget the key. Without that
-  rule a guest who sits across midnight would lose the account.
+- **Done in PR 7c: a 4003 from a room is not a revoked key.** A guest
+  whose sitting crosses 00:00 UTC is closed with 4003 at the next `open`
+  (`open`, above). The page never forgets its key on a close with 4003
+  from a room: it joins by the code again, once, and only the platform's
+  own 401 `key_revoked` makes it forget the key (`web/arcade_tables.js`;
+  "A room's 4003 is not a sign-out", above). Without that rule a guest
+  who sits across midnight would lose the account.
 - **Done in PR 7c: a close with 4002 `idle`** says "Idle for 20 minutes:
   you left the room" with Try again; if the code then answers
   `unknown_room`, the page says the room has closed and offers a new one
@@ -1274,7 +1279,8 @@ above:
 - the ticket's address compared (after the trial; the lobby's cap holds
   a seat from the admit since PR 8b);
 - **messages from a socket the room has closed:** after its own close
-  (4001, 4002, 4008, 4009) the room counts what the socket still sends
+  (4002, 4003, 4005, 4008 and 4009, which it marks gone, and 4001, which
+  it closes directly) the room counts what the socket still sends
   and drops it, with no cap, and outside a round nothing meters it. A
   seated attacker who never returns the Close can keep sending. High at
   the switch-on if the edge still delivers such messages: PR 10 measures
@@ -1283,8 +1289,8 @@ above:
 - the split set anew, which ends the PoC's trial week numbers (the card
   tables' 65,000 and 75,000, the address share's 27,500, the PoC's arena
   lines): with the switch-on split the sum would be 119,000 (PR 11);
-- the honest client sending at once when quiet, and never forgetting its
-  key on a 4003 from a room (PR 7);
+- the honest client sending at once when quiet (PR 7; the rule that a
+  room's 4003 never forgets the key is built, PR 7c);
 - a room's storage writes registered and held, and what `seats` costs
   the lobby counted;
 - the room's messages defined in proto and read by the client (PR 7);
