@@ -135,6 +135,16 @@ struct Session {
     online: bool,
     hands: HandRuns,
     heading: hud::Heading,
+    words: SheetWords,
+}
+
+type SheetWords = ([S; 3], bool, bool);
+
+fn sheet_words(kept: &mut SheetWords, game: &dyn ArcadeGame, busy: bool) -> SheetWords {
+    if !busy {
+        *kept = (game.leave_words(), game.live_while_paused(), game.leave_asks());
+    }
+    *kept
 }
 
 enum Screen {
@@ -229,6 +239,7 @@ impl Hub {
             online: false,
             hands: HandRuns::default(),
             heading: hud::Heading::default(),
+            words: ([S::LeaveAsk, S::LeaveBody, S::LeaveGo], false, false),
         });
     }
 
@@ -650,10 +661,11 @@ impl Hub {
             let mut sheet_taps = taps;
             sheet_taps.enabled = taps.enabled && !busy && session.fresh_press;
             let rise = ui::opening(session.pause_age, theme::motion::SHEET_IN);
+            let (words, live, going) = sheet_words(&mut session.words, game.as_ref(), busy);
             let asked = if session.leave_sheet {
-                hud::leave_sheet(&sheet_taps, w, h, inset, rise, game.leave_words(), ui.scale)
+                hud::leave_sheet(&sheet_taps, w, h, inset, rise, words, ui.scale)
             } else {
-                hud::pause_sheet(&sheet_taps, w, h, inset, rise, !table, game.live_while_paused(), game.leave_asks(), if table { S::SheetLeave } else { game.leave_words()[2] }, ui.scale)
+                hud::pause_sheet(&sheet_taps, w, h, inset, rise, !table, live, going, if table { S::SheetLeave } else { words[2] }, ui.scale)
             };
             close = asked == hud::Asked::Close || (asked == hud::Asked::Nothing && confirm);
             ask_leave |= asked == hud::Asked::Leave;
