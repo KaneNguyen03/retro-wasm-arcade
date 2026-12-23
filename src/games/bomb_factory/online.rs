@@ -4,7 +4,7 @@ use crate::tables::{self, Answer, Asked, Conn, Join, JsConn, Start, Status as Li
 use proto::{arena_code, ArenaInput, ArenaRoomMsg, ArenaStart, ArenaTick, Fields};
 
 const START_WAIT: f32 = 5.0;
-const TICKS_LOST: f32 = 10.0;
+const TICKS_LOST: f64 = 10.0;
 const END_LOST: f32 = 15.0;
 const MOST_TICKS: usize = 200;
 const SLOTS: [&str; SEATS] = ["slot_0", "slot_1", "slot_2", "slot_3"];
@@ -55,7 +55,7 @@ struct Round {
     lock: Lockstep,
     players: u8,
     people: u8,
-    quiet: f32,
+    heard: f64,
     over: Option<f32>,
     lost: bool,
 }
@@ -357,8 +357,9 @@ impl BombFactory {
                 self.take(n, msg, live);
             }
         }
+        let now = n.now();
         if let Some(r) = n.round.as_mut() {
-            r.quiet += dt;
+            r.heard = r.heard.min(now);
             match r.over.as_mut() {
                 Some(over) => {
                     *over += dt;
@@ -366,7 +367,7 @@ impl BombFactory {
                         self.ended(n, None);
                     }
                 }
-                None if r.quiet > TICKS_LOST && !r.lost => (r.lost, n.line, self.phase) = (true, Some(S::BfRoundLost), Phase::Choose),
+                None if now - r.heard > TICKS_LOST && !r.lost => (r.lost, n.line, self.phase) = (true, Some(S::BfRoundLost), Phase::Choose),
                 None => {}
             }
         }
@@ -374,6 +375,7 @@ impl BombFactory {
     }
 
     fn step(&mut self, n: &mut Net, tick: &ArenaTick, live: bool, quiet: bool) {
+        let now = n.now();
         let Some(r) = n.round.as_mut() else { return };
         let before = self.arena.tick;
         let mut events = std::mem::take(&mut self.events);
@@ -384,7 +386,7 @@ impl BombFactory {
             if r.lost {
                 n.line = None;
             }
-            (r.quiet, r.lost, self.phase) = (0.0, false, Phase::Play);
+            (r.heard, r.lost, self.phase) = (now, false, Phase::Play);
             self.plant &= !live;
             self.stepped_through(&events, quiet);
         }
@@ -410,7 +412,7 @@ impl BombFactory {
                 let named = |s: &(u8, String)| if s.1.is_empty() { tr(S::TlGuest).to_string() } else { s.1.clone() };
                 self.names = (0..usize::from(players)).map(|p| people.get(p).map_or_else(|| table_ui::ROBOT_NAMES[p - people.len() + 1].to_string(), named)).collect();
                 (self.phase, self.wait) = (Phase::Count, (COUNT_SECONDS - ms as f32 / 1000.0).max(0.0));
-                n.round = Some(Round { lock: Lockstep::new(), players, people: people.len() as u8, quiet: 0.0, over: None, lost: false });
+                n.round = Some(Round { lock: Lockstep::new(), players, people: people.len() as u8, heard: n.now(), over: None, lost: false });
                 (n.start_wait, n.line, n.out_of_step, n.between) = (0.0, None, false, 0);
                 n.ends = n.now() + f64::from(ms) / 1000.0 + ROUND_SECONDS + 5.0;
                 n.promoted = None;
@@ -847,6 +849,49 @@ mod tests {
         ticks(&conn, &all[10..11]);
         frames(&mut game, 1);
         assert_eq!((game.screen(), line(&game), game.arena.tick), (Screen::Round, None, 11));
+    }
+
+    #[test]
+    fn a_slow_device_that_reads_its_ticks_in_bursts_of_any_size_steps_through_the_whole_round() {
+        let all = whole_round(2).0;
+        for burst in [1, 7, 37, 90, MOST_TICKS - 1, MOST_TICKS, MOST_TICKS + 1, 450, all.len()] {
+            let (mut game, conn) = room(Start::Create);
+            counted(&mut game, &conn, 2, 0);
+            for chunk in all.chunks(burst) {
+                ticks(&conn, chunk);
+                frames(&mut game, 1);
+            }
+            frames(&mut game, all.len() / MOST_TICKS + 1);
+            assert!(game.arena.over && game.arena.tick as usize == all.len() && line(&game).is_none(), "bursts of {burst}: tick {} of {}", game.arena.tick, all.len());
+        }
+    }
+
+    #[test]
+    fn the_no_signal_line_counts_wall_clock_time_not_frames() {
+        let (mut game, conn) = room(Start::Create);
+        let all = whole_round(2).0;
+        counted(&mut game, &conn, 2, 0);
+        ticks(&conn, &all[..10]);
+        frames(&mut game, 1);
+        for _ in 0..600 {
+            game.update(1.0 / 30.0, &Input::default());
+        }
+        assert_eq!((game.screen(), line(&game)), (Screen::Round, None), "20 s of frames in no time at all: still in the round");
+        later(9.0);
+        frames(&mut game, 1);
+        assert_eq!(game.screen(), Screen::Round, "9 s of silence on a page drawing one frame");
+        later(1.5);
+        frames(&mut game, 1);
+        assert_eq!((game.screen(), line(&game)), (Screen::Waiting, Some(S::BfRoundLost)), "10 s of real silence, seen at the next frame however slow");
+        let (mut game, conn) = room(Start::Create);
+        counted(&mut game, &conn, 2, 0);
+        ticks(&conn, &all[..10]);
+        frames(&mut game, 1);
+        later(-60.0);
+        frames(&mut game, 1);
+        later(10.5);
+        frames(&mut game, 1);
+        assert_eq!(line(&game), Some(S::BfRoundLost), "a clock set back a minute does not hide a silent room");
     }
 
     #[test]
