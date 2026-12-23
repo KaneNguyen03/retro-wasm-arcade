@@ -5,6 +5,7 @@ import { ARENA_BOT_TAKES, ARENA_SEAT_MESSAGES, CLOSE_DAILY_HANDS, CLOSE_REPLACED
 import { arenaPoints } from "../src/runs/games";
 import { open as realOpen, result, revoked, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
+import { COUNTDOWN_TICKS, UNWATCHED_TICKS } from "../../services/arena/src/room";
 import { type ArenaTick, readRoomMsg, readTick } from "../../services/arena/src/wire";
 import { admitted, newAccount, NOW } from "./helpers";
 
@@ -294,32 +295,68 @@ describe("a bomb arena room asleep between rounds", () => {
     expect((await calls("seats", code)).map((c) => c.body)).toEqual([{ room: code, accounts: [], host: null, closed: true }]);
   });
 
-  it("wakes for no alarm while a round runs with nobody seated, though an unused ticket has long run out, and sets one for after the round: used is what its people cost", async () => {
-    const code = fresh("room").slice(0, 10);
-    const host = await join(code, true);
-    expect((await admit(code, host.account)).status).toBe(200);
-    await hook(code, `add=${MINUTE + 1}`);
-    start(host, 1);
-    await until(() => said(host, "count").length > 0, "the countdown");
-    host.ws.close();
-    await until(async () => (await lastSeats(code)).accounts.length === 0, "the seat reported gone");
-    const mid = await hook(code);
-    expect([mid.alarm! - mid.now > 2 * MINUTE, mid.alarm! - mid.now <= 130_000, (await resultOf(code)).body.used]).toEqual([true, true, { requests: 2 + 1 + 1 + 1 }]);
-    await until(async () => (await lastSeats(code)).closed === true, "the room closed");
-    expect((await hook(code)).alarm).toBeNull();
-  });
-
   it("closes a room whose round was lost with nobody seated, on the alarm set for after the round", async () => {
     const code = fresh("room").slice(0, 10);
     const host = await join(code, true);
     start(host, 1);
     await until(() => said(host, "count").length > 0, "the countdown");
+    await hook(code, "hold=1");
     host.ws.close();
     await until(async () => (await lastSeats(code)).accounts.length === 0, "the seat reported gone");
-    const lost = await hook(code, "evict");
+    const lost = await hook(code, "evict&hold=0");
     expect([lost.room?.code, lost.alarm! - lost.now > 2 * MINUTE, lost.alarm! - lost.now <= 130_000]).toEqual([code, true, true]);
     const after = await hook(code, "add=130000&alarm");
     expect([after.room, after.alarm, await lastSeats(code), (await calls("result", code)).length]).toEqual([null, null, { room: code, accounts: [], host: null, closed: true }, 0]);
+  });
+});
+
+describe("a round nobody of its layout watches any more is played to its end at once, without the clock", () => {
+  const SLOW = 250;
+  const emptied = async (code: string) => (await calls("seats", code)).find((c) => c.body.accounts.length === 0)!.at;
+  const atOnce = async (code: string) => (await resultOf(code)).at - (await emptied(code)) < 20 * SLOW;
+
+  it("a host who leaves right after ok, with one bot: the result comes at once, with the host's place and own false; the platform charges the time from open to result, less than the countdown alone lasts; the room closes and no alarm is left", async () => {
+    const [[person], code] = [await realPeople(1), fresh("room").slice(0, 10)];
+    const host = await join(code, true, person.account, person.key);
+    await hook(code, `tick=${SLOW}`);
+    start(host, 1);
+    await until(() => said(host, "count").length > 0, "the countdown");
+    host.ws.close();
+    const [sent, opened] = [await resultOf(code), (await calls("open", code))[0]];
+    const ranks = sent.body.ranks as { account?: string; place: number; own?: boolean }[];
+    expect([await atOnce(code), ranks.length, ranks[0].account, ranks[0].own, ranks[1].account, sent.body.used]).toEqual([true, 2, person.account, false, undefined, { requests: 2 + 1 + 1 }]);
+    const lasted = sent.at - opened.at;
+    expect([await open(env, "bomb_factory", opened.body, NOW), await result(env, "bomb_factory", sent.body, NOW + lasted)]).toEqual([{ answer: "ok" }, { answer: "ok", banked: {} }]);
+    const charged = await env.DB.prepare("SELECT awake_ms FROM rate_limits WHERE key = ?").bind(`arena:${person.account}`).first<{ awake_ms: number }>();
+    expect([charged!.awake_ms, lasted < COUNTDOWN_TICKS * SLOW]).toEqual([lasted + 10_000, true]);
+    await until(async () => (await lastSeats(code)).closed === true, "the room closed");
+    expect((await hook(code)).alarm).toBeNull();
+  });
+
+  it("two people who both leave: the result comes at once, and each seat's own is false", async () => {
+    const { code, clients } = await table(2);
+    await hook(code, `tick=${SLOW}`);
+    start(clients[0], 0);
+    await until(() => clients.every((c) => said(c, "count").length > 0), "the countdown");
+    for (const c of clients) c.ws.close();
+    const sent = await resultOf(code);
+    expect([await atOnce(code), sent.body.ranks.map((r: { account: string; own: boolean }) => [r.account, r.own])]).toEqual([true, clients.map((c) => [c.account, false])]);
+  });
+
+  it("one of two leaves and the round goes on by the clock, a bot in that seat; once the other leaves too, in the round, the rest is played at once", async () => {
+    const { code, clients } = await table(2);
+    const [stayer, leaver] = clients;
+    await hook(code, "hold=1");
+    start(stayer, 0);
+    await until(() => said(stayer, "count").length > 0, "the countdown");
+    leaver.ws.close();
+    await until(async () => (await lastSeats(code)).accounts.length === 1, "the seat reported gone");
+    expect(stayer.ticks.length).toBe(0);
+    await hook(code, `tick=${SLOW}&hold=0`);
+    await until(() => stayer.ticks.length >= 3, "three ticks by the clock");
+    expect([stayer.ticks.length < UNWATCHED_TICKS, stayer.ticks[0].codes[1], said(stayer, "over").length, (await calls("result", code)).length]).toEqual([true, ARENA_BOT_TAKES + 1, 0, 0]);
+    stayer.ws.close();
+    expect([await atOnce(code), (await resultOf(code)).body.ranks[1].own]).toEqual([true, false]);
   });
 });
 
