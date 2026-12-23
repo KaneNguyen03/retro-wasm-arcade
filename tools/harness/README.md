@@ -469,9 +469,14 @@ not count on `count`, `round`, `result` and `reconnecting` (a round has no
 room buttons) or `code` (its buttons are the page's). The wrong code's 404
 and the refused comeback's 409 are the only browser errors allowed. Its own
 record (`arena-no-preflight`) checks that no OPTIONS reached that session,
-that its log holds the page's `POST /v1/arena/rooms`, and that the scene
+that its log holds the page's `POST /v1/arena/rooms`, that the scene
 spent under 250 of the address's part of the arena's day (D1's
-`rate_limits`). Within 7 minutes before 00:00 UTC it waits until after
+`rate_limits`) and, when neither scene record has an issue, that no
+round's hold is left (D1's `arena_holds`: both rounds have ended, so each
+`result` has given its hold back). Each still is taken one drawn frame
+after its screen is reached: the hub reads a game's HUD line before the
+game's update, so a screen's first frame can show the line of the screen
+before it. Within 7 minutes before 00:00 UTC it waits until after
 midnight, since no round opens in the day's last 130 s.
 
 The table part (`--table-only` runs it alone) also drives chat in a private

@@ -77,6 +77,7 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     await p.d.frames(2);
   };
   const shot = async (p, label, as, buttons) => {
+    await p.d.frames(1);
     const view = as === LANDSCAPE.name ? LANDSCAPE : p.viewport;
     const file = `${as}--${rec.screen}-${label}.png`;
     if (buttons) {

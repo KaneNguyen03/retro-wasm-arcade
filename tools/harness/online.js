@@ -201,17 +201,22 @@ async function withArena(browser, site, opts) {
     const created = lines.filter((l) => /\] POST \/v1\/arena\/rooms 200 /.test(l)).length;
     const admits = lines.filter((l) => /\] POST \/v1\/arena\/(rooms|join) 200 /.test(l)).length;
     const sockets = lines.filter((l) => /\] GET \/v1\/arena\/rooms\/\w+\/socket 101 /.test(l)).length;
-    const counted = spawnSync(WRANGLER, ["d1", "execute", "DB", "--local", "--env", "poc", "--persist-to", arena.state, "--json", "--command", "SELECT key, count FROM rate_limits WHERE key LIKE 'arena:outside:%'"], { cwd: SERVER_DIR, env: wranglerEnv(), encoding: "utf8" });
-    let rows = null;
-    try {
-      rows = JSON.parse(counted.stdout)[0].results;
-    } catch (e) {
-      rec.issues.push({ kind: "arena server", text: `reading rate_limits: ${(counted.stdout || "") + (counted.stderr || "")}`.slice(0, 600) });
-    }
+    const read = (table, sql) => {
+      const out = spawnSync(WRANGLER, ["d1", "execute", "DB", "--local", "--env", "poc", "--persist-to", arena.state, "--json", "--command", sql], { cwd: SERVER_DIR, env: wranglerEnv(), encoding: "utf8" });
+      try {
+        return JSON.parse(out.stdout)[0].results;
+      } catch (e) {
+        rec.issues.push({ kind: "arena server", text: `reading ${table}: ${(out.stdout || "") + (out.stderr || "")}`.slice(0, 600) });
+        return null;
+      }
+    };
+    const rows = read("rate_limits", "SELECT key, count FROM rate_limits WHERE key LIKE 'arena:outside:%'");
+    const held = records.some((r) => r.issues.length) ? null : read("arena_holds", "SELECT COUNT(*) AS n FROM arena_holds");
     const spent = rows ? rows.reduce((n, r) => n + r.count, 0) : NaN;
     rec.checks.push({ name: "the arena session's log holds the page's own room call (POST /v1/arena/rooms)", ok: created > 0, detail: `${created} rooms opened` });
     rec.checks.push({ name: "no CORS preflight reached the arena session (its wrangler dev log)", ok: preflights.length === 0, detail: `${preflights.length} OPTIONS: ${preflights.slice(0, 3).join(" | ")}` });
     rec.checks.push({ name: `the scene spent under ${ARENA_SPEND_MOST} of the address's part outside rounds (rate_limits, arena:outside:<address>)`, ok: spent > 0 && spent < ARENA_SPEND_MOST, detail: `${spent} on ${rows ? rows.length : 0} address keys` });
+    if (held) rec.checks.push({ name: "no round's hold is left once the scene's rounds have ended (arena_holds)", ok: held[0].n === 0, detail: `${held[0].n} rows` });
     rec.notes.push(`${admits} admits and ${sockets} sockets in the log; ${spent} counted of the address's part; ${preflights.length} OPTIONS`);
     rec.ok = !rec.issues.length && rec.checks.every((c) => c.ok);
     printRecord(rec);
