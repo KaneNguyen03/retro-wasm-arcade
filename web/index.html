@@ -48,7 +48,8 @@
       justify-content: center;
       pointer-events: none;
     }
-    #arcade-loading[hidden] {
+    #arcade-loading[hidden],
+    #arcade-load-error:not([hidden]) + #arcade-loading {
       display: none;
     }
     #arcade-loading::before {
@@ -242,8 +243,8 @@
 </head>
 <body>
   <canvas id="glcanvas" tabindex="1"></canvas>
-  <div id="arcade-loading" aria-hidden="true"></div>
   <div id="arcade-load-error" role="alert" hidden><p></p><button type="button" onclick="location.reload()"></button></div>
+  <div id="arcade-loading" aria-hidden="true"></div>
   <script src="gl.js"></script>
   <script src="arcade_proto.js"></script>
   <script src="arcade_storage.js"></script>
@@ -255,13 +256,19 @@
   <script src="arcade_tables.js"></script>
   <script src="arcade_chat.js"></script>
   <script>
+    window.arcadeLoadFailed = function () {
+      var box = document.getElementById("arcade-load-error");
+      box.querySelector("p").textContent = "The game did not load. Check your connection and try again. · Không tải được trò chơi. Kiểm tra mạng rồi thử lại.";
+      box.querySelector("button").textContent = "Try again · Thử lại";
+      box.hidden = false;
+    };
     // Relative URL, so the site works from any base path.
     load("retro-wasm-arcade.wasm");
     var arcadeCanvas = document.getElementById("glcanvas");
     arcadeCanvas.focus();
     (function loading() {
       if (window.arcade && window.arcade.frame > 0) document.getElementById("arcade-loading").hidden = true;
-      else window.requestAnimationFrame(loading);
+      else if (document.getElementById("arcade-load-error").hidden) window.requestAnimationFrame(loading);
     })();
     // Keep keyboard focus on the canvas and stop page gestures (pinch, double-tap zoom, context menu).
     window.addEventListener("pointerdown", function (e) { if (!(e.target && e.target.id === "arcade-chat-input")) arcadeCanvas.focus(); });

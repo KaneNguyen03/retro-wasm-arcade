@@ -80,7 +80,10 @@ its loading error with Try again and draw no frame, and Try again must bring
 the arcade up once the file loads (`-strings-failed`). Without the font the
 arcade must still come up, in macroquad's built-in face (`-font-failed`).
 With the wasm's download held back, the page shows a loading sign, which
-goes at the first frame (`-wasm-loading`). Then fresh browsers with
+goes at the first frame (`-wasm-loading`); when that download fails, the
+sign goes and the load error shows with fixed English and Vietnamese text
+and Try again (`-wasm-failed`; `gl.js` only logs the failure, so its two
+catches call the page's `arcadeLoadFailed`). Then fresh browsers with
 a Vietnamese language, Vietnam's time zone, or a `?room=` link must start
 the page with `lang="vi"`, and an English one in UTC with `lang="en"`. The
 check's own browser is pinned to en-US in UTC.

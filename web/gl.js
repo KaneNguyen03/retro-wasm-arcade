@@ -1551,6 +1551,7 @@ function load(wasm_path) {
                 })
             .catch(err => {
                 console.error(err);
+                if (window.arcadeLoadFailed) window.arcadeLoadFailed();
             })
     } else {
         req
@@ -1576,6 +1577,7 @@ function load(wasm_path) {
             .catch(err => {
                 console.error("WASM failed to load, probably incompatible gl.js version");
                 console.error(err);
+                if (window.arcadeLoadFailed) window.arcadeLoadFailed();
             });
     }
 }

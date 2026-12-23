@@ -359,6 +359,7 @@ impl BombFactory {
         }
         let now = n.now();
         if let Some(r) = n.round.as_mut() {
+            r.heard = r.heard.min(now);
             match r.over.as_mut() {
                 Some(over) => {
                     *over += dt;
@@ -882,6 +883,15 @@ mod tests {
         later(1.5);
         frames(&mut game, 1);
         assert_eq!((game.screen(), line(&game)), (Screen::Waiting, Some(S::BfRoundLost)), "10 s of real silence, seen at the next frame however slow");
+        let (mut game, conn) = room(Start::Create);
+        counted(&mut game, &conn, 2, 0);
+        ticks(&conn, &all[..10]);
+        frames(&mut game, 1);
+        later(-60.0);
+        frames(&mut game, 1);
+        later(10.5);
+        frames(&mut game, 1);
+        assert_eq!(line(&game), Some(S::BfRoundLost), "a clock set back a minute does not hide a silent room");
     }
 
     #[test]
