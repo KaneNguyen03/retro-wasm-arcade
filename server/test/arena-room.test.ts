@@ -618,7 +618,7 @@ describe("the result: saved before it is sent, each round's under its own key", 
   it("keeps an empty result the platform did not answer after the room has closed, and sends the same one again on its alarm", async () => {
     const code = fresh("room").slice(0, 10);
     const host = await join(code, true);
-    await program("open", code, { wait: 300 });
+    await program("open", code, { wait: 1_000 });
     await program("result", code, "fail");
     start(host, 1);
     await until(async () => (await calls("open", code)).length === 1, "open sent");
@@ -705,7 +705,7 @@ describe("what the room sends meets the platform's own door", () => {
   it("the real open and result take a round nobody sat for: both answer ok, the empty result banks nothing, and the round's hold is gone", async () => {
     const [people, code] = [await realPeople(1), fresh("room").slice(0, 10)];
     const host = await join(code, true, people[0].account, people[0].key);
-    await program("open", code, { wait: 300 });
+    await program("open", code, { wait: 1_000 });
     start(host, 1);
     await until(async () => (await calls("open", code)).length === 1, "open sent");
     host.ws.close();

@@ -411,7 +411,7 @@ export class ArenaRoom extends DurableObject<Env> {
   private begin(code: string, key: string, layout: (string | null)[], openedAt: number): Promise<void> | void {
     const here = this.metas();
     const sits = (account: string | null) => here.some((x) => x.meta.account === account);
-    if (!layout.some(sits)) return this.tell(code, key, [], openedAt).then(() => this.settle());
+    if (!layout.some(sits)) return this.tell(code, key, [], openedAt).finally(() => this.settle());
     for (const x of here) x.ws.serializeAttachment({ ...x.meta, cost: 0, waited: 0, since: this.now() } satisfies Meta);
     const seat = (account: string | null): Seat => ({ account, sent: 0, next: 0, codes: new Int8Array(ARENA_ROUND_TICKS).fill(-1), held: 0, take: account !== null && !sits(account), bot: account === null, capped: false, ended: account === null });
     const p: Play = { key, layout, seats: layout.map(seat), round: new ArenaRound(layout.length), log: new Uint32Array(2 * ARENA_ROUND_TICKS), ticks: 0, start: 0, openedAt, hashes: new Map(), over: false, broken: false };

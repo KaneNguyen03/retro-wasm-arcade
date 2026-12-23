@@ -366,11 +366,14 @@ The platform:
   outcome, as any outcome is. No points are worked out: the game's rule
   is not asked and `bank()` is not called. The hold gives back as for any
   result at that instant, requests by the room's count and awake time by
-  the platform's own clock, and the round is settled. It is final: a
-  later copy with places is answered `ok` with nothing banked, and writes
-  nothing. If a copy with places claimed the outcome first and its credit
-  failed, an empty copy banks that outcome, as every copy does. No
-  `ranks`, or one that is not an array, is `bad_request`.
+  the platform's own clock, and the round is settled. Once an empty
+  result is settled it is final: a later copy with places is answered
+  `ok` with nothing banked and writes nothing. While the empty outcome is
+  claimed and not yet settled (its give-back failed), such a copy banks
+  nothing either, and completes the give-back and the settle. If a copy
+  with places claimed the outcome first and its credit failed, an empty
+  copy banks that outcome, as every copy does. No `ranks`, or one that is
+  not an array, is `bad_request`.
 
 **Why the count is made at `open` and never settled** (v1; for the arena
 the hold and give-back of contract v2 replace it, below). A count that waited
@@ -1306,7 +1309,13 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   - **a kept key the room gives up:** an `open` that got no answer, when
     the host does not start again with the same seats that day (once the
     seats change, the kept key is not used again; `open`, above).
-    Planned as PR 8d;
+    Planned as PR 8d. **To land before any kept key is reported with an
+    empty result:** `open` answers `ok` for a stored key whose room and
+    seats match even when that round is settled, and places no hold then.
+    Before PR 8c a round that never began was never settled; now it is,
+    within seconds. An honest room never opens a settled key again; a
+    faulty one could play a round with no hold. The fix is one line and
+    a test: read `settled_at` in `open`'s select and refuse;
   - **a host who leaves after `ok`:** the round plays with bots and is
     charged by use, if a room with no socket lives to its `result`,
     which is not measured ("What blocks the switch-on"). A client can do
@@ -1356,7 +1365,16 @@ above:
   the PoC (PR 10): a client can make one by leaving after `ok`. If such a
   room is evicted, its whole hold stays to the day's end as before
   PR 8c, and a hold expiry or a stop rule is needed first; if it lives,
-  the round is charged by use;
+  the round is charged by use. Either way the lever stays: a round
+  nobody watches plays with bots for up to 130 s awake a start, until
+  the rule to design next is built ("Still open": a round that no person
+  watches any more ends at once);
+- the admit's hourly limit and the day's shares counted by one key. The
+  hourly limit is keyed by an IPv4 address or an IPv6 /64
+  (`server/src/limits/rate.ts`); the shares and the outside line's part
+  by a /56 (`tableAddress`, `server/src/limits/tables.ts`). One /56
+  holds 256 /64s, so its holder is not held to 60 admits an hour and can
+  reach that key's daily bounds in minutes. So before PR 8c too;
 - a cap on the arena's opens in a UTC day, which bounds its D1 rows,
   its rooms' storage writes and a faulty room's real awake time, and the
   credit's rows tallied once for racing copies of a `result` (PR 11,
