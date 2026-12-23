@@ -295,9 +295,11 @@ describe("a bomb arena room asleep between rounds", () => {
     expect((await calls("seats", code)).map((c) => c.body)).toEqual([{ room: code, accounts: [], host: null, closed: true }]);
   });
 
-  it("closes a room whose round was lost with nobody seated, on the alarm set for after the round", async () => {
+  it("closes a room whose round was lost with nobody seated, on the alarm set for after the round, which an unused ticket long run out does not bring forward", async () => {
     const code = fresh("room").slice(0, 10);
     const host = await join(code, true);
+    expect((await admit(code, host.account)).status).toBe(200);
+    await hook(code, `add=${MINUTE + 1}`);
     start(host, 1);
     await until(() => said(host, "count").length > 0, "the countdown");
     await hook(code, "hold=1");
@@ -341,6 +343,18 @@ describe("a round nobody of its layout watches any more is played to its end at 
     for (const c of clients) c.ws.close();
     const sent = await resultOf(code);
     expect([await atOnce(code), sent.body.ranks.map((r: { account: string; own: boolean }) => [r.account, r.own])]).toEqual([true, clients.map((c) => [c.account, false])]);
+  });
+
+  it("a last socket that is gone before its close is handled leaves a bot's seat too: the round is played at once, and that seat's own is false", async () => {
+    const code = fresh("room").slice(0, 10);
+    const host = await join(code, true);
+    await hook(code, "hold=1");
+    start(host, 1);
+    await until(() => said(host, "count").length > 0, "the countdown");
+    await hook(code, `vanish=${host.account}`);
+    await hook(code, "hold=0");
+    const ranks = (await resultOf(code)).body.ranks;
+    expect([ranks[0].account, ranks[0].own]).toEqual([host.account, false]);
   });
 
   it("one of two leaves and the round goes on by the clock, a bot in that seat; once the other leaves too, in the round, the rest is played at once", async () => {

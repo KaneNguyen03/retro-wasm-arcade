@@ -33,7 +33,7 @@ export const OPEN_MS = 4_000;
 export const COUNTDOWN_TICKS = 60;
 /** How long the room waits after the round's end for each seat's end message before it reports the result, in ticks: 2 s. */
 export const END_WAIT_TICKS = 40;
-/** The most ticks the room plays in one go once nobody of the round's layout watches it: a quarter of what one replay call plays (`ARENA_REPLAY_MOST`), since a tick played live also reads the round's state. */
+/** The most ticks the room plays in one go once nobody of the round's layout watches it: a quarter of what one replay call plays (`ARENA_REPLAY_MOST`), since a tick played live also reads the round's state. It bounds how long a turn holds the room's thread, not its CPU allowance: the turns follow on timers, which may all count on the last incoming event's (docs/game-services.md, "Still open"). */
 export const UNWATCHED_TICKS = 50;
 export const TICKET_MS = 60_000;
 /** The most tickets that wait at once; an account holds one. */
@@ -354,10 +354,14 @@ export class ArenaRoom extends DurableObject<Env> {
     if (!meta) return;
     const p = this.play;
     const s = p ? p.layout.indexOf(meta.account) : -1;
-    const again = this.metas().some((x) => x.ws !== ws && x.meta.account === meta.account);
-    if (p && s >= 0 && !again && !p.over && !p.seats[s].capped && !p.seats[s].bot) p.seats[s].take = true;
+    if (p && s >= 0) this.take(p, p.seats[s], ws);
     if (p && !this.watched(p)) this.tick(p);
     await this.settle();
+  }
+
+  private take(p: Play, seat: Seat, but?: WebSocket): void {
+    const again = this.metas().some((x) => x.ws !== but && x.meta.account === seat.account);
+    if (seat.account !== null && !again && !p.over && !seat.capped && !seat.bot) seat.take = true;
   }
 
   private input(ws: WebSocket, p: Play, seat: Seat, raw: string): Promise<void> | void {
@@ -450,6 +454,7 @@ export class ArenaRoom extends DurableObject<Env> {
   private tick(p: Play): void {
     if (this.play !== p || p.over) return;
     const watched = this.watched(p);
+    if (!watched) for (const seat of p.seats) this.take(p, seat);
     p.start ||= Date.now();
     for (let most = watched ? 1 : UNWATCHED_TICKS; most > 0; most--) {
       const n = p.ticks;

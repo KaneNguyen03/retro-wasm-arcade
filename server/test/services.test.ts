@@ -470,8 +470,19 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     expect([tableBudgets({ ARENA_OPENS_DAY: "999999", ARENA_OPENS_KEY_DAY: "999999" }).arenaOpens, tableBudgets({ ARENA_OPENS_KEY_DAY: "999999" }).arenaOpensKey, (await open(env, GAME, body(c), NOW + DAY)).answer]).toEqual([640, 160, "ok"]);
   });
 
+  it("the day's cap on opens keeps the rows of its rounds under the row line: a round of four guests at four addresses with three earning, the most a round writes, counts 38 rows from open to result", async () => {
+    const who = await Promise.all(["a1", "b2", "c3", "d4"].map(async (x) => (await people(1, x.repeat(16)))[0]));
+    const call = body(who);
+    await spent("d1_rows", 0);
+    expect((await open(env, GAME, call, NOW)).answer).toBe("ok");
+    const ranks = who.map((s, i) => ({ account: s.account, place: i + 1, own: true }));
+    expect(Object.keys(((await result(env, GAME, { room: call.room, round: call.round, ranks, used: { requests: 900 } }, NOW + 60_000)) as { banked: Record<string, number> }).banked).length).toBe(3);
+    const rows = (await meter())!.d1_rows;
+    expect([rows, Math.floor(TABLE_LIMITS.d1RowsAllTablesDay / rows), switchedOn.arenaOpens * rows <= TABLE_LIMITS.d1RowsAllTablesDay]).toEqual([38, 657, true]);
+  });
+
   it("the arena's shares against its lines at switch-on", () => {
-    expect([switchedOn.arenaOpens, switchedOn.arenaOpensKey * 4, Math.floor(TABLE_LIMITS.d1RowsAllTablesDay / 38), Math.floor((7_000 - 3_530) / 4)]).toEqual([640, 640, 657, 867]);
+    expect([switchedOn.arenaOpens, switchedOn.arenaOpensKey * 4]).toEqual([640, 640]);
     expect(TABLE_LIMITS.arenaAwakeMsPerAccountDay * 4).toBe(switchedOn.arenaAwakeMs);
     expect([TABLE_LIMITS.arenaRequestsPerAddressDay * 4 <= switchedOn.arenaRequests, TABLE_LIMITS.arenaAwakeMsPerAddressDay * 4 <= switchedOn.arenaAwakeMs]).toEqual([true, true]);
     expect(TABLE_LIMITS.arenaAwakeUnseenMs).toBe(ARENA_ROUND_AWAKE_MS - ARENA_ROUND_TICKS * ARENA_TICK_MS);
