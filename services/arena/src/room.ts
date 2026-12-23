@@ -134,8 +134,10 @@ const randomKey = (bytes: number) => btoa(String.fromCharCode(...crypto.getRando
  * ticket, the host and the code, the countdown, the clock, stamped inputs,
  * each seat's cap and pace, the log in memory and the reference arena it
  * steps a tick at a time. Asleep (no timer) in the waiting room and on the
- * results; a round runs on a timer in memory, so an eviction voids it. It
- * reaches the platform only through `PLATFORM`, with the contract's calls.
+ * results; a round runs on a timer in memory, so an eviction voids it. A
+ * round nobody of its layout sits for when its `open` is answered does not
+ * begin: the room reports it with an empty result. It reaches the platform
+ * only through `PLATFORM`, with the contract's calls.
  */
 export class ArenaRoom extends DurableObject<Env> {
   play: Play | null = null;
@@ -398,7 +400,7 @@ export class ArenaRoom extends DurableObject<Env> {
     if (!answer) await this.ctx.storage.put("pending", { key, seats: wire, day } satisfies Pending);
     else if (pending) await this.ctx.storage.delete("pending");
     this.opening = false;
-    if (answer?.answer === "ok") return this.begin(key, layout, at);
+    if (answer?.answer === "ok") return this.begin(room.code, key, layout, at);
     const close = answer?.answer === "revoked" ? CLOSE_SIGNED_OUT : answer?.answer === "daily_hands" ? CLOSE_DAILY_HANDS : 0;
     const named = Array.isArray(answer?.seats) ? (answer.seats as string[]) : [];
     for (const x of people) if (close && named.includes(x.meta.account) && x.ws.readyState === WebSocket.OPEN) this.close(x.ws, close, String(answer?.answer));
@@ -406,10 +408,10 @@ export class ArenaRoom extends DurableObject<Env> {
     if (close || this.metas().length === 0) await this.settle();
   }
 
-  private begin(key: string, layout: (string | null)[], openedAt: number): Promise<void> | void {
+  private begin(code: string, key: string, layout: (string | null)[], openedAt: number): Promise<void> | void {
     const here = this.metas();
     const sits = (account: string | null) => here.some((x) => x.meta.account === account);
-    if (!layout.some(sits)) return this.settle();
+    if (!layout.some(sits)) return this.tell(code, key, [], openedAt).finally(() => this.settle());
     for (const x of here) x.ws.serializeAttachment({ ...x.meta, cost: 0, waited: 0, since: this.now() } satisfies Meta);
     const seat = (account: string | null): Seat => ({ account, sent: 0, next: 0, codes: new Int8Array(ARENA_ROUND_TICKS).fill(-1), held: 0, take: account !== null && !sits(account), bot: account === null, capped: false, ended: account === null });
     const p: Play = { key, layout, seats: layout.map(seat), round: new ArenaRound(layout.length), log: new Uint32Array(2 * ARENA_ROUND_TICKS), ticks: 0, start: 0, openedAt, hashes: new Map(), over: false, broken: false };
@@ -495,14 +497,18 @@ export class ArenaRoom extends DurableObject<Env> {
     else {
       const ranks = p.layout.map((account, s) => (account === null ? { place: state.ranks[s] } : { account, place: state.ranks[s], own: ((state.bots >> s) & 1) === 0 }));
       this.say({ t: "end", ranks: state.ranks.slice(0, p.layout.length) });
-      const name = `result:${p.key}`;
-      await this.ctx.storage.put(name, { body: { room: room.code, round: p.key, ranks, used: { requests: this.used } }, openedAt: p.openedAt, tries: 0, next: this.now() + RETRY_FLOOR_MS } satisfies Saved);
-      await this.schedule();
-      await this.send((n) => n === name);
-      await this.schedule();
+      await this.tell(room.code, p.key, ranks, p.openedAt);
     }
     if (room && this.metas().length > 0) this.state(room);
     else await this.settle();
+  }
+
+  private async tell(code: string, key: string, ranks: unknown[], openedAt: number): Promise<void> {
+    const name = `result:${key}`;
+    await this.ctx.storage.put(name, { body: { room: code, round: key, ranks, used: { requests: this.used } }, openedAt, tries: 0, next: this.now() + RETRY_FLOOR_MS } satisfies Saved);
+    await this.schedule();
+    await this.send((n) => n === name);
+    await this.schedule();
   }
 
   private async send(which: (name: string, saved: Saved) => boolean): Promise<void> {

@@ -2,7 +2,7 @@ import { env as production } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ARENA_ROUND_TICKS, ARENA_TICK_MS, DAILY_POINTS } from "../src/gen/proto";
 import { bank, CREDIT_LASTS_MS } from "../src/runs/points";
-import { open as realOpen, result } from "../src/services/calls";
+import { open as realOpen, result, SERVICES } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
 import { dayOf, utcDayOf, weekOf } from "../src/shared/time";
 import { admitted, DAY, HOUR, MONDAY, newAccount, NOW } from "./helpers";
@@ -93,6 +93,19 @@ function recording(db: D1Database, fail?: (sql: string[]) => boolean): { db: D1D
   return { db: new Proxy(db, { get: (target, p) => (p === "prepare" ? prepare : p === "batch" ? batch : Reflect.get(target, p)) }), batches, rows };
 }
 
+function noAddressRead(db: D1Database): D1Database {
+  return new Proxy(db, {
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (key !== "prepare") return typeof value === "function" ? value.bind(target) : value;
+      return (query: string) => {
+        if (query.startsWith("SELECT addresses FROM arena_holds")) throw new Error("D1_ERROR: network connection lost");
+        return target.prepare(query);
+      };
+    },
+  });
+}
+
 beforeEach(async () => {
   await env.DB.batch(["DELETE FROM arena_holds", "DELETE FROM service_rounds", "DELETE FROM table_writes", "DELETE FROM rate_limits WHERE key LIKE 'arena:%'"].map((q) => env.DB.prepare(q)));
 });
@@ -168,6 +181,15 @@ describe("result: a game service reports how a round ended, and its seats are cr
     expect([{}, { [accounts[0]]: 18 }]).toContainEqual((answers[0] as { banked: Record<string, number> }).banked);
   });
 
+  it("an empty result that races a result with own true also banks one outcome: the same answer for both, and the totals are that answer", async () => {
+    const { accounts, round } = await opened(2);
+    const answers = await Promise.all([result(env, GAME, report(round, []), NOW + ROUND_MS), result(env, GAME, report(round, people(accounts, [1, 2], [true, true])), NOW + ROUND_MS)]);
+    const got = (answers[0] as { banked: Record<string, number> }).banked;
+    expect(answers[0]).toEqual(answers[1]);
+    expect([{}, { [accounts[0]]: 18 }]).toContainEqual(got);
+    expect([(await banked(accounts[0])).total, (await banked(accounts[1])).total, await holds()]).toEqual([got[accounts[0]] ?? 0, 0, 0]);
+  });
+
   it("racing copies of one result tally the give-back's rows once: 25 copies of a round that banks nothing leave the day's rows where one copy does, and a round that banks adds only the credit's own tally for each copy", async () => {
     const rows = async () => (await env.DB.prepare("SELECT d1_rows FROM table_writes WHERE day = ?").bind(UTC_DAY).first<{ d1_rows: number }>())?.d1_rows ?? 0;
     const tallied = async (own: boolean, copies: number) => {
@@ -182,6 +204,20 @@ describe("result: a game service reports how a round ended, and its seats are cr
     expect(await tallied(false, 25)).toBe(one);
     const banking = await tallied(true, 25);
     expect([banking >= one + 5, banking <= one + 25 * 5]).toEqual([true, true]);
+  });
+
+  it("racing empty results tally the give-back's rows once: 25 copies leave the day's rows where one copy does, which is where one result that banks nothing leaves them", async () => {
+    const rows = async () => (await env.DB.prepare("SELECT d1_rows FROM table_writes WHERE day = ?").bind(UTC_DAY).first<{ d1_rows: number }>())?.d1_rows ?? 0;
+    const tallied = async (ranks: (accounts: string[]) => Rank[], copies: number) => {
+      const { accounts, round } = await opened(2);
+      const before = await rows();
+      const answers = await Promise.all(Array.from({ length: copies }, () => result(env, GAME, report(round, ranks(accounts)), NOW + ROUND_MS)));
+      expect(answers).toEqual(answers.map(() => ({ answer: "ok", banked: {} })));
+      return (await rows()) - before;
+    };
+    const one = await tallied(() => [], 1);
+    expect(one).toBeGreaterThan(0);
+    expect([await tallied(() => [], 25), await tallied((accounts) => people(accounts, [1, 2], [false, false]), 1)]).toEqual([one, one]);
   });
 
   it("points go to the account a seat was opened for, though its key was revoked since", async () => {
@@ -273,7 +309,6 @@ describe("result: a game service reports how a round ended, and its seats are cr
     const calls: [string, Record<string, unknown>][] = [
       ["tien_len", report(round, four)],
       ["toString", report(round, four)],
-      [GAME, report(round, [])],
       [GAME, report(round, [...four, { place: 4 }])],
       [GAME, report(round, [{ ...four[0], place: 0 }, ...four.slice(1)])],
       [GAME, report(round, [{ ...four[0], place: 1.5 }, ...four.slice(1)])],
@@ -285,6 +320,9 @@ describe("result: a game service reports how a round ended, and its seats are cr
       [GAME, report("short-key", four)],
       [GAME, report(round, four, undefined, "")],
       [GAME, { room: "room-1", round }],
+      [GAME, { room: "room-1", round, ranks: "[]" }],
+      [GAME, { room: "room-1", round, ranks: null }],
+      [GAME, { room: "room-1", round, ranks: { length: 0 } }],
     ];
     for (const [game, call] of calls) expect(await result(env, game, call, NOW + ROUND_MS), `${game} ${JSON.stringify(call).slice(0, 90)}`).toEqual({ answer: "bad_request" });
     expect(await everything()).toEqual(before);
@@ -371,16 +409,7 @@ describe("result gives back what a round did not use (contract v2), in a batch o
 
   it("a fault in the read of the hold's addresses does not block the credit: the points stand and the hold stays counted", async () => {
     const { accounts, round, address } = await opened(2);
-    const failing = new Proxy(env.DB, {
-      get(target, key) {
-        const value = Reflect.get(target, key);
-        if (key !== "prepare") return typeof value === "function" ? value.bind(target) : value;
-        return (query: string) => {
-          if (query.startsWith("SELECT addresses FROM arena_holds")) throw new Error("D1_ERROR: network connection lost");
-          return target.prepare(query);
-        };
-      },
-    });
+    const failing = noAddressRead(env.DB);
     expect(await result({ ...env, DB: failing }, GAME, report(round, people(accounts, [1, 2]), { requests: 100 }), NOW + ROUND_MS)).toEqual({ answer: "ok", banked: { [accounts[0]]: 18 } });
     expect([(await banked(accounts[0])).total, await meter(), await awake(), await counters(`arena:ip:${address}`), await holds(), (await all("SELECT settled_at FROM service_rounds"))[0]]).toEqual([18, 1_230, 130_000, { count: 1_230, awake_ms: 130_000 }, 1, { settled_at: null }]);
     expect(await result(env, GAME, report(round, people(accounts, [1, 2]), { requests: 100 }), NOW + ROUND_MS)).toEqual({ answer: "ok", banked: { [accounts[0]]: 18 } });
@@ -459,5 +488,103 @@ describe("result gives back what a round did not use (contract v2), in a batch o
     expect([await meter(), await awake(), await counters(`arena:ip:${over.address}`), await holds()]).toEqual([...before, { count: 1_230, awake_ms: 130_000 }, 1]);
     await result(env, GAME, report(over.round, people(over.accounts, [1, 2]), { requests: 99_999 }), NOW + 7_500);
     expect([await meter(), await awake(), await counters(`arena:ip:${over.address}`), await holds()]).toEqual([before[0]! + 1_230, before[1]! - 112_500, { count: 1_230, awake_ms: 17_500 }, 0]);
+  });
+});
+
+describe("an empty result: a round that was opened and never began banks nothing and gives its hold back", () => {
+  const stored = (round: string) => all("SELECT ranks, settled_at FROM service_rounds WHERE round = ?", round);
+
+  it("a lone guest's round, reported within 5 seconds of its open with 30 requests or fewer: ok, nothing banked, the outcome stored as [], the round settled, the hold gone; 30 requests and the time since open plus 10 seconds stay on the day's row, the account's share and the address's share", async () => {
+    for (const requests of [0, 7, 30]) {
+      await env.DB.prepare("DELETE FROM table_writes").run();
+      const { accounts, round, address } = await opened(1);
+      expect([await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await holds()]).toEqual([630, 130_000, { count: 630, awake_ms: 130_000 }, { count: 630, awake_ms: 130_000 }, 1]);
+      expect(await result(env, GAME, report(round, [], { requests }), NOW + 4_999)).toEqual({ answer: "ok", banked: {} });
+      expect(await stored(round)).toEqual([{ ranks: "[]", settled_at: NOW + 4_999 }]);
+      expect([requests, await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await holds()]).toEqual([requests, 30, 14_999, { count: 30, awake_ms: 14_999 }, { count: 30, awake_ms: 14_999 }, 0]);
+      expect((await banked(accounts[0])).rows).toEqual([]);
+    }
+  });
+
+  it("leaves every meter where a result with every own false and the same used leaves it at the same instant, whatever its used and its time", async () => {
+    const left = async (ranks: (accounts: string[]) => Rank[], used: unknown, ms: number) => {
+      await env.DB.batch(["DELETE FROM table_writes", "DELETE FROM rate_limits WHERE key LIKE 'arena:%'"].map((q) => env.DB.prepare(q)));
+      const { accounts, round, address } = await opened(2, NOW, 1);
+      const answer = await result(env, GAME, report(round, ranks(accounts), used), NOW + ms);
+      return [answer, await all("SELECT arena_requests, arena_ms, d1_rows FROM table_writes ORDER BY day"), await counters(`arena:${accounts[0]}`), await counters(`arena:${accounts[1]}`), await counters(`arena:ip:${address}`), await holds(), (await stored(round)).map((r) => (r as { settled_at: number }).settled_at)];
+    };
+    const lost = (accounts: string[]) => [...people(accounts, [1, 2], [false, false]), { place: 3 }];
+    for (const [used, ms] of [[{ requests: 0 }, 3_000], [{ requests: 345 }, 41_000], [{ requests: 99_999 }, ROUND_MS], [null, 6 * HOUR], [{ requests: -5 }, -1_000]] as [unknown, number][]) {
+      const empty = await left(() => [], used, ms);
+      expect([ms, empty[0], empty[5]]).toEqual([ms, { answer: "ok", banked: {} }, 0]);
+      expect([ms, ...empty]).toEqual([ms, ...(await left(lost, used, ms))]);
+    }
+  });
+
+  it("is final: a result after an empty result, and an empty result after a settled result, write nothing, and each answers what the first banked", async () => {
+    const never = await opened(2);
+    expect(await result(env, GAME, report(never.round, []), NOW + 3_000)).toEqual({ answer: "ok", banked: {} });
+    const settled = await everything();
+    expect(await result(env, GAME, report(never.round, people(never.accounts, [1, 2])), NOW + ROUND_MS)).toEqual({ answer: "ok", banked: {} });
+    expect(await everything()).toEqual(settled);
+    const played = await opened(2);
+    const paid = await result(env, GAME, report(played.round, people(played.accounts, [1, 2])), NOW + ROUND_MS);
+    const after = await everything();
+    expect(paid).toEqual({ answer: "ok", banked: { [played.accounts[0]]: 18 } });
+    expect(await result(env, GAME, report(played.round, []), NOW + ROUND_MS + 1_000)).toEqual(paid);
+    expect(await everything()).toEqual(after);
+  });
+
+  it("a claimed outcome with places wins: after a result whose bank() batch failed, an empty result banks the outcome that copy claimed, gives back and settles", async () => {
+    const { accounts, round } = await opened(2);
+    const failing = recording(env.DB, (sql) => sql.some((q) => q.startsWith("INSERT INTO hand_points")));
+    await expect(result({ ...env, DB: failing.db }, GAME, report(round, people(accounts, [1, 2]), { requests: 100 }), NOW + ROUND_MS)).rejects.toThrow(/network/);
+    expect([(await banked(accounts[0])).total, await meter(), await holds()]).toEqual([0, 1_230, 1]);
+    expect(await result(env, GAME, report(round, [], { requests: 100 }), NOW + ROUND_MS)).toEqual({ answer: "ok", banked: { [accounts[0]]: 18 } });
+    expect([(await banked(accounts[0])).total, await meter(), await holds(), await stored(round)]).toEqual([18, 100, 0, [{ ranks: JSON.stringify(people(accounts, [1, 2])), settled_at: NOW + ROUND_MS }]]);
+  });
+
+  it("refuses, writing nothing: a key never opened is unknown_round, another room's empty result is bad_result, and a round older than 7 days is too_old", async () => {
+    const { round } = await opened(2);
+    const before = await everything();
+    expect(await result(env, GAME, report(roundKey(), []), NOW + 3_000)).toEqual({ answer: "unknown_round" });
+    expect(await result(env, GAME, report(round, [], undefined, "room-2"), NOW + 3_000)).toEqual({ answer: "bad_result" });
+    expect(await result(env, GAME, report(round, []), NOW + CREDIT_LASTS_MS + 1)).toEqual({ answer: "too_old" });
+    expect(await everything()).toEqual(before);
+    expect(await result(env, GAME, report(round, []), NOW + CREDIT_LASTS_MS)).toEqual({ answer: "ok", banked: {} });
+  });
+
+  it("is not answered ok when its give-back fails, in the batch or in the read of the hold's addresses: the call rejects, the hold and the unsettled round stay, a copy with places rejects too while the claimed outcome is empty, and the next copy gives back", async () => {
+    const faults: [string, () => D1Database][] = [
+      ["the batch", () => recording(env.DB, (sql) => sql.some((q) => q.startsWith("DELETE FROM arena_holds"))).db],
+      ["the read", () => noAddressRead(env.DB)],
+    ];
+    for (const [what, db] of faults) {
+      await env.DB.prepare("DELETE FROM table_writes").run();
+      const { accounts, round, address } = await opened(1);
+      await expect(result({ ...env, DB: db() }, GAME, report(round, [], { requests: 0 }), NOW + 3_000), what).rejects.toThrow(/network/);
+      await expect(result({ ...env, DB: db() }, GAME, report(round, people(accounts, [1]), { requests: 0 }), NOW + 3_000), what).rejects.toThrow(/network/);
+      expect([what, await meter(), await awake(), await counters(`arena:ip:${address}`), await holds(), await stored(round)]).toEqual([what, 630, 130_000, { count: 630, awake_ms: 130_000 }, 1, [{ ranks: "[]", settled_at: null }]]);
+      expect(await result(env, GAME, report(round, [], { requests: 0 }), NOW + 4_000), what).toEqual({ answer: "ok", banked: {} });
+      expect([what, await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await holds(), await stored(round)]).toEqual([what, 30, 14_000, { count: 30, awake_ms: 14_000 }, { count: 30, awake_ms: 14_000 }, 0, [{ ranks: "[]", settled_at: NOW + 4_000 }]]);
+    }
+  });
+
+  it("writes no money: the copy that claims the empty outcome never asks the game's points rule, sends no INSERT INTO hand_points and no statement but the claim, the give-back, the settle and the tally, and no points, total or week changes", async () => {
+    const { round } = await opened(2);
+    const money = async () => [await all("SELECT * FROM hand_points"), await all("SELECT id, total, day_points FROM accounts ORDER BY id"), await all("SELECT * FROM weekly ORDER BY account_id")];
+    const [before, r, rule] = [await money(), recording(env.DB), SERVICES[GAME].points];
+    let asked = 0;
+    SERVICES[GAME].points = (places, own) => (asked++, rule(places, own));
+    try {
+      expect(await result({ ...env, DB: r.db }, GAME, report(round, []), NOW + 3_000)).toEqual({ answer: "ok", banked: {} });
+    } finally {
+      SERVICES[GAME].points = rule;
+    }
+    expect(asked).toBe(0);
+    const written = r.batches.flat().filter((q) => !q.startsWith("SELECT"));
+    expect(written.filter((q) => q.includes("hand_points"))).toEqual([]);
+    expect(written.map((q) => q.split(" ").slice(0, 3).join(" "))).toEqual(["UPDATE service_rounds SET", "UPDATE table_writes SET", "UPDATE rate_limits SET", "UPDATE rate_limits SET", "UPDATE rate_limits SET", "DELETE FROM arena_holds", "UPDATE service_rounds SET", "INSERT INTO table_writes"]);
+    expect(await money()).toEqual(before);
   });
 });

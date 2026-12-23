@@ -10,7 +10,7 @@ import { admitted, newAccount, NOW } from "./helpers";
 
 type Call = { call: string; body: Record<string, any>; at: number };
 type Client = { account: string; ws: WebSocket; inbox: any[]; ticks: ArenaTick[]; closed: number | null };
-type Hook = { lost: boolean | null; made: number | null; room: { code: string; host: string } | null; saved: { tries: number; next: number; body: { round: string } }[]; alarm: number | null; now: number };
+type Hook = { lost: boolean | null; made: number | null; room: { code: string; host: string } | null; saved: { tries: number; next: number; body: { round: string; ranks: unknown[] } }[]; alarm: number | null; now: number };
 
 const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
 const open: typeof realOpen = async (e, game, b, now, mint) => {
@@ -503,7 +503,7 @@ describe("seats, bots and the platform's answers", () => {
     expect([a, b].map((c) => said(c, "end")[0].ranks[said(c, "count")[0].index])).toEqual([placeOf(a), placeOf(b)]);
   });
 
-  it("gives a seat that left while open was in flight to a bot from tick 0, and begins no round when nobody is left", async () => {
+  it("gives a seat that left while open was in flight to a bot from tick 0, and begins no round when nobody is left: that round is reported with an empty result, under its own key, with the room's code and what the sitting cost", async () => {
     const { code, clients } = await table(2);
     await program("open", code, { wait: 300 });
     start(clients[0], 0);
@@ -516,7 +516,9 @@ describe("seats, bots and the platform's answers", () => {
     await until(async () => (await calls("open", code)).length === 2, "open sent again");
     clients[0].ws.close();
     await until(async () => (await lastSeats(code)).closed === true, "the room closed");
-    expect([(await hook(code)).room, (await calls("result", code)).length]).toEqual([null, 1]);
+    const [opens, results] = [await calls("open", code), await calls("result", code)];
+    expect([(await hook(code)).room, results.length, results[1].body]).toEqual([null, 2, { room: code, round: opens[1].body.round, ranks: [], used: { requests: 1 + 1 } }]);
+    expect(opens[1].body.round).not.toBe(opens[0].body.round);
   });
 
   it("keeps the round key of an open that got no answer, failed or cut at 4 seconds, and sends the same open at the next start, so the platform holds that round once; other seats, another day or the day's last 130 seconds get a new key", async () => {
@@ -613,6 +615,22 @@ describe("the result: saved before it is sent, each round's under its own key", 
     await until(() => said(clients[0], "count").length === 3, "a round again");
   });
 
+  it("keeps an empty result the platform did not answer after the room has closed, and sends the same one again on its alarm", async () => {
+    const code = fresh("room").slice(0, 10);
+    const host = await join(code, true);
+    await program("open", code, { wait: 1_000 });
+    await program("result", code, "fail");
+    start(host, 1);
+    await until(async () => (await calls("open", code)).length === 1, "open sent");
+    host.ws.close();
+    await until(async () => (await lastSeats(code)).closed === true, "the room closed");
+    const sent = { room: code, round: (await calls("open", code))[0].body.round, ranks: [], used: { requests: 2 + 1 + 1 } };
+    const kept = await hook(code);
+    expect([kept.room, kept.saved.map((s) => [s.tries, s.body]), kept.alarm, kept.saved[0].next - kept.now > 29_000, kept.saved[0].next - kept.now <= 30_000]).toEqual([null, [[1, sent]], kept.saved[0].next, true, true]);
+    const after = await hook(code, "add=30001&alarm");
+    expect([after.saved, after.alarm, (await calls("result", code)).map((c) => c.body)]).toEqual([[], null, [sent, sent]]);
+  });
+
   it("waits twice as long after each failure, six hours at most, and drops a result nobody took 7 days after its open", async () => {
     const { code, clients } = await table(2);
     await program("result", code, ...Array.from({ length: 20 }, () => "fail"));
@@ -682,5 +700,20 @@ describe("what the room sends meets the platform's own door", () => {
     expect(ranks.map((r) => [r.account, r.own])).toEqual([[stayer.account, true], [dropped.account, false], [out.account, true]]);
     expect([ranks[2].place, earned[0] > 0, had[1] > 0, earned[1], earned[2]]).toEqual([3, true, true, 0, 0]);
     expect(answers[first].banked).toEqual({ [stayer.account]: earned[0] });
+  });
+
+  it("the real open and result take a round nobody sat for: both answer ok, the empty result banks nothing, and the round's hold is gone", async () => {
+    const [people, code] = [await realPeople(1), fresh("room").slice(0, 10)];
+    const host = await join(code, true, people[0].account, people[0].key);
+    await program("open", code, { wait: 1_000 });
+    start(host, 1);
+    await until(async () => (await calls("open", code)).length === 1, "open sent");
+    host.ws.close();
+    const [sent, opened] = [await resultOf(code), (await calls("open", code))[0]];
+    const held = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM arena_holds WHERE ref IN (SELECT hold FROM service_rounds WHERE room = ?)").bind(code).first<{ n: number }>())!.n;
+    expect([sent.body.ranks, sent.body.round]).toEqual([[], opened.body.round]);
+    expect([await open(env, "bomb_factory", opened.body, NOW), await held()]).toEqual([{ answer: "ok" }, 1]);
+    expect([await result(env, "bomb_factory", sent.body, NOW + 3_000), await held()]).toEqual([{ answer: "ok", banked: {} }, 0]);
+    expect(await env.DB.prepare("SELECT ranks, settled_at FROM service_rounds WHERE room = ?").bind(code).first()).toEqual({ ranks: "[]", settled_at: NOW + 3_000 });
   });
 });
