@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { TABLE_JOIN_PATH } from "../src/gen/proto";
-import { CLOCK, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, STALE_MS } from "../src/tables/config";
+import { CLOCK, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, SEAT_PROMISE_MS, STALE_MS } from "../src/tables/config";
 import { alarmOf, evict, inLobby, meterOf } from "./connection-helpers";
 import { HOUR, MINUTE } from "./helpers";
 import { clock, drained, ioTimeout, patch, snapshot, vars } from "./seams";
@@ -23,7 +23,22 @@ function lobby() {
   const assign = async (account: string, ip: string, more: Record<string, unknown> = {}) => (await post("/assign", { room: "beginner", game: "tien_len", account, ip, ...more })).data;
   const report = (table: string, accounts: string[], more: Record<string, unknown> = {}) =>
     post("/report", { table, room: "beginner", kind: "public", game: "tien_len", seats: 4, host: null, accounts, closed: false, ...more });
-  return { post, skew, assign, report };
+  const puts = () =>
+    inLobby((x) => {
+      const written: string[] = (x.written ??= []);
+      if (!x.spied) {
+        const state = x.ctx;
+        x.ctx = new Proxy(state, {
+          get: (t, k) => {
+            if (k !== "storage") return typeof t[k] === "function" ? t[k].bind(t) : t[k];
+            return new Proxy(t.storage, { get: (st, m) => (m === "put" ? (key: string, value: unknown) => (written.push(key), st.put(key, value)) : typeof st[m] === "function" ? st[m].bind(st) : st[m]) });
+          },
+        });
+        x.spied = true;
+      }
+      return written.splice(0);
+    }, name);
+  return { post, skew, assign, report, puts };
 }
 
 describe("SV-T-26: the lobby on its own", () => {
@@ -61,6 +76,50 @@ describe("SV-T-26: the lobby on its own", () => {
     expect((await l.post("/check", { account: "x", table: "r-ROOMONE1" })).data).toEqual({ ok: true });
     expect((await l.post("/check", { account: "x" })).data).toEqual({ ok: false, error: "too_many_tables" });
     expect(await l.assign("x", "i7")).toEqual({ error: "too_many_tables" });
+  });
+
+  it("a check that holds promises the seat: racing checks count each other, a table counts once, and the promise ends with a report that names the account, a closed table, a release or its time", async () => {
+    const l = lobby();
+    const at = (c: string) => `bomb_factory:${c.repeat(8)}`;
+    const hold = async (account: string, table: string, creating = false) => (await l.post("/check", { account, table, creating, hold: true })).data;
+    const seated = (table: string, accounts: string[], more: Record<string, unknown> = {}) => l.report(table, accounts, { kind: "private", room: "standard", host: accounts[0] ?? null, ...more });
+    expect([await hold("x", at("A"), true), await hold("x", at("B"), true)]).toEqual([{ ok: true }, { ok: true }]);
+    expect([await hold("x", at("C"), true), await hold("x", at("C"))]).toEqual([{ ok: false, error: "too_many_rooms" }, { ok: false, error: "too_many_tables" }]);
+    expect(await hold("x", at("A"))).toEqual({ ok: true });
+    expect((await l.post("/check", { account: "x", creating: true })).data).toEqual({ ok: false, error: "too_many_rooms" });
+    expect(await l.assign("x", "i1")).toEqual({ error: "too_many_tables" });
+    expect((await Promise.all(["D", "E", "F"].map((c) => hold("y", at(c), true)))).map((r) => r.ok).sort()).toEqual([false, true, true]);
+    expect((await Promise.all(["D", "E", "F"].map((c) => hold("z", at(c))))).map((r) => r.ok).sort()).toEqual([false, true, true]);
+
+    await seated(at("A"), ["x"]);
+    expect(await hold("x", at("C"))).toEqual({ ok: false, error: "too_many_tables" });
+    await seated(at("A"), []);
+    expect(await hold("x", at("C"))).toEqual({ ok: true });
+    await seated(at("B"), [], { closed: true });
+    expect([await hold("x", at("G")), await hold("x", at("H"))]).toEqual([{ ok: true }, { ok: false, error: "too_many_tables" }]);
+    expect((await l.post("/release", { account: "x", table: at("G") })).data).toEqual({ ok: true });
+    expect([await hold("x", at("H")), await hold("x", at("I"))]).toEqual([{ ok: true }, { ok: false, error: "too_many_tables" }]);
+    await l.skew(SEAT_PROMISE_MS - 10_000);
+    expect(await hold("x", at("I"))).toEqual({ ok: false, error: "too_many_tables" });
+    await l.skew(10_001);
+    expect(await hold("x", at("I"))).toEqual({ ok: true });
+  });
+
+  it("a check that holds nothing stores nothing and a card table's report writes what it wrote: the promises' key is written only when a seat is held or a promise ends", async () => {
+    const l = lobby();
+    await l.puts();
+    expect((await l.post("/check", { account: "x", table: "r-ROOMONE1", creating: true })).data).toEqual({ ok: true });
+    await l.report("r-ROOMONE1", ["x"], { kind: "private", room: "standard", host: "x" });
+    await l.report("p-beginner-0123456789", ["x", "y"]);
+    await l.assign("z", "i1");
+    expect((await l.post("/release", { account: "x", table: "r-ROOMONE1" })).data).toEqual({ ok: true });
+    expect(await l.puts()).toEqual(["live", "live", "rooms", "rooms"]);
+    expect((await l.post("/check", { account: "q", table: "bomb_factory:AAAAAAAA", hold: true })).data).toEqual({ ok: true });
+    expect(await l.puts()).toEqual(["promised"]);
+    await l.report("bomb_factory:AAAAAAAA", ["w"], { kind: "private", room: "standard", host: "w" });
+    expect(await l.puts()).toEqual(["live"]);
+    await l.report("bomb_factory:AAAAAAAA", ["w", "q"], { kind: "private", room: "standard", host: "w" });
+    expect(await l.puts()).toEqual(["live", "promised"]);
   });
 
   it("refuses an unknown room and an unknown path", async () => {

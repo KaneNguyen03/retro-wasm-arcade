@@ -242,8 +242,9 @@ export function reserve(
   ];
 }
 
-export function tallyRows(db: D1Database, day: number, rows: number): D1PreparedStatement {
-  return db.prepare("INSERT INTO table_writes (day, d1_rows) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET d1_rows = d1_rows + excluded.d1_rows").bind(day, rows);
+/** Adds `rows` to the day's D1 rows; with `changed`, only when the statement before it in its batch changed a row. */
+export function tallyRows(db: D1Database, day: number, rows: number, changed = false): D1PreparedStatement {
+  return db.prepare(`INSERT INTO table_writes (day, d1_rows) ${changed ? "SELECT ?, ? WHERE changes() > 0" : "VALUES (?, ?)"} ON CONFLICT(day) DO UPDATE SET d1_rows = d1_rows + excluded.d1_rows`).bind(day, rows);
 }
 
 export function cleanupLimits(db: D1Database, now: number): D1PreparedStatement[] {

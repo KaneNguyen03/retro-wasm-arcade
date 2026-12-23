@@ -28,7 +28,10 @@ function newCode(): string {
  * the key, the address's hourly limits, a join's code, the day's count of
  * the arena's requests outside a round and its address's part
  * (`countOutside`), the lobby's cap of two tables and two hosted rooms, and
- * only then the room. Nothing is written before the hourly limits, and no
+ * only then the room. The lobby holds the seat it passes
+ * (`SEAT_PROMISE_MS`), so admits raced inside a ticket's life count each
+ * other; a code the room does not know gives that promise back. Nothing
+ * is written before the hourly limits, and no
  * object is touched before the day's count. A guest's address record is
  * written only when the room has taken the admit; a linked account's
  * address key is not sent to the room.
@@ -55,7 +58,7 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
     throw dailyLimitReached();
   }
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
-  const cap = (await (await lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account: account.id, table: create ? "" : `${GAME}:${code}`, creating: create }) })).json()) as { ok: boolean; error?: string };
+  const cap = (await (await lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account: account.id, table: `${GAME}:${code}`, creating: create, hold: true }) })).json()) as { ok: boolean; error?: string };
   if (!cap.ok) throw new HttpError(409, cap.error ?? "too_many_tables", cap.error === "too_many_rooms" ? "you already host two open rooms" : "you are already at two tables");
   const res = await rooms.get(rooms.idFromName(code)).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: account.id, name: account.nickname, keyHash: await sha256(key), ipKey: guest ? ipKey : null, code, create }) });
   const data = (await res.json()) as { ticket?: unknown; error?: unknown };
@@ -64,6 +67,7 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
     return json({ room: code, ticket: data.ticket, socket: `${ARENA_ROOMS_PATH}/${code}${ARENA_SOCKET_END}` });
   }
   if (res.status === 404) {
+    await lobby.fetch("https://lobby/release", { method: "POST", body: JSON.stringify({ account: account.id, table: `${GAME}:${code}` }) });
     await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     throw new HttpError(404, "unknown_room", "no room has this code");
   }
@@ -79,8 +83,9 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
  * code's shape, the ticket's shape, the arena's presence, the address's
  * hourly limit, and the day's count of the arena's requests outside a
  * round with its address's part. The room is asked for `/socket` with the
- * ticket alone, in a URL written here: no part of the client's path or
- * query goes on. The room's answer comes back as it is. A browser sees no
+ * ticket alone, in a URL written here, and with one header, `upgrade`: no
+ * part of the client's path, query or headers goes on, so the room never
+ * sees an address. The room's answer comes back as it is. A browser sees no
  * status of a refused upgrade: the page asks for a ticket again, and the
  * admit says why.
  */
@@ -92,7 +97,7 @@ export async function arenaSocket(req: Request, env: Env, code: string, now: num
     if (!env.ARENA_ROOMS) throw new HttpError(503, "arena_off", "the bomb arena is not switched on");
     await limitIp(env, req, "arena-socket", LIMITS.arenaSocketsPerIpHour, now);
     if (!(await countOutside(env.DB, { cost: 1, line: tableBudgets(env).arenaOutside, address: await arenaAddressKey(env, req, now), now }))) throw dailyLimitReached();
-    return await env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code)).fetch(new Request(`https://room/socket?ticket=${ticket}`, { headers: req.headers }));
+    return await env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code)).fetch(new Request(`https://room/socket?ticket=${ticket}`, { headers: { upgrade: "websocket" } }));
   } catch (e) {
     const known = e instanceof HttpError ? e : dailyLimitOf(e) ? dailyLimitReached() : null;
     if (!known) console.error("internal error", e instanceof Error ? e.message : String(e));

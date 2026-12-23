@@ -10,7 +10,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { ACCOUNT_LIMITS, GameId, isGame, isRoom, RoomId, SEATS, STALE_MS } from "./config";
+import { ACCOUNT_LIMITS, GameId, isGame, isRoom, RoomId, SEAT_PROMISE_MS, SEATS, STALE_MS } from "./config";
 
 interface Listed {
   accounts: string[];
@@ -29,6 +29,9 @@ type Rooms = Record<string, Record<string, Listed>>;
 /** Every live table (public and private): who sits there, who hosts it. */
 type Live = Record<string, { accounts: string[]; host: string | null; at: number }>;
 
+/** Seats a check held (`hold`) for an account at a table no report has named it at yet; `host` when it made the room. */
+type Promised = { table: string; account: string; host: boolean; until: number }[];
+
 const PENDING_MS = 30_000;
 
 function tableId(room: RoomId, game: GameId): string {
@@ -41,28 +44,41 @@ function tableId(room: RoomId, game: GameId): string {
 export class TableLobby extends DurableObject<Env> {
   private rooms: Rooms | null = null;
   private live: Live | null = null;
+  private promised: Promised | null = null;
   clockSkew = 0;
 
   private async load(): Promise<Rooms> {
     if (!this.rooms) this.rooms = (await this.ctx.storage.get<Rooms>("rooms")) ?? {};
     if (!this.live) this.live = (await this.ctx.storage.get<Live>("live")) ?? {};
+    if (!this.promised) this.promised = (await this.ctx.storage.get<Promised>("promised")) ?? [];
     return this.rooms;
   }
 
-  /** Tables (other than `except`) where the account sits, and private rooms it hosts. */
+  /** Tables (other than `except`) where the account sits or is promised a seat, and private rooms it hosts or was promised as their maker; a table counts once. */
   private holdings(account: string, except: string, now: number): { tables: number; rooms: number } {
-    let tables = 0;
-    let rooms = 0;
+    const [tables, rooms] = [new Set<string>(), new Set<string>()];
     for (const [id, t] of Object.entries(this.live!)) {
       if (now - t.at > STALE_MS) {
         delete this.live![id];
         continue;
       }
       if (id === except) continue;
-      if (t.accounts.includes(account)) tables += 1;
-      if (t.host === account) rooms += 1;
+      if (t.accounts.includes(account)) tables.add(id);
+      if (t.host === account) rooms.add(id);
     }
-    return { tables, rooms };
+    for (const p of this.promised!) {
+      if (p.account !== account || p.table === except || p.until <= now) continue;
+      tables.add(p.table);
+      if (p.host) rooms.add(p.table);
+    }
+    return { tables: tables.size, rooms: rooms.size };
+  }
+
+  private async release(drop: (p: Promised[number]) => boolean): Promise<void> {
+    const kept = this.promised!.filter((p) => !drop(p));
+    if (kept.length === this.promised!.length) return;
+    this.promised = kept;
+    await this.ctx.storage.put("promised", kept);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -79,6 +95,7 @@ export class TableLobby extends DurableObject<Env> {
       if (body.closed || (accounts0.length === 0 && !body.host)) delete this.live![table];
       else this.live![table] = { accounts: accounts0, host: typeof body.host === "string" ? body.host : null, at: now };
       await this.ctx.storage.put("live", this.live);
+      await this.release((p) => p.table === table && (body.closed === true || accounts0.includes(p.account)));
       if (body.kind === "private") return Response.json({ ok: true });
       const game: GameId = isGame(body.game) ? body.game : "tien_len";
       const key = game === "poker" ? `poker:${room}` : room;
@@ -92,10 +109,20 @@ export class TableLobby extends DurableObject<Env> {
     if (url.pathname === "/check") {
       // Before a join: one account may sit at ACCOUNT_LIMITS.tables tables
       // and host ACCOUNT_LIMITS.rooms private rooms at once.
-      const account = String(body.account);
-      const h = this.holdings(account, String(body.table ?? ""), now);
+      const [account, table] = [String(body.account), String(body.table ?? "")];
+      const h = this.holdings(account, table, now);
       if (body.creating && h.rooms >= ACCOUNT_LIMITS.rooms) return Response.json({ ok: false, error: "too_many_rooms" });
       if (h.tables >= ACCOUNT_LIMITS.tables) return Response.json({ ok: false, error: "too_many_tables" });
+      if (body.hold === true) {
+        const same = (p: Promised[number]) => p.table === table && p.account === account;
+        const host = body.creating === true || this.promised!.some((p) => same(p) && p.host && p.until > now);
+        this.promised = [...this.promised!.filter((p) => p.until > now && !same(p)), { table, account, host, until: now + SEAT_PROMISE_MS }];
+        await this.ctx.storage.put("promised", this.promised);
+      }
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === "/release") {
+      await this.release((p) => p.table === String(body.table) && p.account === String(body.account));
       return Response.json({ ok: true });
     }
     if (url.pathname === "/assign") {

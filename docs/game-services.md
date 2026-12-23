@@ -89,7 +89,11 @@ no object is touched, before step 3; no object is touched before step
    address's part of it ("The day's count outside a round", below): 503
    `daily_limit`, with `resetsAt`.
 6. **The lobby's cap** of two tables and two hosted rooms an account, the
-   card tables' own: 409 `too_many_tables`, `too_many_rooms`.
+   card tables' own: 409 `too_many_tables`, `too_many_rooms`. The check
+   holds the seat it passes: the lobby counts it as taken for 90 s
+   (`SEAT_PROMISE_MS`), or until a seat report names the account there,
+   the room closes, or the room answers that it has no such code. So
+   admits raced inside a ticket's 60 s count each other (PR 8b).
 7. **The room's admit.** Its refusals come back as they are: 404
    `unknown_room` (one wrong code counted), 409 `room_full`, `playing`,
    `room_exists`, 429 `busy`. Only once the room has taken the admit is a
@@ -114,9 +118,12 @@ platform writes. A client never reaches the room's `/admit` or `/test`,
 and no other path under `/v1/arena/` reaches a room; a test holds both.
 The room's answer comes back as it is: its 101, or 403 `bad_ticket`, 401
 `key_revoked`, 409, 503. A browser sees no status of a refused upgrade:
-the page asks for a ticket again, and the admit says why. The ticket is
-not held to the address it was asked from, and the lobby's cap is not
-asked again at the socket ("Still open", PR 8b).
+the page asks for a ticket again, and the admit says why. The room is
+asked with one header, `upgrade`, and nothing else the page sent: no
+address reaches it (PR 8b). The lobby's cap is not asked again at the
+socket: the admit's check already holds the seat (step 6). The ticket is
+not held to the address it was asked from ("Still open", after the
+trial).
 
 ## The calls
 
@@ -425,9 +432,12 @@ digits.
     platform works out and twice the hold it stored. It can raise the
     arena's own day count by one hold a round, to 96,000 at most; never a
     share, never below the floor, never the card tables' count;
-  - **D1 rows:** racing copies of one `result` each tally the rows of a
-    give-back only one of them wrote. 25 copies added 325 for 61 rows
-    written; about 1,900 copies would fill the 25,000 ("Still open");
+  - **D1 rows:** racing copies of one `result` no longer each tally the
+    give-back's rows: since PR 8b only the copy whose statement settled
+    the round does. Each copy still tallies the credit's own rows, 1 and
+    4 for each seat that earned, 13 at most, written or not, so about
+    1,900 copies still fill the 25,000 (25,000 / 13 = 1,923; "Still
+    open"). Before PR 8b, 25 copies added 325 for 61 rows written;
   - **the address:** guest or linked, and which address a guest is at,
     are the platform's own reads (PR 6a). The hash a room sends is not
     read, so it can neither dodge an address's share nor spend another
@@ -443,7 +453,11 @@ digits.
   rooms, and so hold that account's two tables and two hosted rooms in
   the lobby until it reports them gone, or for 30 minutes after its last
   report. It cannot seat anyone at a card table, nor credit or charge
-  anything.
+  anything. Since PR 8b its report also ends the lobby's promised seats
+  of the accounts it lists at that room, and all of that room's when it
+  says `closed`: at its own game's rooms only, since the platform names
+  the table by the binding's game. So it can free a promise early at its
+  own rooms, and at no other game's.
 
 ## Once only
 
@@ -845,6 +859,9 @@ count"):
 | The alarm at which the room closes a sitting that has played no round for 20 minutes | 1 |
 | **Together** | **18** |
 
+A join the room answers 404 costs the lobby a second request, the
+release of its promise, and the room one: three, inside the 17.
+
 - **Each admit counts 17** (`TABLE_LIMITS.arenaSittingRequests`):
   everything but the socket, which is counted as 1 when the upgrade is
   passed on. A test holds the 17 to the room's own cap on messages.
@@ -1027,6 +1044,13 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   few. A later PR registers them.
 - **What `seats` costs the lobby**, a request and a storage write a call,
   is counted by nothing: the room's `used` counts only its own requests.
+- **The lobby's promised seats are storage writes nothing counts**
+  (PR 8b): one for each admit that passes the lobby's check, and one
+  more when the promise ends by a seat report or by a 404's release
+  (none when it runs out). At production's line of 20,000 outside a
+  round that is up to 1,176 admits a day (20,000 / 17), so up to about
+  2,350 writes, beside the 4,350 of about 7,000 kept back that the
+  rooms' own writes may take ("a cap on the arena's opens", below).
 - **Decided in PR 5, and not built: no sealed, signed log.** The room
   decides with its own arena; a client out of step is told and plays on;
   nothing sends a log out of the room, so nothing signs one and the room
@@ -1110,31 +1134,38 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   starts cleaning the card tables' salts and `ip:` rows there); and
   `scripts/deploy-arena.sh`, which passes `--config wrangler.toml`
   (its test).
-- **For PR 8b: the ticket's address compared with the socket's.** The
-  ticket keeps the address key it was asked from and the socket's is not
-  compared with it. Whether a phone's POST and its socket leave by one
-  address is what the PoC trial must show first. If they are compared,
-  the client asks for a ticket again once on that refusal: a phone that
-  changes network between the admit and the socket has a new address.
-- **For PR 8b: the lobby's cap at the socket.** The cap of two tables and
-  two hosted rooms is checked at the admit only, and the lobby counts
-  seated rooms only (from seat reports), so an account can hold more
-  seats by racing admits inside a ticket's 60 s. The socket's request
-  carries no account, only the code and the ticket. Two shapes, not
-  decided:
-  - **(A) through the room's call:** the room's `revoked` (or `seats`)
-    call at the socket also sends the ticket's account and the room's
-    code, the platform asks the lobby, and the room refuses the socket
-    when the account is over the cap. Same cost, one lobby request a
-    socket; no change for the client. It turns `revoked` from a read-only
-    key check into a call that lets the untrusted service ask the lobby
-    about any account it names: a contract change with its own security
-    look.
-  - **(B) through the URL:** the socket's URL carries the account, the
-    platform asks the lobby on that claim, and the room refuses a ticket
-    whose account is not the one claimed. Same cost; the account id
-    travels in a URL; it changes the socket path the client is built
-    against.
+- **After the trial: the ticket's address compared with the socket's.**
+  The ticket keeps the address key it was asked from and the socket's is
+  not compared with it. Whether a phone's POST and its socket leave by
+  one address is what the PoC trial must show first. If they are
+  compared, the client asks for a ticket again once on that refusal: a
+  phone that changes network between the admit and the socket has a new
+  address. Two facts for whoever builds it: a linked account's ticket
+  holds no address key (`null`), so there is nothing to compare for it;
+  and the key's salt turns at 00:00 UTC, so an admit before midnight and
+  its socket after it give two keys for one address.
+- **Done in PR 8b: the lobby's cap holds a seat from the admit.** The
+  cap was checked at the admit only and the lobby counted seated rooms
+  only, so an account could hold more seats by racing admits inside a
+  ticket's 60 s. Built: the admit's check asks the lobby to hold the
+  seat it passes, in the same request, and the lobby counts that promise
+  as a table (and as a hosted room for the room's maker) for 90 s
+  (`SEAT_PROMISE_MS`: the ticket's 60 s, the room's call to the platform
+  before it accepts the socket and the seat report after it, 10 s each
+  at most, and a margin). A seat report that lists the account ends its
+  promise there, a `closed` one ends the room's, and a code the room does
+  not know gives the promise back. The socket asks nothing: its request
+  carries no account, and the two shapes that would have asked there (the
+  room's call to the platform naming the account, or the account in the
+  URL) each change the contract or the path the client is built against.
+  Nothing changes in the room, the contract or the admit's count of 17.
+  A card table's check holds nothing and writes nothing, as before. What
+  is left:
+  - **a seat report that fails** is sent again 30 s later at the
+    soonest: if the promise has run out by then, the lobby counts the
+    seat neither as promised nor as sat until the report arrives;
+  - **a report that waits** in the room's queue behind earlier ones can
+    arrive after the promise ran out, the same way.
 - **For PR 7: a 4003 from a room is not a revoked key.** A guest whose
   sitting crosses 00:00 UTC is closed with 4003 at the next `open`
   (`open`, above). The client must never forget its key on a close with
@@ -1190,11 +1221,12 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
     plays on: charged 10 s, awake 130 s. Up to 1,580 opens a day is
     about 26,300 GB-s, against the plan's 13,000.
 - **For PR 11, with the row line: racing copies of one `result`
-  over-count `d1_rows`.** Each copy tallies the give-back's rows, and
-  only one wrote them: 25 copies added 325 for 61 rows written, and
-  about 1,900 would fill the line. It was so before this PR. The fix:
-  tally the give-back's rows only when the statement that settles the
-  round changed a row; `bank()`'s own tally stays as it is.
+  over-count `d1_rows`.** Done in PR 8b for the give-back: its rows are
+  tallied only when the statement that settles the round changed a row
+  (25 copies had added 325 for 61 rows written). What is left: every
+  racing copy still calls `bank()`, which tallies 1 and 4 for each seat
+  that earned, written or not: 13 a copy at most, so about 1,900 copies
+  still fill the line. `bank()` and its tally are not touched here.
 - **For PR 7:** a modified client that sends each change at once is up
   to 3 ticks ahead of the honest one, which waits for its window. The
   honest client must send at once when it has been quiet for a window
@@ -1237,9 +1269,10 @@ above:
   from it (PR 10);
 - a cap on the arena's opens in a UTC day, which bounds its D1 rows,
   its rooms' storage writes and a faulty room's real awake time, and the
-  give-back's rows tallied once (PR 11, with the split);
-- the ticket's address compared, and the lobby's cap asked again at the
-  socket (PR 8b);
+  credit's rows tallied once for racing copies of a `result` (PR 11,
+  with the split; the give-back's are since PR 8b);
+- the ticket's address compared (after the trial; the lobby's cap holds
+  a seat from the admit since PR 8b);
 - **messages from a socket the room has closed:** after its own close
   (4001, 4002, 4008, 4009) the room counts what the socket still sends
   and drops it, with no cap, and outside a round nothing meters it. A

@@ -168,6 +168,22 @@ describe("result: a game service reports how a round ended, and its seats are cr
     expect([{}, { [accounts[0]]: 18 }]).toContainEqual((answers[0] as { banked: Record<string, number> }).banked);
   });
 
+  it("racing copies of one result tally the give-back's rows once: 25 copies of a round that banks nothing leave the day's rows where one copy does, and a round that banks adds only the credit's own tally for each copy", async () => {
+    const rows = async () => (await env.DB.prepare("SELECT d1_rows FROM table_writes WHERE day = ?").bind(UTC_DAY).first<{ d1_rows: number }>())?.d1_rows ?? 0;
+    const tallied = async (own: boolean, copies: number) => {
+      const { accounts, round } = await opened(2);
+      const before = await rows();
+      const answers = await Promise.all(Array.from({ length: copies }, () => result(env, GAME, report(round, people(accounts, [1, 2], [own, own])), NOW + ROUND_MS)));
+      expect(answers.every((a) => a.answer === "ok")).toBe(true);
+      return (await rows()) - before;
+    };
+    const one = await tallied(false, 1);
+    expect(one).toBeGreaterThan(0);
+    expect(await tallied(false, 25)).toBe(one);
+    const banking = await tallied(true, 25);
+    expect([banking >= one + 5, banking <= one + 25 * 5]).toEqual([true, true]);
+  });
+
   it("points go to the account a seat was opened for, though its key was revoked since", async () => {
     const { accounts, round, keys } = await opened(2);
     await env.DB.prepare("DELETE FROM device_keys WHERE hash = ?").bind(keys[0]).run();
