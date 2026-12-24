@@ -5,9 +5,9 @@
 //! beach (`beach.rs`): sea animals for the seats, rocks and crates, water
 //! balloons and their splash on sand, from pictures the page loads
 //! (docs/adr/0014). Until a picture has come, or if it fails, that thing is
-//! drawn in code as before, each by one function (`floor`, `pad`, `dark`,
+//! drawn in code as before, each by one function (`floor`, `pad`,
 //! `stripes`, `pillar`, `crate_box`, `chip`, `canister`, `robot`, `tag`,
-//! `chevron`, `rim`); the blast's water is drawn in code. On tiles under `SMALL_TILE` CSS pixels the field shows
+//! `chevron`, `rim`); the blast's water and the tide's sea are drawn in code. On tiles under `SMALL_TILE` CSS pixels the field shows
 //! no name tags: a chevron marks the player, and the status panel lists the
 //! rivals. A round starts from a chooser (one to three rivals, Easy or
 //! Normal) and a three-second countdown, and ends with the places across the
@@ -192,13 +192,6 @@ fn on_floor(seat: u8, sand: bool) -> Color {
         beach::ON_SAND[usize::from(seat) % SEATS]
     } else {
         hue(seat)
-    }
-}
-
-fn dark(f: &Frame) {
-    f.rrect(-28.0, -28.0, 56.0, 56.0, 5.0, DARK);
-    for y in [-10.0, 8.0] {
-        f.rect(-19.0, y, 38.0, 2.0, PAL.text_off);
     }
 }
 
@@ -727,7 +720,7 @@ impl ArcadeGame for BombFactory {
     }
 
     fn controls_hint(&self) -> [&'static str; 2] {
-        ["Arrows or WASD: walk", "Space or Enter: canister"]
+        ["Arrows or WASD: walk", "Space/Enter: water balloon"]
     }
 
     fn touch_controls(&self) -> TouchControls {
@@ -866,13 +859,15 @@ impl ArcadeGame for BombFactory {
         art::rect(0.0, 0.0, FIELD.x, FIELD.y, PAL.s1);
         let sand = beach::sand(Rect::new(0.0, 0.0, FIELD.x, FIELD.y));
         let danger = self.arena.danger();
+        let inside = |at: Cell| (0..COLS).contains(&at.0) && (0..ROWS).contains(&at.1);
+        let flooded = |at: Cell| self.arena.tile(at) == Tile::Shut || tick > arena::shutdown_tick(at);
         let cells = (0..ROWS).flat_map(|row| (0..COLS).map(move |col| (col, row)));
         for ((at, &tile), &due) in cells.clone().zip(&self.arena.tiles).zip(&danger) {
             let f = Frame::at(center(at));
-            let goes = arena::shutdown_tick(at);
             let lit = calm || tick / 4 % 2 == 0;
-            if tile == Tile::Shut || tick > goes {
-                dark(&f);
+            if flooded(at) {
+                let shore = |dx, dy| inside((at.0 + dx, at.1 + dy)) && !flooded((at.0 + dx, at.1 + dy));
+                beach::sea(center(at), [shore(-1, 0), shore(1, 0), shore(0, -1), shore(0, 1)], t);
             } else {
                 if sand {
                     beach::cell(at, closing(at, tile, tick, lit));
@@ -1325,6 +1320,27 @@ mod tests {
     }
 
     #[test]
+    fn a_tide_knock_out_says_so_in_both_languages() {
+        use crate::i18n::{set_lang, Lang};
+        let mut game = at_tick(game(1, 1), SHUTDOWN_TICK);
+        game.bots.clear();
+        step(&mut game, Input::default());
+        let mut said = Vec::new();
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            let mut reason = String::new();
+            game.end_reason(&mut reason);
+            said.push((tr(S::BombOvertime), tr(S::BombShutdown), reason));
+        }
+        set_lang(Lang::En);
+        assert_eq!(game.status, Status::Lost);
+        assert_eq!(said, [
+            ("Rising tide", "The tide comes in from the edge", "Swept away by the tide".to_string()),
+            ("Triều lên", "Nước tràn dần từ ngoài vào", "Bị triều cuốn".to_string()),
+        ]);
+    }
+
+    #[test]
     fn name_tags_stack_down_turn_upward_at_the_bottom_and_stay_on_the_field() {
         let place = |spots: &[(f32, f32)]| {
             let mut placed: Vec<Rect> = Vec::new();
@@ -1603,7 +1619,6 @@ mod tests {
             ("a warning stripe on the floor", TAPE, FLOOR, 3.0),
             ("a warning stripe on a tile that is closing", TAPE, under(inner, Tile::Floor, warned, true), 3.0),
             ("a crate on a tile that is closing", TAPE, under(inner, Tile::Crate, warned, true), 3.0),
-            ("a slat on the dark floor", PAL.text_off, DARK, 3.0),
             ("a name on its tag", PAL.text_hi, DARK, 4.5),
             ("a rival's name in the status panel", PAL.text_hi, PAL.s1, 4.5),
             ("a knocked-out rival's name, struck through", PAL.text_low, PAL.s1, 4.5),
@@ -1614,6 +1629,8 @@ mod tests {
         const SAND: Color = art::hex(0xfdd46b);
         let cell = mix(SAND, Color { a: 1.0, ..beach::CHECKER }, beach::CHECKER.a);
         pairs.push(("a dark rim (pad, shadow, ring) on a checker cell of the sand", DARK, cell, 3.0));
+        pairs.push(("the tide's shoreline on the sand", beach::SHORE, SAND, 3.0));
+        pairs.push(("the tide's shoreline on a checker cell of the sand", beach::SHORE, cell, 3.0));
         for (on_sand, what) in beach::ON_SAND.into_iter().zip(["the crab's colour on the sand", "the whale's colour on the sand", "the turtle's colour on the sand", "the duck's colour on the sand"]) {
             pairs.push((what, on_sand, SAND, 3.0));
             pairs.push((what, on_sand, cell, 3.0));
@@ -1638,7 +1655,7 @@ mod tests {
             println!("{what}: {:.2}:1 (at least {least}:1)", contrast(*a, *b));
             assert!(contrast(*a, *b) >= *least, "{what}: {:.2}:1, under {least}:1", contrast(*a, *b));
         }
-        println!("the lit floor beside the dark floor: {:.2}:1 (the dark tiles have slats too)", contrast(FLOOR, DARK));
+        println!("the sea beside the sand: {:.2}:1 (a shoreline and foam between them)", contrast(beach::SHALLOW, SAND));
     }
 
     #[test]

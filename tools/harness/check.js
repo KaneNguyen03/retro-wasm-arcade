@@ -45,8 +45,8 @@ const AUTO_ROUNDS = { first: 66, tries: 12 };
 const ROUND_STILLS = [
   { name: "early", from: 100, to: 300, broke: true, label: "early: crates, and one just broken" },
   { name: "", from: 380, to: 460, label: "a round under way" },
-  { name: "overtime", from: 1840, to: 1855, label: "overtime: the banner, the outer ring warned" },
-  { name: "shutdown", from: 1958, to: 2040, label: "the shutdown: the outer ring dark, the next ring warned" },
+  { name: "overtime", from: 1840, to: 1855, label: "the rising tide: the banner, the outer ring warned" },
+  { name: "shutdown", from: 1958, to: 2040, label: "the tide: the outer ring under water, the next ring warned" },
 ];
 const ROBOTS_APART = 60;
 const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
@@ -1245,7 +1245,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await d.frames(36);
       await d.speed(1);
       await d.pad(-1, 0, 4);
-      await shot("controls", viewport.touch ? "a round under way, steered with the stick; the canister button on the right" : "a round under way, steered with the keys");
+      await shot("controls", viewport.touch ? "a round under way, steered with the stick; the water-balloon button on the right" : "a round under way, steered with the keys");
       await d.pad(0, 0, 2, true);
       await d.speed(8);
       const over = await d.until((a) => a.status !== "running", 400);
