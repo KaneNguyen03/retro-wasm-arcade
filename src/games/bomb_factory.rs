@@ -747,7 +747,9 @@ impl ArcadeGame for BombFactory {
         if self.phase == Phase::Choose {
             return false;
         }
-        canister(&Frame::new(c + vec2(0.0, r * 0.08), 0.0, r / 42.0), hue(self.me), 1.0, true);
+        if !beach::balloon(c - vec2(0.0, r * 0.05), hue(self.me), 1.0, true, 0.0, r / 34.0) {
+            canister(&Frame::new(c + vec2(0.0, r * 0.08), 0.0, r / 42.0), hue(self.me), 1.0, true);
+        }
         true
     }
 
@@ -1319,7 +1321,7 @@ mod tests {
         step(&mut late, Input::default());
         let mut reason = String::new();
         late.end_reason(&mut reason);
-        assert_eq!((late.status, reason), (Status::Lost, crate::i18n::filled(S::BombTimeUp, &[1, 2])), "time up with a robot still standing");
+        assert_eq!((late.status, reason), (Status::Lost, crate::i18n::filled(S::BombTimeUp, &[1, 2])), "time up with a rival still standing");
     }
 
     #[test]
