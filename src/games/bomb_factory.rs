@@ -7,8 +7,9 @@
 //! (docs/adr/0014). Until a picture has come, or if it fails, that thing is
 //! drawn in code as before, each by one function (`floor`, `pad`,
 //! `stripes`, `pillar`, `crate_box`, `chip`, `canister`, `robot`, `tag`,
-//! `chevron`, `rim`); the blast's water and the tide's sea are drawn in code. On tiles under `SMALL_TILE` CSS pixels the field shows
-//! no name tags: a chevron marks the player, and the status panel lists the
+//! `chevron`, `rim`); the blast's water and the tide's sea are drawn in
+//! code. On tiles under `SMALL_TILE` CSS pixels the field shows no name
+//! tags: a chevron marks the player, and the status panel lists the
 //! rivals. A round starts from a chooser (one to three rivals, Easy or
 //! Normal) and a three-second countdown, and ends with the places across the
 //! top of the field; the chooser keeps the session's wins. Once the player's
@@ -1336,7 +1337,7 @@ mod tests {
         assert_eq!(game.status, Status::Lost);
         assert_eq!(said, [
             ("Rising tide", "The tide comes in from the edge", "Swept away by the tide".to_string()),
-            ("Triều lên", "Nước tràn dần từ ngoài vào", "Bị triều cuốn".to_string()),
+            ("Triều lên", "Nước tràn dần từ ngoài vào", "Bị nước cuốn trôi".to_string()),
         ]);
     }
 
@@ -1631,6 +1632,7 @@ mod tests {
         pairs.push(("a dark rim (pad, shadow, ring) on a checker cell of the sand", DARK, cell, 3.0));
         pairs.push(("the tide's shoreline on the sand", beach::SHORE, SAND, 3.0));
         pairs.push(("the tide's shoreline on a checker cell of the sand", beach::SHORE, cell, 3.0));
+        pairs.push(("foam on the sea", mix(beach::SHALLOW, WHITE, 0.9), beach::SHALLOW, 3.0));
         for (on_sand, what) in beach::ON_SAND.into_iter().zip(["the crab's colour on the sand", "the whale's colour on the sand", "the turtle's colour on the sand", "the duck's colour on the sand"]) {
             pairs.push((what, on_sand, SAND, 3.0));
             pairs.push((what, on_sand, cell, 3.0));
@@ -1656,6 +1658,7 @@ mod tests {
             assert!(contrast(*a, *b) >= *least, "{what}: {:.2}:1, under {least}:1", contrast(*a, *b));
         }
         println!("the sea beside the sand: {:.2}:1 (a shoreline and foam between them)", contrast(beach::SHALLOW, SAND));
+        println!("a blast's water on the sea: {:.2}:1 (blue on teal)", contrast(beach::WATER, beach::SHALLOW));
     }
 
     #[test]

@@ -381,7 +381,7 @@ strings! {
     BombShutdown => "The tide comes in from the edge", "Nước tràn dần từ ngoài vào";
     BombOwnCanister => "Caught in your own splash", "Dính nước của chính mình";
     BombBeamed => "Caught in a rival's splash", "Dính nước của đối thủ";
-    BombDarkFloor => "Swept away by the tide", "Bị triều cuốn";
+    BombDarkFloor => "Swept away by the tide", "Bị nước cuốn trôi";
     BombTimeUp => "Time's up: {} of {} rivals still standing", "Hết giờ: còn {} trên {} đối thủ trụ lại";
     BombCanister => "Water balloon", "Bóng nước";
     BombLevel => "Level", "Mức";

@@ -9,10 +9,10 @@ const SAND_TILE: usize = 14;
 const PETS: [f32; SEATS] = [56.0, 54.0, 51.0, 47.0];
 const SKY: Color = art::hex(0xc8f1fb);
 const WATER_TOP: Color = art::hex(0xbff1ff);
-const WATER: Color = art::hex(0x45c2ff);
+pub(super) const WATER: Color = art::hex(0x45c2ff);
 const WATER_DEEP: Color = art::hex(0x1e97f2);
 const WATER_LOW: Color = art::hex(0x6fd6ff);
-pub(super) const SHALLOW: Color = art::hex(0x2aaee0);
+pub(super) const SHALLOW: Color = art::hex(0x1a9aa6);
 pub(super) const SHORE: Color = art::hex(0x14609a);
 
 pub(super) const NAMES: [S; SEATS] = [S::BombCrab, S::BombWhale, S::BombTurtle, S::BombDuck];
