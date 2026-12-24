@@ -237,9 +237,11 @@
   <link data-trunk rel="copy-file" href="arcade_net.js">
   <link data-trunk rel="copy-file" href="arcade_tables.js">
   <link data-trunk rel="copy-file" href="arcade_chat.js">
+  <link data-trunk rel="copy-file" href="arcade_pics.js">
   <!-- The font and its licence, fetched by the wasm at start (src/common.rs) and used by the overlays (@font-face above). -->
   <link data-trunk rel="copy-dir" href="../assets/fonts">
   <link data-trunk rel="copy-dir" href="../assets/i18n">
+  <link data-trunk rel="copy-dir" href="../assets/images">
 </head>
 <body>
   <canvas id="glcanvas" tabindex="1"></canvas>
@@ -255,6 +257,7 @@
   <script src="arcade_net.js"></script>
   <script src="arcade_tables.js"></script>
   <script src="arcade_chat.js"></script>
+  <script src="arcade_pics.js"></script>
   <script>
     window.arcadeLoadFailed = function () {
       var box = document.getElementById("arcade-load-error");

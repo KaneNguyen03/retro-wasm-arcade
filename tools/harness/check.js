@@ -933,6 +933,13 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       }
       await d.wake();
       await d.frames(6);
+      if (game.id === "bomb_factory") {
+        const done = () => window.arcadePics && window.arcadePics.asked > 0 && window.arcadePics.ready + window.arcadePics.failed === window.arcadePics.asked;
+        await d.page.waitForFunction(done, null, { timeout: 30000 }).catch(() => {});
+        const pics = await d.page.evaluate(() => window.arcadePics);
+        check("its pictures all load, none failed (window.arcadePics)", pics && pics.asked > 0 && pics.ready === pics.asked && pics.failed === 0, JSON.stringify(pics));
+        await d.frames(2);
+      }
       const field = (await d.state()).targets.field;
       const image = await shot("", "start");
       const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };

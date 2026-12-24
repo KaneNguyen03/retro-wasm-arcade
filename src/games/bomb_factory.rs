@@ -1,10 +1,13 @@
 //! Bomb Factory: the player's robot against one to three computer robots on
 //! the floor of the Assembly Hall. The rules are `arena::Arena`'s; this file
 //! steps it from frame time, turns the keys into seat 0's input, keeps the
-//! score, and draws and sounds what the arena reports. Each drawn thing is
-//! one function (`floor`, `pad`, `dark`, `stripes`, `pillar`, `crate_box`,
-//! `chip`, `canister`, `beam`, `robot`, `tag`, `chevron`, `rim`), so one can
-//! be replaced alone. On tiles under `SMALL_TILE` CSS pixels the field shows
+//! score, and draws and sounds what the arena reports. It is drawn as a
+//! beach (`beach.rs`): sea animals for the seats, rocks and crates, water
+//! balloons and their splash on sand, from pictures the page loads
+//! (docs/adr/0014). Until a picture has come, or if it fails, that thing is
+//! drawn in code as before, each by one function (`floor`, `pad`, `dark`,
+//! `stripes`, `pillar`, `crate_box`, `chip`, `canister`, `robot`, `tag`,
+//! `chevron`, `rim`); the blast's water is drawn in code. On tiles under `SMALL_TILE` CSS pixels the field shows
 //! no name tags: a chevron marks the player, and the status panel lists the
 //! rivals. A round starts from a chooser (one to three rivals, Easy or
 //! Normal) and a three-second countdown, and ends with the places across the
@@ -20,7 +23,7 @@ use crate::common::label;
 use crate::i18n::{fill, tr, S};
 use crate::kit;
 use crate::sound::{self, Sfx};
-use crate::table_ui::{self, SEAT_COLORS};
+use crate::table_ui;
 use crate::theme::{self, Palette};
 use crate::ui;
 use arena::bot::{Bot, Level, EASY, NORMAL};
@@ -46,6 +49,7 @@ const STEEL: Color = PAL.text_low;
 const TAPE: Color = PAL.face_edge;
 const DARK: Color = theme::BUMPER_EDGE;
 const STRIP: f32 = 0.88;
+const BOARD: f32 = 0.45;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -94,16 +98,56 @@ pub struct BombFactory {
     rooms: bool,
     names: Vec<String>,
     botted: u8,
+    // Presentation only.
+    flipped: std::cell::Cell<[bool; SEATS]>,
 }
 
 fn board_of(start: Rect, y: f32, u: f32, count: u8) -> impl Iterator<Item = (u8, Vec2, f32)> {
     let w = (start.w + 8.0 * u) / f32::from(count.max(1));
-    let room = (w - 29.0 * u).min(62.0 * u);
+    let room = (w - (48.0 * BOARD + 5.0) * u).min(62.0 * u);
     (0..count).map(move |seat| (seat, vec2(start.x - 4.0 * u + w * f32::from(seat) + 12.0 * u, y + 28.0 * u), room))
 }
 
 fn hue(seat: u8) -> Color {
-    SEAT_COLORS[usize::from(seat) % SEAT_COLORS.len()]
+    beach::HUES[usize::from(seat) % SEATS]
+}
+
+/// The animal of a seat as an avatar on its seat colour, `r` its radius,
+/// dimmed when `dim`; or the seat's robot face until its picture has come.
+pub(crate) fn avatar(c: Vec2, r: f32, seat: u8, dim: bool) {
+    if !beach::avatar(c, r, seat, dim) {
+        art::disc(c, r + 2.5, hue(seat));
+        art::disc(c, r, PAL.s1);
+        table_ui::robot(c - vec2(0.0, r * 0.12), r * 0.8, seat, 0.0);
+        if dim {
+            art::disc(c, r + 3.0, alpha(PAL.s1, 0.7));
+        }
+    }
+}
+
+/// The name of a seat's animal (Crab, Whale, Turtle, Duck), which a bot
+/// in that seat goes by.
+pub(crate) fn seat_name(seat: u8) -> &'static str {
+    tr(beach::NAMES[usize::from(seat) % SEATS])
+}
+
+fn turned(mut flipped: [bool; SEATS], seats: &[arena::Seat]) -> [bool; SEATS] {
+    for (flip, p) in flipped.iter_mut().zip(seats) {
+        *flip = match p.facing {
+            LEFT => true,
+            RIGHT => false,
+            _ => *flip,
+        };
+    }
+    flipped
+}
+
+fn walking(p: &arena::Seat) -> bool {
+    (p.x - TILE / 2).rem_euclid(TILE) != 0 || (p.y - TILE / 2).rem_euclid(TILE) != 0
+}
+
+fn closing(at: Cell, tile: Tile, tick: u32, lit: bool) -> bool {
+    arena::shutdown_tick(at).saturating_sub(tick) <= SHUTDOWN_WARNING && lit && tile != Tile::Pillar
 }
 
 fn center(at: Cell) -> Vec2 {
@@ -116,8 +160,7 @@ fn ground(at: Cell) -> Color {
 }
 
 fn under(at: Cell, tile: Tile, tick: u32, lit: bool) -> Color {
-    let warned = arena::shutdown_tick(at).saturating_sub(tick) <= SHUTDOWN_WARNING;
-    if warned && lit && tile != Tile::Pillar {
+    if closing(at, tile, tick, lit) {
         mix(ground(at), DARK, 0.4)
     } else {
         ground(at)
@@ -132,12 +175,23 @@ fn floor(f: &Frame, c: Color) {
     }
 }
 
-fn pad(f: &Frame, hue: Color) {
-    let paint = mix(hue, FLOOR, 0.5);
+fn pad(f: &Frame, paint: Color, rim: bool) {
     for turn in 0..4 {
         let g = f.sub(0.0, 0.0, turn as f32 * std::f32::consts::FRAC_PI_2, 1.0, 1.0);
+        if rim {
+            g.rect(-22.5, -22.5, 17.0, 6.0, DARK);
+            g.rect(-22.5, -22.5, 6.0, 17.0, DARK);
+        }
         g.rect(-21.0, -21.0, 14.0, 3.0, paint);
         g.rect(-21.0, -21.0, 3.0, 14.0, paint);
+    }
+}
+
+fn on_floor(seat: u8, sand: bool) -> Color {
+    if sand {
+        beach::ON_SAND[usize::from(seat) % SEATS]
+    } else {
+        hue(seat)
     }
 }
 
@@ -232,17 +286,6 @@ fn canister(f: &Frame, hue: Color, left: f32, blink: bool) {
     }
 }
 
-fn beam(f: &Frame, color: Color, left: f32, across: bool, along: bool) {
-    let w = 10.0 + 14.0 * left;
-    for (on, turn) in [(across, 0.0), (along, std::f32::consts::FRAC_PI_2)] {
-        if on {
-            let g = f.sub(0.0, 0.0, turn, 1.0, 1.0);
-            g.rect(-30.0, -w / 2.0, 60.0, w, color);
-            g.rect(-30.0, -w / 6.0, 60.0, w / 3.0, tint(color, 0.6));
-        }
-    }
-}
-
 fn step_of(dir: u8) -> Vec2 {
     match dir {
         UP => vec2(0.0, -1.0),
@@ -267,7 +310,9 @@ fn robot(c: Vec2, seat: u8, mine: bool, size: f32, t: f32, lean: Vec2) {
 const BADGE_LINES: [f32; 2] = [-2.0, 14.0];
 
 fn badge(c: Vec2, seat: u8, mine: bool, lines: [&str; 2], u: f32, t: f32, scale: f32, room: f32) {
-    robot(c, seat, mine, scale * u, t, Vec2::ZERO);
+    if !beach::avatar(c, (24.0 * scale - 2.5) * u, seat, false) {
+        robot(c, seat, mine, scale * u, t, Vec2::ZERO);
+    }
     let (size, x) = (ui::size::LABEL * u, c.x + (24.0 * scale + 4.0) * u);
     kit::label(lines[0], x, c.y + BADGE_LINES[0] * u, size, room, size, PAL.text_hi, 0.0);
     kit::label(lines[1], x, c.y + BADGE_LINES[1] * u, size, room, size, PAL.text_mid, 0.0);
@@ -347,6 +392,7 @@ impl BombFactory {
             rooms: false,
             names: Vec::new(),
             botted: 0,
+            flipped: std::cell::Cell::new([false; SEATS]),
         };
         game.reset();
         game
@@ -395,11 +441,12 @@ impl BombFactory {
         if seat == self.me {
             &self.name
         } else {
-            self.names.get(usize::from(seat)).map_or(table_ui::ROBOT_NAMES[usize::from(seat)], String::as_str)
+            self.names.get(usize::from(seat)).map_or(seat_name(seat), String::as_str)
         }
     }
 
     fn prepare(&mut self) {
+        self.flipped.set([false; SEATS]);
         self.arena = Arena::new(&ASSEMBLY_HALL, 1 + self.rivals);
         self.bots = vec![Bot::new(LEVELS[self.level]); usize::from(self.rivals)];
         (self.clock, self.stepped) = (0.0, 0);
@@ -524,7 +571,7 @@ impl BombFactory {
         if self.rounds > 0 {
             kit::label(tr(S::BombSession), start.x, y + size, size, start.w, size, PAL.text_mid, 0.0);
             for (seat, c, room) in self.board(start, y, u) {
-                label(format_args!("{}", self.wins[usize::from(seat)]), |s| badge(c, seat, seat == self.me, [self.name_of(seat), s], u, t, 0.5, room));
+                label(format_args!("{}", self.wins[usize::from(seat)]), |s| badge(c, seat, seat == self.me, [self.name_of(seat), s], u, t, BOARD, room));
             }
         } else if self.portrait {
             kit::label(tr(S::BombRotate), FIELD.x / 2.0, y + size, size, start.w + 20.0 * u, 12.0 * u, PAL.text_mid, 0.5);
@@ -700,7 +747,9 @@ impl ArcadeGame for BombFactory {
         if self.phase == Phase::Choose {
             return false;
         }
-        canister(&Frame::new(c + vec2(0.0, r * 0.08), 0.0, r / 42.0), hue(self.me), 1.0, true);
+        if !beach::balloon(c - vec2(0.0, r * 0.05), hue(self.me), 1.0, true, 0.0, r / 34.0) {
+            canister(&Frame::new(c + vec2(0.0, r * 0.08), 0.0, r / 42.0), hue(self.me), 1.0, true);
+        }
         true
     }
 
@@ -813,28 +862,38 @@ impl ArcadeGame for BombFactory {
     fn draw(&self) {
         let (calm, tick) = (common::calm(), self.arena.tick);
         let t = if calm { 0.0 } else { self.clock as f32 };
+        beach::poll();
         art::rect(0.0, 0.0, FIELD.x, FIELD.y, PAL.s1);
+        let sand = beach::sand(Rect::new(0.0, 0.0, FIELD.x, FIELD.y));
         let danger = self.arena.danger();
         let cells = (0..ROWS).flat_map(|row| (0..COLS).map(move |col| (col, row)));
         for ((at, &tile), &due) in cells.clone().zip(&self.arena.tiles).zip(&danger) {
             let f = Frame::at(center(at));
             let goes = arena::shutdown_tick(at);
+            let lit = calm || tick / 4 % 2 == 0;
             if tile == Tile::Shut || tick > goes {
                 dark(&f);
             } else {
-                floor(&f, under(at, tile, tick, calm || tick / 4 % 2 == 0));
+                if sand {
+                    beach::cell(at, closing(at, tile, tick, lit));
+                } else {
+                    floor(&f, under(at, tile, tick, lit));
+                }
                 if let Some(seat) = (0..self.arena.players).find(|&s| self.starts[usize::from(s)] == at) {
-                    pad(&f, hue(seat));
+                    pad(&f, if sand { on_floor(seat, true) } else { mix(hue(seat), FLOOR, 0.5) }, sand);
                 }
                 if self.warned(at, due) {
                     stripes(&f);
                 }
             }
-            match tile {
-                Tile::Pillar => pillar(&f, (hash2(at.0 as u32, at.1 as u32) * 3.0) as u32),
-                Tile::Crate => crate_box(&f),
-                Tile::Stock | Tile::Range | Tile::Speed => chip(&f, tile),
-                _ => {}
+            let variant = hash2(at.0 as u32, at.1 as u32);
+            if !beach::block(center(at), tile, variant, 1.0) {
+                match tile {
+                    Tile::Pillar => pillar(&f, (variant * 3.0) as u32),
+                    Tile::Crate => crate_box(&f),
+                    Tile::Stock | Tile::Range | Tile::Speed => chip(&f, tile),
+                    _ => {}
+                }
             }
         }
         rim();
@@ -854,11 +913,13 @@ impl ArcadeGame for BombFactory {
         }
         for (at, h) in cells.zip(&self.arena.hot).filter(|(_, h)| h.until > tick) {
             let hot = |dx, dy| self.arena.is_hot((at.0 + dx, at.1 + dy));
-            let (across, along) = (hot(-1, 0) || hot(1, 0), hot(0, -1) || hot(0, 1));
-            beam(&Frame::at(center(at)), hue(h.by), (h.until - tick) as f32 / BEAM_TICKS as f32, across || !along, along || !across);
+            beach::water(center(at), (h.until - tick) as f32 / BEAM_TICKS as f32, [hot(-1, 0), hot(1, 0), hot(0, -1), hot(0, 1)], tick);
         }
         for c in &self.arena.canisters {
-            canister(&Frame::at(center(c.at)), hue(c.owner), self.fuse_left(c), calm || tick / 4 % 2 == 0);
+            let (left, blink) = (self.fuse_left(c), calm || tick / 4 % 2 == 0);
+            if !beach::balloon(center(c.at), on_floor(c.owner, sand), left, blink, t, 1.0) {
+                canister(&Frame::at(center(c.at)), hue(c.owner), left, blink);
+            }
         }
         let mut spots = [(Vec2::ZERO, 0, 1.0); SEATS];
         let mut n = 0;
@@ -866,8 +927,13 @@ impl ArcadeGame for BombFactory {
             (spots[n], n) = (spot, n + 1);
         }
         let lean = step_of(self.dir) * 4.0;
+        let flipped = turned(self.flipped.get(), &self.arena.seats);
+        self.flipped.set(flipped);
         for &(at, seat, gone) in spots[..n].iter().rev() {
-            robot(at - vec2(0.0, 24.0 * gone), seat, seat == self.me, 1.0 - gone, t, if seat == self.me { lean } else { Vec2::ZERO });
+            let p = &self.arena.seats[usize::from(seat)];
+            if !beach::animal(at, seat, on_floor(seat, sand), gone, flipped[usize::from(seat)], walking(p), t, 1.0) {
+                robot(at - vec2(0.0, 24.0 * gone), seat, seat == self.me, 1.0 - gone, t, if seat == self.me { lean } else { Vec2::ZERO });
+            }
             if small && seat == self.me && gone == 0.0 {
                 chevron(at, px);
             }
@@ -911,19 +977,34 @@ impl ArcadeGame for BombFactory {
     }
 
     fn preview(&self, t: f32, w: f32) {
+        beach::poll();
         let k = (w / 7.0).min(30.0) / CELL;
         let at = |col: f32, row: f32| vec2((w - 7.0 * CELL * k) / 2.0 + (col + 0.5) * CELL * k, (row + 0.5) * CELL * k);
+        let sand = beach::sand(Rect::new((w - 7.0 * CELL * k) / 2.0, 0.0, 7.0 * CELL * k, 3.0 * CELL * k));
         for (i, tile) in ".......+#.#+#+..+.o..".bytes().enumerate() {
-            let f = Frame::new(at((i % 7) as f32, (i / 7) as f32), 0.0, k);
-            floor(&f, FLOOR);
+            let c = at((i % 7) as f32, (i / 7) as f32);
+            let f = Frame::new(c, 0.0, k);
+            if !sand {
+                floor(&f, FLOOR);
+            }
+            let left = 1.0 - (t * 0.3).fract();
+            let drawn = match tile {
+                b'#' => beach::block(c, Tile::Pillar, 0.0, k),
+                b'+' => beach::block(c, Tile::Crate, (i as f32 * 0.29).fract(), k),
+                b'o' => beach::balloon(c, on_floor(1, sand), left, true, t, k),
+                _ => true,
+            };
             match tile {
+                _ if drawn => {}
                 b'#' => pillar(&f, i as u32 % 3),
                 b'+' => crate_box(&f),
-                b'o' => canister(&f, hue(1), 1.0 - (t * 0.3).fract(), true),
-                _ => {}
+                _ => canister(&f, hue(1), left, true),
             }
         }
-        robot(at((t * 0.25).fract() * 6.0, 0.0), 0, true, k, t, Vec2::ZERO);
+        let runner = at((t * 0.25).fract() * 6.0, 0.0);
+        if !beach::animal(runner, 0, on_floor(0, sand), 0.0, false, true, t, k) {
+            robot(runner, 0, true, k, t, Vec2::ZERO);
+        }
     }
 
     fn score(&self) -> u32 {
@@ -1015,6 +1096,7 @@ impl ArcadeGame for BombFactory {
     }
 }
 
+mod beach;
 mod lockstep;
 mod online;
 pub use online::open_online;
@@ -1031,7 +1113,7 @@ mod tests {
         game.arena.seats[0].alive = false;
         let mut stats = Vec::new();
         game.hud_stats(&mut stats);
-        assert_eq!((game.name_of(2), game.name_of(0)), (game.name.as_str(), table_ui::ROBOT_NAMES[0]));
+        assert_eq!((game.name_of(2), game.name_of(0)), (game.name.as_str(), "Crab"), "a bot goes by its seat's animal");
         assert!(matches!(stats[1], Stat::Count(S::BombRivals, 2)), "seats 1 and 3 stand; seat 0 is out and seat 2 is mine");
         let conn = std::rc::Rc::new(std::cell::RefCell::new(crate::tables::fake::FakeConn::default()));
         game.net = Some(online::Net::new(crate::tables::Start::Create, Box::new(conn)));
@@ -1239,7 +1321,7 @@ mod tests {
         step(&mut late, Input::default());
         let mut reason = String::new();
         late.end_reason(&mut reason);
-        assert_eq!((late.status, reason), (Status::Lost, crate::i18n::filled(S::BombTimeUp, &[1, 2])), "time up with a robot still standing");
+        assert_eq!((late.status, reason), (Status::Lost, crate::i18n::filled(S::BombTimeUp, &[1, 2])), "time up with a rival still standing");
     }
 
     #[test]
@@ -1319,7 +1401,7 @@ mod tests {
         };
         assert_eq!(stats(&game)[1], Stat::Count(S::BombRivals, 2), "on larger tiles: the count");
         game.small.set(true);
-        assert_eq!(stats(&game)[1], Stat::Robots { name: S::BombRivals, count: 3, out: 1 << 2 }, "on small tiles: each rival, VOLT knocked out");
+        assert_eq!(stats(&game)[1], Stat::Robots { name: S::BombRivals, count: 3, out: 1 << 2 }, "on small tiles: each rival, the Turtle knocked out");
         let mut line = String::new();
         stats(&game)[1].write(&mut line);
         assert_eq!(line, format!("{} 2", tr(S::BombRivals)), "as a line of the HUD bar, the count standing");
@@ -1380,8 +1462,8 @@ mod tests {
                 let (u, start) = (game.setup_unit(), game.setup_rects()[5]);
                 let spots: Vec<_> = game.board(start, 0.0, u).collect();
                 for (i, &(seat, c, room)) in spots.iter().enumerate() {
-                    let next = spots.get(i + 1).map_or(start.right() + 12.0 * u, |n| n.1.x - 12.0 * u);
-                    assert!(c.x + 16.0 * u + room <= next, "{rivals} rivals at {px}: seat {seat}'s lines run into what comes next");
+                    let next = spots.get(i + 1).map_or(start.right() + 12.0 * u, |n| n.1.x - 24.0 * BOARD * u);
+                    assert!(c.x + (24.0 * BOARD + 4.0) * u + room <= next, "{rivals} rivals at {px}: seat {seat}'s lines run into what comes next");
                     let name = game.name_of(seat);
                     assert!(font_width(name, ui::size::LABEL * u) <= room + 0.5, "{rivals} rivals at {px}: {name} is cut to {room}");
                 }
@@ -1486,6 +1568,27 @@ mod tests {
     }
 
     #[test]
+    fn an_animal_faces_where_it_last_went_sideways_and_bounces_only_between_tiles() {
+        let mut arena = Arena::new(&ASSEMBLY_HALL, 4);
+        let mut flipped = turned([false; SEATS], &arena.seats);
+        assert_eq!(flipped, [false; SEATS], "facing down at the start: as drawn");
+        assert!(!walking(&arena.seats[0]), "standing on its tile");
+        arena.seats[0].facing = LEFT;
+        arena.seats[1].facing = RIGHT;
+        flipped = turned(flipped, &arena.seats);
+        assert_eq!(flipped[..2], [true, false]);
+        arena.seats[0].facing = UP;
+        arena.seats[0].x += 5;
+        flipped = turned(flipped, &arena.seats);
+        assert!(flipped[0] && walking(&arena.seats[0]), "going up keeps the last sideways turn; between two tiles it walks");
+        assert_eq!((seat_name(1), seat_name(3)), ("Whale", "Duck"));
+        crate::i18n::set_lang(crate::i18n::Lang::Vi);
+        let vi = (seat_name(0), seat_name(2));
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+        assert_eq!(vi, ("Cua", "Rùa"));
+    }
+
+    #[test]
     fn shapes_stand_out_from_the_floor_at_three_to_one_and_text_at_four_and_a_half() {
         let lightest = (0..ROWS).flat_map(|row| (0..COLS).map(move |col| ground((col, row)))).fold(PAL.s1, |a, b| if contrast(b, DARK) > contrast(a, DARK) { b } else { a });
         assert_eq!(lightest, FLOOR, "the middle of the floor is its lightest part, so pairs are measured there");
@@ -1508,9 +1611,16 @@ mod tests {
             ("a place in the standings over the results, white under the strip", PAL.text_hi, mix(WHITE, DARK, STRIP), 4.5),
             ("a name in the standings over the results, white under the strip", PAL.text_mid, mix(WHITE, DARK, STRIP), 4.5),
         ];
+        const SAND: Color = art::hex(0xfdd46b);
+        let cell = mix(SAND, Color { a: 1.0, ..beach::CHECKER }, beach::CHECKER.a);
+        pairs.push(("a dark rim (pad, shadow, ring) on a checker cell of the sand", DARK, cell, 3.0));
+        for (on_sand, what) in beach::ON_SAND.into_iter().zip(["the crab's colour on the sand", "the whale's colour on the sand", "the turtle's colour on the sand", "the duck's colour on the sand"]) {
+            pairs.push((what, on_sand, SAND, 3.0));
+            pairs.push((what, on_sand, cell, 3.0));
+        }
         let fixed = pairs.len();
-        for (seat, name) in table_ui::ROBOT_NAMES.iter().take(SEATS).enumerate() {
-            let name: &'static str = if seat == 0 { "the player" } else { name };
+        for seat in 0..SEATS {
+            let name = if seat == 0 { "the player" } else { seat_name(seat as u8) };
             let hue = hue(seat as u8);
             pairs.push((name, hue, FLOOR, 3.0));
             pairs.push((name, hue, PAL.s1, 3.0));

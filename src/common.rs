@@ -1047,7 +1047,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        let mut joined = Box::pin(join([Countdown(0, 1), Countdown(3, 2), Countdown(1, 3)]));
+        let mut joined = std::pin::pin!(join([Countdown(0, 1), Countdown(3, 2), Countdown(1, 3)]));
         let mut cx = Context::from_waker(Waker::noop());
         let mut polls = 0;
         let out = loop {
