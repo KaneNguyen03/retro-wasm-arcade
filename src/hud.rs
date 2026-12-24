@@ -462,27 +462,22 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
             let standing = (1..=count).filter(|s| out & 1 << s == 0).count();
             label(format_args!("{standing}"), |s| text(s, lx, vy, ui::fit_number(s, vs, room), p.text_hi));
         }
-        Stat::Robots { count, out, .. } => robots(count, out, Rect::new(lx, label_y + 6.0, room, c.bottom() - label_y - 6.0), clock),
+        Stat::Robots { count, out, .. } => robots(count, out, Rect::new(lx, label_y + 6.0, room, c.bottom() - label_y - 6.0)),
     }
 }
 
-/// The robots of seats 1 to `count` side by side in `r`: a face on its seat
-/// colour's ring over the robot's name; dimmed, the name struck through,
-/// once knocked out (bit `seat` of `out`).
-fn robots(count: u8, out: u8, r: Rect, clock: f32) {
+/// The rivals of seats 1 to `count` side by side in `r`: Bomb Factory's
+/// animal of each seat on its seat colour over the animal's name; dimmed,
+/// the name struck through, once knocked out (bit `seat` of `out`).
+fn robots(count: u8, out: u8, r: Rect) {
     let p = CHROME;
     let w = r.w / f32::from(count.max(1));
     let radius = clampf((r.h - size::LABEL * 1.6) / 2.4, 7.0, 13.0).min(w / 2.0 - 4.0);
     for seat in 1..=count {
         let gone = out & 1 << seat != 0;
         let c = vec2(r.x + w * (f32::from(seat) - 0.5), r.y + radius + 5.0);
-        art::disc(c, radius + 2.5, crate::table_ui::SEAT_COLORS[usize::from(seat)]);
-        art::disc(c, radius, p.s1);
-        crate::table_ui::robot(c - vec2(0.0, radius * 0.12), radius * 0.8, seat, if gone { 0.0 } else { clock });
-        if gone {
-            art::disc(c, radius + 3.0, alpha(p.s1, 0.7));
-        }
-        let (name, fs) = ui::fitted(crate::table_ui::ROBOT_NAMES[usize::from(seat)], size::LABEL, w - 6.0);
+        crate::games::bomb_factory::avatar(c, radius, seat, gone);
+        let (name, fs) = ui::fitted(crate::games::bomb_factory::seat_name(seat), size::LABEL, w - 6.0);
         let y = c.y + radius + 6.0 + fs;
         text_center(&name, c.x, y, fs, if gone { p.text_low } else { p.text_hi });
         if gone {

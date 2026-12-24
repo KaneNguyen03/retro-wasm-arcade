@@ -3,7 +3,10 @@
 # its own, for example as a pre-commit hook.
 #
 #   1. Assets: images are drawn in code, so no image or video file anywhere
-#      outside docs/. Fonts and sounds are allowed in one place only,
+#      outside docs/, but for the pictures the owner allowed (docs/adr/0014):
+#      still images directly in one folder per game under assets/images/,
+#      next to the manifest.json that records how each was made. Fonts and
+#      sounds are allowed in one place only,
 #      assets/fonts/ and assets/sounds/, and only next to a licence file
 #      (LICENSE*, OFL*, COPYING* or CC0*) in the same folder. The card
 #      screens' strings, fetched at start, are the only other files in
@@ -71,6 +74,7 @@ normalise() {
 
 # --- 1. Assets -------------------------------------------------------------
 IMAGE_EXT='png|jpe?g|gif|webp|bmp|ico|svg|avif|mp4|webm|mov'
+PICTURE_EXT='webp|png|jpe?g|avif'
 FONT_EXT='ttf|otf|woff2?|eot'
 SOUND_EXT='mp3|ogg|oga|wav|flac|m4a|aac|opus'
 LICENCE='(LICEN[CS]E|OFL|COPYING|CC0)[^/]*'
@@ -87,10 +91,18 @@ imatch() {
 # An asset folder's own file: directly inside it, not in a subfolder.
 in_folder() { [[ "$1" == "$2"/* && "${1#"$2"/}" != */* ]]; }
 
+manifests=$'\n'
+for f in "${FILES[@]}"; do
+  if [[ "$f" == assets/images/*/manifest.json && "${f#assets/images/}" != */*/* ]]; then
+    manifests+="${f%/manifest.json}"$'\n'
+  fi
+done
+in_pictures() { [[ "$1" == assets/images/*/* && "${1#assets/images/}" != */*/* && "$manifests" == *$'\n'"${1%/*}"$'\n'* ]]; }
+
 images=() misplaced=() stray=() other=()
 licensed_fonts=0 licensed_sounds=0 has_fonts=0 has_sounds=0
 for f in "${FILES[@]}"; do
-  if imatch "$f" "\.($IMAGE_EXT)$" && [[ "$f" != docs/* ]]; then
+  if imatch "$f" "\.($IMAGE_EXT)$" && [[ "$f" != docs/* ]] && ! { in_pictures "$f" && imatch "$f" "\.($PICTURE_EXT)$"; }; then
     images+=("$f")
   fi
   if imatch "$f" "\.($FONT_EXT)$" && ! in_folder "$f" assets/fonts; then
@@ -108,6 +120,8 @@ for f in "${FILES[@]}"; do
       imatch "${f#assets/sounds/}" "^$LICENCE$" && licensed_sounds=1
     elif in_folder "$f" assets/i18n && [[ "$f" == *.json ]]; then
       continue
+    elif in_pictures "$f" && { imatch "$f" "\.($PICTURE_EXT)$" || [[ "${f##*/}" == manifest.json ]]; }; then
+      continue
     else
       stray+=("$f")
       continue
@@ -118,9 +132,9 @@ for f in "${FILES[@]}"; do
     fi
   fi
 done
-report "image or video files outside docs/ (draw it in code instead):" ${images[@]+"${images[@]}"}
+report "image or video files outside docs/ and the pictures' folders (draw it in code instead; docs/adr/0014):" ${images[@]+"${images[@]}"}
 report "font or sound files outside assets/fonts/ or assets/sounds/ (see docs/assets.md):" ${misplaced[@]+"${misplaced[@]}"}
-report "files in assets/ outside assets/fonts/, assets/sounds/ and assets/i18n/*.json:" ${stray[@]+"${stray[@]}"}
+report "files in assets/ outside assets/fonts/, assets/sounds/, assets/i18n/*.json and the pictures' folders:" ${stray[@]+"${stray[@]}"}
 report "files in assets/fonts/ or assets/sounds/ that are neither fonts, sounds, a licence nor a README:" ${other[@]+"${other[@]}"}
 if [[ $has_fonts -eq 1 && $licensed_fonts -eq 0 ]]; then
   echo "  x assets/fonts/ has no licence file (LICENSE, OFL, COPYING or CC0, next to the files it covers)"

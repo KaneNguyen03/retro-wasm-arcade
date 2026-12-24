@@ -141,7 +141,10 @@ screens, where PLAY AGAIN must start a new run.
 **Bomb Factory** (`bomb_factory`). Its online rooms (`?api=` pages only, bit
 32 of `arcade_net_flags`) are played by two pages in the online check
 (`online-arena`, `online-arena-drop`; "Online check", below), and every
-screen is also tested in `cargo test` against a fake connection. It has no `plays/` script, so the checks
+screen is also tested in `cargo test` against a fake connection. It is drawn
+from pictures the page loads (`assets/images/bomb_factory/`, ADR 0014): before
+its first still at each size the check waits for them, and every one must
+load with none failed (`window.arcadePics`). It has no `plays/` script, so the checks
 every game has (above) give it generic input and do not ask it to score.
 Here it must be in `window.arcade.games`, its card must come into view
 in the lobby, and its link without `?seed=` must open it, running. Then a whole

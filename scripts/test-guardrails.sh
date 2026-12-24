@@ -60,6 +60,13 @@ case_run pass "strings as JSON in assets/i18n/" "assets/i18n/cards.vi.json::{}"
 case_run fail "something else in assets/i18n/" "assets/i18n/notes.txt::x"
 case_run fail "JSON in a subfolder of assets/i18n/" "assets/i18n/old/cards.vi.json::{}"
 case_run pass "a sound next to its CC0 licence" "assets/sounds/beep.ogg" "assets/sounds/CC0.txt::licence"
+case_run pass "a picture next to its manifest" "assets/images/game/rock.webp" "assets/images/game/manifest.json::{}"
+case_run fail "a picture with no manifest" "assets/images/game/rock.webp"
+case_run fail "a picture in a subfolder of a picture folder" "assets/images/game/old/rock.webp" "assets/images/game/manifest.json::{}"
+case_run fail "a picture straight in assets/images/" "assets/images/rock.webp" "assets/images/manifest.json::{}"
+case_run fail "a video next to a manifest" "assets/images/game/clip.mp4" "assets/images/game/manifest.json::{}"
+case_run fail "a script in a picture folder" "assets/images/game/run.js" "assets/images/game/manifest.json::{}"
+case_run fail "a picture whose manifest is in another folder" "assets/images/game/rock.webp" "assets/images/other/manifest.json::{}"
 case_run fail "a data: URI in web/" "web/page.js::var a = 'data:image/png;base64,AAAA';"
 case_run pass "include_bytes! of a licensed font" "assets/fonts/Face.ttf" "assets/fonts/OFL.txt::licence" \
   'src/common.rs::const F: &[u8] = include_bytes!("../assets/fonts/Face.ttf");'

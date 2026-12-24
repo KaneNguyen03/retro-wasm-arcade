@@ -9,13 +9,29 @@ own text, not art):
 | Fonts (`.ttf`, `.otf`, `.woff`, `.woff2`) | `assets/fonts/` | Self-made, or an open licence that allows redistribution (SIL OFL 1.1 for fonts). The licence text sits in the same folder as `OFL*`, `LICENSE*` or `COPYING*`. | `BeVietnamPro-SemiBold.ttf`, SIL OFL 1.1, `assets/fonts/OFL-BeVietnamPro.txt` |
 | Sounds (`.wav`, `.ogg`, `.mp3`, ...) | `assets/sounds/` | Self-made, or CC0 (or another licence that allows redistribution), with its text in the folder as `CC0*` or `LICENSE*`. | none: every sound is synthesised in `src/sound.rs` |
 | Strings (`.json`) | `assets/i18n/` | Ours, under the repository's licence. | `cards.en.json`, `cards.vi.json`: the card screens' strings, fetched at start with the font (`src/i18n.rs`) |
+| Pictures (`.webp`) | `assets/images/<game>/`, next to its `manifest.json` | Made for this project with the open model FLUX.1-schnell (Apache-2.0) on Cloudflare's Workers AI, from prompts that name no game or artist; the manifest holds each source image's prompt and hash. Allowed by the owner for Bomb Factory only ([ADR 0014](adr/0014-bomb-factory-pictures-as-files.md)). | Bomb Factory's beach look, below |
 
-Everything else stays code: no images, no video, no sprites, no icons, no
+Everything else stays code: no other images, no video, no sprites, no icons, no
 `data:` URIs in `src/` or `web/`. Pictures for the documentation live under
 `docs/` only.
 
+Bomb Factory's pictures are the manifest's source images, scaled in
+Chromium's canvas to the size on the long side below and saved as WebP at
+the quality given (0.80 to 0.92); the game draws each over its code-drawn
+fallback (`src/games/bomb_factory/beach.rs`):
+
+| File | From (manifest) | Long side | Drawn as |
+| --- | --- | --- | --- |
+| `pet-crab.webp`, `pet-whale.webp`, `pet-turtle.webp`, `pet-duck.webp` | `pet-crab-1.png`, `pet-whale-2.png`, `pet-turtle-1.png`, `pet-duck-2.png` | 192 | seats 0 to 3 (red, blue, green, yellow), on the field and as avatars |
+| `block-rock.webp` | `block-rock-1.png` | 192 | the block that never breaks |
+| `block-crate.webp`, `block-barrel.webp`, `block-shell.webp`, `block-palm.webp` | `block-crate-2.png`, `block-barrel-2.png`, `block-shell-2.png`, `block-palm-2.png` | 192 | a breakable crate, one of the four by the tile's place |
+| `bomb-balloon.webp` | `bomb-balloon-1.png` | 152 | a planted canister |
+| `splash.webp` | `splash-burst-2.png` | 240 | the middle of a blast |
+| `item-extra.webp`, `item-range.webp`, `item-speed.webp` | `item-extra-1.png`, `item-range-2.png`, `item-speed-2.png` (the variants with no text) | 136 | the three pickups |
+| `tile-sand.webp` | `tile-sand-2.jpg` | 512 | the floor, stretched once over the field |
+
 `scripts/guardrails.sh` (the lint step of `scripts/check.sh`) enforces this:
-it fails on an image or video file outside `docs/`, a font or sound outside
+it fails on an image or video file outside `docs/` and the pictures' folders (a still image directly in `assets/images/<game>/`, next to a `manifest.json`), a font or sound outside
 its folder, a folder without a licence file, any other kind of file in those
 folders, anything else under `assets/` but JSON in `assets/i18n/`, and an `include_bytes!` or
 `include_str!` in Rust that is not a plain path into `assets/fonts/` or

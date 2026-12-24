@@ -129,6 +129,10 @@ The depth is in [docs/](docs/): start with the [engineering overview](docs/overv
   (`assets/fonts/OFL-BeVietnamPro.txt`), a Latin and Vietnamese subset
   (`docs/assets.md`).
 - Sound and music: synthesised in `src/sound.rs`, made for this project.
+- Bomb Factory's pictures (`assets/images/bomb_factory/`): made for this
+  project with the open model FLUX.1-schnell (Apache-2.0) on Cloudflare's
+  Workers AI; prompts and hashes in the folder's `manifest.json`
+  (`docs/assets.md`).
 
 ## Licence
 

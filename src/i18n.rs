@@ -354,6 +354,10 @@ strings! {
     Goal => "Goal", "Mục tiêu";
     PairsLeft => "Pairs left", "Cặp còn";
     BombRivals => "Rivals", "Đối thủ";
+    BombCrab => "Crab", "Cua";
+    BombWhale => "Whale", "Cá voi";
+    BombTurtle => "Turtle", "Rùa";
+    BombDuck => "Duck", "Vịt";
     Gun => "Gun", "Súng";
     Fire => "Fire", "Bắn";
     TimeUp => "Time's up", "Hết giờ";

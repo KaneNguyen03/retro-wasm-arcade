@@ -410,7 +410,7 @@ impl BombFactory {
                 self.me = index;
                 let people = n.room.as_ref().map_or(&[][..], |r| &r.seats[..]);
                 let named = |s: &(u8, String)| if s.1.is_empty() { tr(S::TlGuest).to_string() } else { s.1.clone() };
-                self.names = (0..usize::from(players)).map(|p| people.get(p).map_or_else(|| table_ui::ROBOT_NAMES[p - people.len() + 1].to_string(), named)).collect();
+                self.names = (0..usize::from(players)).map(|p| people.get(p).map_or_else(|| seat_name(p as u8).to_string(), named)).collect();
                 (self.phase, self.wait) = (Phase::Count, (COUNT_SECONDS - ms as f32 / 1000.0).max(0.0));
                 n.round = Some(Round { lock: Lockstep::new(), players, people: people.len() as u8, heard: n.now(), over: None, lost: false });
                 (n.start_wait, n.line, n.out_of_step, n.between) = (0.0, None, false, 0);
@@ -482,7 +482,7 @@ impl BombFactory {
                 let lead = if room.host { *seat == room.you } else { *seat != room.you && others == 1 };
                 (if nick.is_empty() { tr(S::TlGuest).into() } else { nick.clone() }, lead.then_some(S::BfHostTag), false)
             }
-            (None, Some(b)) if b < usize::from(self.net.as_ref().map_or(0, |n| n.bots)) => (table_ui::ROBOT_NAMES[b + 1].into(), Some(S::TlBotTag), room.host),
+            (None, Some(b)) if b < usize::from(self.net.as_ref().map_or(0, |n| n.bots)) => (seat_name(i as u8).into(), Some(S::TlBotTag), room.host),
             _ if room.host => ("+".into(), None, true),
             _ => ("—".into(), None, false),
         }
@@ -573,10 +573,20 @@ impl BombFactory {
                         kit::armed(r, u);
                     }
                     kit::surface(r, (14.0 * u).min(r.h / 2.0), PAL.s2, PAL.line);
+                    let sits = i < people.len() + usize::from(n.bots);
+                    if sits {
+                        avatar(vec2(r.center().x, r.y + r.h * 0.22), r.h * 0.13, i as u8, false);
+                    }
                     let shown = squeeze(&who, |s| common::text_width(s, small) <= r.w - 8.0 * u);
-                    kit::label(&shown, r.center().x, r.y + r.h * if tag.is_some() { 0.45 } else { 0.6 }, small, r.w - 6.0 * u, small, PAL.text_hi, 0.5);
+                    let name_at = match (sits, tag.is_some()) {
+                        (true, true) => 0.62,
+                        (true, false) => 0.72,
+                        (false, true) => 0.45,
+                        (false, false) => 0.6,
+                    };
+                    kit::label(&shown, r.center().x, r.y + r.h * name_at, small, r.w - 6.0 * u, small, PAL.text_hi, 0.5);
                     if let Some(tag) = tag {
-                        kit::label(tr(tag), r.center().x, r.y + r.h * 0.82, small, r.w - 6.0 * u, small, PAL.text_mid, 0.5);
+                        kit::label(tr(tag), r.center().x, r.y + r.h * if sits { 0.88 } else { 0.82 }, small, r.w - 6.0 * u, small, PAL.text_mid, 0.5);
                     }
                 }
                 button("leave", tr(S::BfLeave), kit::Kind::Secondary, true);
@@ -591,7 +601,7 @@ impl BombFactory {
                 if self.places_shown() {
                     for (seat, at, room) in board_of(c, self.places_y(), u, self.arena.players) {
                         let name = self.name_line(seat, |s| common::text_width(s, size) <= room);
-                        badge(at, seat, seat == self.me, [self.place_line(seat), &name], u, t, 0.5, room);
+                        badge(at, seat, seat == self.me, [self.place_line(seat), &name], u, t, BOARD, room);
                     }
                 }
             }
@@ -790,7 +800,7 @@ mod tests {
         let (mut game, conn) = room(Start::Room("ABCD2345".into()));
         let (all, hash) = whole_round(3);
         counted(&mut game, &conn, 3, 1);
-        assert_eq!((game.phase, game.me, game.arena.players, game.name_of(0), game.name_of(2)), (Phase::Count, 1, 3, "Lan", table_ui::ROBOT_NAMES[1]), "the first bot is ECHO whatever its seat, so a bot keeps its name when a seat empties");
+        assert_eq!((game.phase, game.me, game.arena.players, game.name_of(0), game.name_of(2)), (Phase::Count, 1, 3, "Lan", seat_name(2)), "a bot goes by its seat's animal, as the animal goes with the seat");
         ticks(&conn, &all);
         say(&conn, ArenaRoomMsg::Over { ticks: all.len() as u32 });
         frames(&mut game, 1);
@@ -1115,7 +1125,7 @@ mod tests {
         let fits = |s: &str| font_width(s, 13.0) <= room;
         let (a, b) = (game.name_line(1, fits), game.name_line(2, fits));
         assert!(a != b && [&a, &b].iter().all(|n| n.starts_with("Mi") && n.contains('…') && fits(n)) && a.ends_with('2') && b.ends_with('7'), "head, cut, tail: {a} / {b} in {room}");
-        assert_eq!((game.name_line(3, fits), game.place_line(3)), (table_ui::ROBOT_NAMES[1].to_string(), tr(S::BombPlace4)), "a bot the host added keeps its robot name");
+        assert_eq!((game.name_line(3, fits), game.place_line(3)), (seat_name(3).to_string(), tr(S::BombPlace4)), "a bot the host added goes by its seat's animal");
     }
 
     #[test]
@@ -1140,7 +1150,7 @@ mod tests {
                 let place_up = PLACES.iter().map(|&k| rise(tr(k)).0).fold(0.0, f32::max);
                 let name_down = rise("gjpqyạỵ").1;
                 let at = board_of(c, game.places_y(), u, 2).next().unwrap().1;
-                let bolt = at.y - (4.0 + 17.5 * 40.0 / 30.0) * 0.5 * u - 1.5;
+                let bolt = at.y - (4.0 + 17.5 * 40.0 / 30.0) * BOARD * u - 1.5;
                 let strip_top = (at.y + BADGE_LINES[0] * u - place_up).min(bolt);
                 let gaps = [
                     ("lip", game.line_y() - up - (c.bottom() + 2.0 * u), 2.0),

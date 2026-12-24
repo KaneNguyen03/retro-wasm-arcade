@@ -1,0 +1,126 @@
+{
+ "model": "@cf/black-forest-labs/flux-1-schnell (Cloudflare Workers AI), steps 4, no seed (the service takes none)",
+ "note": "Original prompts; no game or artist named. Each PNG is the matching JPEG cut out of its flat background, trimmed and scaled to 240 px on the long side.",
+ "files": [
+  {
+   "file": "pet-crab-1.png",
+   "prompt": "a cute round beach animal mascot with a big round head and simple black dot eyes with a white highlight, tiny smile, rosy cheeks, standing: a red crab with two raised claws and short legs, glossy soft 3D toy-like model with smooth shading, cute casual mobile game character, bright saturated colors, viewed from the front and slightly above, single character centered with empty margin around it, whole body in frame, isolated on a plain solid flat pure white background, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "67fc1b070cb8336e703a3b7d323feb930076cafa1cec35dffa83b24b139cc363",
+   "sha256": "b360087a4e6cebf704d10aa3e673347669cebf2a446b73dbbe0dd376ea89926d"
+  },
+  {
+   "file": "pet-whale-2.png",
+   "prompt": "a cute round beach animal mascot with a big round head and simple black dot eyes with a white highlight, tiny smile, rosy cheeks, standing: a blue baby whale with a white belly, a small tail and a tiny water spout on top, standing on its tail, glossy soft 3D toy-like model with smooth shading, cute casual mobile game character, bright saturated colors, viewed from the front and slightly above, single character centered with empty margin around it, whole body in frame, isolated on a plain solid flat pure white background, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "5b3c03305e3954a0ce1a68a205e6b14e7ca36b0a9b64cf8e0e2cf01878bd6999",
+   "sha256": "45934f9883e0b6d0d97d80aee6dbc773157443e603047e573135f35c38ac36d3"
+  },
+  {
+   "file": "pet-turtle-1.png",
+   "prompt": "a cute round beach animal mascot with a big round head and simple black dot eyes with a white highlight, tiny smile, rosy cheeks, standing: a green sea turtle with a light green shell, standing upright on short legs, glossy soft 3D toy-like model with smooth shading, cute casual mobile game character, bright saturated colors, viewed from the front and slightly above, single character centered with empty margin around it, whole body in frame, isolated on a plain solid flat pure white background, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "2933c9cb059f98b07a6b98c63a455829da794cf3cc07b6606a69fb10b0f3a4ae",
+   "sha256": "376af3f95aaa61c9b3bfd5e9efaae1174fdd0a75b5768974b7504739a464546f"
+  },
+  {
+   "file": "pet-duck-2.png",
+   "prompt": "a cute round beach animal mascot with a big round head and simple black dot eyes with a white highlight, tiny smile, rosy cheeks, standing: a yellow duckling with an orange beak and orange feet, glossy soft 3D toy-like model with smooth shading, cute casual mobile game character, bright saturated colors, viewed from the front and slightly above, single character centered with empty margin around it, whole body in frame, isolated on a plain solid flat pure white background, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "c8cc95d03ffb220e83d89f4f91988a814d6367b0fe6d984e6d49bfb21859f662",
+   "sha256": "12989b6bc7d8f8b8534d4858c3cb095791144f0122d6aa0a12a84d3c2a8528ee"
+  },
+  {
+   "file": "splash-burst-1.png",
+   "prompt": "a round burst of bright blue water splashing outward with white foam and flying droplets, seen from above, isolated on a plain solid flat bright orange background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "d1c6fb3214f209973254d26b47869d34cfd45fa10df077cbd93fb5847f2f55a0",
+   "sha256": "adc00e40fad59cd932833e11f8b95664042f628c3254256e57b2930118c40719"
+  },
+  {
+   "file": "splash-burst-2.png",
+   "prompt": "a round burst of bright blue water splashing outward with white foam and flying droplets, seen from above, isolated on a plain solid flat bright orange background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "320d25798b89694dcca23a757b20a646d37374be4f9ac7c118ea929d937e0b75",
+   "sha256": "a6120aa53f34371c6e06f46e5b989783801c259864b623d6a7f3884786533e3f"
+  },
+  {
+   "file": "block-rock-1.png",
+   "prompt": "a chunky rounded square beach rock block, warm grey stone with a small orange starfish on top, isolated on a plain solid flat pure white background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "173b543d61bf9ac28449ad3fdd5c90bded7d2c1941742855434c7b4aa9ed1573",
+   "sha256": "057de56990bef53b904ca1068d1c13d4a26b2ed4e3571e3791ee21b95e3fade6"
+  },
+  {
+   "file": "block-crate-2.png",
+   "prompt": "a chunky square wooden shipping crate with light planks and darker corner braces, isolated on a plain solid flat pure white background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "a64e6117548d10f166675d9171cd120862862b4c94f57465396c425c3cd61a88",
+   "sha256": "28f148fa687da65ca7ce53d141c52ca08cd5e21b3fb99ce30bc4b5c0ff6e42f2"
+  },
+  {
+   "file": "block-barrel-2.png",
+   "prompt": "a chunky wooden barrel standing upright with two metal hoops, isolated on a plain solid flat pure white background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "d67ad853318913e23ded58a85df54972484c2d008658a2698d2fb34a8e30299f",
+   "sha256": "a3f335351cfdc85312345eba09608af6507dc0ec4220099740cc83c8e9f6d7b8"
+  },
+  {
+   "file": "block-shell-2.png",
+   "prompt": "a chunky block made of a big pink spiral seashell sitting on a small sand base, isolated on a plain solid flat pure white background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "3a36a25e69451b09f0f620c4b827de12a2755ec3d8ba58d36f13d47cbd3bf66f",
+   "sha256": "b27798009dae693aa4611d89e79b7878e3ea42195d35d6fb8b1e5c8681c0f602"
+  },
+  {
+   "file": "block-palm-2.png",
+   "prompt": "a small palm tree with a short curved trunk and big green leaves growing from a round sand mound, isolated on a plain solid flat pure white background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "d75364e63c960e70dfb64b850a39ac0b648b426ba77bd2e350ebfd07a6eddea6",
+   "sha256": "d7683725237908bcd89576d5398d07def9b3569a550ca36c4f274a74bf84554f"
+  },
+  {
+   "file": "item-speed-1.png",
+   "prompt": "a round glossy game power-up badge with a white rim showing a pair of orange flip-flop sandals with small white wings, isolated on a plain solid flat dark navy blue background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "b366b9d0d0188df115f30fd465854c6155ac5b7cd1d8cc6d5f4c703fb8595e16",
+   "sha256": "a6e49b47bfe8b22731047d6bbe733b82ae3e5a09e75779a518aa7b641c314876"
+  },
+  {
+   "file": "item-speed-2.png",
+   "prompt": "a round glossy game power-up badge with a white rim showing a pair of orange flip-flop sandals with small white wings, isolated on a plain solid flat dark navy blue background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "7ee3d318ed623dd1eb542147d0d2c7b2527ba45f9c751f4f0381f2f7bc349e46",
+   "sha256": "f2871c66cb7bd8155fa592d9afeb589fd32f7862b677fbabfdeadc9cd8b72e23"
+  },
+  {
+   "file": "item-range-1.png",
+   "prompt": "a round glossy game power-up badge with a white rim showing a big blue water drop with white splash lines around it, isolated on a plain solid flat dark navy blue background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "f1a904a8baa6ead7cab86eceb40a891ba0630695e272709137f1dd31778cc0da",
+   "sha256": "ac0eef3b6ceaf5488bacd981341d8fcc66e4790194865ba76cd60fba0ee96db9"
+  },
+  {
+   "file": "item-range-2.png",
+   "prompt": "a round glossy game power-up badge with a white rim showing a big blue water drop with white splash lines around it, isolated on a plain solid flat dark navy blue background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "99d3e4ce1ff9b918203f74266b7045ccc7b1e25a4f2f4c53d1c40ac93dedab27",
+   "sha256": "de880883912b1ffdfe04b7f9c729f2c9fd62adf8ceed7430950999532a695441"
+  },
+  {
+   "file": "item-extra-1.png",
+   "prompt": "a round glossy game power-up badge with a white rim showing a small blue water balloon and a white plus sign, isolated on a plain solid flat dark navy blue background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "d9ca61618f4bf6df9fa80892a69bd2220fca95ee941c0bc408185fa468f2ebaa",
+   "sha256": "034bf5a0a5dfc51541b41d8d00aa5343cb513c3c1db83b0b78f14bbb00391eba"
+  },
+  {
+   "file": "item-extra-2.png",
+   "prompt": "a round glossy game power-up badge with a white rim showing a small blue water balloon and a white plus sign, isolated on a plain solid flat dark navy blue background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "68b5a0ef3b79f802bc9477e97163164a9ed828c2824c7cc1ba6485c3c9042ba2",
+   "sha256": "dfd76c489bed471b3abfd73cc20f5a21e7e55dc76796a0d5c7e0c44a56c78579"
+  },
+  {
+   "file": "bomb-balloon-1.png",
+   "prompt": "a round glossy bright blue water balloon toy with a small knot on top and a white highlight, slightly squashed as if resting on the ground, isolated on a plain solid flat pure white background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "749a521ba8de9dc9b8448efc1348cb0355f897d84858db80dd9d8d3417d81088",
+   "sha256": "45e9410c5e668056e80d89d45f49f8b24fec000568d33f456b03492bd922ce58"
+  },
+  {
+   "file": "bomb-balloon-2.png",
+   "prompt": "a round glossy bright blue water balloon toy with a small knot on top and a white highlight, slightly squashed as if resting on the ground, isolated on a plain solid flat pure white background, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "75bac4913084ef56ab4fd534620c494a9b766227535d68da484bf2742966077c",
+   "sha256": "5735aee463b017c13be7a20161fe4f9abe4cab49f9afabd479254ded28bd9836"
+  },
+  {
+   "file": "tile-sand-2.jpg",
+   "prompt": "a seamless square texture of smooth warm beach sand seen straight from above with a few tiny pebbles and soft ripples, even flat lighting, fills the whole frame, no objects, glossy soft 3D toy-like model with smooth shading, cute casual mobile game asset, bright saturated colors, viewed from above at a three-quarter angle, single object centered with empty margin around it, whole object in frame, no cast shadow, no text, no letters, no watermark",
+   "source_sha256": "b8a759df554259ffc2f4a37eccf1d611dcf1ef57e2ccf69f569422638be69533",
+   "sha256": "b8a759df554259ffc2f4a37eccf1d611dcf1ef57e2ccf69f569422638be69533"
+  }
+ ]
+}
