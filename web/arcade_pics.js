@@ -13,11 +13,14 @@
 //                                             returns their length, and
 //                                             forgets them
 //
+// A picture over 1024 pixels on either side counts as failed.
+//
 // Out: window.arcadePics, { asked, ready, failed } for the browser check.
 (function () {
   "use strict";
   var pics = [];
   var seen = { asked: 0, ready: 0, failed: 0 };
+  var SIDE_MOST = 1024;
 
   function bleed(px, w, h) {
     for (var pass = 0; pass < 3; pass++) {
@@ -51,16 +54,23 @@
         return createImageBitmap(blob);
       })
       .then(function (bitmap) {
+        var w = bitmap.width;
+        var h = bitmap.height;
+        if (w < 1 || h < 1 || w > SIDE_MOST || h > SIDE_MOST) {
+          bitmap.close();
+          throw new Error("too large");
+        }
         var canvas = document.createElement("canvas");
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
+        canvas.width = w;
+        canvas.height = h;
         var g = canvas.getContext("2d", { willReadFrequently: true });
         g.drawImage(bitmap, 0, 0);
-        var px = g.getImageData(0, 0, bitmap.width, bitmap.height).data;
-        bleed(px, bitmap.width, bitmap.height);
+        bitmap.close();
+        var px = g.getImageData(0, 0, w, h).data;
+        bleed(px, w, h);
         pic.px = new Uint8Array(px.buffer);
-        pic.w = bitmap.width;
-        pic.h = bitmap.height;
+        pic.w = w;
+        pic.h = h;
         pic.state = 1;
         seen.ready += 1;
       })

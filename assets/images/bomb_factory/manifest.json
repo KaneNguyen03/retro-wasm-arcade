@@ -122,5 +122,128 @@
    "source_sha256": "b8a759df554259ffc2f4a37eccf1d611dcf1ef57e2ccf69f569422638be69533",
    "sha256": "b8a759df554259ffc2f4a37eccf1d611dcf1ef57e2ccf69f569422638be69533"
   }
- ]
+ ],
+ "shipped": [
+  {
+   "file": "pet-crab.webp",
+   "from": "pet-crab-1.png",
+   "long_side": 192,
+   "webp_quality": 0.82,
+   "bytes": 8304,
+   "sha256": "6b10693539ee812e7b0f97c121a78ff5437cd162c670dad88d511475c17e9560"
+  },
+  {
+   "file": "pet-whale.webp",
+   "from": "pet-whale-2.png",
+   "long_side": 192,
+   "webp_quality": 0.82,
+   "bytes": 8930,
+   "sha256": "9ac7ae6c5e78514e19eab6df78f209253566a931631dbba0f780110282f78abc"
+  },
+  {
+   "file": "pet-turtle.webp",
+   "from": "pet-turtle-1.png",
+   "long_side": 192,
+   "webp_quality": 0.82,
+   "bytes": 5476,
+   "sha256": "0df9dd1b276e832329452ab3a2914a7476e0341175b3e53e520061da91f88b74"
+  },
+  {
+   "file": "pet-duck.webp",
+   "from": "pet-duck-2.png",
+   "long_side": 192,
+   "webp_quality": 0.82,
+   "bytes": 5200,
+   "sha256": "2322fc1ad2a46f48104ab75f68df71323c49af1c1342b24f6ed2731c353d77d8"
+  },
+  {
+   "file": "block-rock.webp",
+   "from": "block-rock-1.png",
+   "long_side": 192,
+   "webp_quality": 0.8,
+   "bytes": 12040,
+   "sha256": "d67c21a63501273d003afa7c0d43d593f626f38bf8887c6fcb7bf4325c067b2a"
+  },
+  {
+   "file": "block-crate.webp",
+   "from": "block-crate-2.png",
+   "long_side": 192,
+   "webp_quality": 0.8,
+   "bytes": 7660,
+   "sha256": "2659104534bb8a92285beaedee2d43084a6185b875e98e691f1844564198fbea"
+  },
+  {
+   "file": "block-barrel.webp",
+   "from": "block-barrel-2.png",
+   "long_side": 192,
+   "webp_quality": 0.8,
+   "bytes": 7590,
+   "sha256": "addd69c80e32c2da93d33d2c8358ae8e35ac9e258706d3109bf49291a2e3587f"
+  },
+  {
+   "file": "block-shell.webp",
+   "from": "block-shell-2.png",
+   "long_side": 192,
+   "webp_quality": 0.8,
+   "bytes": 6510,
+   "sha256": "016b8538e8d0ff0521420f2756e0e7323400f05dac2254b1369df771d9b437ea"
+  },
+  {
+   "file": "block-palm.webp",
+   "from": "block-palm-2.png",
+   "long_side": 192,
+   "webp_quality": 0.8,
+   "bytes": 7934,
+   "sha256": "08f080efa29c763b1f2c913997429dddf704232f8181e818c1e3eb9bb3f4c830"
+  },
+  {
+   "file": "bomb-balloon.webp",
+   "from": "bomb-balloon-1.png",
+   "long_side": 152,
+   "webp_quality": 0.82,
+   "bytes": 4930,
+   "sha256": "93b3b655a955a3d71a7871c043df1e22be1d91d18a3a0f0be582cb66d70b6344"
+  },
+  {
+   "file": "splash.webp",
+   "from": "splash-burst-2.png",
+   "long_side": 240,
+   "webp_quality": 0.8,
+   "bytes": 6904,
+   "sha256": "988e74a989d6829655ab3559da78676fcfce77a59243da686d1020e981aafeeb"
+  },
+  {
+   "file": "item-extra.webp",
+   "from": "item-extra-1.png",
+   "long_side": 136,
+   "webp_quality": 0.82,
+   "bytes": 3680,
+   "sha256": "7d205174699e45e4bdb7109820bb15cbb59b71b2b77012277c159c6a8af9e8e7"
+  },
+  {
+   "file": "item-range.webp",
+   "from": "item-range-2.png",
+   "long_side": 136,
+   "webp_quality": 0.82,
+   "bytes": 5206,
+   "sha256": "bd302e7b84983cbaecda171f1b22eb10e7ff7b1b7f351b5df985026932d655d9"
+  },
+  {
+   "file": "item-speed.webp",
+   "from": "item-speed-2.png",
+   "long_side": 136,
+   "webp_quality": 0.82,
+   "bytes": 4300,
+   "sha256": "fa5ebcb26624bfa3c946608922598d8f98c149baabdc6456f893dc6088e5da01"
+  },
+  {
+   "file": "tile-sand.webp",
+   "from": "tile-sand-2.jpg",
+   "long_side": 512,
+   "webp_quality": 0.92,
+   "bytes": 2454,
+   "sha256": "ba0a00ac2e3e83a04e54116a5cb39e2bd089da37551a266b6ffaebdbc804eb61"
+  }
+ ],
+ "shipped_note": "The files the page loads: each source scaled in Chromium's canvas to its long side and saved as WebP at the quality given (docs/assets.md)."
 }

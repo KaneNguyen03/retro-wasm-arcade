@@ -175,11 +175,23 @@ fn floor(f: &Frame, c: Color) {
     }
 }
 
-fn pad(f: &Frame, paint: Color) {
+fn pad(f: &Frame, paint: Color, rim: bool) {
     for turn in 0..4 {
         let g = f.sub(0.0, 0.0, turn as f32 * std::f32::consts::FRAC_PI_2, 1.0, 1.0);
+        if rim {
+            g.rect(-22.5, -22.5, 17.0, 6.0, DARK);
+            g.rect(-22.5, -22.5, 6.0, 17.0, DARK);
+        }
         g.rect(-21.0, -21.0, 14.0, 3.0, paint);
         g.rect(-21.0, -21.0, 3.0, 14.0, paint);
+    }
+}
+
+fn on_floor(seat: u8, sand: bool) -> Color {
+    if sand {
+        beach::ON_SAND[usize::from(seat) % SEATS]
+    } else {
+        hue(seat)
     }
 }
 
@@ -434,6 +446,7 @@ impl BombFactory {
     }
 
     fn prepare(&mut self) {
+        self.flipped.set([false; SEATS]);
         self.arena = Arena::new(&ASSEMBLY_HALL, 1 + self.rivals);
         self.bots = vec![Bot::new(LEVELS[self.level]); usize::from(self.rivals)];
         (self.clock, self.stepped) = (0.0, 0);
@@ -865,7 +878,7 @@ impl ArcadeGame for BombFactory {
                     floor(&f, under(at, tile, tick, lit));
                 }
                 if let Some(seat) = (0..self.arena.players).find(|&s| self.starts[usize::from(s)] == at) {
-                    pad(&f, if sand { alpha(hue(seat), 0.7) } else { mix(hue(seat), FLOOR, 0.5) });
+                    pad(&f, if sand { on_floor(seat, true) } else { mix(hue(seat), FLOOR, 0.5) }, sand);
                 }
                 if self.warned(at, due) {
                     stripes(&f);
@@ -902,7 +915,7 @@ impl ArcadeGame for BombFactory {
         }
         for c in &self.arena.canisters {
             let (left, blink) = (self.fuse_left(c), calm || tick / 4 % 2 == 0);
-            if !beach::balloon(center(c.at), hue(c.owner), left, blink, t, 1.0) {
+            if !beach::balloon(center(c.at), on_floor(c.owner, sand), left, blink, t, 1.0) {
                 canister(&Frame::at(center(c.at)), hue(c.owner), left, blink);
             }
         }
@@ -916,7 +929,7 @@ impl ArcadeGame for BombFactory {
         self.flipped.set(flipped);
         for &(at, seat, gone) in spots[..n].iter().rev() {
             let p = &self.arena.seats[usize::from(seat)];
-            if !beach::animal(at, seat, gone, flipped[usize::from(seat)], walking(p), t, 1.0) {
+            if !beach::animal(at, seat, on_floor(seat, sand), gone, flipped[usize::from(seat)], walking(p), t, 1.0) {
                 robot(at - vec2(0.0, 24.0 * gone), seat, seat == self.me, 1.0 - gone, t, if seat == self.me { lean } else { Vec2::ZERO });
             }
             if small && seat == self.me && gone == 0.0 {
@@ -976,7 +989,7 @@ impl ArcadeGame for BombFactory {
             let drawn = match tile {
                 b'#' => beach::block(c, Tile::Pillar, 0.0, k),
                 b'+' => beach::block(c, Tile::Crate, (i as f32 * 0.29).fract(), k),
-                b'o' => beach::balloon(c, hue(1), left, true, t, k),
+                b'o' => beach::balloon(c, on_floor(1, sand), left, true, t, k),
                 _ => true,
             };
             match tile {
@@ -987,7 +1000,7 @@ impl ArcadeGame for BombFactory {
             }
         }
         let runner = at((t * 0.25).fract() * 6.0, 0.0);
-        if !beach::animal(runner, 0, 0.0, false, true, t, k) {
+        if !beach::animal(runner, 0, on_floor(0, sand), 0.0, false, true, t, k) {
             robot(runner, 0, true, k, t, Vec2::ZERO);
         }
     }
@@ -1596,6 +1609,13 @@ mod tests {
             ("a place in the standings over the results, white under the strip", PAL.text_hi, mix(WHITE, DARK, STRIP), 4.5),
             ("a name in the standings over the results, white under the strip", PAL.text_mid, mix(WHITE, DARK, STRIP), 4.5),
         ];
+        const SAND: Color = art::hex(0xfdd46b);
+        let cell = mix(SAND, Color { a: 1.0, ..beach::CHECKER }, beach::CHECKER.a);
+        pairs.push(("a dark rim (pad, shadow, ring) on a checker cell of the sand", DARK, cell, 3.0));
+        for (on_sand, what) in beach::ON_SAND.into_iter().zip(["the crab's colour on the sand", "the whale's colour on the sand", "the turtle's colour on the sand", "the duck's colour on the sand"]) {
+            pairs.push((what, on_sand, SAND, 3.0));
+            pairs.push((what, on_sand, cell, 3.0));
+        }
         let fixed = pairs.len();
         for seat in 0..SEATS {
             let name = if seat == 0 { "the player" } else { seat_name(seat as u8) };

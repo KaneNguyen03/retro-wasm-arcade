@@ -5,10 +5,9 @@ const ROCK: usize = 4;
 const BLOCKS: [usize; 4] = [5, 6, 7, 8];
 const BALLOON: usize = 9;
 const SPLASH: usize = 10;
-const SAND: usize = 14;
+const SAND_TILE: usize = 14;
 const PETS: [f32; SEATS] = [56.0, 54.0, 51.0, 47.0];
 const SKY: Color = art::hex(0xc8f1fb);
-const CHECKER: Color = Color::new(0.84, 0.63, 0.29, 0.16);
 const WATER_TOP: Color = art::hex(0xbff1ff);
 const WATER: Color = art::hex(0x45c2ff);
 const WATER_DEEP: Color = art::hex(0x1e97f2);
@@ -16,6 +15,8 @@ const WATER_LOW: Color = art::hex(0x6fd6ff);
 
 pub(super) const NAMES: [S; SEATS] = [S::BombCrab, S::BombWhale, S::BombTurtle, S::BombDuck];
 pub(super) const HUES: [Color; SEATS] = [art::hex(0xff6b5b), art::hex(0x4fb3ff), art::hex(0x7fd36b), art::hex(0xffd84a)];
+pub(super) const ON_SAND: [Color; SEATS] = [art::hex(0xc62f2a), art::hex(0x1f68c9), art::hex(0x2f7d35), art::hex(0x966300)];
+pub(super) const CHECKER: Color = Color::new(0.84, 0.63, 0.29, 0.16);
 
 thread_local! {
     static PICS: Pics<15> = const {
@@ -59,8 +60,11 @@ fn fit(tex: &Texture2D, c: Vec2, side: f32, color: Color) {
 }
 
 pub(super) fn sand(r: Rect) -> bool {
-    let Some(tex) = pic(SAND) else { return false };
-    draw_texture_ex(&tex, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(r.size()), ..Default::default() });
+    let Some(tex) = pic(SAND_TILE) else { return false };
+    let (tw, th) = (tex.width(), tex.height());
+    let k = (tw / r.w).min(th / r.h);
+    let source = Rect::new((tw - r.w * k) / 2.0, (th - r.h * k) / 2.0, r.w * k, r.h * k);
+    draw_texture_ex(&tex, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(r.size()), source: Some(source), ..Default::default() });
     true
 }
 
@@ -93,12 +97,14 @@ pub(super) fn block(c: Vec2, tile: Tile, variant: f32, k: f32) -> bool {
     true
 }
 
-pub(super) fn balloon(c: Vec2, hue: Color, left: f32, blink: bool, t: f32, k: f32) -> bool {
+pub(super) fn balloon(c: Vec2, ring: Color, left: f32, blink: bool, t: f32, k: f32) -> bool {
     let Some(tex) = pic(BALLOON) else { return false };
     let urgent = 1.0 - left;
     let swell = 1.0 + 0.12 * urgent + 0.04 * (t * (5.0 + 10.0 * urgent)).sin();
     let foot = c + vec2(0.0, 22.0 * k);
-    art::Frame::at(foot).ellipse(0.0, 0.0, 17.0 * k, 5.0 * k, alpha(hue, 0.6));
+    let shadow = art::Frame::at(foot);
+    shadow.ellipse(0.0, 0.0, 19.0 * k, 6.5 * k, alpha(DARK, 0.55));
+    shadow.ellipse(0.0, 0.0, 16.0 * k, 4.5 * k, ring);
     let flash = left < 1.0 / 3.0 && !blink;
     stand(&tex, foot, 47.0 * k * swell, false, if flash { Color::new(1.0, 0.78, 0.74, 1.0) } else { WHITE });
     true
@@ -136,14 +142,14 @@ pub(super) fn water(c: Vec2, left: f32, sides: [bool; 4], tick: u32) {
     }
 }
 
-pub(super) fn animal(at: Vec2, seat: u8, gone: f32, flip: bool, walking: bool, t: f32, k: f32) -> bool {
+pub(super) fn animal(at: Vec2, seat: u8, ring: Color, gone: f32, flip: bool, walking: bool, t: f32, k: f32) -> bool {
     let Some(tex) = pic(usize::from(seat) % SEATS) else { return false };
     let shown = 1.0 - gone;
     let foot = at + vec2(0.0, (26.0 - 24.0 * gone) * k);
     let hop = if walking && gone == 0.0 { (t * 12.0).sin().abs() * 4.0 * k } else { 0.0 };
-    let ring = art::Frame::at(foot - vec2(0.0, 3.0 * k));
-    ring.ellipse(0.0, 0.0, 22.0 * k * shown, 8.0 * k * shown, alpha(DARK, 0.45 * shown));
-    ring.ellipse(0.0, 0.0, 19.0 * k * shown, 6.0 * k * shown, alpha(hue(seat), 0.85 * shown));
+    let under = art::Frame::at(foot - vec2(0.0, 3.0 * k));
+    under.ellipse(0.0, 0.0, 22.0 * k * shown, 8.0 * k * shown, alpha(DARK, 0.55 * shown));
+    under.ellipse(0.0, 0.0, 19.0 * k * shown, 6.0 * k * shown, alpha(ring, shown));
     stand(&tex, foot - vec2(0.0, hop), PETS[usize::from(seat) % SEATS] * k * shown, flip, Color::new(1.0, 1.0, 1.0, shown));
     true
 }

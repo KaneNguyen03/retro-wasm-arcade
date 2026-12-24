@@ -3,8 +3,8 @@
 # its own, for example as a pre-commit hook.
 #
 #   1. Assets: images are drawn in code, so no image or video file anywhere
-#      outside docs/, but for the pictures the owner allowed (docs/adr/0014):
-#      still images directly in one folder per game under assets/images/,
+#      outside docs/, but for the pictures the owner allowed Bomb Factory
+#      (docs/adr/0014): still images directly in assets/images/bomb_factory/,
 #      next to the manifest.json that records how each was made. Fonts and
 #      sounds are allowed in one place only,
 #      assets/fonts/ and assets/sounds/, and only next to a licence file
@@ -91,13 +91,12 @@ imatch() {
 # An asset folder's own file: directly inside it, not in a subfolder.
 in_folder() { [[ "$1" == "$2"/* && "${1#"$2"/}" != */* ]]; }
 
-manifests=$'\n'
+PICTURES=assets/images/bomb_factory
+has_manifest=0
 for f in "${FILES[@]}"; do
-  if [[ "$f" == assets/images/*/manifest.json && "${f#assets/images/}" != */*/* ]]; then
-    manifests+="${f%/manifest.json}"$'\n'
-  fi
+  [[ "$f" == "$PICTURES/manifest.json" ]] && has_manifest=1
 done
-in_pictures() { [[ "$1" == assets/images/*/* && "${1#assets/images/}" != */*/* && "$manifests" == *$'\n'"${1%/*}"$'\n'* ]]; }
+in_pictures() { [[ $has_manifest -eq 1 ]] && in_folder "$1" "$PICTURES"; }
 
 images=() misplaced=() stray=() other=()
 licensed_fonts=0 licensed_sounds=0 has_fonts=0 has_sounds=0
@@ -245,5 +244,5 @@ for f in "${FILES[@]}"; do
 done
 report "the browser's alert, confirm or prompt in web/ (use window.arcadeSheet, web/arcade_sheet.js):" ${dialogs[@]+"${dialogs[@]}"}
 
-[[ $bad -eq 0 ]] && echo "guardrails: no images, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy, no browser dialogs in web/"
+[[ $bad -eq 0 ]] && echo "guardrails: no images but Bomb Factory's pictures next to their manifest, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy, no browser dialogs in web/"
 exit $bad

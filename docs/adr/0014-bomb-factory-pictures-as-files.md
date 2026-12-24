@@ -31,7 +31,8 @@ copies the folder next to itself (`web/index.html`).
 
 The page's plugin `web/arcade_pics.js` fetches each picture, decodes it with
 the browser's decoder and hands the wasm its pixels once; `src/pics.rs` turns
-them into a texture. Loading starts at the game's first drawn frame (the
+them into a texture; a picture over 1024 pixels on a side is refused on both
+sides of that bridge. Loading starts at the game's first drawn frame (the
 lobby's card) and never waits: until a picture has come, or if it fails, that
 thing is drawn in code as before (`src/games/bomb_factory/beach.rs`, each
 with its fallback). The blast's water is drawn in code.
@@ -39,8 +40,9 @@ with its fallback). The blast's water is drawn in code.
 ## Consequences
 
 - `scripts/guardrails.sh` allows still images (`.webp`, `.png`, `.jpg`,
-  `.avif`) only directly in a folder under `assets/images/` that holds a
-  `manifest.json`; everything else is as in ADR 0003
+  `.avif`) only directly in `assets/images/bomb_factory/`, next to its
+  `manifest.json`; another game's folder fails; everything else is as in
+  ADR 0003
   (`scripts/test-guardrails.sh` has the cases).
 - The page loads the pictures after its first frame: about 97 KB for the
   fifteen of Bomb Factory, cached by the browser like the font.

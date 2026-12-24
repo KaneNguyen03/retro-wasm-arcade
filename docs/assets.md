@@ -9,7 +9,7 @@ own text, not art):
 | Fonts (`.ttf`, `.otf`, `.woff`, `.woff2`) | `assets/fonts/` | Self-made, or an open licence that allows redistribution (SIL OFL 1.1 for fonts). The licence text sits in the same folder as `OFL*`, `LICENSE*` or `COPYING*`. | `BeVietnamPro-SemiBold.ttf`, SIL OFL 1.1, `assets/fonts/OFL-BeVietnamPro.txt` |
 | Sounds (`.wav`, `.ogg`, `.mp3`, ...) | `assets/sounds/` | Self-made, or CC0 (or another licence that allows redistribution), with its text in the folder as `CC0*` or `LICENSE*`. | none: every sound is synthesised in `src/sound.rs` |
 | Strings (`.json`) | `assets/i18n/` | Ours, under the repository's licence. | `cards.en.json`, `cards.vi.json`: the card screens' strings, fetched at start with the font (`src/i18n.rs`) |
-| Pictures (`.webp`) | `assets/images/<game>/`, next to its `manifest.json` | Made for this project with the open model FLUX.1-schnell (Apache-2.0) on Cloudflare's Workers AI, from prompts that name no game or artist; the manifest holds each source image's prompt and hash. Allowed by the owner for Bomb Factory only ([ADR 0014](adr/0014-bomb-factory-pictures-as-files.md)). | Bomb Factory's beach look, below |
+| Pictures (`.webp`) | `assets/images/bomb_factory/`, next to its `manifest.json` | Made for this project with the open model FLUX.1-schnell (Apache-2.0) on Cloudflare's Workers AI, from prompts that name no game or artist; the manifest holds each source image's prompt and hash. Allowed by the owner for Bomb Factory only ([ADR 0014](adr/0014-bomb-factory-pictures-as-files.md)). | Bomb Factory's beach look, below |
 
 Everything else stays code: no other images, no video, no sprites, no icons, no
 `data:` URIs in `src/` or `web/`. Pictures for the documentation live under
@@ -17,7 +17,7 @@ Everything else stays code: no other images, no video, no sprites, no icons, no
 
 Bomb Factory's pictures are the manifest's source images, scaled in
 Chromium's canvas to the size on the long side below and saved as WebP at
-the quality given (0.80 to 0.92); the game draws each over its code-drawn
+the quality given (0.80 to 0.92), each listed with its hash under `shipped` in the manifest; the game draws each over its code-drawn
 fallback (`src/games/bomb_factory/beach.rs`):
 
 | File | From (manifest) | Long side | Drawn as |
@@ -31,7 +31,7 @@ fallback (`src/games/bomb_factory/beach.rs`):
 | `tile-sand.webp` | `tile-sand-2.jpg` | 512 | the floor, stretched once over the field |
 
 `scripts/guardrails.sh` (the lint step of `scripts/check.sh`) enforces this:
-it fails on an image or video file outside `docs/` and the pictures' folders (a still image directly in `assets/images/<game>/`, next to a `manifest.json`), a font or sound outside
+it fails on an image or video file outside `docs/` and Bomb Factory's pictures (a still image directly in `assets/images/bomb_factory/`, next to its `manifest.json`; another game's folder fails), a font or sound outside
 its folder, a folder without a licence file, any other kind of file in those
 folders, anything else under `assets/` but JSON in `assets/i18n/`, and an `include_bytes!` or
 `include_str!` in Rust that is not a plain path into `assets/fonts/` or

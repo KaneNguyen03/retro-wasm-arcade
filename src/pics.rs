@@ -77,6 +77,7 @@ fn start(path: &'static str) -> Slot {
 fn arrived(id: u32) -> Option<Slot> {
     #[cfg(target_arch = "wasm32")]
     {
+        const SIDE_MOST: u16 = 1024;
         // SAFETY: plain numbers only.
         match unsafe { js::arcade_pics_state(id) } {
             0 => None,
@@ -84,6 +85,9 @@ fn arrived(id: u32) -> Option<Slot> {
                 // SAFETY: plain numbers only.
                 let size = unsafe { js::arcade_pics_size(id) };
                 let (w, h) = ((size >> 16) as u16, (size & 0xffff) as u16);
+                if !(1..=SIDE_MOST).contains(&w) || !(1..=SIDE_MOST).contains(&h) {
+                    return Some(Slot::Done(None));
+                }
                 let mut px = vec![0u8; usize::from(w) * usize::from(h) * 4];
                 // SAFETY: `px` holds `px.len()` writable bytes, which the JS side fills at most.
                 let n = unsafe { js::arcade_pics_take(id, px.as_mut_ptr(), px.len() as u32) } as usize;
