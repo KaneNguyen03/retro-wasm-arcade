@@ -89,12 +89,23 @@ module.exports = {
       check("selecting one person again keeps all three bots", (await read(d)).bots === 3);
       await d.press("q_help", 1);
       await shot("guide", "How to play in Vietnamese");
+      await d.press("q_page", 1);
+      check("the rules have a second page", (await read(d)).state === "guide" && !!(await d.state()).targets.q_page);
+      await shot("special", "rent, the festival and flights");
       await d.press("q_back", 1);
       await d.press("q_people4", 1);
       await d.press("q_start", 1);
       const start = await read(d);
       check("four people and no bots start together", start.people === 4 && start.bots === 0 && start.place === 0 && start.worth.every((x) => x === 2_000_000));
       await shot("start", "four players on Start");
+      if (viewport.name === "phone-portrait") {
+        await d.point(0.136, 0.382, 1);
+        const preview = await read(d);
+        check("tapping Bali previews the plot and leaves the turn unchanged", preview.inspect === 9 && preview.ply === start.ply && preview.worth.join() === start.worth.join());
+        await shot("inspect", "Bali price and prospective rent");
+        await d.point(0.136, 0.382, 1);
+        check("tapping the plot again restores the goals", (await read(d)).inspect === -1);
+      }
       const turns = [];
       const opening = [];
       const seen = new Set();
@@ -190,6 +201,20 @@ module.exports = {
       check("buy a beach, take it over, build houses 1 to 3, choose a lot and switch destinations", wanted.every((k) => seen.has(k)), `only ${[...seen].join(", ")}`);
       await shot("built", "the board with its houses");
       if (!viewport.touch) {
+        const before = await read(d);
+        await d.speed(64);
+        await d.frames(Math.ceil(1200 / (64 * STEP)));
+        await d.speed(1);
+        check("a local timeout asks before settling", (await read(d)).state === "settle" && !!(await d.state()).targets.q_confirm);
+        await shot("settle", "continue or settle by wealth");
+        await d.press("q_back", 1);
+        const playing = await read(d);
+        check("continuing keeps the same turn", playing.state === "roll" && playing.ply === before.ply);
+        await d.press("q_assets", 1);
+        await d.press("q_settle", 1);
+        await d.press("q_confirm", 1);
+        const done = await read(d);
+        check("a confirmed settlement ranks by wealth", done.state === "results" && done.win === "wealth");
         await d.page.evaluate((k) => localStorage.setItem(k, "2"), motion);
         await open();
         await d.press("q_people4", 1);

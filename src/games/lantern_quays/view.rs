@@ -6,10 +6,10 @@ use crate::kit;
 use crate::ui::size;
 use std::f32::consts::TAU;
 
-const DIM: Color = hex(0x775b5d);
-const PANEL: Color = hex(0xfffaec);
-const TEAL: Color = hex(0x106e70);
-const RUST: Color = hex(0xab4229);
+const DIM: Color = hex(0x466372);
+const PANEL: Color = hex(0xfffdf3);
+const TEAL: Color = hex(0x006a66);
+const RUST: Color = hex(0xab3724);
 const COUNT: f32 = 0.7;
 pub(super) const COLUMNS: [f32; 6] = [0., 0.22, 0.475, 0.73, 0.87, 1.];
 pub(super) const HEADS: [S; 5] = [S::QPeople, S::QCash, S::QWorth, S::QSands, S::QSide];
@@ -25,7 +25,7 @@ fn halo(r: Rect, g: f32, radius: f32, c: Color) {
 
 fn box_at(r: Rect) {
     let panel = Rect::new(r.x - 6., r.y - 5., r.w + 12., r.h + 10.);
-    raised(panel, 5., 16., 0.38, PANEL, hex(0xf1bd7f));
+    raised(panel, 4., 16., 0.22, PANEL, hex(0xd4ebdf));
 }
 
 fn amount(r: Receipt) -> String {
@@ -37,6 +37,25 @@ fn amount(r: Receipt) -> String {
         if r.action.cost() { "−" } else { "+" },
         thousands(r.amount)
     )
+}
+
+fn minutes(left: f32) -> String {
+    let secs = left.ceil() as u32;
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+fn sales(r: Receipt) -> String {
+    let mut lots = (0..quays::STOPS).filter(|i| r.sold_plots & (1 << i) != 0).map(city);
+    let mut text = tr(S::QSold).to_string();
+    for (i, lot) in lots.by_ref().take(3).enumerate() {
+        text.push_str(if i == 0 { " " } else { ", " });
+        text.push_str(lot);
+    }
+    let more = lots.count();
+    if more > 0 {
+        let _ = write!(text, " +{more}");
+    }
+    text
 }
 
 fn verb(a: Action) -> &'static str {
@@ -180,12 +199,8 @@ impl LanternQuays {
 
     pub(super) fn tag(&self, s: usize) -> String {
         let name = self.name_at(s);
-        if self.net.is_none() && s < self.people {
+        if self.net.is_none() && s < self.people || name.chars().count() > 8 {
             format!("{}{}", tr(S::QSeat), s + 1)
-        } else if name.chars().count() > 8 {
-            let mut cut: String = name.chars().take(7).collect();
-            cut.push('…');
-            cut
         } else {
             name
         }
@@ -273,13 +288,13 @@ impl LanternQuays {
                     .table()
                     .filter(|v| v.phase == Phase::Waiting)
                     .and_then(|v| v.code.as_deref());
-                let large = common::clampf(area.w * 0.080, 25., 45.);
-                common::text_pop(
+                let large = common::clampf(area.w * 0.089, 25., 49.);
+                common::text_center(
                     caption.unwrap_or(self.title()),
                     area.center().x,
                     area.y + area.h * 0.15 + large * 0.16,
                     large,
-                    CREAM,
+                    INK,
                 );
                 line(
                     tr(if caption.is_some() {
@@ -290,7 +305,7 @@ impl LanternQuays {
                     area,
                     area.h * 0.15 + large * 0.16 + 22.,
                     size::LABEL + 3.,
-                    GOLD,
+                    INK,
                 );
                 scene::miniature(
                     Rect::new(area.x, area.h * 0.26 + 14., area.w, area.h * 0.73 - 14.),
@@ -325,11 +340,15 @@ impl LanternQuays {
                     waiting(vec2(p.center().x, p.y + 170.), self.clock);
                 }
             } else {
+                for x in [p.x + 14., p.right() - 14.] {
+                    pieces::lantern(Frame::new(vec2(x, p.y + 13.), 0., 0.74), CORAL);
+                }
                 line(tr(S::QLocal), p, 21.0, size::HEAD - 5.0, INK);
                 let tags = Rect::new(p.x + 3.0, p.y, p.w - 222.0, p.h);
                 side(tr(S::QPeople), tags, 63.0, INK, false);
                 side(tr(S::QBots), tags, 119.0, INK, false);
                 let online = tables::available();
+                art::rect(p.x + 5., p.y + 203., p.w - 10., 1., hex(0xc5dbda));
                 line(
                     tr(if online { S::QPrivate } else { S::QUnavailable }),
                     p,
@@ -368,34 +387,30 @@ impl LanternQuays {
     }
 
     fn instructions(&self, p: Rect) {
-        line(tr(S::QHelp), p, 24.0, size::HEAD - 3.0, RUST);
-        for (i, s) in [
-            S::QGuide1,
-            S::QGuide2,
-            S::QGuide3,
-            S::QGuide4,
-            S::QGuide5,
-            S::QGuide6,
-            S::QGuide7,
-            S::QGuide8,
-            S::QGuide11,
-            S::QGuide12,
-            S::QGuide9,
-            S::QGuide10,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        let title = if self.details { S::QSpecial } else { S::QHelp };
+        let time = if self.net.is_some() { S::QRoomTime } else { S::QSettleAt };
+        let rules = if self.details {
+            [S::QGuide4, S::QGuide5, S::QGuide6, S::QGuide7, S::QGuide8, S::QGuide11, S::QGuide12]
+        } else {
+            [S::QGuide9, S::QGuide10, S::QGuide1, S::QGuide2, S::QGuide3, S::QOrder, time]
+        };
+        line(tr(title), p, 27., size::HEAD - 2., INK);
+        for (i, s) in rules.into_iter().enumerate() {
             let rule = tr(s).replace("{}", &thousands(quays::SALARY));
-            line(
-                &rule,
-                p,
-                45.0 + 16.2 * i as f32,
-                size::LABEL,
-                if i > 9 { TEAL } else { INK },
-            );
+            let c = if i < 2 && !self.details { TEAL } else { INK };
+            line(&rule, p, 55. + 23. * i as f32, size::LABEL + 2., c);
+        }
+        if let Some(n) = self.net.as_ref().filter(|_| self.board.is_some()) {
+            let clock = format!("{} · {}s", tr(S::QLive), n.left.ceil() as u32);
+            line(&clock, p, 221., size::LABEL, RUST);
+        } else {
+            for i in 0..2 {
+                let c = if usize::from(self.details) == i { TEAL } else { DIM };
+                art::disc(vec2(p.center().x - 7. + 14. * i as f32, p.y + 216.), 3., c);
+            }
         }
     }
+
     fn room(&self, t: &TableView, p: Rect) {
         let status = if !self.net.as_ref().is_some_and(Net::connected) {
             S::QRecover
@@ -408,7 +423,7 @@ impl LanternQuays {
         };
         line(tr(status), p, 19.0, size::LABEL + 2.0, RUST);
         for (i, s) in t.seats.iter().enumerate() {
-            let y = 42.0 + i as f32 * 21.0;
+            let y = 39.0 + i as f32 * 19.5;
             self.badge(p, y, i);
             let (info, c) = if s.host {
                 (tr(S::QHost), RUST)
@@ -437,7 +452,7 @@ impl LanternQuays {
         if t.players() >= 2 {
             if let Some(left) = t.starts_in {
                 label(
-                    format_args!("{} {}s", tr(S::QStartsIn), left.ceil() as u32),
+                    format_args!("{} {}", tr(S::QStartsIn), minutes(left)),
                     |s| {
                         line(
                             s,
@@ -547,61 +562,38 @@ impl LanternQuays {
         let c = SEATS[s];
         if on {
             let g = if common::calm() {
-                4.
+                3.
             } else {
                 3.2 + 0.8 * (self.clock * 4.).sin()
             };
             halo(r, g, 14., GOLD);
         }
-        art::rrect(Rect::new(x, y + 4., width, height), 11., alpha(INK, 0.26));
-        kit::surface(r, 10., CREAM, c);
-        let top = if bottom { y + height * 0.535 } else { y };
-        let ribbon = Frame::stretched(
-            vec2(if right { x + width } else { x }, top),
-            0.,
-            if right { -1. } else { 1. },
-            1.,
-        );
-        ribbon.quad(
-            (4., 0.),
-            (width - 1., 0.),
-            (width + 6., height * 0.47),
-            (4., height * 0.47),
-            c,
-        );
-        ribbon.rect(
-            width - 3.,
-            height * 0.38,
-            7.,
-            height * 0.09,
-            art::mix(c, INK, 0.23),
-        );
+        let fill = if on { INK } else { PANEL };
+        raised(r, 2.8, 12., 0.17, fill, if on { GOLD } else { hex(0xc6e5de) });
         let head = height * 0.98;
         let avatar = Rect::new(if right { r.right() - head } else { x }, y, head, height);
-        kit::surface(avatar, 10., art::mix(c, WHITE, 0.55), WHITE);
-        let f = Frame::new(avatar.center() + vec2(0., height * 0.051), 0., height / 39.);
+        let center = avatar.center();
+        art::disc(center, height * 0.45, c);
+        art::disc(center, height * 0.4, art::mix(c, WHITE, 0.72));
+        let f = Frame::new(center + vec2(0., height * 0.04), 0., height / 47.);
         pieces::face(f, s);
         let tx = if right { x + 3. } else { x + head + 3. };
         let room = width - head - 7.;
-        let col = if s == 3 { INK } else { WHITE };
+        let col = if on { GOLD } else { DIM };
         let floor = size::LABEL * self.unit;
         let size = (height * 0.25).max(floor);
         kit::label(
             &self.naming(|name| name(s)),
             tx + room * 0.5,
-            top + height * 0.232 + size * 0.34,
+            y + height * 0.258 + size * 0.34,
             size,
             room,
             floor,
             col,
             0.5,
         );
-        let cash_y = if bottom {
-            y + height * 0.27
-        } else {
-            y + height * 0.735
-        };
-        let cash_size = (height * 0.28).max(floor);
+        let cash_y = y + height * 0.72;
+        let cash_size = (height * 0.30).max(floor);
         let cash = self.shown_cash(b, s);
         let text = if self.tight() {
             thousands(cash)
@@ -616,7 +608,7 @@ impl LanternQuays {
             cash_size,
             room - coin,
             floor,
-            INK,
+            if on { WHITE } else { INK },
             0.5,
         );
         if coin > 0. {
@@ -629,22 +621,24 @@ impl LanternQuays {
         if on {
             let p = vec2(
                 if right {
-                    avatar.right() - 3.
+                    avatar.right() - 8.
                 } else {
-                    avatar.x + 4.
+                    avatar.x + 8.
                 },
-                if bottom { y + 4. } else { r.bottom() - 4. },
+                if bottom { y + 8. } else { r.bottom() - 8. },
             );
             let f = Frame::new(p, 0., (height / 48.).min(1.));
             f.disc(0., 0., 10., WHITE);
             f.disc(0., 0., 8.5, GOLD);
-            f.star(0., 0., 7., 3.8, 5, -1.57, hex(0x994619));
+            f.star(0., 0., 7., 3.8, 5, -1.57, hex(0x7b3725));
         }
     }
 
     fn ledger(&self, b: &Game, p: Rect) {
         let end = b.over();
-        let title = if end {
+        let title = if self.settlement == Settlement::Asking {
+            tr(S::QAsk).to_owned()
+        } else if end {
             self.leader(b)
         } else {
             tr(S::QAssets).to_owned()
@@ -667,7 +661,11 @@ impl LanternQuays {
                 );
             }
             art::disc(vec2(p.x + 6., p.y + y - 5.), 5., SEATS[s]);
-            let name = self.naming(|name| name(s));
+            let name = if self.net.is_none() {
+                self.tag(s)
+            } else {
+                format!("{}\n{}{}", self.name_at(s), tr(S::QSeat), s + 1)
+            };
             side(&name, col(0.05, COLUMNS[1]), y, INK, false);
             for (n, i) in [(b.players()[s].cash, 1), (b.worth(s), 2)] {
                 side(&thousands(n), col(COLUMNS[i], COLUMNS[i + 1]), y, INK, true);
@@ -687,7 +685,7 @@ impl LanternQuays {
         if end && self.net.is_some() {
             if let Some(secs) = self.table().and_then(|t| t.starts_in) {
                 label(
-                    format_args!("{} {}s", tr(S::QNextIn), secs.ceil() as u32),
+                    format_args!("{} {}", tr(S::QNextIn), minutes(secs)),
                     |s| line(s, p, 169., size::LABEL, DIM),
                 );
             }
@@ -695,14 +693,14 @@ impl LanternQuays {
             label(format_args!("{} · {}", tr(S::QScore), b.score(0)), |s| {
                 line(s, p, 199., size::HEAD - 4., RUST)
             });
+        } else if self.can_settle() {
+            line(tr(S::QSettleNow), p, 167., size::LABEL, TEAL);
         } else {
             for (i, rule) in [S::QGuide9, S::QGuide10, S::QGuide5].into_iter().enumerate() {
                 line(tr(rule), p, 166. + 17. * i as f32, size::LABEL, TEAL);
             }
             let time = if self.net.is_some() {
                 S::QRoomTime
-            } else if self.can_settle() {
-                S::QSettleNow
             } else {
                 S::QSettleAt
             };
@@ -801,7 +799,7 @@ impl LanternQuays {
             _ => format!("{} · {}", name(r.seat), city(r.at)),
         });
         let note = if r.sold > 0 {
-            format!("{} {}", tr(S::QSold), r.sold)
+            sales(r)
         } else if plot.owner.is_some() {
             format!("{} · {}", city(r.at), Self::standing(b, r.at))
         } else {
@@ -857,6 +855,18 @@ impl LanternQuays {
         let p = self.goals();
         raised(p, 3., 11., 0.3, CREAM, SEATS[seat]);
         let u = self.unit;
+        if let Some(at) = self.inspect {
+            let title = format!("{} · {}", city(at), scene::short(at));
+            let detail = if let Some(owner) = b.plots()[at].owner {
+                format!("{} · {}", self.tag(owner), Self::standing(b, at))
+            } else {
+                format!("{} · {} · {} +{}", tr(S::QOpen), thousands(quays::price(at)),
+                    tr(S::QRentShort), thousands(b.purchase_rent(at)))
+            };
+            line(&title, p, 16. * u, size::LABEL + 2., INK);
+            line(&detail, p, 34. * u, size::LABEL + 1., TEAL);
+            return;
+        }
         let w = p.w / 2.;
         for (i, (name, (got, need))) in [S::QSands, S::QSide]
             .into_iter()
@@ -872,10 +882,10 @@ impl LanternQuays {
                 line(s, word, 31. * u, size::LABEL + 1., c)
             });
             let bar = Rect::new(x + 8. * u, p.y + p.h - 8. * u, w - 16. * u, 4. * u);
-            art::rrect(bar, 2. * u, hex(0xe6d5bd));
-            if got > 0 {
-                let part = bar.w * (got as f32 / need as f32).min(1.);
-                art::rrect(Rect { w: part, ..bar }, 2. * u, c);
+            let segment = (bar.w + 3.) / need as f32;
+            for j in 0..need {
+                let cell = Rect { x: bar.x + segment * j as f32, w: segment - 3., ..bar };
+                art::rrect(cell, 2. * u, if j < got { c } else { hex(0xcfdfda) });
             }
         }
     }
@@ -892,12 +902,11 @@ impl LanternQuays {
         let cy = map.o.y - map.ry * 0.3;
         let sz = common::clampf(map.ry * 0.108, size::LABEL + 1., size::HEAD + 8.);
         let sign = Frame::new(vec2(map.o.x, cy), 0., sz / 20.);
-        for x in [-31., 31.] {
-            sign.rect(x, -1., 3., 25., hex(0x735143));
+        sign.rrect(-40., -14., 80., 30., 14., alpha(INK, 0.25));
+        sign.rrect(-40., -16., 80., 30., 14., INK);
+        for x in [-32., 32.] {
+            sign.disc(x, -1., 1.8, GOLD);
         }
-        sign.rrect(-43., -15., 86., 33., 4., hex(0x9c7567));
-        sign.rrect(-43., -16., 86., 32., 4., INK);
-        sign.rect(-39., -14., 78., 1., alpha(WHITE, 0.44));
         let last_minute = self.net.is_some() && self.remaining <= 60.;
         let secs = if self.net.is_some() {
             self.remaining.ceil() as u32
@@ -928,6 +937,15 @@ impl LanternQuays {
         } else {
             let mine = self.mine(b.turn());
             self.goal_strip(b);
+            if b.round() == 1 && self.inspect.is_none() {
+                let p = self.goals();
+                let y = if self.tall() { p.y - 27. } else { p.bottom() + 7. };
+                if (self.tall() && y > map.o.y + map.ry + 5.) || (!self.tall() && y + 22. < self.size.y) {
+                    let r = Rect::new(p.center().x - 103., y, 206., 22.);
+                    art::rrect(r, 11., INK);
+                    line(tr(S::QTapLot), r, 16., size::LABEL, CREAM);
+                }
+            }
             self.turn_cap(b, mine);
             if mine && !common::calm() {
                 let g = 2.5 + 1.5 * (self.clock * 4.).sin();
@@ -961,7 +979,7 @@ impl LanternQuays {
         let own = plot.owner == Some(r.seat);
         let lot = matches!(quays::square(r.at), Square::City(_) | Square::Beach);
         if r.sold > 0 {
-            return Some(format!("{} {} · {}", tr(S::QSold), r.sold, amount(r)));
+            return Some(sales(r));
         }
         if matches!(r.action, Action::Rent(_)) {
             if plot.level == quays::MAX_LEVEL {
@@ -1087,21 +1105,16 @@ impl LanternQuays {
     fn button(&self, key: Key, r: Rect, on: bool, depth: f32) {
         use Key::*;
         let button = |c: Color| {
-            let c = if on { c } else { hex(0xb2a3a0) };
-            let face = Rect::new(r.x, r.y + depth * 3., r.w, r.h - 4.);
-            art::rrect(r, 12., art::mix(c, INK, 0.42));
-            art::rrect_v(face, 12., art::mix(c, WHITE, 0.12), c);
-            art::rrect(
-                Rect::new(face.x + 8., face.y + 2., face.w - 16., 1.5),
-                0.7,
-                alpha(WHITE, 0.4),
-            );
+            let c = if on { c } else { hex(0x607885) };
+            let face = Rect::new(r.x, r.y + depth * 2., r.w, r.h - 2.);
+            art::rrect(r, 11., art::mix(c, INK, 0.46));
+            art::rrect(face, 11., c);
             face
         };
-        let blue = hex(0x287eae);
-        let green = hex(0x168968);
-        let red = hex(0xc64439);
-        let plum = hex(0x62445b);
+        let blue = hex(0x135f94);
+        let green = TEAL;
+        let red = hex(0xbf3b28);
+        let plum = INK;
         let (key, c) = match key {
             RollDice => {
                 let active = self.board.as_ref().is_some_and(|b| self.mine(b.turn()));
@@ -1153,12 +1166,13 @@ impl LanternQuays {
                     rct.action,
                     Action::Buy | Action::Develop | Action::Upgrade | Action::Takeover(_)
                 ) {
-                    rows.push(format!("{} {}", tr(S::QRentShort), thousands(b.rent(rct.at))));
+                    let rent = thousands(b.rent(rct.at));
+                    rows.push(format!("{} +{rent}\n+{rent}", tr(S::QRentShort)));
                 }
-                let step = if self.tight() { 15. * self.unit } else { 18. };
-                let first = bg.h * 0.5 + 5. * self.unit - step * 0.5 * (rows.len() - 1) as f32;
+                let step = if self.tight() { 14.5 * self.unit } else { 16. };
+                let first = bg.h * 0.5 + 5.5 * self.unit - step * 0.5 * (rows.len() - 1) as f32;
                 for (n, text) in rows.iter().enumerate() {
-                    let tint = if n == 2 { hex(0xfff0b8) } else { WHITE };
+                    let tint = if n == 2 { hex(0xffefa7) } else { WHITE };
                     let size = size::LABEL + if n == 0 && !self.tight() { 2. } else { 0. };
                     let floor = if n == 2 { size::CAPTION } else { size::LABEL };
                     kit::label(
@@ -1181,14 +1195,13 @@ impl LanternQuays {
                 f.tri((-5. * d, -10.), (7. * d, 0.), (-5. * d, 10.), WHITE);
                 return;
             }
-            Assets | Guide | Share if self.board.is_some() => {
+            Assets | Guide if self.board.is_some() => {
                 let center = r.center() + vec2(0., depth * 2.);
                 art::disc(center + vec2(0., 2.), 20., alpha(INK, 0.3));
                 art::disc(center, 20., WHITE);
                 art::disc(center, 17., blue);
                 match key {
                     Assets => pieces::coin(Frame::new(center, 0., 1.34)),
-                    Share => line(tr(S::QBriefShare), r, 29., size::LABEL + 1., WHITE),
                     _ => line("?", r, 31., size::HEAD, WHITE),
                 }
                 return;
@@ -1202,8 +1215,8 @@ impl LanternQuays {
                     kit::surface(
                         r,
                         11.,
-                        if on { hex(0xf7ead9) } else { hex(0xefe6da) },
-                        hex(0xe8ceae),
+                        if on { hex(0xe1f0ec) } else { hex(0xecefea) },
+                        hex(0xcde2db),
                     );
                     r
                 };
@@ -1218,19 +1231,21 @@ impl LanternQuays {
                         } else if on {
                             INK
                         } else {
-                            hex(0xb0a098)
+                            hex(0x889ca0)
                         },
                     )
                 });
                 return;
             }
             Guide => (S::QHelp, plum),
-            Local => (S::QStart, green),
-            Host => (S::QCreate, blue),
+            Page => (if self.details { S::QBasics } else { S::QMore }, blue),
+            Local => (S::QStart, red),
+            Host => (S::QCreate, green),
             Code => (S::QCode, plum),
+            Back if self.settlement == Settlement::Asking => (S::QKeepPlaying, green),
             Back => (S::QClose, green),
             Begin => (S::QBegin, green),
-            Share => (S::QInvite, blue),
+            Share => (if self.guide { S::QBriefShare } else { S::QInvite }, blue),
             Exit => (
                 if self.table().is_some() {
                     S::QExit
@@ -1254,7 +1269,8 @@ impl LanternQuays {
             ),
             Setup => (S::QSetup, blue),
             Assets => (S::QAssets, blue),
-            Settle => (S::QSettle, red),
+            Settle => (S::QSettle, plum),
+            Confirm => (S::QConfirm, red),
             Finish => (S::QFinish, green),
         };
         let bg = button(c);

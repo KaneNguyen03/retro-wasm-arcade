@@ -1,10 +1,10 @@
 use super::*;
 
-const PILE: Color = hex(0x3d2a3a);
-const PLANK: Color = hex(0xb98058);
-const DECK: Color = hex(0x8f5d48);
-const STONE: Color = hex(0x8f8aa3);
-const NIGHT: Color = hex(0x14375c);
+const PILE: Color = hex(0x134361);
+const PLANK: Color = hex(0xf0cd93);
+const DECK: Color = hex(0xbb834c);
+const STONE: Color = hex(0x85adbc);
+const DEEP: Color = hex(0x076f92);
 const LAMPS: [Color; 4] = [CORAL, GOLD, hex(0x4fd39b), hex(0xc58cf0)];
 
 impl Board {
@@ -25,7 +25,7 @@ impl Board {
         };
         let swell = 0.10 + 0.05 * (t * 1.4).sin();
         slab(low(depth * 1.5), 0.10 + swell, alpha(hex(0x9fe6ea), 0.22));
-        slab(low(depth * 1.5), 0.08, alpha(NIGHT, 0.75));
+        slab(low(depth * 1.5), 0.08, alpha(DEEP, 0.75));
         for step in [1., 0.75, 0.5, 0.25] {
             slab(low(depth * step), 0.02, PILE);
         }
@@ -71,9 +71,7 @@ impl Board {
             f.rect(1.5, x, 7., 0.03, alpha(INK, 0.22));
         }
         f.rrect(1.88, 1.88, 6.24, 6.24, 0.75, PILE);
-        f.rrect_v(1.96, 1.96, 6.08, 6.08, 0.72, hex(0x1f6d8c), NIGHT);
-        let mid = Frame::stretched(self.o, 0., self.rx, self.ry);
-        mid.glow(0., -0.1, 0.52, alpha(hex(0x49b9c4), 0.42));
+        f.rrect_v(1.96, 1.96, 6.08, 6.08, 0.72, hex(0x47d4bf), DEEP);
         for i in 0..34 {
             let x = 2.4 + 5.2 * art::hash(i + 101);
             let y = 2.4 + 5.2 * art::hash(i + 336);
@@ -88,14 +86,13 @@ impl Board {
                 alpha(c, 0.26 + 0.14 * glint),
             );
         }
-        for i in 0..6 {
-            let a = i as f32 * TAU / 6. + 0.3 + t * 0.035;
+        for i in 0..4 {
+            let a = i as f32 * TAU / 4. + 0.3 + t * 0.035;
             let (y, x) = a.sin_cos();
             let p = f.p(5. + x * 2.62, 5. + y * 2.62);
             let bob = (t * 1.8 + i as f32 * 1.3).sin() * 1.4;
             let g = Frame::new(p + vec2(0., bob * k), 0., k * 1.1);
             let c = LAMPS[i % 4];
-            g.glow(0., 0., 22., alpha(c, 0.5));
             g.ellipse(0., 9., 2.6, 6., alpha(c, 0.35));
             g.ellipse(0., 4., 7., 2.6, hex(0x2d5a4d));
             g.rrect(-4.6, -7., 9.2, 11., 2., mix(c, WHITE, 0.25));
@@ -107,7 +104,9 @@ impl Board {
         let p = f.p(5. + x * 1.95, 5. + y * 1.95);
         let dir = if ahead.x < p.x { -1. } else { 1. };
         self.sampan(Frame::stretched(p, 0., dir * k, k), t);
-        self.junk(Frame::new(self.o + vec2(0., self.ry * 0.13), 0., k * 1.25), t);
+        let drift = (t * 0.19).sin();
+        let berth = self.o + vec2(self.rx * 0.095 * drift, self.ry * 0.15);
+        self.junk(Frame::new(berth, 0., k * 1.45), t);
     }
 
     fn junk(self, f: Frame, t: f32) {
@@ -119,7 +118,6 @@ impl Board {
             f.capsule(sway - wide, y, sway + wide, y, 2.2, c);
         }
         let f = f.sub(0., (t * 1.3).sin() * 1.2, (t * 0.8).sin() * 0.025, 1., 1.);
-        f.glow(0., -22., 52., alpha(GOLD, 0.2));
         for (x, h, w) in [(-15., 34., 15.), (7., 46., 21.)] {
             f.capsule(x, 0., x, -h - 5., 2.4, INK);
             let puff = (t * 1.1 + x).sin() * 1.2;
@@ -135,7 +133,7 @@ impl Board {
                 (x + w - 2. + puff, -h + 7.),
                 (x + w * 0.7 + puff, -8.),
                 (x - 3.4, -7.),
-                [hex(0xffb25a), CORAL, hex(0xb8304a), CORAL],
+                [hex(0xffb438), CORAL, hex(0xd72b25), CORAL],
             );
             for n in 1..4 {
                 let y = -7. - (h - 7.) * n as f32 / 4.;
@@ -143,7 +141,7 @@ impl Board {
             }
         }
         f.quad((-35., -10.), (37., -12.), (23., 11.), (-24., 11.), INK);
-        f.quad((-31., -7.), (33., -9.), (21., 8.6), (-22., 8.6), hex(0x8b4a3f));
+        f.quad((-31., -7.), (33., -9.), (21., 8.6), (-22., 8.6), hex(0x1d5670));
         f.quad((-31., -7.), (33., -9.), (31., -5.4), (-29.6, -3.6), GOLD);
         for (i, x) in [-24., -12., 0., 12., 24.].into_iter().enumerate() {
             let sway = (t * 2. + i as f32).sin() * 0.14;
@@ -163,7 +161,6 @@ impl Board {
             f.seg(x, -4., x, -12., 1., alpha(INK, 0.3));
         }
         f.seg(17., -5., 17., -17., 1.4, INK);
-        f.glow(17., -13., 13., alpha(GOLD, 0.6));
         f.ellipse(17., -13., 3.4, 4., CORAL);
     }
 
@@ -227,7 +224,6 @@ impl Board {
                 end.quad((-4.6, 0.), (4.6, 0.), (3., -25.), (-3., -25.), WHITE);
                 end.quad((-4.2, -8.), (4.2, -8.), (3.7, -15.), (-3.7, -15.), CORAL);
                 let lit = 0.65 + 0.35 * (t * 1.5).sin();
-                end.glow(0., -29., 20., alpha(GOLD, 0.7 * lit));
                 end.rrect(-4.4, -33., 8.8, 8., 1.6, INK);
                 end.rrect(-3., -31.8, 6., 5.8, 1., mix(GOLD, WHITE, lit * 0.6));
                 end.tri((-6., -32.), (6., -32.), (0., -39.), CORAL);
@@ -245,7 +241,6 @@ impl Board {
             let sway = (t * 2. + x + side as f32).sin() * 0.1;
             post.capsule(0., 0., 0., -21., 2.4, INK);
             post.capsule(0., -21., 6., -21., 2., INK);
-            post.glow(6., -12., 17., alpha(LAMPS[side], 0.5));
             pieces::lantern(post.sub(6., -12., sway, 0.68, 0.68), LAMPS[side]);
         }
     }

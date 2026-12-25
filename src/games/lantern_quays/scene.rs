@@ -11,20 +11,20 @@ mod motion;
 
 type Now = Option<(Receipt, Beat)>;
 
-pub(super) const GOLD: Color = hex(0xffc945);
-pub(super) const CORAL: Color = hex(0xe44941);
-pub(super) const CREAM: Color = hex(0xfffbef);
-pub(super) const INK: Color = hex(0x352438);
-pub(super) const SEATS: [Color; 4] = [hex(0x67ae2e), hex(0xe31a67), hex(0x008dcc), hex(0xf4a900)];
+pub(super) const GOLD: Color = hex(0xffbb39);
+pub(super) const CORAL: Color = hex(0xed5238);
+pub(super) const CREAM: Color = hex(0xfffdf0);
+pub(super) const INK: Color = hex(0x103751);
+pub(super) const SEATS: [Color; 4] = [hex(0x269561), hex(0xd83e70), hex(0x2476c7), hex(0xed9919)];
 const DISTRICTS: [Color; 8] = [
-    hex(0xd5a981),
-    hex(0xf48a8b),
-    hex(0x7abbbb),
-    hex(0x96c861),
-    hex(0xc09dd8),
-    hex(0xf9b255),
-    hex(0x80a9db),
-    hex(0xd9748d),
+    hex(0xef9970),
+    hex(0xf28293),
+    hex(0x50c3c5),
+    hex(0x9dcc52),
+    hex(0xad95dc),
+    hex(0xf2bf39),
+    hex(0x699fe3),
+    hex(0xdc739b),
 ];
 const SAND: Color = hex(0xffe3a3);
 const SEA: Color = hex(0x25b7cf);
@@ -51,15 +51,8 @@ pub(super) fn city(at: usize) -> &'static str {
     })
 }
 
-fn short(name: &str, fits: impl Fn(&str) -> bool) -> Option<String> {
-    let code = |n: usize| -> String {
-        if name.contains(' ') {
-            name.split_whitespace().filter_map(|w| w.chars().next()).collect()
-        } else {
-            name.chars().take(n).collect()
-        }
-    };
-    [3, 2].map(code).into_iter().find(|s| fits(s))
+pub(super) fn short(at: usize) -> &'static str {
+    tr(S::QMapCodes).split_ascii_whitespace().nth(at).unwrap_or_default()
 }
 
 fn emblem(f: Frame, d: usize) {
@@ -76,60 +69,90 @@ fn emblem(f: Frame, d: usize) {
     }
 }
 
+const SKY: Color = hex(0x7eddf2);
+const HAZE: Color = hex(0xfff2c7);
+const TIDE: Color = hex(0x087c99);
+
+fn karst(f: Frame, c: Color, seed: u32) {
+    let ridge = 0.18 + art::hash(seed) * 0.42;
+    let crown = ridge + 0.13;
+    let slope = crown + 0.16;
+    f.blob(0.5, -0.42, &[
+        (0., 0.), (0.06, -0.14), (0.13, -0.17), (ridge * 0.84, -0.61),
+        (ridge, -0.66), (ridge + 0.03, -0.88), (crown - 0.04, -0.94),
+        (crown, -1.), (slope - 0.06, -0.96), (slope, -0.81),
+        (slope + 0.06, -0.34), (0.94, -0.19), (1., 0.),
+    ], c);
+    f.poly(&[(ridge, -0.66), (ridge + 0.03, -0.88), (crown, -1.),
+        (crown + 0.05, -0.87), (ridge + 0.03, -0.25)], mix(c, HAZE, 0.25));
+    f.tri((slope, -0.81), (slope + 0.06, -0.34), (slope - 0.06, 0.), mix(c, INK, 0.15));
+    f.tri((0.06, 0.), (0.32, -0.32), (0.74, 0.), mix(c, INK, 0.09));
+}
+
 pub(super) fn sky(size: Vec2, t: f32) {
+    let t = if calm() { 0. } else { t };
     let (w, h) = (size.x, size.y);
-    let shore = h * 0.27;
-    art::vgrad(0., 0., w, shore, hex(0x2c2450), hex(0xa9607a));
-    art::vgrad(0., shore, w, h - shore, hex(0x2d6f8c), hex(0x123455));
-    let moon = vec2(w * 0.5, shore * 0.62);
-    art::glow(moon, 46., alpha(CREAM, 0.28));
-    art::disc(moon, 13., hex(0xffedc4));
-    art::disc(moon + vec2(4., -3.), 3., hex(0xf2d9a6));
-    for i in 0..26 {
-        let x = w * (i as f32 + art::hash(i + 610)) / 26.;
-        let high = 5. + 13. * art::hash(i + 640);
-        art::rect(x, shore - high, w / 20., high, hex(0x47305a));
-        if i % 3 == 0 {
-            let (a, z) = (x - 3., x + w / 20. + 3.);
-            let eave = shore - high;
-            Frame::at(Vec2::ZERO).tri(
-                (a, eave),
-                (z, eave),
-                ((a + z) * 0.5, eave - 8.),
-                hex(0x553766),
-            );
-        }
-        art::rect(x + 4., shore - high + 4., 2., 2.4, alpha(GOLD, 0.8));
-        let wave = if calm() { 0.6 } else { 0.5 + 0.3 * (t * 1.8 + i as f32).sin() };
-        art::rect(x + 2., shore + 2., 6., 9., alpha(GOLD, 0.26 * wave));
-    }
-    for i in 0..34 {
-        let y = shore + 14. + (h - shore) * art::hash(i + 660);
-        let sway = if calm() { 0. } else { (t * 0.7 + i as f32).sin() * 9. };
-        let x = w * art::hash(i + 700) + sway;
-        let wide = 8. + 18. * (y - shore) / h;
-        art::capsule(vec2(x - wide, y), vec2(x + wide, y), 1.4, alpha(hex(0x8fdbe4), 0.2));
-    }
-    for i in 0..14 {
-        let v = art::hash(i + 200);
-        let x = art::hash(i + 19) * w;
-        let y = v * shore * 0.8;
-        let f = Frame::new(vec2(x, y), v * 0.5, 0.45 + art::hash(i + 36));
-        let c = alpha(CREAM, 0.3 + 0.3 * v);
-        f.star(0., 0., 3. + 4. * v, 1.2, 4, 0., c);
-    }
+    let shore = h * if h > w { 0.235 } else { 0.32 };
+    art::vgrad(0., 0., w, shore, SKY, HAZE);
+    art::vgrad(0., shore, w, h - shore, hex(0x6ce0cf), TIDE);
+    let sun = if h > w { vec2(w * 0.91, shore * 0.74) } else { vec2(w * 0.075, shore * 0.52) };
+    let radius = shore.min(w * 0.36) * 0.265;
+    art::disc(sun, radius, hex(0xffae48));
+    art::disc(sun - vec2(0., radius * 0.05), radius * 0.96, hex(0xffcd61));
     for i in 0..7 {
-        let v = art::hash(i + 71);
-        let drift = if calm() { 0. } else { t * (5. + 4. * v) };
-        let y = h * 1.1 - (drift + art::hash(i + 88) * h * 1.2).rem_euclid(h * 1.2);
-        let sway = if calm() { 0. } else { (t * 0.6 + i as f32).sin() * 6. };
-        let f = Frame::new(vec2(art::hash(i + 53) * w + sway, y), 0., 0.5 + 0.5 * v);
-        f.glow(0., 0., 24., alpha(GOLD, 0.3));
-        f.ellipse(0., 0., 6., 7., alpha(hex(0xffa552), 0.75));
-        f.ellipse(0., 1., 3., 4.6, alpha(CREAM, 0.7));
-        f.rect(-3., -8., 6., 1.6, alpha(INK, 0.5));
-        f.rect(-3., 6.4, 6., 1.6, alpha(INK, 0.5));
+        let x = (w + 170.) * art::hash(i + 41) - 85. + (t * 0.09 + i as f32).sin() * 10.;
+        let y = shore * (0.1 + 0.52 * art::hash(i + 27));
+        let f = Frame::new(vec2(x, y), 0., radius * (0.008 + 0.018 * art::hash(i + 1)));
+        let c = hex(0xfff9e3);
+        f.half(-12., 0., 19., 9., true, c);
+        f.half(3., 0., 14., 16., true, c);
+        f.half(19., 0., 18., 7., true, c);
+        f.capsule(-44., 0., 51., 0., 4., c);
+        f.capsule(-20., 7., 30., 7., 2., c);
     }
+    for (layer, c) in [hex(0x96cfce), hex(0x4baab3), hex(0x197b8b)].into_iter().enumerate() {
+        let n = if layer == 2 { 5 } else { 9 };
+        let span = w / (n - 1) as f32;
+        for i in 0..n {
+            let seed = i + layer as u32 * 31;
+            let x = (i as f32 + 0.37 * art::hash(seed + 10) - 0.72) * span;
+            let width = span * (0.75 + 0.8 * art::hash(seed + 58));
+            let y = shore * (0.98 + 0.048 * layer as f32 + 0.04 * art::hash(seed + 17));
+            let height = shore * (0.12 + (0.35 - 0.04 * layer as f32) * art::hash(seed + 27));
+            karst(Frame::stretched(vec2(x, y), 0., width, height), c, seed);
+            art::rect(x, y, width, 1.6, alpha(CREAM, 0.55));
+            art::rect(x + width * 0.15, y + 3., width * 0.56, 2., alpha(c, 0.45));
+        }
+    }
+    for (x, y, k) in [(0.58, 0.19, 0.16), (0.64, 0.14, 0.11), (0.68, 0.22, 0.21)] {
+        let pos = vec2(w * 0.51 + (x - 0.6) * shore, (0.38 - y) * shore);
+        let f = Frame::new(pos, -0.24, radius * k);
+        for d in [-1., 1.] {
+            f.quad((0., 0.), (0.56 * d, -0.54), (1.4 * d, -0.59), (0., 0.32), INK);
+        }
+    }
+    for i in 0..68 {
+        let depth = art::hash(i + 660);
+        let y = shore * 1.1 + (h - shore * 1.1) * depth;
+        let sway = (t * 0.8 + i as f32).sin();
+        let reflection = i < 16;
+        let x = if reflection { sun.x + (art::hash(i + 19) - 0.5) * radius * 2. }
+            else { w * art::hash(i + 700) };
+        let wide = (w.min(780.) * 0.025) * (0.42 + depth + 0.35 * sway);
+        let c = if reflection { alpha(HAZE, 0.5) } else { alpha(CREAM, 0.15 + 0.09 * sway) };
+        art::rect(x + sway * 5. - wide, y, wide * 2., 1. + 2. * depth, c);
+    }
+}
+
+fn compass(f: Frame) {
+    f.disc(0., 0., 0.43, INK);
+    f.ring(0., 0., 0.37, 0.02, GOLD);
+    for i in 0..4 {
+        let point = f.sub(0., 0., i as f32 * PI * 0.5, 1., 1.);
+        point.tri((0., -0.48), (0.105, 0.), (0., 0.), if i == 0 { CORAL } else { CREAM });
+        point.tri((0., -0.48), (0., 0.), (-0.105, 0.), if i == 0 { GOLD } else { SEA });
+    }
+    f.disc(0., 0., 0.075, GOLD);
 }
 
 #[derive(Clone, Copy)]
@@ -216,7 +239,7 @@ impl Board {
                 Square::Chance => [hex(0xc9a7ff), hex(0x8fdcff), hex(0xffcf5c), hex(0x8ee6b4)][i / 8],
                 Square::Tax => hex(0xb5b6d3),
             };
-            let face = mix(color, WHITE, if i % 8 == 0 { 0.38 } else { 0.52 });
+            let face = mix(color, CREAM, if i % 8 == 0 { 0.2 } else { 0.66 });
             let half = w * 0.5;
             let corner = i % 8 == 0;
             let round = if corner { 0.45 } else { 0.03 };
@@ -231,7 +254,7 @@ impl Board {
                 mix(face, WHITE, 0.44),
             );
             if let Square::City(_) = at {
-                tile.rect(-0.48, -0.73, 0.96, 0.145, color);
+                tile.rect(-0.48, -0.73, 0.96, 0.18, color);
                 self.band(i, owner, now, hex(0xfff8f2));
                 tile.rect(-0.28, 0.43, 0.56, 0.07, alpha(color, 0.5));
             }
@@ -244,21 +267,8 @@ impl Board {
             }
             if let Square::Chance = at {
                 let (y, k) = if corner { (0., 1.45) } else { (-0.25, 1.) };
-                let wheel = tile.sub(0., y, t * 0.65 + effects::spin(i, now), k, k);
-                wheel.disc(0., 0., 0.425, WHITE);
-                for k in 0..12 {
-                    let a = k as f32 * TAU / 12.;
-                    wheel.arc(
-                        0.,
-                        0.,
-                        0.22,
-                        0.35,
-                        a,
-                        a + TAU / 12. + 0.01,
-                        [CORAL, BLUE, GOLD, SEATS[0], hex(0x9e54be), hex(0x36cdb4)][k % 6],
-                    );
-                }
-                wheel.disc(0., 0., 0.107, WHITE);
+                let wheel = tile.sub(0., y, t.sin() * 0.12 + effects::spin(i, now), k, k);
+                compass(wheel);
             }
             if at == Square::Tax {
                 tile.rect(-0.34, -0.61, 0.64, 0.67, hex(0xb2897c));
@@ -280,9 +290,12 @@ impl Board {
                 effects::wash(tile, half, alpha(GOLD, glow));
                 effects::outline(tile, half, WHITE);
             }
+            if matches!(now, Some((r, _)) if r.sold_plots & (1 << i) != 0) {
+                effects::outline(tile, half, CORAL);
+            }
             if pick == Some(i) {
                 let glow = 0.55 + 0.15 * (t * 5.).sin();
-                let ring = hex(0x3fd0ff);
+                let ring = hex(0x0063aa);
                 effects::wash(tile, half, alpha(ring, glow));
                 effects::outline(tile, half, WHITE);
             }
@@ -320,10 +333,9 @@ impl Board {
                     common::angled_label(first, pos - normal, font, angle, INK);
                     common::angled_label(second, pos + normal, font, angle, INK);
                 } else {
-                    let code = short(label, |s| common::text_width(s, font) <= length * 0.86)
-                        .filter(|_| coded);
-                    if let Some(code) = code {
-                        common::angled_label(&code, pos, font, angle, INK);
+                    let code = short(i);
+                    if coded && common::text_width(code, font) <= length * 0.94 {
+                        common::angled_label(code, pos, font, angle, INK);
                     } else if let Square::City(d) = at {
                         emblem(Frame::new(pos, 0., self.sprite().max(0.8)), d);
                     }
@@ -363,13 +375,11 @@ impl Board {
             let font = size::CAPTION * crate::kit::field_k();
             let title = city(i);
             if self.rx > 212. && common::text_width(title, font) <= self.rx * 0.21 {
-                common::text_pop(title, f.o.x, f.o.y + 35. * k, font, WHITE);
+                common::text_center(title, f.o.x, f.o.y + 31. * k, font, INK);
             }
         }
     }
 }
-
-const BLUE: Color = hex(0x218ad0);
 
 pub(super) fn board(g: &LanternQuays, b: &Game) {
     let t = if calm() { 0. } else { g.clock };
@@ -382,7 +392,8 @@ pub(super) fn board(g: &LanternQuays, b: &Game) {
     let pick = b
         .roll()
         .and_then(|_| g.picked(b))
-        .map(|c| usize::from(c - quays::HOST) % quays::STOPS);
+        .map(|c| usize::from(c - quays::HOST) % quays::STOPS)
+        .or(g.inspect);
     m.spaces(Some(b), pick, now, t);
     m.festival(b, now, t);
     m.buildings(Some(b), now, t);
@@ -393,7 +404,7 @@ pub(super) fn board(g: &LanternQuays, b: &Game) {
         let bob = (t * 4.).sin() * 4.;
         let f = Frame::new(m.center(at) - vec2(0., (46. + bob) * k), 0., k);
         f.tri((-13., -14.), (13., -14.), (0., 6.), WHITE);
-        f.tri((-9., -11.), (9., -11.), (0., 2.), hex(0x3fd0ff));
+        f.tri((-9., -11.), (9., -11.), (0., 2.), hex(0x0063aa));
     }
     m.payments(b, now);
     if b.over() && !calm() {
@@ -436,13 +447,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_narrow_square_shows_a_code_of_two_letters_or_more() {
-        let room = |n: usize| move |s: &str| s.chars().count() <= n;
-        assert_eq!(short("Đà Lạt", room(2)).as_deref(), Some("ĐL"));
-        assert_eq!(short("Huế", room(2)).as_deref(), Some("Hu"));
-        assert_eq!(short("Boston", room(5)).as_deref(), Some("Bos"));
-        assert_eq!(short("Lima", room(1)), None);
-        assert_eq!(short("Sa Pa", room(1)), None);
+    fn every_lot_has_a_unique_two_letter_code_in_both_languages() {
+        use crate::i18n::{set_lang, Lang};
+        for lang in [Lang::Vi, Lang::En] {
+            set_lang(lang);
+            let mut seen = std::collections::HashSet::new();
+            for i in (0..quays::STOPS).filter(|&i| quays::price(i) > 0) {
+                let code = short(i);
+                assert_eq!(code.chars().count(), 2, "{}", city(i));
+                assert!(seen.insert(code), "{code}");
+            }
+        }
     }
 
     #[test]

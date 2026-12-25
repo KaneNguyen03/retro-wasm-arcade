@@ -23,8 +23,10 @@ For example, a player with Pearl Bay, houses in Bali, Manila and Kobe, and bare 
 ## Start a game
 
 - On **one device**, select 1–4 people and enough bots for 2–4 seats. Choose **Play here**. A star marks the player whose turn you are watching.
-- In a **private room**, choose **Create room** and share the link or eight-character code. Friends can follow the link or choose **Enter code**. The host can adjust bots and start with at least two occupied seats. An eligible room starts automatically after three minutes.
-- Click or tap, or use the arrow keys and Space. The question mark opens the guide on one device. The guide and ledger pause local play. The room clock keeps running online.
+- In a **private room**, choose **Create room** and share the link or eight-character code. Friends can follow the link or choose **Enter code**. The host can adjust bots and start with at least two occupied seats. An eligible room starts automatically after three minutes. A new human taking a seat restarts the countdown. Reconnecting to a seat keeps the deadline.
+- Click or tap, or use the arrow keys and Space. Open the guide at setup, while waiting in a room or before a roll. **More rules** explains special spaces. The guide and ledger pause local play. The room clock keeps running online.
+
+Tap a property before rolling to see its full name and code. A vacant lot shows the price and prospective rent for the active player. An occupied lot shows the owner, building and current rent. Tap again to restore the goals. For a flight, festival or crew, tap an eligible lot or use the arrows to preview a choice. Confirm with the action button.
 
 Everyone starts at Start with 2,000,000 in game cash. The board has 32 spaces, including 18 cities in eight colour groups and four beaches. Amounts ending in K are thousands. Choose **Roll dice**, move by the sum, and settle the destination. Each occupied seat takes one turn per round. The opening seat rotates each round. In a two-player game one player can end a round and open the next one.
 
@@ -44,7 +46,7 @@ Pay only the difference when upgrading. You may skip levels up to the highest av
 
 - A beach costs 200,000. It cannot host houses, hotels or festivals. Each beach rents for 50,000 with one beach, 100,000 with two and 200,000 with three.
 - On a rival's property, pay rent or take over the property at its current level. The owner gets the rent plus twice the total investment for a city or three times the purchase price for a beach. Purchases and upgrades require cash in hand.
-- Selling clears the property and returns 75% of its investment. To cover an unavoidable payment the game sells the fewest properties possible. It sells the cheapest property that covers the shortfall. If none can cover it, it sells the most valuable one and repeats. Ties follow board order. Only the amount paid changes hands. A player with zero cash stays in the game.
+- Selling clears the property and returns 75% of its investment. To cover an unavoidable payment the game sells the fewest properties possible. It sells the cheapest property that covers the shortfall. If none can cover it, it sells the most valuable one and repeats. Ties follow board order. The transaction names up to three sold properties and counts any others. Only the amount paid changes hands. A player with zero cash stays in the game.
 
 ## Other spaces
 
@@ -62,7 +64,7 @@ Use the arrows to preview a destination and the middle button to confirm. Flight
 
 ## Time, results and points
 
-**One device** has no round or time limit. Once 20 minutes of play have passed and round one is complete, you may choose **Settle** in the ledger before a roll to rank by wealth. You can also keep playing. A roll takes 2.35 seconds including the dice, and the transaction stays visible for 1.15 seconds. The local bot shows its intended decision for 0.85 seconds.
+**One device** has no round or time limit. Once 20 minutes of play have passed and round one is complete, the next roll pauses for a choice. **Keep playing** is the default. Choose **End by wealth** to finish. After continuing you can reopen the choice with **Review settlement** in the ledger before a roll. A roll takes 2.35 seconds including the dice, and the transaction stays visible for 1.15 seconds. The local bot shows its intended decision for 0.85 seconds.
 
 **Private rooms** allow 20 seconds to roll and another 20 to decide. A bot steps in on timeout. After two missed actions a connected player has eight seconds per action to take back control. A dropped connection allows up to eight seconds to reconnect within the original deadline. A returning player can resume from the same device while the seat is held. A late arrival waits for the next game.
 

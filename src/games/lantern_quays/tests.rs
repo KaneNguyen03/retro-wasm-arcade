@@ -9,6 +9,10 @@ fn tap(g: &mut LanternQuays, id: &str) {
         .unwrap_or_else(|| panic!("{id}: {targets:?}"))
         .1
         .center();
+    touch(g, point);
+}
+
+fn touch(g: &mut LanternQuays, point: Vec2) {
     g.update(
         0.02,
         &Input {
@@ -201,11 +205,16 @@ fn the_ledger_stops_the_clock_and_a_local_game_is_settled_only_by_hand_after_twe
     tap(&mut g, "q_back");
     g.remaining = 0.01;
     wait(&mut g);
+    assert_eq!(g.screen(), "settle");
+    tap(&mut g, "q_back");
+    wait(&mut g);
     assert_eq!(g.screen(), "roll");
     tap(&mut g, "q_assets");
     let plies = g.board.as_ref().unwrap().plies();
     let ahead = g.board.as_ref().unwrap().leaders();
     tap(&mut g, "q_settle");
+    assert_eq!(g.screen(), "settle");
+    tap(&mut g, "q_confirm");
     assert_eq!(g.screen(), "results");
     let b = g.board.as_ref().unwrap();
     assert_eq!((b.plies(), b.winners()), (plies, ahead));
@@ -547,6 +556,8 @@ fn a_local_game_goes_on_past_round_twelve_and_past_twenty_minutes() {
     g.remaining = 0.01;
     g.update(0.02, &Input::default());
     assert!(!g.board.as_ref().unwrap().over(), "the clock closed the game");
+    assert_eq!(g.screen(), "settle");
+    tap(&mut g, "q_back");
     assert_eq!(g.screen(), "roll");
 }
 
@@ -910,7 +921,10 @@ fn long_names_and_the_largest_amounts_fit_the_narrow_column_in_a_room() {
     }
     g.receive(proto::QuaysView::from_fields(&proto::Fields::parse(&text)).unwrap());
     let tag = |s| g.tag(s);
-    assert!((0..4).all(|s| tag(s).chars().count() <= 8 && names[s].starts_with(tag(s).trim_end_matches('…'))));
+    for (s, name) in names.into_iter().enumerate() {
+        assert_eq!(g.table().unwrap().seats[s].name, name);
+        assert_eq!(tag(s), format!("{}{}", tr(S::QSeat), s + 1));
+    }
     for (text, room) in [
         (format!("{} trả {}", tag(0), tag(3)), g.outcome().w),
         (format!("20s · {} · Vòng 90", tag(0)), g.cap().w - 16.),
@@ -988,6 +1002,9 @@ fn space_after_opening_the_ledger_goes_back_and_never_settles_the_game() {
         g.moving = 0.0;
     }
     g.remaining = 0.0;
+    g.step(0.02);
+    assert_eq!(g.screen(), "settle");
+    tap(&mut g, "q_back");
     let space = Input {
         action_pressed: true,
         ..Input::default()
@@ -1036,4 +1053,93 @@ fn another_seats_news_does_not_drop_a_tap_under_way() {
     g.press.feed(0.02, pointer, false, false);
     g.input(&Input { pointer, ..Input::default() });
     assert_eq!(g.screen(), "assets");
+}
+
+#[test]
+fn the_room_guide_stays_open_during_play_and_shows_in_the_waiting_room() {
+    let mut g = LanternQuays::new();
+    g.net = Some(Net::new(tables::Start::Create));
+    let waiting = "t=state\ngame=lantern_quays\nkind=private\nphase=waiting\nyou=0\nhost=true";
+    g.receive(proto::QuaysView::from_fields(&proto::Fields::parse(waiting)).unwrap());
+    assert!(shown(&g, "q_help"));
+    g.receive(seat_news(false, "0"));
+    assert!(shown(&g, "q_help"));
+    let space = Input { action_pressed: true, ..Input::default() };
+    g.input(&Input { dx: 1, ..Input::default() });
+    g.input(&space);
+    assert_eq!(g.screen(), "guide");
+    g.receive(seat_news(false, "1\nhand.rolls.0=1\nhand.choices.0=0"));
+    assert_eq!(g.screen(), "guide");
+    g.input(&space);
+    assert_eq!(g.screen(), "moving");
+}
+
+#[test]
+fn online_deadlines_track_slow_frames_while_local_play_uses_game_time() {
+    let mut g = LanternQuays::new();
+    g.net = Some(Net::new(tables::Start::Create));
+    g.receive(seat_news(false, "0"));
+    g.net.as_mut().unwrap().left = 2.;
+    common::set_real_dt(0.25);
+    g.step(1. / 30.);
+    common::set_real_dt(0.);
+    assert_eq!(g.net.as_ref().unwrap().left, 1.75);
+    assert_eq!(g.remaining, MATCH_SECONDS - 0.25);
+}
+
+#[test]
+fn settlement_needs_confirmation_and_the_ledger_close_target_never_moves() {
+    let mut g = local(2);
+    while g.board.as_ref().unwrap().round() < 2 {
+        g.play(pass(g.board.as_ref().unwrap()));
+        g.moving = 0.;
+    }
+    let close = |g: &LanternQuays| g.buttons().into_iter().find(|(k, _, _)| *k == Key::Back).unwrap().1;
+    tap(&mut g, "q_assets");
+    let before = close(&g);
+    g.remaining = 0.;
+    assert_eq!(close(&g), before);
+    tap(&mut g, "q_settle");
+    assert!(!g.board.as_ref().unwrap().over());
+    g.update(0.02, &Input { action_pressed: true, ..Input::default() });
+    assert_eq!(g.screen(), "roll");
+}
+
+#[test]
+fn touching_a_lot_previews_it_without_spending_money_or_taking_a_turn() {
+    for size in [vec2(354., 650.), vec2(704., 316.), LAND] {
+        let mut g = local(4);
+        g.size = size;
+        let before = g.board.clone();
+        for i in (0..quays::STOPS).filter(|&i| quays::price(i) > 0) {
+            let at = scene::Board::new(size).center(i);
+            touch(&mut g, at);
+            assert_eq!(g.inspect, Some(i));
+            touch(&mut g, at);
+            assert_eq!(g.inspect, None);
+            assert_eq!(g.board, before);
+        }
+        touch(&mut g, scene::Board::new(size).center(1));
+        tap(&mut g, "q_help");
+        assert_eq!(g.inspect, None);
+        touch(&mut g, scene::Board::new(size).center(1));
+        assert_eq!(g.inspect, None);
+        assert_eq!(g.board, before);
+    }
+}
+
+#[test]
+fn a_flight_needs_confirmation_after_tapping_a_different_destination() {
+    let mut g = local(4);
+    let b = reach(|b| b.choices().filter(|c| (quays::FLY..quays::CREW).contains(c)).count() > 1);
+    let first = g.picked(&b).unwrap();
+    let second = b.choices().find(|c| (quays::FLY..quays::CREW).contains(c) && *c != first).unwrap();
+    g.board = Some(b.clone());
+    let plot = usize::from(second - quays::FLY);
+    let at = scene::Board::new(g.size).center(plot);
+    touch(&mut g, at);
+    assert_eq!(g.picked(&b), Some(second));
+    assert_eq!(g.board.as_ref(), Some(&b));
+    tap(&mut g, "q_pick");
+    assert_eq!(g.last.unwrap().at, plot);
 }

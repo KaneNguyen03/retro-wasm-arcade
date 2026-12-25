@@ -8,6 +8,7 @@ pub(super) enum Key {
     Host,
     Code,
     Guide,
+    Page,
     Back,
     Begin,
     Share,
@@ -21,6 +22,7 @@ pub(super) enum Key {
     Pick(bool),
     Assets,
     Settle,
+    Confirm,
     Finish,
 }
 use Key::*;
@@ -34,6 +36,7 @@ impl Key {
             Host => "q_create",
             Code => "q_join",
             Guide => "q_help",
+            Page => "q_page",
             Back => "q_back",
             Begin => "q_begin",
             Share => "q_share",
@@ -55,6 +58,7 @@ impl Key {
             Pick(true) => "q_next",
             Assets => "q_assets",
             Settle => "q_settle",
+            Confirm => "q_confirm",
             Finish => "q_finish",
         }
     }
@@ -239,16 +243,28 @@ impl LanternQuays {
             let w = (p.w - 8.0) * 0.5;
             Rect::new(if right { p.x + w + 8.0 } else { p.x }, p.y + y, w, 52.0)
         };
+        let third = |y: f32, i: usize| {
+            let w = (p.w - 12.) / 3.;
+            Rect::new(p.x + i as f32 * (w + 6.), p.y + y, w, 52.)
+        };
         let bottom = p.h - 54.0;
         if self.status != Status::Running {
             return out;
         }
-        if self.guide || self.assets {
-            if self.assets && self.can_settle() {
-                out.push((Back, sides(bottom, true), true));
-                out.push((Settle, sides(bottom, false), true));
+        if self.guide {
+            if self.net.is_some() && self.board.is_some() {
+                out.push((Back, third(bottom, 0), true));
+                out.push((Page, third(bottom, 1), true));
+                out.push((Share, third(bottom, 2), true));
             } else {
-                out.push((Back, row(bottom), true));
+                out.push((Back, sides(bottom, false), true));
+                out.push((Page, sides(bottom, true), true));
+            }
+        } else if self.assets {
+            out.push((Back, row(bottom), true));
+            if self.can_settle() {
+                let action = if self.settlement == Settlement::Asking { Confirm } else { Settle };
+                out.push((action, row(bottom - 60.), true));
             }
         } else if let Some(n) = self
             .net
@@ -276,8 +292,9 @@ impl LanternQuays {
                     ));
                 }
                 let y = if t.host { bottom - 58.0 } else { bottom };
-                out.push((Share, sides(y, false), true));
-                out.push((Exit, sides(y, true), true));
+                out.push((Share, third(y, 0), true));
+                out.push((Guide, third(y, 1), true));
+                out.push((Exit, third(y, 2), true));
             } else {
                 let ready = t
                     .you
@@ -352,11 +369,7 @@ impl LanternQuays {
                         (vec2(x + 8., y), vec2(x - side - 8., y))
                     };
                     out.push((Assets, Rect::new(a.x, a.y, side, side), true));
-                    out.push((
-                        if self.net.is_none() { Guide } else { Share },
-                        Rect::new(g.x, g.y, side, side),
-                        true,
-                    ));
+                    out.push((Guide, Rect::new(g.x, g.y, side, side), true));
                 }
             }
         } else if self.net.is_none() {
@@ -424,7 +437,38 @@ impl LanternQuays {
         };
         if let Some(&(k, _, _)) = key {
             self.act(k);
+        } else if let Some(point) = self.press.released() {
+            let rolling = buttons.iter().any(|(k, _, _)| *k == RollDice);
+            if rolling || enabled().any(|(k, _, _)| matches!(k, Pick(_))) {
+                self.touch_board(point, rolling);
+            }
         }
+    }
+
+    fn touch_board(&mut self, point: Vec2, rolling: bool) {
+        let Some(b) = &self.board else { return };
+        let map = scene::Board::new(self.size);
+        let distance = |i| map.center(i).distance_squared(point);
+        let Some(at) = (0..quays::STOPS).min_by(|&a, &b| distance(a).total_cmp(&distance(b))) else {
+            return;
+        };
+        let radius = (map.rx * 0.085).max(self.unit * crate::ui::MIN_TARGET * 0.5);
+        let pos = map.center(at) - Vec2::splat(radius);
+        if !self.press.tapped(Rect::new(pos.x, pos.y, radius * 2., radius * 2.)) {
+            return;
+        }
+        if rolling {
+            self.inspect = (self.inspect != Some(at) && quays::price(at) > 0).then_some(at);
+        } else {
+            let all = self.picks(b);
+            let start = (self.pick + 1).rem_euclid(all.len() as i32) as usize;
+            let next = (start..all.len()).chain(0..start).find(|&i| {
+                usize::from(all[i] - quays::HOST) % quays::STOPS == at
+            });
+            let Some(i) = next else { return };
+            self.pick = i as i32;
+        }
+        sound::play(Sfx::Move);
     }
 
     fn act(&mut self, k: Key) {
@@ -456,8 +500,15 @@ impl LanternQuays {
                 }
             }
             Bots(n) => self.bots = n,
-            Guide => self.guide = true,
+            Guide => {
+                self.guide = true;
+                self.details = false;
+            }
+            Page => self.details = !self.details,
             Back => {
+                if self.settlement == Settlement::Asking {
+                    self.settlement = Settlement::Deferred;
+                }
                 self.guide = false;
                 self.assets = false;
             }
@@ -472,7 +523,8 @@ impl LanternQuays {
             RollDice => self.play(0),
             Deal(i) => self.play(i),
             Pick(next) => self.pick += if next { 1 } else { -1 },
-            Settle => self.settle(),
+            Settle => self.settlement = Settlement::Asking,
+            Confirm => self.settle(),
             Finish => self.finish(),
             Exit => self.leave(),
             _ => {

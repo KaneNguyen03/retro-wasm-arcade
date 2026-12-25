@@ -435,6 +435,16 @@ impl Game {
         base * full * boost
     }
 
+    /// Rent if the active seat buys this vacant lot without building.
+    pub fn purchase_rent(&self, at: usize) -> u32 {
+        if at >= STOPS || price(at) == 0 || self.plots[at].owner.is_some() {
+            return 0;
+        }
+        let mut after = self.clone();
+        after.plots[at] = Plot { owner: Some(self.turn()), level: 1 };
+        after.rent(at)
+    }
+
     /// The price of taking over `at` from its owner, rent excluded.
     pub fn takeover(&self, at: usize) -> u32 {
         let times = if square(at) == Square::Beach { BEACH_TAKEOVER } else { 2 };

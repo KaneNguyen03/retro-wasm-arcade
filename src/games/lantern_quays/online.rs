@@ -125,6 +125,8 @@ impl LanternQuays {
             return self.leave();
         }
         if n.conn.status() == Link::Failed {
+            self.guide = false;
+            self.assets = false;
             n.error = Some(n.conn.error());
             self.changed();
             return;
@@ -140,6 +142,8 @@ impl LanternQuays {
             match f.str("t") {
                 Some("state") => {
                     let Some(view) = QuaysView::from_fields(&f) else {
+                        self.guide = false;
+                        self.assets = false;
                         n.error = Some("bad_state".into());
                         self.changed();
                         return;
@@ -170,6 +174,9 @@ impl LanternQuays {
                 || t.you != view.table.you
                 || (t.phase != Phase::Playing && t.seats != view.table.seats)
         });
+        if view.table.phase == Phase::Results {
+            self.guide = false;
+        }
         n.table = Some(view.table);
         let Some(hand) = view.hand else {
             n.hand = 0;
@@ -189,6 +196,8 @@ impl LanternQuays {
             .as_ref()
             .is_some_and(|t| t.phase == Phase::Results);
         let Some((mut b, last)) = Game::replay(hand.seated, &hand.rolls, &hand.choices) else {
+            self.guide = false;
+            self.assets = false;
             n.error = Some("bad_state".into());
             self.changed();
             return;
@@ -218,7 +227,6 @@ impl LanternQuays {
         self.board = Some(b);
         self.pick = 0;
         self.assets = false;
-        self.guide = false;
         self.changed();
         self.stage = 0.0;
         if let Some(r) = last.filter(|_| advance) {

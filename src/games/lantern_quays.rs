@@ -42,6 +42,13 @@ pub fn open_online(start: tables::Start) {
     START.with(|s| *s.borrow_mut() = Some(start));
 }
 
+#[derive(PartialEq)]
+enum Settlement {
+    Waiting,
+    Asking,
+    Deferred,
+}
+
 pub struct LanternQuays {
     people: usize,
     bots: usize,
@@ -50,12 +57,15 @@ pub struct LanternQuays {
     net: Option<Net>,
     remaining: f32,
     guide: bool,
+    details: bool,
+    settlement: Settlement,
     assets: bool,
     status: Status,
     press: Press,
     focus: usize,
     axis: i32,
     pick: i32,
+    inspect: Option<usize>,
     suggested: std::cell::Cell<Option<(u32, u8)>>,
     unit: f32,
     // Presentation only.
@@ -79,12 +89,15 @@ impl LanternQuays {
             net: None,
             remaining: MATCH_SECONDS,
             guide: false,
+            details: false,
+            settlement: Settlement::Waiting,
             assets: false,
             status: Status::Running,
             press: Press::default(),
             focus: 0,
             axis: 0,
             pick: 0,
+            inspect: None,
             suggested: Default::default(),
             unit: 1.0,
             size: LAND,
@@ -113,6 +126,7 @@ impl LanternQuays {
     fn changed(&mut self) {
         self.press.cancel();
         self.focus = 0;
+        self.inspect = None;
         self.suggested.set(None);
     }
 
@@ -150,6 +164,7 @@ impl LanternQuays {
         let Some(b) = &mut self.board else { return };
         b.close();
         self.assets = false;
+        self.settlement = Settlement::Deferred;
         self.moving = 0.0;
         self.stage = 0.0;
         self.changed();
@@ -193,21 +208,20 @@ impl LanternQuays {
         self.clock += dt;
         self.stage += dt;
         self.fx.update(dt);
+        let elapsed = if self.net.is_some() { dt.max(common::real_dt()) } else { dt };
         if self.net.is_some() {
-            self.poll(dt);
+            self.remaining = (self.remaining - elapsed).max(0.);
+            self.poll(elapsed);
         }
         if self.status != Status::Running || (self.guide || self.assets) && self.net.is_none() {
             return;
         }
-        if self.board.as_ref().is_some_and(|b| !b.over()) {
+        if self.net.is_none() && self.board.as_ref().is_some_and(|b| !b.over()) {
             self.remaining -= dt;
-            if self.net.is_some() {
-                self.remaining = self.remaining.max(0.0);
-            }
         }
         if self.moving > 0.0 {
             let before = self.moving;
-            self.moving = (self.moving - dt).max(0.0);
+            self.moving = (self.moving - elapsed).max(0.0);
             let roll = self.last.filter(|r| r.action.roll());
             let landed = WALK - DICE;
             if before > landed
@@ -229,6 +243,12 @@ impl LanternQuays {
                 }
                 self.changed();
             }
+        }
+        if self.settlement == Settlement::Waiting && self.moving <= 0. && self.can_settle() {
+            self.settlement = Settlement::Asking;
+            self.assets = true;
+            self.changed();
+            return;
         }
         if let Some(choice) = self.local_bot() {
             if choice == 0 || self.stage >= BOT_DECISION {
@@ -272,6 +292,8 @@ impl LanternQuays {
     fn screen(&self) -> &'static str {
         if self.guide {
             "guide"
+        } else if self.settlement == Settlement::Asking {
+            "settle"
         } else if self.assets {
             "assets"
         } else if self.net.as_ref().is_some_and(|n| n.error.is_some()) {
@@ -476,7 +498,7 @@ impl ArcadeGame for LanternQuays {
         let code = t.and_then(|v| v.code.as_deref()).unwrap_or("");
         let _ = write!(
             out,
-            r#"{{"state":"{}","place":{},"dice":{:?},"people":{},"bots":{},"ply":{},"turn":{},"winners":{},"hand":{},"me":{},"seats":{},"code":"{}","worth":{:?},"round":{},"levels":{:?},"owners":{:?},"botChoice":{},"picked":{},"win":"{}","moving":{}}}"#,
+            r#"{{"state":"{}","place":{},"dice":{:?},"people":{},"bots":{},"ply":{},"turn":{},"winners":{},"hand":{},"me":{},"seats":{},"code":"{}","worth":{:?},"round":{},"levels":{:?},"owners":{:?},"botChoice":{},"picked":{},"inspect":{},"win":"{}","moving":{}}}"#,
             self.screen(),
             b.map_or(0, |g| g.players()[g.turn()].at),
             b.and_then(Game::roll).map_or([0, 0], Roll::dice),
@@ -501,6 +523,7 @@ impl ArcadeGame for LanternQuays {
                 .map(|p| p.owner.map_or(-1, |s| s as i32))),
             b.filter(|g| !g.over()).map_or(0, |g| self.suggest(g)),
             b.and_then(|g| self.picked(g)).unwrap_or(0),
+            self.inspect.map_or(-1, |i| i as i32),
             b.filter(|g| g.over()).map_or("", |g| match g.victory() {
                 Some((_, quays::Win::Beaches)) => "beaches",
                 Some((_, quays::Win::Line)) => "line",

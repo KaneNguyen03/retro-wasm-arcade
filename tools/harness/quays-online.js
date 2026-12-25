@@ -119,6 +119,11 @@ module.exports = async function runQuays(browser, site, api, opts, viewports, ac
     for (const player of players) {
       await wait(player, room(4), "full room");
       await shot(player, "room");
+      await player.d.press("q_help", 1);
+      await wait(player, (v, t) => v.state === "guide" && t.q_page, "room guide");
+      await shot(player, "guide");
+      await player.d.press("q_back", 1);
+      await wait(player, room(4), "return from guide");
     }
     await host.d.press("q_begin", 1);
     const turns = players.map(() => 0);
@@ -139,7 +144,17 @@ module.exports = async function runQuays(browser, site, api, opts, viewports, ac
       rotates &&= seat === (turn + Math.floor(turn / players.length)) % players.length;
       if (turn < 4) await shot(p, "board");
       if (turn >= 8 && turn < 12) await shot(p, "trade");
+      const reader = players[(seat + 1) % players.length];
+      if (!turn) {
+        await wait(reader, (v, t) => v.state === "roll" && t.q_help, "help during a turn");
+        await reader.d.press("q_help", 1);
+      }
       await p.d.press("q_roll", 1);
+      if (!turn) {
+        await wait(reader, (v, t) => v.state === "guide" && v.ply === 1 && t.q_share, "guide after the roll");
+        await shot(reader, "live-guide");
+        await reader.d.press("q_back", 1);
+      }
       let offer = await wait(p, (v, t) => v.state === "results" || (v.ply === ply + 1 && t.q_take), "buy, build or pay");
       if (offer.state === "results") break;
       if (turn === 6) {

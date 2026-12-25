@@ -1279,3 +1279,21 @@ fn the_published_prices_and_rents_match_every_building_level_and_beach_count() {
         assert_eq!((price(at), g.rent(at)), (200_000, rent * 1_000));
     }
 }
+
+#[test]
+fn a_vacant_plot_previews_the_next_rent_without_changing_the_game() {
+    let mut g = Game::new(15).unwrap();
+    own(&mut g, 0, 2, 1);
+    own(&mut g, 0, 3, 1);
+    own(&mut g, 0, 7, 1);
+    for at in [1, 5, 13] {
+        let mut bought = g.clone();
+        land(&mut bought, at);
+        assert_eq!(choose(&mut bought, 1).action, Action::Buy);
+        assert_eq!(g.purchase_rent(at), bought.rent(at));
+        assert_eq!(g.rent(at), 0);
+    }
+    for at in [0, 2, 7, STOPS] {
+        assert_eq!(g.purchase_rent(at), 0);
+    }
+}
