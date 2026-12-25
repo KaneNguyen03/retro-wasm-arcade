@@ -41,8 +41,8 @@ fn front(at: usize) -> Color {
         Square::Beach | Square::Tax | Square::Isle => SHALLOW,
         Square::Chance => LEAF,
         Square::Start => GOLD,
-        Square::Festival => hex(0xf59ab0),
-        Square::Airport => hex(0x7cc4ef),
+        Square::Festival => hex(0xe59a94),
+        Square::Airport => hex(0x9dbcc4),
     }
 }
 
@@ -77,6 +77,24 @@ impl Stage {
             u,
             wide: w,
             cam,
+        }
+    }
+
+    pub(super) fn tile(self) -> f32 {
+        self.u * 280. * STEP / 300.
+    }
+
+    /// How much larger a tile is here than on the whole board.
+    pub(super) fn pace(self, size: Vec2) -> f32 {
+        self.tile() / (Board::new(size).rx * SPAN)
+    }
+
+    pub(super) fn sized(self, at: usize, k: f32) -> Self {
+        let p = self.spot(at);
+        Self {
+            o: p + (self.o - p) * k,
+            u: self.u * k,
+            ..self
         }
     }
 
@@ -126,7 +144,7 @@ impl Stage {
         let rim = 1. + 8. * a;
         if at == Square::Beach {
             let lap = back + 66. + (t * 1.4 + i as f32).sin() * 3.;
-            paint.patch(&flat(rim, back + rim, fore - rim), hex(0xffe1a0));
+            paint.patch(&flat(rim, back + rim, fore - rim), hex(0xf1cd8d));
             paint.patch(&flat(rim, back + rim, lap + 7.), WHITE);
             paint.patch(&flat(rim, back + rim, lap), SHALLOW);
         } else {
@@ -308,12 +326,12 @@ impl Stage {
         let mut paint = Paint::new(cam, INK);
         let sea = |x: f32, z: f32| vec3(self.cam * STEP + x, harbor::SEA, z);
         let edge = 104. * reach as f32;
-        paint.patch(&[sea(-edge, 78.), sea(edge, 78.), sea(edge, -70.), sea(-edge, -70.)], hex(0x1187a0));
+        paint.patch(&[sea(-edge, 78.), sea(edge, 78.), sea(edge, -70.), sea(-edge, -70.)], hex(0x357f7b));
         for &(i, d) in &row {
             let x = d * STEP + (t * 0.8 + i as f32 * 2.).sin() * 6.;
             let long = 16. + 12. * crate::art::hash(i as u32 + 40);
             let z = 84. + 9. * crate::art::hash(i as u32 + 80);
-            paint.line(sea(x - long, z), sea(x + long, z), paint.cam.pen * 0.9, hex(0xd9fbf5));
+            paint.line(sea(x - long, z), sea(x + long, z), paint.cam.pen * 0.9, hex(0xeaf1da));
             self.block(&mut paint, i, d, b, t);
         }
         let mut signs = Vec::new();

@@ -25,9 +25,11 @@ Mốc so sánh là [PR 220](https://github.com/KaneNguyen03/retro-wasm-arcade/pu
 | Quy ước | Cách áp dụng |
 | --- | --- |
 | Khối thật | Ô đất, nhà, quân cờ, đảo, mây, thuyền, xúc xắc và đồng xu đều là khối 3D, che khuất nhau theo chiều sâu. |
-| Viền mực | Cùng một màu xanh đen. Đường bao ngoài đậm, cạnh gấp bên trong mảnh bằng một nửa. |
+| Viền mực | Cùng một màu nâu đen. Đường bao ngoài đậm, cạnh gấp bên trong mảnh bằng một nửa. |
 | Tô bóng | Ba mức sáng tách bạch, không chuyển màu. Đèn chiếu từ phía trên bên trái. |
 | Bóng đổ | Mỗi vật đứng trên ô đổ một bóng cứng cùng hướng. |
+| Màu | Tông chiều ấm: trời kem, nước xanh ngọc dịu, sàn gỗ, đá nâu xám. Màu đậm chỉ dành cho bốn quân, nút chính và ô đang đứng. |
+| Chuyển cảnh | Máy quay xoay, hạ thấp và phóng tới quân trong 0,7 giây, rồi bay ngược khi về toàn cảnh. Chế độ giảm chuyển động thì cắt thẳng. |
 | Nút và thẻ | Có cạnh dày bên dưới, cùng màu mực với bàn chơi. |
 
 Bốn quân là ếch, mèo, bói cá và trâu để phân biệt bằng hình bóng, không chỉ bằng màu. Trời và mặt nước là nền phẳng. Mọi hình đều tự thiết kế và vẽ bằng code.

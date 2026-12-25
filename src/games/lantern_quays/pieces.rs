@@ -7,12 +7,12 @@ use std::cell::RefCell;
 use std::f32::consts::{PI, TAU};
 use std::rc::Rc;
 
-const BLUE: Color = hex(0x2f8fd6);
-const BARK: Color = hex(0x9b5b32);
-const LIT: Color = hex(0xffd24a);
-const WALL: Color = hex(0xfff3d6);
-const ROCK: Color = hex(0x5fa3b8);
-const PALE: Color = hex(0xfffdf5);
+const BLUE: Color = hex(0x3f7fa6);
+const BARK: Color = hex(0x87502f);
+const LIT: Color = hex(0xf7c65a);
+const WALL: Color = hex(0xfbecd0);
+const ROCK: Color = hex(0xa08c80);
+const PALE: Color = hex(0xfffaf0);
 pub(super) const HEIGHTS: [f32; 6] = [0., 26., 38., 52., 66., 78.];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -344,9 +344,9 @@ fn shape(b: &mut Build, kind: Kind) {
                             .map(|i| (i as f32 * TAU / 12.).sin_cos())
                             .map(|(s, c)| (c * 7.8, s * 7.8))
                             .collect();
-                        b.sheet(&ring, (2.4, 2.7), hex(0xf09a1e), hex(0xf09a1e));
+                        b.sheet(&ring, (2.4, 2.7), hex(0xd98a26), hex(0xd98a26));
                     });
-                    star(b, vec3(0., 0., 1.2), 7.2, hex(0xfff0a6));
+                    star(b, vec3(0., 0., 1.2), 7.2, hex(0xfde9b0));
                 });
             }
         }
@@ -380,11 +380,11 @@ fn shape(b: &mut Build, kind: Kind) {
             });
         }
         Kind::Shell => {
-            let pink = hex(0xff8a80);
+            let pink = hex(0xe88074);
             b.at(Mat4::from_rotation_x(-0.5), &|b| {
                 for i in -2..=2 {
                     let a = i as f32 * 0.5;
-                    let c = if i % 2 == 0 { pink } else { hex(0xffd5c4) };
+                    let c = if i % 2 == 0 { pink } else { hex(0xfbd6c0) };
                     b.at(Mat4::from_rotation_z(-a), &|b| b.ball(vec3(0., 9., 0.), vec3(4.6, 10., 4.), c));
                 }
                 b.ball(vec3(0., 1., 1.), vec3(6., 3., 4.), pink);
@@ -413,7 +413,7 @@ fn shape(b: &mut Build, kind: Kind) {
         }
         Kind::Bill => {
             b.at(shift(2., 0., -5.) * Mat4::from_rotation_z(-0.12), &|b| {
-                b.cube(vec3(3., 1., 0.), vec3(36., 46., 5.), hex(0xc9d6e2));
+                b.cube(vec3(3., 1., 0.), vec3(36., 46., 5.), hex(0xd9cdbd));
             });
             b.at(Mat4::from_rotation_z(0.08), &|b| {
                 b.cube(vec3(0., 0., 0.), vec3(36., 48., 6.), PALE);
@@ -448,7 +448,7 @@ fn shape(b: &mut Build, kind: Kind) {
         }
         Kind::Isle => {
             b.pen = 0.6;
-            b.lathe(&[(34., 0.), (31., 3.), (20., 7.), (0., 9.)], 18, &|_| hex(0xffd98a));
+            b.lathe(&[(34., 0.), (31., 3.), (20., 7.), (0., 9.)], 18, &|_| hex(0xf0c987));
             palm(b, -9., -3., 40., -5.);
             palm(b, 8., 0., 52., 7.);
             b.ball(vec3(18., 8., 11.), Vec3::splat(5.4), CORAL);
@@ -515,12 +515,12 @@ fn shape(b: &mut Build, kind: Kind) {
             b.tube(vec3(-6., 22., 0.), vec3(-6., 32., 0.), (3.4, 3.4), GOLD);
         }
         Kind::Sailboat => {
-            hull(b, 33., 12., 12., hex(0x2d5f8a));
+            hull(b, 33., 12., 12., hex(0x7a3b34));
             b.tube(vec3(0., 8., 0.), vec3(0., 82., 0.), (1.8, 1.2), BARK);
             let aft = [(-3., 17.), (-3., 76.), (-20., 48.), (-34., 17.)];
             let fore = [(4., 17.), (32., 17.), (20., 42.), (4., 68.)];
             b.sheet(&aft, (-1.6, 1.6), PALE, PALE);
-            b.sheet(&fore, (-1.6, 1.6), hex(0xf79a3e), hex(0xf79a3e));
+            b.sheet(&fore, (-1.6, 1.6), hex(0xe58a3c), hex(0xe58a3c));
             b.sheet(&[(-1., 74.), (-1., 84.), (-18., 79.)], (-1., 1.), CORAL, CORAL);
         }
         Kind::Lantern => {
@@ -544,7 +544,7 @@ fn shape(b: &mut Build, kind: Kind) {
             }
         }
         Kind::Spire => {
-            cliff(b, 6, &[(30., 0.), (24., 58.), (11., 112.)], hex(0x86c3cc));
+            cliff(b, 6, &[(30., 0.), (24., 58.), (11., 112.)], hex(0xbba898));
             b.ball(vec3(-1., 112., 0.), vec3(15., 11., 14.), LEAF);
             b.ball(vec3(16., 60., 10.), vec3(11., 8., 9.), LEAF);
         }

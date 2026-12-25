@@ -6,9 +6,9 @@ use crate::kit;
 use crate::ui::size;
 use std::f32::consts::TAU;
 
-const DIM: Color = hex(0x466372);
-const TEAL: Color = hex(0x006a66);
-const RUST: Color = hex(0xa93420);
+const DIM: Color = hex(0x6b5650);
+const TEAL: Color = hex(0x2c6a55);
+const RUST: Color = hex(0xa4371f);
 const COUNT: f32 = 0.7;
 pub(super) const COLUMNS: [f32; 6] = [0., 0.22, 0.475, 0.73, 0.87, 1.];
 pub(super) const HEADS: [S; 5] = [S::QPeople, S::QCash, S::QWorth, S::QSands, S::QSide];
@@ -755,7 +755,7 @@ impl LanternQuays {
             } else {
                 format!("{x} + {y} = {} · {}", x + y, city(r.at))
             };
-            self.plate(&text, if x == y { hex(0xffa48c) } else { CREAM }, age - DICE);
+            self.plate(&text, if x == y { hex(0xf0a184) } else { CREAM }, age - DICE);
         }
     }
 
@@ -877,7 +877,7 @@ impl LanternQuays {
             let segment = (bar.w + 3.) / need as f32;
             for j in 0..need {
                 let cell = Rect { x: bar.x + segment * j as f32, w: segment - 3., ..bar };
-                art::rrect(cell, 2. * u, if j < got { c } else { hex(0xdccfa6) });
+                art::rrect(cell, 2. * u, if j < got { c } else { hex(0xdcc9a0) });
             }
         }
     }
@@ -893,18 +893,16 @@ impl LanternQuays {
         let map = scene::Board::new(self.size);
         let near = self.near();
         let stage = self.stage();
-        let sz = if near {
-            size::LABEL * self.unit + 1.
+        let zoom = art::smooth(self.zoom);
+        let small = size::LABEL * self.unit + 1.;
+        let large = common::clampf(map.ry * 0.108, size::LABEL + 1., size::HEAD + 8.);
+        let sz = large + (small - large) * zoom;
+        let corner = if self.tall() {
+            vec2(10. + small * 2.1, self.seat_card(1).bottom() + 10. + small)
         } else {
-            common::clampf(map.ry * 0.108, size::LABEL + 1., size::HEAD + 8.)
+            vec2(stage.o.x, 14. + small)
         };
-        let clock = if !near {
-            map.o - vec2(0., map.ry * 0.32)
-        } else if self.tall() {
-            vec2(10. + sz * 2.1, self.seat_card(1).bottom() + 10. + sz)
-        } else {
-            vec2(stage.o.x, 14. + sz)
-        };
+        let clock = (map.o - vec2(0., map.ry * 0.32)).lerp(corner, zoom);
         let sign = Frame::new(clock, 0., sz / 20.);
         sign.rrect(-42., -16., 84., 34., 16., INK);
         for x in [-33., 33.] {
@@ -1141,7 +1139,7 @@ impl LanternQuays {
         }
         let half = r.w * 0.34;
         let ring = [(0., half), (-half, 0.), (0., -half), (half, 0.)];
-        Frame::at(c).poly(&ring, hex(0x50d5d3));
+        Frame::at(c).poly(&ring, hex(0x7fc0b0));
         Frame::at(c).trace(&ring, 2., INK);
         let ends = [vec2(0., half), vec2(-half, 0.), vec2(0., -half), vec2(half, 0.)];
         let here = b.players()[b.turn()].at;
@@ -1161,10 +1159,10 @@ impl LanternQuays {
     fn button(&self, key: Key, r: Rect, on: bool, depth: f32) {
         use Key::*;
         let button = |c: Color| {
-            let c = if on { c } else { art::mix(c, hex(0xb9c4bd), 0.7) };
+            let c = if on { c } else { art::mix(c, hex(0xc4b9a6), 0.7) };
             let radius = (r.h * 0.42).min(18.);
             let w = scene::LINE;
-            let fill = if c == INK { hex(0x2a5f8f) } else { c };
+            let fill = if c == INK { hex(0x2b5f63) } else { c };
             art::rrect(r, radius, INK);
             let y = r.y + w + depth * 2.;
             let side = Rect::new(r.x + w, y, r.w - 2. * w, r.bottom() - y - w);
@@ -1248,7 +1246,7 @@ impl LanternQuays {
                         size.max(floor),
                         word.w,
                         if gain { size::CAPTION * kit::field_k() } else { floor },
-                        if gain && c == INK { hex(0xffd36b) } else { ink(c) },
+                        if gain && c == INK { hex(0xfbd27c) } else { ink(c) },
                         0.5,
                     );
                 }
@@ -1283,8 +1281,8 @@ impl LanternQuays {
                 let bg = if active {
                     button(GOLD)
                 } else {
-                    let fill = if on { hex(0xfffbec) } else { hex(0xe9dfc2) };
-                    kit::surface(r, 14., fill, if on { INK } else { hex(0xb9b69f) });
+                    let fill = if on { hex(0xfff8e6) } else { hex(0xe6d6b3) };
+                    kit::surface(r, 14., fill, if on { INK } else { hex(0xb8a78c) });
                     r
                 };
                 label(format_args!("{n}"), |s| {
@@ -1293,7 +1291,7 @@ impl LanternQuays {
                         bg,
                         bg.h * 0.64,
                         size::HEAD - 4.,
-                        if active || on { INK } else { hex(0x8a8f82) },
+                        if active || on { INK } else { hex(0x93836f) },
                     )
                 });
                 return;

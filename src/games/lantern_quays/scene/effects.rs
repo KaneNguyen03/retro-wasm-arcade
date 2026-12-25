@@ -200,7 +200,7 @@ impl Board {
                 let sway = Mat3::from_rotation_z((t * 2.2 + f32::from(n)).sin() * 0.12);
                 let high = 95. * q + 1.4 * (1. - drop);
                 let p = self.on(at, along, -0.2) + Vec3::Y * high;
-                let c = [CORAL, GOLD, hex(0xfb8ba3)][usize::from(n) % 3];
+                let c = [CORAL, GOLD, hex(0xe58a86)][usize::from(n) % 3];
                 paint.solid(&pieces::model(Kind::Lantern), Place::new(p, 0., q * 1.35).sub(Vec3::ZERO, sway, Vec3::ONE), c);
             }
         }
@@ -257,7 +257,7 @@ impl Board {
             }
             let here = (b.plots()[i].owner, b.plots()[i].level);
             let hop = if b.winning(i) { (t * 3. + i as f32 * 0.7).sin().abs() * 0.3 } else { 0. };
-            let at = Place::new(self.on(i, 0., 0.42) + Vec3::Y * hop, -PI * 0.5, self.unit());
+            let at = Place::new(self.on(i, 0., 0.42) + Vec3::Y * hop, paint.cam.yaw + CORNER, self.unit());
             self::lot(paint, i, at, here, now);
         }
     }
@@ -280,7 +280,7 @@ impl Board {
         }
     }
 
-    fn stop(self, i: usize) -> Vec3 {
+    pub(super) fn stop(self, i: usize) -> Vec3 {
         self.on(i, 0., if i.is_multiple_of(8) { 0. } else { -0.36 })
     }
 
@@ -301,7 +301,7 @@ impl Board {
         for n in 0..level - 1 {
             let x = (f32::from(n) - f32::from(level - 2) * 0.5) * 7.2;
             f.rrect(x - 2.5, -3.2, 5., 6.4, 1., INK);
-            f.rrect(x - 1.6, -2.4, 3.2, 4.8, 0.6, hex(0xffed9a));
+            f.rrect(x - 1.6, -2.4, 3.2, 4.8, 0.6, hex(0xfbe3a0));
         }
     }
 
@@ -310,8 +310,8 @@ impl Board {
         let stack = b.seats().filter(here).count();
         let rank = b.seats().filter(here).filter(|&j| j < s).count();
         let col = rank as f32 - (stack as f32 - 1.) * 0.5;
-        let across = vec3(1., 0., 1.) * col * 25. * self.unit();
-        self.stop(at) + across - vec3(-1., 0., 1.) * col.abs() * 5. * self.unit()
+        let (right, q) = (self.cam().right, self.unit() * std::f32::consts::SQRT_2);
+        self.stop(at) + right * col * 25. * q + right.cross(Vec3::Y) * -col.abs() * 5. * q
     }
 
     fn pose(self, b: &Game, s: usize, now: Now) -> Pose {

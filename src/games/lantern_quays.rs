@@ -28,6 +28,7 @@ const DICE: f32 = 0.75;
 const TURN_END: f32 = 1.15;
 const BOT_DECISION: f32 = 0.85;
 const LINGER: f32 = 1.1;
+const ZOOM: f32 = 0.7;
 const MATCH_SECONDS: f32 = 20.0 * 60.0;
 const PORT: Vec2 = vec2(354.0, 650.0);
 const LAND: Vec2 = vec2(660.0, 340.0);
@@ -82,6 +83,8 @@ pub struct LanternQuays {
     floor: Option<f32>,
     cut: f32,
     close: bool,
+    zoom: f32,
+    spot: usize,
     fx: Fx,
     keys: bool,
 }
@@ -117,6 +120,8 @@ impl LanternQuays {
             cam: 0.0,
             floor: None,
             cut: 1.0,
+            zoom: 1.0,
+            spot: 0,
             close: true,
             fx: Fx::default(),
             keys: false,
@@ -221,7 +226,11 @@ impl LanternQuays {
 
     fn stage(&self) -> scene::Stage {
         let (at, floor) = self.view_target();
-        let cam = if self.board.is_some() { self.cam } else { at };
+        let cam = match self.board {
+            Some(_) if self.close => self.cam,
+            Some(_) => self.spot as f32,
+            None => at,
+        };
         let floor = if self.tall() { self.floor.unwrap_or(floor) } else { self.size.y * 0.96 };
         scene::Stage::new(self.size, self.sky(), floor, cam)
     }
@@ -232,7 +241,7 @@ impl LanternQuays {
         let lap = quays::STOPS as f32;
         let gap = (at - self.cam + lap * 0.5).rem_euclid(lap) - lap * 0.5;
         let jump = common::calm() || gap.abs() > 2.5;
-        if near != self.close || near && gap.abs() > 2.5 {
+        if near && self.close && gap.abs() > 2.5 {
             self.cut = 0.0;
         } else {
             self.cut += dt;
@@ -243,10 +252,16 @@ impl LanternQuays {
             self.cam += gap * (1.0 - (-14.0 * dt).exp());
         }
         self.floor = Some(match self.floor {
-            Some(old) if !jump => old + (floor - old) * (1.0 - (-12.0 * dt).exp()),
+            Some(old) if !common::calm() => old + (floor - old) * (1.0 - (-12.0 * dt).exp()),
             _ => floor,
         });
         self.close = near;
+        if near {
+            self.spot = self.cam.round() as usize % quays::STOPS;
+        }
+        let goal = f32::from(u8::from(near));
+        let step = if common::calm() { 1.0 } else { dt / ZOOM };
+        self.zoom += common::clampf(goal - self.zoom, -step, step);
     }
 
     fn settle(&mut self) {

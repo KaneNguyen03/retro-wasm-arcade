@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 
 pub(super) const LIGHT: Vec3 = vec3(-0.5, 0.8, 0.33);
 pub(super) const TINT: Color = Color::new(0., 0., 0., 0.);
-const SHADE: Color = hex(0x2b2a6a);
+const SHADE: Color = hex(0x4a2440);
 const DARK: f32 = 0.14;
 const BRIGHT: f32 = 0.78;
 const NONE: u16 = u16::MAX;
@@ -14,7 +14,7 @@ const SMOOTH: u8 = 1;
 const PLAIN: u8 = 2;
 
 pub(super) fn tone(c: Color, lit: f32) -> Color {
-    if c.r + c.g < 0.3 {
+    if c.r + c.g < 0.36 {
         c
     } else if lit < DARK {
         Color { a: c.a, ..mix(c, SHADE, 0.36) }
@@ -280,7 +280,7 @@ pub(super) struct Cam {
     pub s: f32,
     pub pen: f32,
     pub yaw: f32,
-    right: Vec3,
+    pub right: Vec3,
     up: Vec3,
     back: Vec3,
     eye: Option<Vec3>,
@@ -307,17 +307,17 @@ impl Cam {
         }
     }
 
-    /// Parallel view of a board corner on, `rise` the sine of its elevation.
-    pub fn corner(o: Vec2, s: f32, rise: f32, pen: f32) -> Self {
-        let (h, flat) = (std::f32::consts::FRAC_1_SQRT_2, (1. - rise * rise).max(0.).sqrt());
+    /// Parallel view turned by `yaw`, `rise` the sine of its elevation.
+    pub fn orbit(o: Vec2, s: f32, rise: f32, yaw: f32, pen: f32) -> Self {
+        let ((sin, cos), flat) = (yaw.sin_cos(), (1. - rise * rise).max(0.).sqrt());
         Self {
             o,
             s,
             pen,
-            yaw: -PI * 0.25,
-            right: vec3(h, 0., h),
-            up: vec3(h * rise, flat, -h * rise),
-            back: vec3(-h * flat, rise, h * flat),
+            yaw,
+            right: vec3(cos, 0., -sin),
+            up: vec3(-sin * rise, flat, -cos * rise),
+            back: vec3(sin * flat, rise, cos * flat),
             eye: None,
             near: 0.,
             span: 0.45,
@@ -615,7 +615,7 @@ mod tests {
         for (near, far) in [(-100., 100.), (100., -100.), (0., 0.)] {
             let card = Cam::field(2.).see(vec3(40., -30., near)).z;
             let coin = Cam::aloft(2.).see(vec3(40., -30., far)).z;
-            let scene = Cam::corner(Vec2::ZERO, 20., 0.6, 2.).see(Vec3::ZERO).z;
+            let scene = Cam::orbit(Vec2::ZERO, 20., 0.6, -PI * 0.25, 2.).see(Vec3::ZERO).z;
             assert!(-1. < card && card < coin && coin < scene, "{card} {coin} {scene}");
         }
     }

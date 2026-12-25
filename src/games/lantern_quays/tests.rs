@@ -1193,3 +1193,33 @@ fn the_close_up_follows_the_walk_and_stops_on_the_landing_square() {
         assert!(seen.o.y - 45. * seen.u >= g.seat_card(1).y, "{screen:?}: no room for the piece");
     }
 }
+
+#[test]
+fn the_camera_flies_between_the_board_and_the_piece_without_a_jump() {
+    for screen in SCREENS {
+        let mut g = local(4);
+        fit(&mut g, screen);
+        wait(&mut g);
+        assert_eq!(g.zoom, 0.);
+        for target in [1., 0.] {
+            g.map = false;
+            if target > 0. {
+                g.board = Some(reach(|b| b.roll().is_some() && !b.choices().any(|c| c >= quays::HOST)));
+            } else {
+                g.map = true;
+            }
+            let mut old: Option<(f32, Vec2)> = None;
+            for _ in 0..40 {
+                g.update(1. / 60., &Input::default());
+                let (scale, foot) = scene::shot(&g);
+                if let Some((was, at)) = old {
+                    assert!((scale / was).ln().abs() < 0.13, "{screen:?} {} {was} {scale}", g.zoom);
+                    assert!(foot.distance(at) < g.size.length() * 0.06, "{screen:?} {} {at} {foot}", g.zoom);
+                }
+                old = Some((scale, foot));
+            }
+            wait(&mut g);
+            assert_eq!(g.zoom, target);
+        }
+    }
+}

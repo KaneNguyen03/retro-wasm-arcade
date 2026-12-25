@@ -18,26 +18,26 @@ pub(super) use stage::Stage;
 
 type Now = Option<(Receipt, Beat)>;
 
-pub(super) const GOLD: Color = hex(0xffbf32);
-pub(super) const CORAL: Color = hex(0xef6344);
-pub(super) const CREAM: Color = hex(0xfff4d4);
-pub(super) const INK: Color = hex(0x14283a);
-pub(super) const SEATS: [Color; 4] = [hex(0x269561), hex(0xd83e70), hex(0x2476c7), hex(0xed9919)];
+pub(super) const GOLD: Color = hex(0xf3b23f);
+pub(super) const CORAL: Color = hex(0xd85a3a);
+pub(super) const CREAM: Color = hex(0xfbedcb);
+pub(super) const INK: Color = hex(0x35262b);
+pub(super) const SEATS: [Color; 4] = [hex(0x4f8f4a), hex(0xc23a55), hex(0x2f6f9f), hex(0xe0852a)];
 const DISTRICTS: [Color; 8] = [
-    hex(0xef9970),
-    hex(0xf28293),
-    hex(0x50c3c5),
-    hex(0x9dcc52),
-    hex(0xad95dc),
-    hex(0xf2bf39),
-    hex(0x699fe3),
-    hex(0xdc739b),
+    hex(0xdc9163),
+    hex(0xd4737a),
+    hex(0x69aca3),
+    hex(0xa9b259),
+    hex(0xa48bb5),
+    hex(0xe2b54a),
+    hex(0x7397b9),
+    hex(0xbb6a8c),
 ];
-pub(super) const LEAF: Color = hex(0x73c068);
-pub(super) const WOOD: Color = hex(0xdc9761);
+pub(super) const LEAF: Color = hex(0x94a94f);
+pub(super) const WOOD: Color = hex(0xc98a55);
 pub(super) const LINE: f32 = 2.3;
-const SAND: Color = hex(0xffe3a3);
-const SHALLOW: Color = hex(0x50d5d3);
+const SAND: Color = hex(0xf3cf8e);
+const SHALLOW: Color = hex(0x7fc0b0);
 
 fn far(i: usize) -> bool {
     matches!(i / 8, 1 | 2)
@@ -79,12 +79,33 @@ fn emblem(f: Frame, d: usize) {
     }
 }
 
+const SPAN: f32 = 0.1 * std::f32::consts::SQRT_2;
+
+fn lay(f: Frame, i: usize) -> Frame {
+    let side = i / 8;
+    let index = i % 8;
+    let step = if index == 0 { 0.75 } else { index as f32 + 1. };
+    let (x, y) = match side {
+        0 => (step, 0.75),
+        1 => (9.25, step),
+        2 => (10. - step, 9.25),
+        _ => (0.75, 10. - step),
+    };
+    f.sub(x, y, TAU * side as f32 / 4., 1., 1.)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Board {
     pub o: Vec2,
     pub rx: f32,
     pub ry: f32,
+    yaw: f32,
+    unit: f32,
+    zoom: f32,
 }
+
+const CORNER: f32 = -PI * 0.25;
+const SWAP: f32 = 0.72;
 
 impl Board {
     pub fn new(size: Vec2) -> Self {
@@ -94,69 +115,82 @@ impl Board {
             let top = (w * 0.142 + 3.).max(62.);
             let low = h - 266. - (w * 0.155).max(54.);
             let ry = (rx * 0.77).min((low - top) * 0.5);
-            Self {
-                o: vec2(w * 0.5, (h * 0.42).min(low - ry).max(top + ry)),
-                rx,
-                ry,
-            }
+            Self::flat(vec2(w * 0.5, (h * 0.42).min(low - ry).max(top + ry)), rx, ry)
         } else {
             let rx = (w - column(size)) * 0.5 - 6.;
-            Self {
-                o: vec2(rx + 6., h * 0.53),
-                rx,
-                ry: (rx * 0.66).min(h * 0.42),
-            }
+            Self::flat(vec2(rx + 6., h * 0.53), rx, (rx * 0.66).min(h * 0.42))
         }
+    }
+    fn flat(o: Vec2, rx: f32, ry: f32) -> Self {
+        let k = rx.min(ry * 1.85) / 406.;
+        let sprite = k * 1.1 + 0.2 * (k / 0.42).min(1.);
+        Self {
+            o,
+            rx,
+            ry,
+            yaw: CORNER,
+            unit: sprite * 0.8 / (rx * SPAN),
+            zoom: 0.,
+        }
+    }
+    fn towards(self, end: Stage, i: usize, e: f32) -> Self {
+        let blend = |a: f32, b: f32| a * (b / a).powf(e);
+        let turn = clampf(e / SWAP, 0., 1.);
+        let face = PI * 0.5 * (1. - (i / 8) as f32);
+        let foot = self.stop(i);
+        let from = self.cam().spot(foot);
+        let scale = blend(self.rx * SPAN, end.tile());
+        let rx = scale / SPAN;
+        let mut out = Self {
+            o: Vec2::ZERO,
+            rx,
+            ry: rx * (self.ry / self.rx * (1. - turn) + 0.4 * turn),
+            yaw: CORNER + (face - CORNER) * turn,
+            unit: self.unit * (0.0088 / self.unit).powf(turn),
+            zoom: e,
+        };
+        out.o = from.lerp(end.spot(i), turn) - out.cam().spot(foot);
+        out
     }
     fn size(self) -> f32 {
         self.rx.min(self.ry * 1.85)
     }
     fn cam(self) -> Cam {
-        let s = self.rx * 0.1 * std::f32::consts::SQRT_2;
-        Cam::corner(self.o, s, self.ry / self.rx, clampf(self.size() / 170., 1.3, 2.8))
+        Cam::orbit(self.o, self.rx * SPAN, self.ry / self.rx, self.yaw, clampf(self.size() / 170., 1.3, 2.8))
     }
     fn high(self) -> f32 {
         let rise = self.ry / self.rx;
-        self.rx * 0.1414 * (1. - rise * rise).sqrt()
+        self.rx * SPAN * (1. - rise * rise).sqrt()
     }
     fn unit(self) -> f32 {
-        self.sprite() * 0.8 / (self.rx * 0.1414)
+        self.unit
     }
     fn on(self, i: usize, x: f32, y: f32) -> Vec3 {
-        let flat = Self {
-            o: Vec2::ZERO,
-            rx: 10.,
-            ry: 10.,
+        let ground = Frame {
+            o: vec2(-5., 5.),
+            ax: vec2(0., -1.),
+            ay: vec2(1., 0.),
         };
-        let p = flat.tile(i).p(x, y);
-        vec3((p.x - p.y) * 0.5, 0., (p.x + p.y) * 0.5)
+        let p = lay(ground, i).p(x, y);
+        vec3(p.x, 0., p.y)
     }
     fn sprite(self) -> f32 {
-        let k = self.size() / 406.;
-        k * 1.1 + 0.2 * (k / 0.42).min(1.)
+        self.unit * self.rx * SPAN / 0.8
     }
     fn rim(self, i: usize, out: f32) -> Vec2 {
         self.tile(i).p(0., -0.74 - out)
     }
     fn frame(self) -> Frame {
+        let cam = self.cam();
+        let o = cam.spot(vec3(-5., 0., 5.));
         Frame {
-            o: self.o + vec2(0., self.ry),
-            ax: vec2(-self.rx, -self.ry) * 0.1,
-            ay: vec2(self.rx, -self.ry) * 0.1,
+            o,
+            ax: cam.spot(vec3(-5., 0., 4.)) - o,
+            ay: cam.spot(vec3(-4., 0., 5.)) - o,
         }
     }
     fn tile(self, i: usize) -> Frame {
-        let f = self.frame();
-        let side = i / 8;
-        let index = i % 8;
-        let step = if index == 0 { 0.75 } else { index as f32 + 1. };
-        let (x, y) = match side {
-            0 => (step, 0.75),
-            1 => (9.25, step),
-            2 => (10. - step, 9.25),
-            _ => (0.75, 10. - step),
-        };
-        f.sub(x, y, TAU * side as f32 / 4., 1., 1.)
+        lay(self.frame(), i)
     }
     pub fn center(self, i: usize) -> Vec2 {
         self.tile(i).o
@@ -208,11 +242,11 @@ impl Board {
             }
             if pick == Some(i) {
                 let glow = 0.55 + 0.15 * (t * 5.).sin();
-                let ring = hex(0x0063aa);
+                let ring = hex(0x2b5f63);
                 effects::wash(tile, half, alpha(ring, glow));
                 effects::outline(tile, half, WHITE);
             }
-            if i % 8 == 0 || length < 16. {
+            if i % 8 == 0 || length < 16. || self.zoom > 0.15 {
                 continue;
             }
             let special = !matches!(at, Square::City(_) | Square::Beach);
@@ -263,7 +297,7 @@ impl Board {
         let corner = i.is_multiple_of(8);
         let q = self.unit() * if corner { 0.95 } else { 0.64 };
         let y = if corner { 0. } else if far(i) { -0.2 } else { 0.26 };
-        let at = Place::new(self.on(i, 0., y), paint.cam.yaw * 1.5, q);
+        let at = Place::new(self.on(i, 0., y), paint.cam.yaw + CORNER * 0.5, q);
         match quays::square(i) {
             Square::Isle => pieces::put(paint, Kind::Isle, at, WHITE),
             Square::Festival => pieces::fair(paint, at, t),
@@ -289,8 +323,10 @@ pub(super) fn paint(g: &LanternQuays) {
         .last
         .filter(|_| g.moving > 0. && !calm())
         .map(|r| (r, motion::beat(r, g.moving)));
-    if g.near() {
-        let mut stage = g.stage();
+    let e = art::smooth(g.zoom);
+    let mut stage = g.stage();
+    if g.board.is_none() || e >= SWAP {
+        stage = stage.sized(g.spot, stage.pace(g.size).powf(e - 1.));
         let mut view = stage.view(g.sky());
         view.birds = g.board.is_some();
         backdrop(g.size, view, t);
@@ -302,8 +338,16 @@ pub(super) fn paint(g: &LanternQuays) {
     let line = g.size.y * if tall { 0.235 } else { 0.3 };
     let wide = if tall { g.size.x } else { g.size.x - column(g.size) };
     let u = (line / if tall { 128. } else { 104. }).min(wide / 290.);
+    let turn = e / SWAP;
+    let goal = stage.sized(g.spot, stage.pace(g.size).powf(SWAP - 1.)).cam();
+    let (o, x) = (vec2(wide * 0.5, line), goal.eye_x());
+    let start = 900. + ((x - 900.) / harbor::LAP).round() * harbor::LAP;
     let view = View {
-        cam: harbor::sight(vec2(wide * 0.5, line), u, 900.),
+        cam: harbor::sight(
+            o.lerp(goal.o, turn),
+            u * (goal.s / 280. / u).powf(turn),
+            start + (x - start) * turn,
+        ),
         wide,
         top: 0.,
         boat: false,
@@ -311,12 +355,11 @@ pub(super) fn paint(g: &LanternQuays) {
     };
     backdrop(g.size, view, t);
     if let Some(b) = &g.board {
-        board(g, b, now, t);
+        board(g, b, Board::new(g.size).towards(stage, g.spot, e), now, t);
     }
 }
 
-fn board(g: &LanternQuays, b: &Game, now: Now, t: f32) {
-    let m = Board::new(g.size);
+fn board(g: &LanternQuays, b: &Game, m: Board, now: Now, t: f32) {
     m.base(b, t);
     let pick = b
         .roll()
@@ -339,11 +382,27 @@ fn board(g: &LanternQuays, b: &Game, now: Now, t: f32) {
         paint.solid(&pieces::model(Kind::Marker), at, GOLD);
     }
     drop(paint);
+    if m.zoom > 0.1 {
+        return;
+    }
     m.overlay(b, now, t);
     m.payments(b, now);
     if b.over() && !calm() {
         effects::confetti(g.size, t);
     }
+}
+
+/// The width of a tile and the place of the watched square, as drawn now.
+#[cfg(test)]
+pub(super) fn shot(g: &LanternQuays) -> (f32, Vec2) {
+    let e = art::smooth(g.zoom);
+    let end = g.stage();
+    if e >= SWAP {
+        let s = end.sized(g.spot, end.pace(g.size).powf(e - 1.));
+        return (s.tile(), s.spot(g.spot));
+    }
+    let m = Board::new(g.size).towards(end, g.spot, e);
+    (m.rx * SPAN, m.cam().spot(m.stop(g.spot)))
 }
 
 pub(super) fn landing(moving: f32, r: Receipt) -> f32 {

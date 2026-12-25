@@ -26,7 +26,7 @@ For example, a player with Pearl Bay, houses in Bali, Manila and Kobe, and bare 
 - In a **private room**, choose **Create room** and share the link or eight-character code. Friends can follow the link or choose **Enter code**. The host can adjust bots and start with at least two occupied seats. An eligible room starts automatically after three minutes. A new human taking a seat restarts the countdown. Reconnecting to a seat keeps the deadline.
 - Click or tap, or use the arrow keys and Space. Open the guide at setup, while waiting in a room or before a roll. **More rules** explains special spaces. The guide and ledger pause local play. The room clock keeps running online.
 
-The game switches between two views. A close-up follows the piece as it walks and stays on the square where it lands. The whole board appears before your own roll and whenever you pick a lot. During a close-up the map button in the corner shows the whole board. Press it again to return.
+The game switches between two views. A close-up follows the piece as it walks and stays on the square where it lands. The whole board appears before your own roll and whenever you pick a lot. During a close-up the map button in the corner shows the whole board. Press it again to return. The camera flies between the two in 0.7 seconds, or cuts when motion is reduced.
 
 Tap a property before rolling to see its full name and code. A vacant lot shows the price and prospective rent for the active player. An occupied lot shows the owner, building and current rent. Tap again to restore the goals. For a flight, festival or crew, tap an eligible lot or use the arrows to preview a choice. Confirm with the action button.
 

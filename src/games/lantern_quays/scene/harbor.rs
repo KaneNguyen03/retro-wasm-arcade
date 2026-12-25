@@ -1,13 +1,13 @@
 use super::*;
 use pieces::Kind;
 
-const SKY: Color = hex(0x7fd3f2);
-const GLARE: Color = hex(0xaee6f6);
-const HAZE: Color = hex(0xe2f7f5);
-const TIDE: Color = hex(0x18a5b8);
-const DEEP: Color = hex(0x0c7f9b);
+const SKY: Color = hex(0xf4d39a);
+const GLARE: Color = hex(0xf8e0b2);
+const HAZE: Color = hex(0xfcefd3);
+const TIDE: Color = hex(0x4a9a93);
+const DEEP: Color = hex(0x2f7674);
 pub(super) const SEA: f32 = -30.;
-const LAP: f32 = STEP * quays::STOPS as f32 * 0.5;
+pub(super) const LAP: f32 = STEP * quays::STOPS as f32 * 0.5;
 
 const LAND: [(Kind, f32, f32, f32, f32); 7] = [
     (Kind::Cliff, -560., -1150., 3.1, 0.4),
@@ -50,7 +50,7 @@ fn swell(cam: &Cam, w: f32, t: f32) {
                 continue;
             }
             let k = p(1., 0.).x - mid.x;
-            let c = if i % 3 == 0 { DEEP } else { hex(0xd9fbf5) };
+            let c = if i % 3 == 0 { DEEP } else { hex(0xeaf1da) };
             let crest = [p(-long, 4.), p(-long * 0.45, -2.), p(long * 0.45, -2.), p(long, 4.)];
             for pair in crest.windows(2) {
                 art::capsule(pair[0], pair[1], clampf(4. * k, 1.2, 5.), c);
@@ -74,9 +74,9 @@ pub(super) fn backdrop(size: Vec2, v: View, t: f32) {
     art::rect(0., line - 1., w, 2., INK);
     let sun = vec2(v.wide * 0.74, (line - 58. * u).max((v.top + 34. * u).min(line - 31. * u)));
     art::disc(sun, 27. * u + cam.pen * 0.6, INK);
-    art::disc(sun, 27. * u, hex(0xf39a2b));
-    art::disc(sun - vec2(3.4, 3.8) * u, 22.4 * u, GOLD);
-    art::disc(sun - vec2(9., 10.) * u, 7. * u, hex(0xffe07a));
+    art::disc(sun, 27. * u, hex(0xd8593a));
+    art::disc(sun - vec2(3.4, 3.8) * u, 22.4 * u, hex(0xec7d4c));
+    art::disc(sun - vec2(9., 10.) * u, 7. * u, hex(0xf7b57c));
     swell(&cam, w, t);
     let eye = cam.eye_x();
     let mut paint = Paint::new(cam, INK);
@@ -102,7 +102,7 @@ pub(super) fn backdrop(size: Vec2, v: View, t: f32) {
                 scale: vec3(64. * k, 3., 58. * k),
                 ..place(x + 8. * k, SEA - 2., z, 0., 1.)
             };
-            paint.solid(&foam, ring, hex(0xd9fbf5));
+            paint.solid(&foam, ring, hex(0xeaf1da));
             paint.solid(&land, place(x, SEA, z, yaw, k), WHITE);
         }
     }
@@ -156,7 +156,7 @@ impl Board {
             paint.solid(&pieces::model(Kind::Corner), block(x * 4.25, z * 4.25, round), WOOD);
         }
         paint.fresh();
-        for (half, c) in [(3.42, hex(0xd9fbf5)), (3.24, SHALLOW), (2.5, mix(SHALLOW, TIDE, 0.6))] {
+        for (half, c) in [(3.42, hex(0xeaf1da)), (3.24, SHALLOW), (2.5, mix(SHALLOW, TIDE, 0.6))] {
             paint.patch(&square(half, -0.62), c);
         }
         for i in 0..14 {
@@ -165,7 +165,7 @@ impl Board {
             let long = 0.2 + 0.2 * art::hash(i + 21) + 0.04 * (t * 1.3 + i as f32).sin();
             let along = vec3(long, 0., long) * 0.7;
             let p = vec3(x, -0.62, z);
-            paint.line(p - along, p + along, 0.075 * unit, hex(0xd9fbf5));
+            paint.line(p - along, p + along, 0.075 * unit, hex(0xeaf1da));
         }
         for i in 0..quays::STOPS {
             let owner = b.plots()[i].owner;
@@ -184,7 +184,7 @@ impl Board {
         for (x, z, k, yaw) in [(-1.7, -1.7, 0.0125, 0.6), (1.5, 1.2, 0.0095, 3.)] {
             let at = Place::new(vec3(x, -0.62, z), yaw, k);
             let ring = Place { scale: vec3(62. * k, 0.03, 62. * k), ..at };
-            paint.solid(&pieces::model(Kind::Corner), ring, hex(0xffd98a));
+            paint.solid(&pieces::model(Kind::Corner), ring, hex(0xf0c987));
             paint.solid(&pieces::model(Kind::Cliff), at, WHITE);
         }
         let drift = (t * 0.19).sin() * 0.5;

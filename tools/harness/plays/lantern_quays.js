@@ -97,6 +97,7 @@ module.exports = {
       await d.press("q_start", 1);
       const start = await read(d);
       check("four people and no bots start together", start.people === 4 && start.bots === 0 && start.place === 0 && start.worth.every((x) => x === 2_000_000));
+      await d.frames(45);
       await shot("start", "four players on Start");
       if (viewport.name === "phone-portrait") {
         await d.point(0.136, 0.382, 1);
@@ -140,6 +141,7 @@ module.exports = {
           await d.press("q_map", 1);
           const whole = await read(d);
           check("the map button shows the whole board and leaves the turn unchanged", whole.view === "map" && whole.ply === v.ply && whole.state === "offer", JSON.stringify(whole));
+          await d.frames(45);
           await shot("map", "the whole board while choosing");
           await d.press("q_map", 1);
           check("the map button returns to the close-up", (await read(d)).view === "close");
@@ -150,6 +152,7 @@ module.exports = {
           seen.add("pick");
           check("a festival or flight offers arrows and a choice", Boolean(targets.q_prev && targets.q_next && targets.q_take), Object.keys(targets).join(", "));
           check("a lot is picked on the whole board", v.view === "map", text);
+          await d.frames(45);
           await shot("pick", "choose a lot for the festival, the crew or a flight");
           await d.press("q_pick", 1);
           await animate(d, 0.55);
@@ -199,6 +202,7 @@ module.exports = {
         if (i === 3) {
           const next = await read(d);
           check("one turn each, then the second player opens round two", turns.join() === "0,1,2,3" && next.turn === 1 && next.ply === 8 && next.round === 2, JSON.stringify(next));
+          await d.frames(45);
           await shot("four", "pass the device between four players");
           await d.press("q_assets", 1);
           check("the property ledger opens", (await read(d)).state === "assets");
@@ -209,6 +213,7 @@ module.exports = {
         }
       }
       check("buy a beach, take it over, build houses 1 to 3, choose a lot and switch destinations", wanted.every((k) => seen.has(k)), `only ${[...seen].join(", ")}`);
+      await d.frames(45);
       await shot("built", "the board with its houses");
       if (!viewport.touch) {
         const before = await read(d);
