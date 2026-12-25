@@ -211,11 +211,19 @@ impl LanternQuays {
         (at, floor)
     }
 
+    fn sky(&self) -> f32 {
+        if self.tall() && self.board.is_some() {
+            self.seat_card(1).bottom()
+        } else {
+            0.0
+        }
+    }
+
     fn stage(&self) -> scene::Stage {
         let (at, floor) = self.view_target();
         let cam = if self.board.is_some() { self.cam } else { at };
         let floor = if self.tall() { self.floor.unwrap_or(floor) } else { self.size.y * 0.96 };
-        scene::Stage::new(self.size, floor, cam)
+        scene::Stage::new(self.size, self.sky(), floor, cam)
     }
 
     fn follow(&mut self, dt: f32) {

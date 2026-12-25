@@ -230,7 +230,7 @@ impl Board {
             f.disc(0., 0., 13., INK);
             f.disc(0., 0., 10.6, WHITE);
             f.disc(0., 0., 9., SEATS[s]);
-            let mut paint = pieces::field(1.4);
+            let mut paint = pieces::aloft(1.4);
             pieces::hang(&mut paint, p, q * 0.3, Kind::Jet, CORAL, 0.5);
         }
         if let Some((r, Beat::Settle(p))) = now.filter(|(r, _)| r.action == Action::Flight) {
@@ -469,7 +469,7 @@ impl Board {
     fn coins(self, from: Vec2, to: Vec2, part: f32) {
         let q = self.sprite();
         let height = 24. * q + from.distance(to) * 0.12;
-        let mut paint = pieces::field((q * 2.2).max(1.4));
+        let mut paint = pieces::aloft((q * 2.2).max(1.4));
         for i in 0..6 {
             let u = part * 1.7 - i as f32 * 0.12;
             if (0. ..1.).contains(&u) {

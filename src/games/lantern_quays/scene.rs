@@ -291,8 +291,7 @@ pub(super) fn paint(g: &LanternQuays) {
         .map(|r| (r, motion::beat(r, g.moving)));
     if g.near() {
         let mut stage = g.stage();
-        let top = if g.board.is_some() { g.seat_card(1).bottom() } else { 0. };
-        let mut view = stage.view(if g.tall() { top } else { 0. });
+        let mut view = stage.view(g.sky());
         view.birds = g.board.is_some();
         backdrop(g.size, view, t);
         stage.o.y += (1. - common::drop_in(clampf(g.cut / 0.32, 0., 1.))) * 70. * stage.u;

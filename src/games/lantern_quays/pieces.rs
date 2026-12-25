@@ -554,8 +554,8 @@ fn shape(b: &mut Build, kind: Kind) {
             }
         }
         Kind::Sign => {
-            b.tube(vec3(0., 0., 0.), vec3(0., 26., 0.), (2.4, 2.2), WOOD);
-            b.cube(vec3(0., 22., 1.6), vec3(48., 23., 4.), PALE);
+            b.tube(vec3(0., 0., -1.6), vec3(0., 22.5, -1.6), (2.4, 2.2), WOOD);
+            b.cube(vec3(0., 22., 2.4), vec3(48., 23., 4.), PALE);
         }
         Kind::Tile => b.slab(vec3(0., 0., 0.), Vec3::ONE, TINT, CREAM),
         Kind::Corner => b.lathe(&[(1., 0.), (1., 1.)], 26, &|_| TINT),
@@ -628,6 +628,10 @@ fn leaning(pitch: f32, yaw: f32) -> Mat3 {
 
 pub(super) fn field(pen: f32) -> Paint {
     Paint::new(Cam::field(pen), INK)
+}
+
+pub(super) fn aloft(pen: f32) -> Paint {
+    Paint::new(Cam::aloft(pen), INK)
 }
 
 pub(super) fn gaze(seat: usize) -> f32 {

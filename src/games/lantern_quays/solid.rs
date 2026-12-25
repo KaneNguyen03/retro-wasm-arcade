@@ -336,9 +336,17 @@ impl Cam {
             up: Vec3::Y,
             back: Vec3::Z,
             eye: None,
-            near: -0.95,
-            span: 0.9,
+            near: -0.97,
+            span: 0.45,
             range: 200.,
+        }
+    }
+
+    /// As `field`, but behind whatever `field` draws later in the frame.
+    pub fn aloft(pen: f32) -> Self {
+        Self {
+            near: -0.5,
+            ..Self::field(pen)
         }
     }
 
@@ -595,5 +603,20 @@ impl Drop for Paint {
     fn drop(&mut self) {
         self.flush();
         art::depth(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coins_in_flight_stay_between_the_scene_and_the_portraits_drawn_after_them() {
+        for (near, far) in [(-100., 100.), (100., -100.), (0., 0.)] {
+            let card = Cam::field(2.).see(vec3(40., -30., near)).z;
+            let coin = Cam::aloft(2.).see(vec3(40., -30., far)).z;
+            let scene = Cam::corner(Vec2::ZERO, 20., 0.6, 2.).see(Vec3::ZERO).z;
+            assert!(-1. < card && card < coin && coin < scene, "{card} {coin} {scene}");
+        }
     }
 }

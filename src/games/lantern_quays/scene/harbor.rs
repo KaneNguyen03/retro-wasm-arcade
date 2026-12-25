@@ -72,7 +72,7 @@ pub(super) fn backdrop(size: Vec2, v: View, t: f32) {
         art::rect(0., y, w, h - y, mix(TIDE, SHALLOW, c));
     }
     art::rect(0., line - 1., w, 2., INK);
-    let sun = vec2(v.wide * 0.74, (line - 58. * u).max(v.top + 34. * u));
+    let sun = vec2(v.wide * 0.74, (line - 58. * u).max((v.top + 34. * u).min(line - 31. * u)));
     art::disc(sun, 27. * u + cam.pen * 0.6, INK);
     art::disc(sun, 27. * u, hex(0xf39a2b));
     art::disc(sun - vec2(3.4, 3.8) * u, 22.4 * u, GOLD);

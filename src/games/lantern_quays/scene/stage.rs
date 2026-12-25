@@ -54,11 +54,11 @@ fn plot(b: Option<&Game>, i: usize) -> (Option<usize>, u8) {
 }
 
 impl Stage {
-    pub fn new(size: Vec2, floor: f32, cam: f32) -> Self {
+    pub fn new(size: Vec2, top: f32, floor: f32, cam: f32) -> Self {
         let tall = size.y > size.x;
         let wide = if tall { size.x } else { size.x - column(size) };
         let u = if tall {
-            (wide / 292.).min(floor / 232.)
+            (wide / 292.).min(floor / 232.).min((floor - top) / 215.)
         } else {
             (wide / 318.).min(size.y / 236.)
         };
@@ -317,8 +317,12 @@ impl Stage {
             self.block(&mut paint, i, d, b, t);
         }
         let mut signs = Vec::new();
-        let mut crowd = Vec::new();
+        let men: Vec<Figure> = b.map_or_else(Vec::new, |b| self.figures(b, now).into_iter().flatten().collect());
         for &(i, d) in &row {
+            let taken = men.iter().any(|m| apart(m.at, i as f32).abs() < 0.45);
+            if taken && matches!(quays::square(i), Square::City(_)) && plot(b, i).0.is_none() {
+                continue;
+            }
             if self.object(&mut paint, i, d, b, now, t) {
                 signs.push((i, d));
             }
@@ -327,10 +331,9 @@ impl Stage {
             None => self.parade(&mut paint, t),
             Some(b) => {
                 let active = now.map_or(b.turn(), |(r, _)| r.seat);
-                for man in self.figures(b, now).iter().flatten() {
+                for man in &men {
                     let held = b.players()[man.seat];
                     let stuck = held.at == quays::ISLE && held.stuck > 0;
-                    crowd.push(man.at);
                     self.figure(&mut paint, man, stuck, man.seat == active, t);
                 }
                 if let Some((r, Beat::Settle(k))) = now {
@@ -347,9 +350,7 @@ impl Stage {
             self.name(&cam, i, d);
         }
         for (i, d) in signs {
-            if !crowd.iter().any(|at| apart(*at, i as f32).abs() < 0.7) {
-                self.price(&cam, i, d);
-            }
+            self.price(&cam, i, d);
         }
         self.money(now, purse);
     }
@@ -381,7 +382,7 @@ impl Stage {
                 (from, to, k)
             }
         };
-        let mut paint = pieces::field(self.u * 1.6);
+        let mut paint = pieces::aloft(self.u * 1.6);
         for i in 0..7 {
             let p = part * 1.7 - i as f32 * 0.11;
             if (0. ..1.).contains(&p) {

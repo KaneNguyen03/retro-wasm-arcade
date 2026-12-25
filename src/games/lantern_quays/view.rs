@@ -927,7 +927,9 @@ impl LanternQuays {
                     self.turn_cap(b, false);
                     if let Some(pair) = b.roll().filter(|_| r.action == Action::Move) {
                         let (spot, k) = if near {
-                            (stage.o - vec2(0., 88. * stage.u), common::clampf(stage.u, 0.8, 1.7))
+                            let k = common::clampf(stage.u, 0.8, 1.4);
+                            let y = (stage.o.y - 88. * stage.u).max(self.sky() + 66. * k);
+                            (vec2(stage.o.x, y), k)
                         } else {
                             (map.o, common::clampf(map.rx / 340., 0.72, 1.2))
                         };
