@@ -20,7 +20,7 @@ online play, written in Rust and compiled to WebAssembly.
 | Tiến lên | The Vietnamese shedding card game, against bots (easy, normal, hard). | Public tables and private rooms |
 | Poker | Texas Hold'em with practice chips, against bots. | Public tables and private rooms |
 | Lantern Quays | A dice and property board game for 2–4 seats (people or bots) on one device. | Private rooms |
-| Bomb Factory | An arena game against one to three robots (easy, normal): plant canisters, dodge their beams and outlast the rest as the floor switches off ring by ring. | No |
+| Bomb Factory | A beach arena game against one to three bots (easy, normal), each a sea animal: drop water balloons, dodge their splashes and outlast the rest as the tide comes in ring by ring. | No |
 | Xếp bài (Solitaire) | Klondike patience, draw one: every deal is one its hints can win; a hint costs 10 points of score, an undo 5. | No |
 | Xì dách | The Vietnamese twenty-one against a dealer bot: ten hands with practice chips, xì bàng, xì dách and ngũ linh. | No |
 

@@ -9,9 +9,11 @@ const SAND_TILE: usize = 14;
 const PETS: [f32; SEATS] = [56.0, 54.0, 51.0, 47.0];
 const SKY: Color = art::hex(0xc8f1fb);
 const WATER_TOP: Color = art::hex(0xbff1ff);
-const WATER: Color = art::hex(0x45c2ff);
+pub(super) const WATER: Color = art::hex(0x45c2ff);
 const WATER_DEEP: Color = art::hex(0x1e97f2);
 const WATER_LOW: Color = art::hex(0x6fd6ff);
+pub(super) const SHALLOW: Color = art::hex(0x1a9aa6);
+pub(super) const SHORE: Color = art::hex(0x14609a);
 
 pub(super) const NAMES: [S; SEATS] = [S::BombCrab, S::BombWhale, S::BombTurtle, S::BombDuck];
 pub(super) const HUES: [Color; SEATS] = [art::hex(0xff6b5b), art::hex(0x4fb3ff), art::hex(0x7fd36b), art::hex(0xffd84a)];
@@ -74,7 +76,7 @@ pub(super) fn cell(at: Cell, closing: bool) {
         art::rect(r.x, r.y, r.w, r.h, CHECKER);
     }
     if closing {
-        art::rect(r.x, r.y, r.w, r.h, alpha(DARK, 0.4));
+        art::rect(r.x, r.y, r.w, r.h, alpha(SHALLOW, 0.45));
     }
 }
 
@@ -138,6 +140,30 @@ pub(super) fn water(c: Vec2, left: f32, sides: [bool; 4], tick: u32) {
     if (l || r) && (u || d) || !(l || r || u || d) {
         if let Some(tex) = pic(SPLASH) {
             fit(&tex, c, CELL * (1.2 + 0.4 * left), alpha(WHITE, (0.4 + left).min(1.0)));
+        }
+    }
+}
+
+pub(super) fn sea(c: Vec2, shore: [bool; 4], t: f32) {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let (f, h) = (Frame::at(c), CELL / 2.0);
+    f.rect(-h, -h, CELL, CELL, SHALLOW);
+    let phase = hash2(c.x as u32, c.y as u32) * 2.0 * PI;
+    for (y, lag) in [(-10.0, 0.0), (14.0, 2.1)] {
+        let x = 12.0 * (t * 0.9 + phase + lag).sin();
+        for dx in [-6.0, 6.0] {
+            f.arc(x + dx, y, 6.0, 2.5, 1.15 * PI, 1.85 * PI, alpha(WHITE, 0.7));
+        }
+    }
+    let [l, r, u, d] = shore;
+    for (on, turn) in [(l, PI), (r, 0.0), (u, -FRAC_PI_2), (d, FRAC_PI_2)] {
+        if on {
+            let g = Frame::new(c, turn, 1.0);
+            g.rect(h - 6.0, -h, 4.0, CELL, alpha(WHITE, 0.9));
+            for i in 0..3 {
+                g.disc(h - 6.0, -h + 10.0 + 20.0 * i as f32, 4.0, alpha(WHITE, 0.9));
+            }
+            g.rect(h - 2.0, -h, 2.0, CELL, SHORE);
         }
     }
 }
