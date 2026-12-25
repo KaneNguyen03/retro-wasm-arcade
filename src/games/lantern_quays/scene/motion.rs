@@ -100,6 +100,7 @@ mod tests {
             action,
             amount,
             sold: 0,
+            sold_plots: 0,
         }
     }
 

@@ -315,7 +315,7 @@ fn a_new_authoritative_roll_closes_the_ledger_but_a_repeated_state_preserves_it(
     let mut g = LanternQuays::new();
     g.net = Some(Net::new(tables::Start::Create));
     let frame = |hand: &str| {
-        let text=format!("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nyou=0\nhand.v=2\nhand.n=1\nhand.seated=3\nhand.matchLeft=1200000\nhand.ply={hand}");
+        let text=format!("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nyou=0\nhand.v=3\nhand.n=1\nhand.seated=3\nhand.matchLeft=1200000\nhand.ply={hand}");
         proto::QuaysView::from_fields(&proto::Fields::parse(&text)).unwrap()
     };
     g.receive(frame("0"));
@@ -564,7 +564,7 @@ fn a_roll_is_shown_long_enough_to_follow_for_people_and_online_bots() {
     let mut g = LanternQuays::new();
     g.net = Some(Net::new(tables::Start::Create));
     let frame = |hand: &str| {
-        let text = format!("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nyou=1\nseats.0.kind=bot\nseats.1.kind=human\nhand.v=2\nhand.n=1\nhand.seated=3\nhand.matchLeft=1200000\nhand.ply={hand}");
+        let text = format!("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nyou=1\nseats.0.kind=bot\nseats.1.kind=human\nhand.v=3\nhand.n=1\nhand.seated=3\nhand.matchLeft=1200000\nhand.ply={hand}");
         proto::QuaysView::from_fields(&proto::Fields::parse(&text)).unwrap()
     };
     g.receive(frame("0"));
@@ -780,7 +780,7 @@ fn an_online_game_that_runs_out_of_time_is_replayed_and_ranked_by_wealth() {
     let mut g = LanternQuays::new();
     g.net = Some(Net::new(tables::Start::Create));
     let frame = |phase: &str| {
-        let text = format!("t=state\ngame=lantern_quays\nkind=private\nphase={phase}\nyou=0\nhand.v=2\nhand.n=1\nhand.seated=3\nhand.matchLeft=0\nhand.ply=2\nhand.rolls.0=1\nhand.choices.0=0\nhand.choices.1=1");
+        let text = format!("t=state\ngame=lantern_quays\nkind=private\nphase={phase}\nyou=0\nhand.v=3\nhand.n=1\nhand.seated=3\nhand.matchLeft=0\nhand.ply=2\nhand.rolls.0=1\nhand.choices.0=0\nhand.choices.1=1");
         proto::QuaysView::from_fields(&proto::Fields::parse(&text)).unwrap()
     };
     g.receive(frame("playing"));
@@ -904,7 +904,7 @@ fn long_names_and_the_largest_amounts_fit_the_narrow_column_in_a_room() {
     let k = fit(&mut g, (568., 320.));
     g.net = Some(Net::new(tables::Start::Create));
     let names = ["Nguyễn Thị Hoa", "Alexandrina 99", "Trần Minh Khôi", "MMMMMMMMMMMMMMMM"];
-    let mut text = String::from("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nhand.v=2\nhand.n=1\nhand.seated=15\nhand.matchLeft=1200000\nhand.ply=0");
+    let mut text = String::from("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nhand.v=3\nhand.n=1\nhand.seated=15\nhand.matchLeft=1200000\nhand.ply=0");
     for (i, name) in names.iter().enumerate() {
         let _ = write!(text, "\nseats.{i}.kind=human\nseats.{i}.name={name}");
     }
@@ -1002,7 +1002,7 @@ fn space_after_opening_the_ledger_goes_back_and_never_settles_the_game() {
 }
 
 fn seat_news(away: bool, hand: &str) -> proto::QuaysView {
-    let text = format!("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nyou=0\nseats.0.kind=human\nseats.1.kind=human\nseats.1.away={away}\nhand.v=2\nhand.n=1\nhand.seated=3\nhand.matchLeft=1200000\nhand.ply={hand}");
+    let text = format!("t=state\ngame=lantern_quays\nkind=private\nphase=playing\nyou=0\nseats.0.kind=human\nseats.1.kind=human\nseats.1.away={away}\nhand.v=3\nhand.n=1\nhand.seated=3\nhand.matchLeft=1200000\nhand.ply={hand}");
     let view = proto::QuaysView::from_fields(&proto::Fields::parse(&text)).unwrap();
     assert_eq!(view.table.seats[1].away, away);
     view

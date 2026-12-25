@@ -245,7 +245,7 @@ are both required. There is no new binding or paid service; one migration
   A replay after eviction uses the stored seed, seat mask and accepted
   moves. The seed never leaves the table, and no state carries it. See
   [ADR 0012](adr/0012-private-market-replay.md).
-- **The rules version is 2** (`proto::QUAYS_VERSION`). The table stores it
+- **The rules version is 3** (`proto::QUAYS_VERSION`). The table stores it
   with each game at the deal, every `hand` carries it as `v`, during play and
   in the results, and every `quays` message must send it back. A move without
   it or with another number is refused as `stale`. A stored game of another
@@ -284,10 +284,10 @@ new page. Games in play when the new Worker takes over end as `rules_error`
 without a result, so a quiet hour is the best time. Play on one device needs
 no server and goes on.
 
-For a rollback, wait until the version 2 rooms have finished and are empty.
+For a rollback, wait until the version 3 rooms have finished and are empty.
 Restore the site and Worker together from the same earlier commit, then
 reload the page and open a fresh room. The version 1 Worker predates the
-version check. If it reads a version 2 game it may replay moves under the
+version check. If it reads a version 3 game it may replay moves under the
 wrong rules or abort the game. If rooms are still active, keep the version
 check in place and ship a compatible fix.
 
@@ -1303,7 +1303,7 @@ The game builds each one as a `proto::ClientMsg` and writes it with
 | --- | --- |
 | `{"t":"play","cards":<mask>,"ply":<n>}` | your turn; `ply` is the move count you saw (a stale move is refused) |
 | `{"t":"pass","ply":<n>}` | your turn, not leading |
-| `{"t":"quays","v":2,"hand":1,"ply":4,"choice":0}` | Lantern Quays on your turn. Send the rules version, the current game number and the action count. `choice` is a code from "Choice codes" below. |
+| `{"t":"quays","v":3,"hand":1,"ply":4,"choice":0}` | Lantern Quays on your turn. Send the rules version, the current game number and the action count. `choice` is a code from "Choice codes" below. |
 | `{"t":"start"}` | the host of a private room, while waiting, with two or more at the table |
 | `{"t":"practice","points":n}` or `{"t":"practice","chips":c,"blind":b}` | the host of a private room, between hands: practice amounts; see "Practice amounts" |
 | `{"t":"seat","seat":s,"bot":-1..2}` | the host of a private room, between hands: a bot of that level on seat `s`, or none (-1); see "Host bot controls" |
@@ -1321,7 +1321,7 @@ The game builds each one as a `proto::ClientMsg` and writes it with
 | `{"t":"setup"}` | the host of a private room, on the results: back to the waiting room, to change the setup before START (charged as a setup change) |
 | `{"t":"ping"}` | keep-alive: always answered `{"t":"pong"}`; counts toward both limits below |
 
-**Choice codes** of a `quays` message. Version 2 kept the numbers of
+**Choice codes** of a `quays` message. Version 3 keeps the numbers of
 version 1 and added 5, 6, 7 and the crew. The rules offer a code only where
 it does something distinct.
 

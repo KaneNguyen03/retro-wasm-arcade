@@ -37,13 +37,14 @@ ended every game after 12 rounds, so a snapshot held at most 48 rolls and
   ranks the same way. The snapshot format did not need to change for the
   longer game. The clock is not an action, so the results phase tells the
   client that a game was closed before its rules ended it.
-- **The replay carries a rules version** (`proto::QUAYS_VERSION`, now 2),
+- **The replay carries a rules version** (`proto::QUAYS_VERSION`, now 3),
   the "version" of the Consequences above. The table stores it at the deal,
   sends it as `hand.v` in play and in the results, and refuses a move
   without it. It aborts a stored game of another version and never replays
   it. The choice codes of version 1 keep their numbers and the new actions
   got free ones, yet the squares, prices and rents changed, so the same
-  codes would lead to another board.
+  codes would lead to another board. Version 3 changes the order of forced
+  sales, so a version 2 replay can leave different properties in play.
 - **The seed stays on the table.** Longer games reveal more rolls and
   nothing else.
 - **The server's module speaks interface 17.** `lq_new` now deals the

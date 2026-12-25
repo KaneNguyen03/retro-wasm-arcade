@@ -44,7 +44,7 @@ Pay only the difference when upgrading. You may skip levels up to the highest av
 
 - A beach costs 200,000. It cannot host houses, hotels or festivals. Each beach rents for 50,000 with one beach, 100,000 with two and 200,000 with three.
 - On a rival's property, pay rent or take over the property at its current level. The owner gets the rent plus twice the total investment for a city or three times the purchase price for a beach. Purchases and upgrades require cash in hand.
-- Selling clears the property and returns 75% of its investment. To cover an unavoidable payment the game sells the cheapest holding first, breaking ties in board order. Sales continue until the bill is covered or the payer runs out of properties. Only the amount paid changes hands. A player with zero cash stays in the game.
+- Selling clears the property and returns 75% of its investment. To cover an unavoidable payment the game sells the fewest properties possible. It sells the cheapest property that covers the shortfall. If none can cover it, it sells the most valuable one and repeats. Ties follow board order. Only the amount paid changes hands. A player with zero cash stays in the game.
 
 ## Other spaces
 
@@ -55,7 +55,7 @@ Pay only the difference when upgrading. You may skip levels up to the highest av
 | Festival | Take 100,000, host the festival in one of your cities, or send a building crew. Hosting doubles rent. Hosting there again takes it to triple. Moving the festival starts at double. The bonus stays on the square through sales and takeovers. |
 | Building crew | At the festival, pay to upgrade one of your cities by one level if you own that side's beach. The same building and affordability rules apply. The crew can build the last house needed for a win. |
 | Airport | Stay or book a flight for 50,000. |
-| Fortune | Take the event on the button or book a flight instead. The six equally likely events pay 150,000, 250,000, 300,000 or 100,000 plus 30,000 per holding, or charge 80,000 or 150,000. |
+| Fortune | Take the event on the button or book a flight instead. The six equally likely events pay 150,000, 250,000, 300,000 or 100,000 plus 30,000 per holding, or charge 80,000 or 150,000. Choosing a flight instead can save cash now, but a rival may collect rent on arrival. |
 | Tax | Pay 10% of the cost of your properties rounded down to 10,000, with a minimum of 50,000. |
 
 Use the arrows to preview a destination and the middle button to confirm. Flights can target a city or beach, including a rival's property that can be taken over. The next roll sends you directly there. Flying never pays a salary or unlocks house 3. Ownership at arrival determines the bill, even if the property changed hands after booking.

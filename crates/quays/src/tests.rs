@@ -1003,7 +1003,7 @@ fn every_fortune_pays_or_charges_its_own_amount() {
 }
 
 #[test]
-fn a_debt_sells_the_cheapest_lots_in_order_until_it_is_covered() {
+fn a_debt_sells_the_fewest_lots_and_pays_only_what_the_player_can_raise() {
     let mut g = Game::new(3).unwrap();
     g.players[0].cash = 0;
     for (at, level) in [(1, 1), (2, 1), (7, 1), (31, 1), (29, 3)] {
@@ -1014,10 +1014,10 @@ fn a_debt_sells_the_cheapest_lots_in_order_until_it_is_covered() {
     assert_eq!(rent, 270_000);
     land(&mut g, 21);
     let r = choose(&mut g, 1);
-    assert_eq!((r.amount, r.sold), (rent, 3));
+    assert_eq!((r.amount, r.sold, r.sold_plots), (rent, 1, 1 << 29));
     let left: Vec<_> = g.holdings(0).map(|(i, _)| i).collect();
-    assert_eq!(left, [29, 31]);
-    assert_eq!(g.players[0].cash, (120_000 + 120_000 + BEACH_PRICE) * 3 / 4 - rent);
+    assert_eq!(left, [1, 2, 7, 31]);
+    assert_eq!(g.players[0].cash, price(29) * 3 * 3 / 4 - rent);
 
     let mut g = Game::new(3).unwrap();
     g.players[0].cash = 10;
@@ -1026,7 +1026,7 @@ fn a_debt_sells_the_cheapest_lots_in_order_until_it_is_covered() {
     own(&mut g, 1, 31, MAX_LEVEL);
     land(&mut g, 31);
     let r = choose(&mut g, 1);
-    assert_eq!((r.amount, r.sold), (180_010, 2));
+    assert_eq!((r.amount, r.sold, r.sold_plots), (180_010, 2, 0b110));
     assert_eq!((g.players[0].cash, g.worth(0), g.holdings(0).count()), (0, 0, 0));
     assert_eq!(g.players[1].cash, START_CASH + 180_010);
 }
@@ -1251,4 +1251,31 @@ fn a_bot_flies_from_a_fortune_to_win_or_block() {
     calm.players[0].cash = 200_000;
     land(&mut calm, 16);
     assert_eq!(calm.bot(), 1);
+}
+
+#[test]
+fn a_single_sale_that_covers_the_bill_spares_two_smaller_lots() {
+    let mut g = Game::new(3).unwrap();
+    g.players[0].cash = 0;
+    for at in [1, 2, 25, 31] {
+        own(&mut g, 0, at, 1);
+    }
+    own(&mut g, 1, 6, 2);
+    land(&mut g, 6);
+    let r = choose(&mut g, 1);
+    assert_eq!((r.amount, r.sold, r.sold_plots), (150_000, 1, 1 << 25));
+    assert_eq!(g.holdings(0).map(|(i, _)| i).collect::<Vec<_>>(), [1, 2, 31]);
+}
+
+#[test]
+fn the_published_prices_and_rents_match_every_building_level_and_beach_count() {
+    let mut g = Game::new(3).unwrap();
+    for (i, (capital, rent)) in [(150, 50), (300, 150), (450, 250), (600, 400), (900, 650)].into_iter().enumerate() {
+        own(&mut g, 0, 6, i as u8 + 1);
+        assert_eq!((g.plots[6].value(6), g.rent(6)), (capital * 1_000, rent * 1_000));
+    }
+    for (at, rent) in BEACHES.into_iter().zip([50, 100, 200, 400]) {
+        own(&mut g, 0, at, 1);
+        assert_eq!((price(at), g.rent(at)), (200_000, rent * 1_000));
+    }
 }

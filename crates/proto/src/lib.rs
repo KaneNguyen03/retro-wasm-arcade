@@ -135,7 +135,7 @@ pub const XI_DACH_MIN_WIN_SECONDS: u32 = 4;
 
 pub const QUAYS_SEATS: usize = 4;
 pub const QUAYS_MAX_PLIES: u32 = 720;
-pub const QUAYS_VERSION: u8 = 2;
+pub const QUAYS_VERSION: u8 = 3;
 pub const QUAYS_BUILD_SCORE: u32 = 40;
 pub const QUAYS_RENT_SCORE: u32 = 20;
 pub const QUAYS_WIN_SCORE: u32 = 120;

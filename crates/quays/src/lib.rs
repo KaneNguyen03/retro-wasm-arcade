@@ -216,6 +216,8 @@ pub struct Receipt {
     pub action: Action,
     pub amount: u32,
     pub sold: u8,
+    /// Bit i marks a property sold automatically to pay this bill.
+    pub sold_plots: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -556,6 +558,7 @@ impl Game {
             action,
             amount,
             sold: 0,
+            sold_plots: 0,
         })
     }
 
@@ -585,6 +588,7 @@ impl Game {
             action,
             amount,
             sold: 0,
+            sold_plots: 0,
         }
     }
 
@@ -627,8 +631,13 @@ impl Game {
             }
             Action::Tax | Action::Fee | Action::Rent(_) => {
                 while self.players[seat].cash < r.amount {
-                    let cheapest = self.holdings(seat).min_by_key(|(i, p)| p.value(*i));
-                    let Some((i, p)) = cheapest else { break };
+                    let short = r.amount - self.players[seat].cash;
+                    let sale = self.holdings(seat).min_by_key(|(i, p)| {
+                        let value = p.resale(*i);
+                        if value >= short { (0, value) } else { (1, u32::MAX - value) }
+                    });
+                    let Some((i, p)) = sale else { break };
+                    r.sold_plots |= 1 << i;
                     self.plots[i] = Plot::default();
                     self.players[seat].earn(p.resale(i));
                     r.sold += 1;

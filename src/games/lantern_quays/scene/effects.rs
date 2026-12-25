@@ -561,6 +561,7 @@ impl Board {
             action: Action::Fly,
             amount: 0,
             sold: 0,
+            sold_plots: 0,
         };
         let (along, lift) = motion::flight(u);
         let (a, z) = (self.center(trip.from), self.center(trip.at));
