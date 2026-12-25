@@ -1,170 +1,228 @@
-use super::scene::{CORAL, CREAM, GOLD, INK, SEATS};
+use super::scene::{CORAL, CREAM, GOLD, INK, LEAF, LINE, SEATS, WOOD};
 use crate::art::{hex, mix, Frame};
 use crate::common::{alpha, clampf};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 
-const SKIN: Color = hex(0xffca94);
-const SHADE: Color = hex(0x633248);
-const BLUE: Color = hex(0x287fc1);
-const WOOD: Color = hex(0x9b6539);
-const LIT: Color = hex(0xffe571);
-const WALL: Color = hex(0xfff3df);
+const BLUE: Color = hex(0x2b86c4);
+const BARK: Color = hex(0x9b5f36);
+const LIT: Color = hex(0xffd55c);
+const WALL: Color = hex(0xfff8e6);
 pub(super) const HEIGHTS: [f32; 6] = [0., 20., 22., 30., 37., 43.];
 
+const PAWN: [(f32, f32); 14] = [
+    (-16., -2.), (-11.9, -9.6), (-9.5, -16.5), (-8.9, -22.6), (-10., -28.), (0., -34.),
+    (10., -28.), (8.9, -22.6), (9.5, -16.5), (11.9, -9.6), (16., -2.), (8., 1.), (0., 2.),
+    (-8., 1.),
+];
+
+fn eyes(f: Frame, x: f32, y: f32, r: f32) {
+    for d in [-1., 1.] {
+        f.ellipse(x * d, y, r, r * 1.25, INK);
+        f.disc(x * d - r * 0.3, y - r * 0.45, r * 0.42, WHITE);
+    }
+}
+
 pub(super) fn face(f: Frame, seat: usize) {
-    let hair = [hex(0x473132), hex(0x722844), hex(0x292844), hex(0xa64f22)][seat];
-    let skin = [SKIN, hex(0xffd3ac), hex(0xf6b481), hex(0xffdaaa)][seat];
-    let dark = mix(hair, INK, 0.52);
-    if seat == 1 || seat == 3 {
-        f.rrect(-16., -12., 32., 27., 10., dark);
-    }
-    for x in [-1., 1.] {
-        f.ellipse(12.8 * x, 1., 3.1, 4., hex(0xe6906b));
-        f.ellipse(13. * x, 1., 1.8, 2.6, skin);
-    }
-    f.ellipse(0., 0., 13.6, 14.1, hex(0xae5642));
-    f.ellipse(0., -0.8, 13.4, 13.6, skin);
-    f.half(0., -5., 14.9, 12., true, hair);
-    for x in [-1., 1.] {
-        let side = f.sub(10.8 * x, -7., 0.44 * x, 1., 1.);
-        side.ellipse(0., 0., 4.0, 8.3, hair);
-        f.ellipse(8. * x, 5.2, 2.65, 1.25, alpha(hex(0xe56862), 0.48));
-    }
-    for i in 0..4 {
-        let x = i as f32 * 5.2 - 8.;
-        let d = if seat == 1 { -0.48 } else { 0.57 };
-        let curl = f.sub(x, -12. + f32::from((i + seat).is_multiple_of(3)), d, 1., 1.);
-        curl.ellipse(0., 0., 4.8, 7.5, hair);
-        curl.ellipse(-1.4, -1., 1.5, 4., mix(hair, WHITE, 0.16));
+    let c = SEATS[seat];
+    let light = mix(c, CREAM, 0.72);
+    for (grow, ink) in [(LINE * 0.95, true), (0., false)] {
+        let tone = |c: Color| if ink { INK } else { c };
+        match seat {
+            0 => {
+                for d in [-1., 1.] {
+                    f.disc(8. * d, -10.5, 6.4 + grow, tone(c));
+                }
+                f.ellipse(0., 1., 15.6 + grow, 11.8 + grow, tone(c));
+            }
+            1 => {
+                for d in [-1., 1.] {
+                    let g = grow * 1.5;
+                    let tip = (15.5 * d + d * g * 0.6, -18. - g);
+                    f.tri((16. * d + d * g, -1.), tip, ((3. - g) * d, -9.5 - g), tone(c));
+                }
+                f.ellipse(0., 0.5, 15.4 + grow, 12.8 + grow, tone(c));
+            }
+            2 => {
+                for (x, y) in [(-15., -14.), (-9.5, -20.), (-1.5, -21.5)] {
+                    let f = f.sub(-2., -5., 0., 1., 1.);
+                    let side = vec2(y, -x).normalize() * (4.4 + grow);
+                    let tip = vec2(x, y) * (1. + grow * 0.07);
+                    f.tri((side.x, side.y), (-side.x, -side.y), (tip.x, tip.y), tone(c));
+                }
+                f.ellipse(-1., 0., 13.4 + grow, 13.2 + grow, tone(c));
+                f.tri((9. - grow, -5. - grow), (28. + grow * 2.2, 2.6), (8. - grow, 9. + grow), tone(GOLD));
+            }
+            _ => {
+                for d in [-1., 1.] {
+                    let horn = [(8., -9.), (16., -10.), (21.5, -14.), (22.5, -20.5)];
+                    for (n, part) in horn.windows(2).enumerate() {
+                        let thick = 6.6 - n as f32 * 1.5 + grow * 2.;
+                        let [(x0, y0), (x1, y1)] = [part[0], part[1]];
+                        f.capsule(x0 * d, y0, x1 * d, y1, thick, tone(CREAM));
+                    }
+                    f.ellipse(15. * d, -2.5, 5.4 + grow, 3. + grow, tone(mix(c, INK, 0.2)));
+                }
+                f.ellipse(0., -2., 12.4 + grow, 11.6 + grow, tone(c));
+                f.ellipse(0., 7.5, 10.6 + grow, 7. + grow, tone(light));
+            }
+        }
     }
     match seat {
         0 => {
-            f.rrect(-11., -18., 23., 8., 4., SEATS[seat]);
-            f.rrect(-14., -13., 31., 4.3, 2., mix(SEATS[seat], INK, 0.18));
-            f.disc(2., -16., 2.2, WHITE);
+            f.ellipse(0., 5., 11.8, 6.6, light);
+            for d in [-1., 1.] {
+                f.disc(8. * d, -11., 4.3, WHITE);
+                f.disc(11. * d, 2., 2.2, alpha(CORAL, 0.75));
+            }
+            eyes(f, 7.6, -10.6, 2.3);
+            f.arc(0., 0., 7., 1.7, PI * 0.16, PI * 0.84, INK);
         }
         1 => {
-            for x in [-1., 1.] {
-                f.disc(10. * x, -13., 6.3, hair);
-                f.disc(11. * x, -17., 3.2, SEATS[seat]);
+            for d in [-1., 1.] {
+                f.tri((12.8 * d, -6.5), (13.6 * d, -14.), (7.4 * d, -10.), light);
+                f.ellipse(4. * d, 5.6, 4.9, 4., light);
+                for y in [3.4, 6.6] {
+                    f.seg(8.5 * d, y + 0.4, 15. * d, y - 0.6 + (y - 5.) * 0.5, 1.1, INK);
+                }
             }
-            f.star(11., -16., 3.5, 1.9, 5, 0., GOLD);
+            eyes(f, 6.2, -1.4, 2.4);
+            f.tri((-2.2, 2.4), (2.2, 2.4), (0., 5.), INK);
+            f.star(0., -9., 3.6, 1.6, 4, 0., GOLD);
         }
         2 => {
-            f.rrect(-14., -14., 28., 3.6, 1., SEATS[seat]);
-            f.star(6., -12., 3.5, 1.7, 5, 0., WHITE);
+            f.ellipse(3., 5.6, 7.8, 5.8, CREAM);
+            f.tri((10., -3.2), (25., 2.5), (10., 2.5), mix(GOLD, WHITE, 0.35));
+            f.seg(9., 2.5, 25., 2.5, 1.3, INK);
+            f.disc(3.5, -3., 4.2, WHITE);
+            f.ellipse(4.2, -3., 2.3, 2.8, INK);
+            f.disc(3.5, -4., 0.9, WHITE);
+            f.ellipse(-6.5, 3., 2.7, 1.7, alpha(CORAL, 0.85));
         }
         _ => {
-            f.half(0., -11., 12., 10., true, GOLD);
-            f.rrect(-16., -13., 32., 4., 2., hex(0xffb32d));
-            f.rect(-10., -15., 20., 2.5, CORAL);
+            for d in [-1., 1.] {
+                f.ellipse(3.8 * d, 6.6, 1.5, 1.9, INK);
+            }
+            eyes(f, 5.8, -3.2, 2.2);
+            f.arc(0., 6.6, 4.4, 1.3, PI * 0.25, PI * 0.75, INK);
+            f.tri((-5., -12.5), (5., -12.5), (0., -6.5), mix(c, INK, 0.45));
         }
     }
-    for x in [-1., 1.] {
-        if seat == 2 {
-            f.rrect(6. * x - 5.6, -3., 11.2, 8.6, 3., INK);
-            f.seg(6. * x - 3., 1.7, 6. * x, -2., 1.3, alpha(WHITE, 0.6));
-        } else {
-            f.capsule(4.9 * x, -3.4, 8. * x, -3.2, 1.7, hair);
-            f.ellipse(6. * x, 1., 2.15, 3.0, dark);
-            f.disc(6. * x - 0.65, -0.25, 0.93, WHITE);
-        }
-    }
-    if seat == 2 {
-        f.seg(-3., -0.5, 3., -0.5, 1.8, INK);
-    }
-    f.half(0., 6., 3.7, 3.5, false, SHADE);
-    f.half(0., 6., 2.8, 1.3, false, WHITE);
 }
 
 pub(super) fn person(f: Frame, s: usize, step: f32) {
-    let color = SEATS[s];
-    for dx in [-1., 1.] {
-        let x = dx * (5.2 + step * 3.);
-        let y = -2. - (dx * step).max(0.) * 6.;
-        f.capsule(dx * 3., -19., x, y - 2.4, 6., INK);
-        f.rrect(x - 3.2, y - 2.8, 8.3, 4.4, 2.1, hex(0x442036));
-        f.rrect(x - 3.1, y, 8.5, 1.9, 0.9, WHITE);
-    }
-    f.rrect_v(-9., -39., 18., 23., 5., color, mix(color, INK, 0.28));
-    let deep = mix(color, INK, 0.3);
-    match s {
-        0 => {
-            f.rect(-9., -33., 18., 4., WHITE);
-            f.rect(-9., -26., 18., 3., WHITE);
-        }
-        1 => {
-            f.quad((-7., -25.), (7., -25.), (13., -13.), (-13., -13.), deep);
-            f.quad((-7., -25.), (7., -25.), (11.5, -14.), (-11.5, -14.), color);
-            f.rect(-8., -27., 16., 2.6, GOLD);
-        }
-        2 => {
-            f.tri((-6., -38.), (6., -38.), (0., -22.), WHITE);
-            f.tri((-2., -37.), (2., -37.), (0., -25.), CORAL);
-        }
-        _ => {
-            f.capsule(-7., -36., 7., -20., 2.6, hex(0x7a4527));
-            f.rrect(2., -24., 10., 8., 2., hex(0x7a4527));
-            f.rrect(3., -23., 8., 3., 1., GOLD);
-        }
-    }
-    for dx in [-1., 1.] {
-        let y = -22. - (step * dx).max(0.) * 8.;
-        f.capsule(dx * 7., -34., dx * 12., y, 6., color);
-        f.disc(dx * 12., y + 1.2, 3.4, SKIN);
-    }
-    face(f.sub(0., -48., step * 0.055, 1., 1.), s);
+    let c = SEATS[s];
+    let f = f.sub(0., 0., step * 0.12, 1., 1.);
+    f.blob(0., -14., &PAWN, c);
+    f.tri((-14., -3.), (-8., -22.), (-7., -2.), mix(c, WHITE, 0.4));
+    f.quad((8., -22.), (15., -2.4), (7., 0.8), (4., -20.), mix(c, INK, 0.22));
+    f.trace(&PAWN, LINE, INK);
+    let scarf = if s == 3 { CORAL } else { GOLD };
+    f.capsule(-7.6, -23.5, 7.6, -23.5, 6., INK);
+    f.capsule(-7.6, -23.5, 7.6, -23.5, 2.6, scarf);
+    face(f.sub(0., -36., 0., 0.98, 0.98), s);
 }
 
 pub(super) fn die(f: Frame, n: u8) {
-    f.rrect(-17., -11., 34., 33., 7., alpha(SHADE, 0.3));
-    f.rrect(-17., -14., 34., 33., 7., hex(0xd7bab2));
-    f.rrect_v(-17., -17., 34., 33., 7., WHITE, hex(0xfff3da));
-    let pip = |x, y| {
+    f.rrect(-19., -17., 38., 40., 9., INK);
+    f.rrect(-16.6, -10., 33.2, 30.6, 7., hex(0xd9c4a0));
+    f.rrect(-16.6, -14.6, 33.2, 32., 7., WHITE);
+    let pip = |x: f32, y: f32| {
         f.disc(
             x,
-            y,
-            if n == 1 { 4.4 } else { 2.65 },
+            y + 1.4f32,
+            if n == 1 { 5. } else { 3.1 },
             if n == 1 || n == 4 { CORAL } else { INK },
         )
     };
     if n % 2 == 1 {
-        pip(0., -1.);
+        pip(0., 0.);
     }
     if n >= 2 {
-        pip(-8., -9.);
-        pip(8., 7.);
+        pip(-8.4, -8.4);
+        pip(8.4, 8.4);
     }
     if n >= 4 {
-        pip(8., -9.);
-        pip(-8., 7.);
+        pip(8.4, -8.4);
+        pip(-8.4, 8.4);
     }
     if n == 6 {
-        pip(-8., -1.);
-        pip(8., -1.);
+        pip(-8.4, 0.);
+        pip(8.4, 0.);
+    }
+}
+
+pub(super) fn marker(f: Frame, c: Color) {
+    let pts = [(-15., -12.), (15., -12.), (0., 1.)];
+    f.poly(&pts, c);
+    f.trace(&pts, 2., INK);
+}
+
+pub(super) fn chance(f: Frame) {
+    f.rrect(-22., -25.3, 44., 50., 13.3, INK);
+    f.rrect(-19.7, -23., 39.4, 41.4, 11., GOLD);
+    f.arc(0., -8., 6.8, 5., PI * 1.02, TAU + PI * 0.36, INK);
+    f.seg(3.6, -3.4, 0., 1.4, 5., INK);
+    f.capsule(0., 1.4, 0., 3.2, 5., INK);
+    f.disc(0., 10.4, 3.2, INK);
+}
+
+pub(super) fn bill(f: Frame) {
+    f.rrect(-17., -23., 38., 47., 4., INK);
+    f.rrect(-21.4, -27.4, 38.8, 47.8, 4., INK);
+    f.rrect(-19.2, -25.2, 34.4, 43.4, 2.4, WHITE);
+    for (y, w) in [(-16., 25.), (-9., 19.), (-2., 25.)] {
+        f.rect(-15., y, w, 2.4, INK);
+    }
+    f.disc(11., 11., 11.4, INK);
+    f.disc(11., 11., 9.2, CORAL);
+    f.seg(7.4, 15.2, 14.6, 6.8, 2., CREAM);
+    f.disc(7.4, 8., 2.2, CREAM);
+    f.disc(14.6, 14., 2.2, CREAM);
+}
+
+pub(super) fn gate(f: Frame, t: f32) {
+    for x in [-22., 22.] {
+        f.capsule(x, 0., x * 0.93, -46., 8.4, INK);
+        f.capsule(x, 0., x * 0.93, -46., 4., CORAL);
+    }
+    let beam = [(-31., -52.), (0., -48.), (31., -52.), (28., -42.), (0., -40.), (-28., -42.)];
+    f.blob(0., -46., &beam, CORAL);
+    f.trace(&beam, LINE, INK);
+    f.rect(-22., -36.4, 44., 5.4, INK);
+    f.rect(-22., -35., 44., 2.6, GOLD);
+    for (x, k) in [(-11., 0.), (11., 1.6)] {
+        lantern(f.sub(x, -21., (t * 1.7 + k).sin() * 0.1, 1., 1.), GOLD);
+    }
+}
+
+pub(super) fn buoy(f: Frame) {
+    let f = f.sub(0., 0., 0., 1., 0.5);
+    f.ring(0., 0., 17., 11., INK);
+    f.ring(0., 0., 17., 7., WHITE);
+    for a in 0..4 {
+        let a = a as f32 * TAU / 4. + 0.4;
+        f.arc(0., 0., 17., 7., a, a + 0.8, CORAL);
     }
 }
 
 pub(super) fn coin(f: Frame) {
-    f.disc(0., 1., 9., hex(0xb46018));
+    f.disc(0., 1., 11., INK);
     f.disc(0., 0., 9., GOLD);
     f.ring(0., 0., 6.5, 1.4, hex(0xe68d1f));
     f.star(0., 0., 5., 2.6, 5, -PI * 0.5, hex(0xfff7be));
 }
 
 pub(super) fn stand(f: Frame, seat: usize, active: bool, t: f32) {
-    let c = SEATS[seat];
-    f.ellipse(1., 3., 18., 7., alpha(INK, 0.3));
     if active {
         let beat = (t * 0.9).fract();
-        let r = 1. + beat * 0.75;
-        f.ellipse(0., 0., 17. * r, 6.6 * r, alpha(GOLD, 0.6 * (1. - beat)));
-        f.ellipse(0., 0., 18.5, 7.4, GOLD);
+        let r = 1. + beat * 0.5;
+        f.ellipse(0., 0., 24. * r, 8. * r, alpha(GOLD, 0.6 * (1. - beat)));
     }
-    f.ellipse(0., 1.8, 16., 6., mix(c, INK, 0.45));
-    f.ellipse(0., 0., 16., 6., WHITE);
-    f.ellipse(0., 0., 13.6, 4.8, c);
+    f.ellipse(0., 3.6, 24.4, 7.4, INK);
+    f.ellipse(0., 0.4, 24.4, 7.4, INK);
+    f.ellipse(0., 0., 22., 5.6, CREAM);
+    f.ellipse(0., 0., 18., 4.2, mix(SEATS[seat], CREAM, 0.45));
 }
 
 const SLOPE: f32 = 0.45;
@@ -184,13 +242,13 @@ fn wall(f: Frame, left: bool, along: (f32, f32), up: (f32, f32), c: Color) {
 pub(super) fn block(f: Frame, a: f32, b: f32, h: f32, c: Color) {
     f.poly(
         &[
-            (0., 1.3),
-            (b + 1.2, 0.6 - b * SLOPE),
-            (b + 1.2, -b * SLOPE - h),
-            (-a - 1.2, -a * SLOPE - h),
-            (-a - 1.2, 0.6 - a * SLOPE),
+            (0., 2.1),
+            (b + 1.8, 1.2 - b * SLOPE),
+            (b + 1.8, -b * SLOPE - h - 0.6),
+            (-a - 1.8, -a * SLOPE - h - 0.6),
+            (-a - 1.8, 1.2 - a * SLOPE),
         ],
-        mix(INK, c, 0.2),
+        INK,
     );
     wall(f, true, (0., a), (0., h), c);
     wall(f, false, (0., b), (0., h), mix(c, INK, 0.24));
@@ -216,12 +274,12 @@ pub(super) fn roof(f: Frame, a: f32, b: f32, rise: f32, c: Color) {
     let top = ((b - a) * 0.5, -(a + b) * SLOPE * 0.5 - rise);
     f.poly(
         &[
-            (0., 3.4),
-            (right.0 + 1.6, right.1 + 1.4),
-            (top.0, top.1 - 2.),
-            (left.0 - 1.6, left.1 + 1.4),
+            (0., 3.8),
+            (right.0 + 2.4, right.1 + 1.7),
+            (top.0, top.1 - 2.7),
+            (left.0 - 2.4, left.1 + 1.7),
         ],
-        mix(c, INK, 0.72),
+        INK,
     );
     f.tri(left, front, top, mix(c, WHITE, 0.22));
     f.tri(front, right, top, mix(c, INK, 0.2));
@@ -230,10 +288,10 @@ pub(super) fn roof(f: Frame, a: f32, b: f32, rise: f32, c: Color) {
 
 fn land(f: Frame, c: Color, t: f32) {
     for (x, y) in [(-11., -5.), (-5.5, -2.4), (0., 0.), (5.5, -2.4), (11., -5.)] {
-        f.capsule(x, y, x, y - 5., 2., WOOD);
+        f.capsule(x, y, x, y - 5., 2., BARK);
     }
     for (x, h) in [(-11., 3.6), (11., 3.6)] {
-        f.seg(x, -5. - h, 0., -h, 1.3, mix(WOOD, WHITE, 0.45));
+        f.seg(x, -5. - h, 0., -h, 1.3, mix(BARK, WHITE, 0.45));
     }
     f.capsule(0., -4., 0., -19., 3.2, INK);
     f.capsule(0., -4., 0., -19., 1.6, WHITE);
@@ -249,7 +307,7 @@ pub(super) fn building(f: Frame, level: u8, c: Color, t: f32) {
         1 => land(f, c, t),
         2 => {
             block(f, 10., 9., 8., WALL);
-            wall(f, true, (3.4, 6.8), (0., 5.6), WOOD);
+            wall(f, true, (3.4, 6.8), (0., 5.6), BARK);
             wall(f, false, (3., 6.4), (2.4, 5.8), LIT);
             roof(f.sub(0., -8., 0., 1., 1.), 10., 9., 6., c);
         }
@@ -260,7 +318,7 @@ pub(super) fn building(f: Frame, level: u8, c: Color, t: f32) {
             roof(back.sub(0., -15., 0., 1., 1.), 8., 9., 5.5, c);
             let front = f.sub(5., 1., 0., 1., 1.);
             block(front, 7., 7., 6.5, WALL);
-            wall(front, true, (2., 4.8), (0., 4.8), WOOD);
+            wall(front, true, (2., 4.8), (0., 4.8), BARK);
             wall(front, false, (2.2, 4.8), (1.8, 4.6), LIT);
             roof(front.sub(0., -6.5, 0., 1., 1.), 7., 7., 5., c);
         }
@@ -300,7 +358,7 @@ pub(super) fn building(f: Frame, level: u8, c: Color, t: f32) {
 }
 
 pub(super) fn scaffold(f: Frame, h: f32, k: f32) {
-    let c = alpha(WOOD, clampf((1. - k) * 5., 0., 1.));
+    let c = alpha(BARK, clampf((1. - k) * 5., 0., 1.));
     for x in [-15., 15.] {
         f.capsule(x, -5., x, -7. - h, 1.8, c);
     }
@@ -391,92 +449,86 @@ pub(super) fn stamp(f: Frame, k: f32) {
     f.ellipse(0., 1., 10., 4., alpha(INK, 0.3 * k));
     f.rrect(-9., y - 6., 18., 6., 2., INK);
     f.rrect(-8., y - 5., 16., 3., 1.4, CORAL);
-    f.capsule(0., y - 6., 0., y - 14., 4.4, WOOD);
-    f.disc(0., y - 16., 4.6, mix(WOOD, WHITE, 0.2));
+    f.capsule(0., y - 6., 0., y - 14., 4.4, BARK);
+    f.disc(0., y - 16., 4.6, mix(BARK, WHITE, 0.2));
 }
 
 pub(super) fn island(f: Frame, t: f32) {
-    for i in 0..2 {
-        let k = (t * 0.3 + i as f32 * 0.5).fract();
-        let r = 1. + k * 0.38;
-        f.ellipse(0., 3., 28. * r, 11. * r, alpha(WHITE, 0.42 * (1. - k)));
-    }
-    f.ellipse(0., 3., 28., 11., alpha(WHITE, 0.8));
-    f.ellipse(0., 1., 24., 10., hex(0xffd889));
-    for (x, k) in [(-8., 0.88), (5., 1.13)] {
+    f.ellipse(0., 3., 30., 11., INK);
+    f.ellipse(0., 2., 27.6, 8.8, WHITE);
+    f.ellipse(0., 0.6, 23., 7., hex(0xffd889));
+    for (x, k) in [(-8., 0.9), (6., 1.15)] {
         let p = f.sub(x, 0., 0., k, k);
-        p.capsule(0., 2., 2., -15., 4., hex(0x8c512a));
-        p.capsule(2., -15., -1., -31., 3.4, hex(0xaa6734));
-        for i in 0..7 {
-            let l = p.sub(0., -29., i as f32 * TAU / 7. + (t * 1.6 + x).sin() * 0.06, 1., 1.);
-            l.quad(
-                (0., 0.),
-                (9., -6.),
-                (18., 2.),
-                (10., -1.),
-                if i % 2 == 0 {
-                    hex(0x379449)
-                } else {
-                    hex(0x8ec83b)
-                },
-            );
+        p.capsule(0., 1., 2., -15., 6.4, INK);
+        p.capsule(2., -15., -1., -30., 6., INK);
+        p.capsule(0., 1., 2., -15., 3., WOOD);
+        p.capsule(2., -15., -1., -30., 2.6, WOOD);
+        for i in 0..6 {
+            let turn = i as f32 * TAU / 6. + 0.3 + (t * 1.6 + x).sin() * 0.05;
+            let l = p.sub(-1., -30., turn, 1., 1.);
+            let leaf = [(0., -1.), (9., -7.), (19., 1.), (10., 0.), (0., 2.)];
+            l.poly(&leaf, if i % 2 == 0 { LEAF } else { mix(LEAF, INK, 0.28) });
+            l.trace(&leaf, 1.7, INK);
         }
-        p.disc(-1., -27., 2.9, hex(0xb36424));
     }
-    f.disc(12., 5., 3.8, CORAL);
-    f.arc(12., 5., 3., 2., -1.5, 1.7, WHITE);
+    f.disc(16., 3., 5.6, INK);
+    f.disc(16., 3., 4., CORAL);
 }
 
 pub(super) fn fair(f: Frame, t: f32) {
-    f.ellipse(0., 0., 30., 9., alpha(INK, 0.25));
-    f.ellipse(0., -2., 29., 8., hex(0xf2e1d9));
-    f.ellipse(0., -3., 25., 6., hex(0xbd3155));
+    f.ellipse(0., 0., 27., 7.6, INK);
+    f.ellipse(0., -1.4, 24.6, 5.8, CORAL);
     let w = f.sub(0., -31., 0., 1., 1.);
-    w.ring(0., 0., 21., 3., hex(0x99445a));
-    w.ring(0., 0., 19., 1.3, GOLD);
-    for i in 0..10 {
-        let a = i as f32 * TAU / 10. + t * 0.22;
-        let (y, x) = a.sin_cos();
-        let c = SEATS[i % 4];
-        w.seg(0., 0., x * 21., y * 21., 1., WHITE);
-        w.rrect(x * 21. - 4., y * 21. - 3., 8., 6., 2., c);
-        w.rect(x * 21. - 2.7, y * 21. - 2., 5.4, 2., WHITE);
+    for (thick, c) in [(7.2, INK), (3.2, CREAM)] {
+        for s in [-1., 1.] {
+            w.capsule(0., 0., s * 14., 28., thick, c);
+        }
     }
-    for s in [-1., 1.] {
-        w.capsule(0., 0., s * 14., 28., 3., hex(0x4477ae));
+    w.ring(0., 0., 20., 6.6, INK);
+    w.ring(0., 0., 20., 2.6, GOLD);
+    for i in 0..8 {
+        let (y, x) = (i as f32 * TAU / 8. + t * 0.22).sin_cos();
+        w.seg(0., 0., x * 18., y * 18., 1.6, INK);
+        w.rrect(x * 21. - 5.6, y * 21. - 4.6, 11.2, 10., 3., INK);
+        w.rrect(x * 21. - 3.8, y * 21. - 2.8, 7.6, 6.4, 1.8, [CORAL, CREAM, LEAF, GOLD][i % 4]);
     }
-    w.disc(0., 0., 6., GOLD);
-    w.star(0., 0., 5., 2.5, 5, PI * 0.5, WHITE);
+    w.disc(0., 0., 7.4, INK);
+    w.disc(0., 0., 5.4, CORAL);
+    w.star(0., 0., 4.4, 2., 5, PI * 0.5, CREAM);
 }
 
 pub(super) fn airport(f: Frame, t: f32) {
-    f.ellipse(0., 1., 31., 9., alpha(INK, 0.24));
-    let tower = f.sub(16., -1., 0., 1., 1.);
-    tower.rect(-5., -24., 10., 24., WHITE);
-    tower.rect(1., -24., 4., 24., hex(0xa6c1ce));
-    tower.rrect(-9., -31., 18., 10., 3., BLUE);
-    tower.rect(-9., -32., 18., 3., WHITE);
-    tower.capsule(0., -33., 0., -39., 2., CORAL);
+    f.ellipse(0., 1., 32., 8., INK);
+    f.ellipse(0., 0., 29.6, 6., mix(CREAM, INK, 0.2));
+    let tower = f.sub(17., -1., 0., 1., 1.);
+    tower.rect(-7., -26., 14., 27., INK);
+    tower.rect(-4.8, -25., 9.6, 24., CREAM);
+    tower.rect(1.2, -25., 3.6, 24., mix(CREAM, INK, 0.2));
+    tower.rrect(-11.4, -37., 22.8, 14.6, 4., INK);
+    tower.rrect(-9., -34.6, 18., 9.8, 2.6, BLUE);
+    tower.rect(-9., -36., 18., 3.4, CORAL);
+    tower.capsule(0., -37., 0., -43., 2.6, INK);
     let lamp = 0.5 + 0.5 * (t * 3.6).sin();
-    tower.disc(0., -39., 2.6 + 2. * lamp, alpha(CORAL, 0.35));
-    tower.disc(0., -39., 2.2, mix(CORAL, WHITE, lamp * 0.7));
-    jet(f.sub(-7., -10., -0.46, 1., 1.), CORAL);
+    tower.disc(0., -44., 3.8, INK);
+    tower.disc(0., -44., 2.4, mix(CORAL, WHITE, lamp * 0.7));
+    jet(f.sub(-7., -13., -0.4, 1., 1.), CORAL);
 }
 
-pub(super) fn jet(jet: Frame, tail: Color) {
-    jet.quad(
-        (-6., -2.),
-        (0., -2.),
-        (-9., -20.),
-        (-14., -20.),
-        hex(0xc9edfd),
-    );
-    jet.rrect(-23., -5., 44., 11., 5., BLUE);
-    jet.rrect(-23., -5., 44., 8., 4., WHITE);
-    jet.quad((-24., -3.), (-27., -16.), (-22., -16.), (-13., -3.), tail);
-    jet.quad((-7., 1.), (2., 1.), (-9., 16.), (-15., 16.), WHITE);
-    for i in 0..5 {
-        jet.disc(i as f32 * 5. - 9., -1.8, 1., BLUE);
+pub(super) fn jet(f: Frame, tail: Color) {
+    let far = [(-4., -3.), (2., -3.), (-7., -19.), (-13., -19.)];
+    let fin = [(-23., -2.), (-28., -16.), (-21., -16.), (-12., -3.)];
+    let wing = [(-7., 2.), (4., 2.), (-8., 18.), (-15., 18.)];
+    f.poly(&far, mix(CREAM, INK, 0.22));
+    f.trace(&far, LINE, INK);
+    f.poly(&fin, tail);
+    f.trace(&fin, LINE, INK);
+    f.rrect(-26.4, -8., 50., 15., 7.5, INK);
+    f.rrect(-24., -5.6, 45.2, 10.2, 5., WHITE);
+    f.rrect(-23., 1.2, 42., 3.4, 1.7, tail);
+    f.poly(&wing, CREAM);
+    f.trace(&wing, LINE, INK);
+    for i in 0..4 {
+        f.disc(i as f32 * 5.4 - 8., -2., 1.5, BLUE);
     }
-    jet.rrect(11., -4., 6., 2.8, 1., INK);
+    f.rrect(12., -4.4, 6.4, 3.6, 1.4, INK);
 }

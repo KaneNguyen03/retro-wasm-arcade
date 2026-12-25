@@ -1,17 +1,172 @@
 use super::*;
 
-const PILE: Color = hex(0x134361);
-const PLANK: Color = hex(0xf0cd93);
-const DECK: Color = hex(0xbb834c);
-const STONE: Color = hex(0x85adbc);
-const DEEP: Color = hex(0x076f92);
-const LAMPS: [Color; 4] = [CORAL, GOLD, hex(0x4fd39b), hex(0xc58cf0)];
+const SKY: Color = hex(0x9be1f6);
+const HAZE: Color = hex(0xfff5c9);
+const TIDE: Color = hex(0x007e97);
+const DEEP: Color = hex(0x184363);
+const SLATE: Color = hex(0x215070);
+const MOSS: Color = hex(0x598582);
+
+type Path<const N: usize> = [(f32, f32); N];
+
+const ROCK: Path<18> = [
+    (-30., 0.), (-23.5, -5.2), (-18., -13.8), (-13.5, -25.7), (-10., -41.), (-7.8, -49.9),
+    (-4.2, -55.8), (0.7, -58.4), (7., -58.), (11.8, -57.2), (15.2, -54.8), (17.3, -50.7),
+    (18., -45.), (27.2, -45.6), (33.8, -41.5), (37.7, -32.6), (39., -19.), (65., 0.),
+];
+const BUSH: Path<21> = [
+    (-8., -36.), (-11.9, -39.2), (-13.5, -42.8), (-12.9, -46.7), (-10., -51.), (-6.6, -56.8),
+    (-2.2, -60.), (2.9, -60.8), (9., -59.), (13.2, -60.6), (17., -59.2), (20.2, -55.1),
+    (23., -48.), (27., -49.8), (31., -49.2), (35., -46.3), (39., -41.), (30., -33.),
+    (22., -34.), (15., -29.), (4., -37.),
+];
+const CRAG: Path<9> = [
+    (-26., 2.), (-15., -16.), (-6., -53.), (6., -63.), (23., -57.), (30., -21.), (39., -28.),
+    (48., -17.), (65., 2.),
+];
+const FACET: Path<6> = [(-26., 2.), (-15., -16.), (-6., -53.), (6., -63.), (10., -42.), (0., -7.)];
+const RANGE: Path<14> = [
+    (0., -14.), (50., -46.), (92., -29.), (130., -44.), (151., -26.), (168., -31.), (201., -20.),
+    (222., -29.), (245., -17.), (290., -48.), (318., -40.), (340., -14.), (340., 0.), (0., 0.),
+];
+const CLOUD: Path<16> = [
+    (-38., 0.), (-34.8, -3.8), (-30.8, -6.6), (-26., -8.2), (-20.4, -8.6), (-14., -8.),
+    (-9.1, -11.9), (-4.1, -13.9), (1.1, -14.1), (6.5, -12.5), (12., -9.), (17.5, -9.6),
+    (22.7, -9.), (27.7, -7.2), (32.5, -4.2), (37., 0.),
+];
+const BIRD: Path<10> = [
+    (-13., -1.), (-8.1, -1.4), (-4.1, -0.1), (-1., 3.), (0.9, -1.7), (3.9, -5.), (8., -7.),
+    (3.9, -2.8), (0.9, 1.9), (-1., 7.),
+];
+
+fn shadow(f: Frame, middle: (f32, f32), pts: &[(f32, f32)]) {
+    f.sub(3., 3., 0., 1., 1.).blob(middle.0, middle.1, pts, alpha(DEEP, 0.22));
+}
+
+fn cliff(f: Frame) {
+    shadow(f, (0., -14.), &ROCK);
+    f.blob(0., -14., &ROCK, SLATE);
+    f.quad((-10., -21.), (1., -31.), (4., -6.), (-21., -3.), MOSS);
+    f.trace(&ROCK, LINE, INK);
+    f.blob(12., -45., &BUSH, LEAF);
+    f.trace(&BUSH, LINE, INK);
+}
+
+fn crag(f: Frame) {
+    shadow(f, (12., -18.), &CRAG);
+    f.blob(12., -18., &CRAG, mix(SLATE, SHALLOW, 0.42));
+    f.blob(-4., -20., &FACET, mix(LEAF, SHALLOW, 0.45));
+    f.tri((8., -52.), (13., -46.), (10., -21.), alpha(CREAM, 0.6));
+}
+
+fn cloud(f: Frame) {
+    shadow(f, (0., -5.), &CLOUD);
+    f.blob(0., -5., &CLOUD, hex(0xe8f7f4));
+    f.sub(4., 0., 0., 0.8, 0.66).blob(0., -5., &CLOUD, WHITE);
+}
+
+pub(super) fn sailboat(f: Frame, t: f32) {
+    let f = f.sub(0., (t * 1.4).sin() * 1.3, (t * 0.9).sin() * 0.03, 1., 1.);
+    let tug = (t * 1.1).sin() * 1.4;
+    f.ellipse(1., 9., 36., 3.4, alpha(DEEP, 0.3));
+    for (pts, c) in [
+        ([(-2., -58.), (-3., -5.), (-33. - tug, -5.)], CREAM),
+        ([(3., -51.), (28. + tug, -6.), (3., -6.)], hex(0xf79a3e)),
+        ([(-1., -60.), (-20., -56. + tug), (-1., -51.)], CORAL),
+    ] {
+        f.poly(&pts, c);
+        f.trace(&pts, LINE, INK);
+    }
+    f.seg(0., -61., 0., 0., LINE, INK);
+    let hull = [(-32., -2.), (34., -2.), (22., 9.), (-20., 9.)];
+    f.poly(&hull, SLATE);
+    f.quad((-31., -1.), (33., -1.), (30., 2.), (-28., 2.), CORAL);
+    f.trace(&hull, LINE, INK);
+}
+
+pub(super) struct View {
+    pub wide: f32,
+    pub horizon: f32,
+    pub k: f32,
+    pub cam: f32,
+    pub boat: bool,
+    pub birds: bool,
+}
+
+pub(super) fn backdrop(size: Vec2, v: View, t: f32) {
+    let (w, h) = (size.x, size.y);
+    let View { wide, horizon, k, cam, .. } = v;
+    art::vgrad(0., 0., w, horizon, SKY, HAZE);
+    let sun = vec2(wide * 0.75, horizon - 41. * k);
+    art::disc(sun, 31.5 * k, hex(0xffe08a));
+    art::disc(sun, 29. * k, GOLD);
+    let lap = 340. * k;
+    let slide = |share: f32| -(cam / quays::STOPS as f32).rem_euclid(1.) * lap * share;
+    let copies = |start: f32| {
+        let first = (-start / lap).floor() as i32 - 1;
+        (first..first + (w / lap).ceil() as i32 + 3).map(move |n| start + n as f32 * lap)
+    };
+    for (i, (x, y, s)) in [(28., 60., 1.), (207., 71., 0.72), (300., 86., 0.5)].into_iter().enumerate() {
+        let drift = (t * 0.07 + i as f32 * 2.).sin() * 12. * k;
+        for x in copies(slide(0.5) + x * k + drift) {
+            cloud(Frame::new(vec2(x, horizon - y * k), 0., s * k));
+        }
+    }
+    for x in copies(slide(1.)) {
+        let range = Frame::new(vec2(x, horizon + 1.), 0., k);
+        for part in RANGE[..12].windows(2) {
+            range.quad(part[0], part[1], (part[1].0, 0.), (part[0].0, 0.), hex(0x9fb9b6));
+        }
+    }
+    for (x, y, s) in [(118., 0., 0.5), (196., 0., -0.42), (276., 1., 0.62)] {
+        for x in copies(slide(2.) + x * k) {
+            crag(Frame::stretched(vec2(x, horizon + y * k), 0., s * k, s.abs() * k));
+        }
+    }
+    for (x, y, s) in [(15., 2., 1.15), (76., -1., 0.68), (240., -1., -0.5), (304., 1., -0.94)] {
+        for x in copies(slide(2.) + x * k) {
+            cliff(Frame::stretched(vec2(x, horizon + y * k), 0., s * k, s.abs() * k));
+        }
+    }
+    let flock = [(0.345, 66., 1.), (0.42, 78., 0.8), (0.31, 82., 0.55)];
+    for (x, y, s) in flock.into_iter().filter(|_| v.birds) {
+        let glide = vec2((t * 0.3 + y).sin() * 5., (t * 0.7 + y).sin() * 2.) * k;
+        let f = Frame::new(vec2(wide * x, horizon - y * k) + glide, 0., s * k);
+        f.poly(&BIRD[..4], INK);
+        f.quad(BIRD[3], BIRD[6], BIRD[7], BIRD[9], INK);
+    }
+    art::vgrad(0., horizon, w, h - horizon, SHALLOW, mix(SHALLOW, TIDE, 0.3));
+    art::rect(0., horizon - 0.8, w, 1.8, alpha(INK, 0.55));
+    for (i, part) in [0.09, 0.24, 0.46, 0.73].into_iter().enumerate() {
+        let i = i as f32;
+        let y = horizon + (h - horizon) * part;
+        let amp = (2. + i * 1.3) * k;
+        let long = (62. + i * 30.) * k;
+        let phase = t * (0.5 - i * 0.06) + i * 2.1 + slide(3. + i) / long * TAU;
+        let c = mix(SHALLOW, TIDE, 0.3 + i * 0.23);
+        art::wave(w, y - 3.4 * k, h, amp, long, phase, mix(c, DEEP, 0.24));
+        art::wave(w, y, h, amp, long, phase, mix(c, CREAM, 0.3));
+        art::wave(w, y + 1.8 * k, h, amp, long, phase, c);
+    }
+    for i in 0..26 {
+        let depth = art::hash(i + 660);
+        let y = horizon + (h - horizon) * (0.03 + 0.95 * depth);
+        let x = (w * 1.2 * art::hash(i + 700) + slide(2. + depth * 3.)).rem_euclid(w * 1.2) - w * 0.1;
+        let long = (8. + 24. * art::hash(i + 9)) * k * (1. + 0.2 * (t + i as f32).sin());
+        let c = if i % 3 == 0 { alpha(DEEP, 0.2) } else { alpha(CREAM, 0.42) };
+        art::WORLD.tri((x - long * 0.5, y), (x + long * 0.5, y - k), (x - long * 0.3, y + 2.2 * k), c);
+    }
+    if v.boat {
+        let x = wide * 0.335 + (t * 0.12).sin() * 20. * k;
+        sailboat(Frame::new(vec2(x, horizon + 3. * k), 0., k * 0.86), t);
+    }
+}
 
 impl Board {
     pub(super) fn base(self, t: f32) {
         let f = self.frame();
         let k = self.size() / 415.;
-        let depth = self.size() * 0.046;
+        let depth = self.size() * 0.052;
         let low = |y: f32| Frame {
             o: f.o + vec2(0., y),
             ..f
@@ -23,225 +178,42 @@ impl Board {
                 g.disc(x, y, 1.10 + grow, c);
             }
         };
-        let swell = 0.10 + 0.05 * (t * 1.4).sin();
-        slab(low(depth * 1.5), 0.10 + swell, alpha(hex(0x9fe6ea), 0.22));
-        slab(low(depth * 1.5), 0.08, alpha(DEEP, 0.75));
-        for step in [1., 0.75, 0.5, 0.25] {
-            slab(low(depth * step), 0.02, PILE);
+        let edge = 1.8 * k.max(0.55) / (f.ax.length() * 0.8);
+        slab(low(depth * 2.1), 0.16, alpha(DEEP, 0.4));
+        for step in [1., 0.66, 0.33] {
+            slab(low(depth * step), edge, INK);
         }
-        for side in [0, 3] {
-            let front = Frame {
-                o: f.o,
-                ax: if side == 0 { f.ax } else { f.ay },
-                ay: vec2(0., depth),
-            };
-            if side == 0 {
-                front.rect(1.3, 0., 7.4, 0.42, DECK);
-                for j in 2..9 {
-                    front.rect(j as f32 - 0.07, 0.3, 0.14, 1.1, mix(DECK, INK, 0.3));
-                }
-            } else {
-                front.rect(1.3, 0., 7.4, 1., mix(STONE, INK, 0.35));
-                for row in 0..2 {
-                    for j in 0..7 {
-                        let x = 1.4 + j as f32 + row as f32 * 0.4;
-                        front.rect(x, 0.12 + row as f32 * 0.44, 0.84, 0.34, STONE);
-                    }
-                }
-            }
+        for step in [0.92, 0.6, 0.3] {
+            slab(low(depth * step), 0., WOOD);
         }
-        slab(f, 0.03, DECK);
-        f.rect(1.2, 0., 7.6, 10., mix(DECK, INK, 0.2));
-        f.rect(0., 1.2, 10., 7.6, mix(DECK, INK, 0.2));
-        for ((x, y), c) in corners.into_iter().zip([GOLD, LAMPS[3], hex(0x5fc8ff), CORAL]) {
-            f.ring(x, y, 1.02, 0.09, c);
-        }
-        self.bay(t, k);
-        for side in 0..4 {
-            self.pier(side, t, k);
-        }
-    }
-
-    fn bay(self, t: f32, k: f32) {
-        let f = self.frame();
-        f.rrect(1.5, 1.5, 7., 7., 0.2, PLANK);
-        for j in 0..14 {
-            let x = 1.5 + j as f32 * 0.5;
-            f.rect(x, 1.5, 0.03, 7., alpha(INK, 0.22));
-            f.rect(1.5, x, 7., 0.03, alpha(INK, 0.22));
-        }
-        f.rrect(1.88, 1.88, 6.24, 6.24, 0.75, PILE);
-        f.rrect_v(1.96, 1.96, 6.08, 6.08, 0.72, hex(0x47d4bf), DEEP);
-        for i in 0..34 {
-            let x = 2.4 + 5.2 * art::hash(i + 101);
-            let y = 2.4 + 5.2 * art::hash(i + 336);
-            let glint = (t * 1.7 + i as f32 * 1.9).sin();
-            let wide = (5. + 7. * art::hash(i + 21)) * k * (1. + 0.25 * glint);
-            let p = f.p(x, y);
-            let c = if i % 4 == 0 { GOLD } else { hex(0xa8ecf0) };
-            art::capsule(
-                p - vec2(wide, 0.),
-                p + vec2(wide, 0.),
-                1.5 * k.max(0.5),
-                alpha(c, 0.26 + 0.14 * glint),
-            );
-        }
-        for i in 0..4 {
-            let a = i as f32 * TAU / 4. + 0.3 + t * 0.035;
-            let (y, x) = a.sin_cos();
-            let p = f.p(5. + x * 2.62, 5. + y * 2.62);
-            let bob = (t * 1.8 + i as f32 * 1.3).sin() * 1.4;
-            let g = Frame::new(p + vec2(0., bob * k), 0., k * 1.1);
-            let c = LAMPS[i % 4];
-            g.ellipse(0., 9., 2.6, 6., alpha(c, 0.35));
-            g.ellipse(0., 4., 7., 2.6, hex(0x2d5a4d));
-            g.rrect(-4.6, -7., 9.2, 11., 2., mix(c, WHITE, 0.25));
-            g.rrect(-2.4, -5., 4.8, 8., 1.6, hex(0xfff2bd));
-        }
-        let a = 0.7 - t * 0.055;
-        let (y, x) = a.sin_cos();
-        let ahead = f.p(5. + x * 1.95 + y, 5. + y * 1.95 - x);
-        let p = f.p(5. + x * 1.95, 5. + y * 1.95);
-        let dir = if ahead.x < p.x { -1. } else { 1. };
-        self.sampan(Frame::stretched(p, 0., dir * k, k), t);
-        let drift = (t * 0.19).sin();
-        let berth = self.o + vec2(self.rx * 0.095 * drift, self.ry * 0.15);
-        self.junk(Frame::new(berth, 0., k * 1.45), t);
-    }
-
-    fn junk(self, f: Frame, t: f32) {
-        for i in 0..5 {
-            let y = 14. + i as f32 * 4.;
-            let sway = (t * 1.9 + i as f32 * 1.4).sin() * 3.;
-            let wide = 24. - i as f32 * 4.;
-            let c = alpha(if i % 2 == 0 { GOLD } else { CORAL }, 0.34 - i as f32 * 0.05);
-            f.capsule(sway - wide, y, sway + wide, y, 2.2, c);
-        }
-        let f = f.sub(0., (t * 1.3).sin() * 1.2, (t * 0.8).sin() * 0.025, 1., 1.);
-        for (x, h, w) in [(-15., 34., 15.), (7., 46., 21.)] {
-            f.capsule(x, 0., x, -h - 5., 2.4, INK);
-            let puff = (t * 1.1 + x).sin() * 1.2;
-            f.quad(
-                (x - 1.5, -h - 3.),
-                (x + w + puff, -h + 5.),
-                (x + w * 0.8 + puff, -6.),
-                (x - 6., -5.),
-                INK,
-            );
-            f.quad_grad(
-                (x, -h),
-                (x + w - 2. + puff, -h + 7.),
-                (x + w * 0.7 + puff, -8.),
-                (x - 3.4, -7.),
-                [hex(0xffb438), CORAL, hex(0xd72b25), CORAL],
-            );
-            for n in 1..4 {
-                let y = -7. - (h - 7.) * n as f32 / 4.;
-                f.seg(x - 2.6, y, x + w * 0.86 + puff, y + 3., 1.2, alpha(INK, 0.45));
-            }
-        }
-        f.quad((-35., -10.), (37., -12.), (23., 11.), (-24., 11.), INK);
-        f.quad((-31., -7.), (33., -9.), (21., 8.6), (-22., 8.6), hex(0x1d5670));
-        f.quad((-31., -7.), (33., -9.), (31., -5.4), (-29.6, -3.6), GOLD);
-        for (i, x) in [-24., -12., 0., 12., 24.].into_iter().enumerate() {
-            let sway = (t * 2. + i as f32).sin() * 0.14;
-            pieces::lantern(f.sub(x, 1.5, sway, 0.42, 0.42), LAMPS[i % 4]);
-        }
-    }
-
-    fn sampan(self, f: Frame, t: f32) {
-        let f = f.sub(0., (t * 1.6).sin(), (t * 1.1).sin() * 0.04, 1., 1.);
-        f.ellipse(-3., 5., 25., 4., alpha(hex(0xa8ecf0), 0.28));
-        f.quad((-23., -6.), (24., -7.), (14., 5.), (-14., 5.), INK);
-        f.quad((-20., -4.), (21., -5.), (12.5, 3.4), (-13., 3.4), DECK);
-        f.quad((-20., -4.), (21., -5.), (19., -2.6), (-18., -2.), PLANK);
-        f.half(-2., -4., 11., 11., true, INK);
-        f.half(-2., -4., 9.6, 9.6, true, hex(0xc9995c));
-        for x in [-6., -2., 2.] {
-            f.seg(x, -4., x, -12., 1., alpha(INK, 0.3));
-        }
-        f.seg(17., -5., 17., -17., 1.4, INK);
-        f.ellipse(17., -13., 3.4, 4., CORAL);
-    }
-
-    fn pier(self, side: usize, t: f32, k: f32) {
-        let top = self.tile(side * 8 + 4);
-        let drop = Frame {
-            o: top.o + vec2(0., 7. * k),
-            ..top
+        let right = Frame {
+            o: f.o,
+            ax: f.ay,
+            ay: vec2(0., depth),
         };
-        for (f, lit) in [(drop, false), (top, true)] {
-            let c = |c: Color| if lit { c } else { PILE };
-            match side {
-                0 => f.rect(-0.30, 1.0, 0.60, 1.15, c(PLANK)),
-                1 => {
-                    f.rect(-0.20, 1.0, 0.40, 0.65, c(PLANK));
-                    f.rrect(-0.85, 1.52, 1.70, 0.46, 0.08, c(PLANK));
-                }
-                2 => {
-                    for (n, wide) in [1.0, 0.76, 0.5].into_iter().enumerate() {
-                        let shade = mix(STONE, WHITE, 0.45 - n as f32 * 0.18);
-                        f.rect(-wide, 1.04 + n as f32 * 0.3, wide * 2., 0.31, c(shade));
-                    }
-                }
-                _ => {
-                    f.rect(-0.20, 1.0, 0.40, 0.5, c(STONE));
-                    f.disc(0., 1.72, 0.56, c(STONE));
-                    f.disc(0., 1.72, 0.42, c(mix(STONE, WHITE, 0.4)));
-                }
-            }
+        right.rect(1.5, 0., 7., 0.94, mix(WOOD, INK, 0.2));
+        slab(f, edge, INK);
+        f.rrect(1.44, 1.44, 7.12, 7.12, 0.62, mix(SHALLOW, WHITE, 0.55));
+        for (i, inset) in [1.62, 2.04, 2.6].into_iter().enumerate() {
+            let c = mix(SHALLOW, TIDE, i as f32 * 0.42);
+            let side = 10. - inset * 2.;
+            f.rrect(inset, inset, side, side, 0.8, mix(c, DEEP, 0.3));
+            low(3.2 * k).rrect(inset + 0.05, inset + 0.05, side - 0.1, side - 0.1, 0.76, c);
         }
-        if side != 2 {
-            for j in 0..5 {
-                let y = 1.1 + j as f32 * 0.2;
-                top.rect(-0.19, y, 0.38, 0.022, alpha(INK, 0.28));
-            }
+        for i in 0..18 {
+            let p = f.p(2.5 + 5. * art::hash(i + 101), 2.5 + 5. * art::hash(i + 336));
+            let long = (7. + 9. * art::hash(i + 21)) * k * (1. + 0.2 * (t * 1.3 + i as f32).sin());
+            let c = alpha(CREAM, 0.45);
+            art::WORLD.tri((p.x - long, p.y), (p.x + long, p.y - k), (p.x - long * 0.6, p.y + 2.4 * k), c);
         }
-        let end = Frame::new(top.p(0., 1.66), 0., k);
-        match side {
-            0 => {
-                for x in [-9., 9.] {
-                    end.capsule(x, x * 0.3, x, x * 0.3 - 25., 3., INK);
-                }
-                end.capsule(-14., -26., 14., -20., 4.6, INK);
-                end.capsule(-13., -26.4, 13., -20.8, 2.6, CORAL);
-                pieces::lantern(end.sub(0., -14., (t * 1.7).sin() * 0.1, 0.6, 0.6), GOLD);
-            }
-            1 => {
-                for (x, c) in [(-15., CORAL), (0., GOLD), (15., hex(0x4fd39b))] {
-                    let stall = end.sub(x, -x * 0.52, 0., 0.62, 0.62);
-                    pieces::block(stall, 9., 9., 9., PLANK);
-                    pieces::roof(stall.sub(0., -9., 0., 1., 1.), 9., 9., 4., c);
-                }
-            }
-            2 => {
-                let shrine = end.sub(0., -3., 0., 0.95, 0.95);
-                pieces::block(shrine, 9., 9., 9., hex(0xffdf9a));
-                pieces::roof(shrine.sub(0., -9., 0., 1., 1.), 10., 10., 6., hex(0x2f9c8c));
-            }
-            _ => {
-                end.quad((-6., 1.), (6., 1.), (4., -26.), (-4., -26.), INK);
-                end.quad((-4.6, 0.), (4.6, 0.), (3., -25.), (-3., -25.), WHITE);
-                end.quad((-4.2, -8.), (4.2, -8.), (3.7, -15.), (-3.7, -15.), CORAL);
-                let lit = 0.65 + 0.35 * (t * 1.5).sin();
-                end.rrect(-4.4, -33., 8.8, 8., 1.6, INK);
-                end.rrect(-3., -31.8, 6., 5.8, 1., mix(GOLD, WHITE, lit * 0.6));
-                end.tri((-6., -32.), (6., -32.), (0., -39.), CORAL);
-            }
+        for (x, y, s) in [(-0.36, 0.09, 0.62), (0.33, 0.03, -0.72)] {
+            let p = self.o + vec2(self.rx * x, self.ry * y);
+            let g = Frame::stretched(p, 0., s * k, s.abs() * k);
+            g.ellipse(14., 1., 54., 10., mix(SHALLOW, WHITE, 0.5));
+            cliff(g);
         }
-        for x in [-1., 1.] {
-            for n in 0..3 {
-                let p = top.p(x * 1.35, 1.24) + vec2(6., 5. + n as f32 * 4.) * k;
-                let sway = (t * 2.2 + n as f32 * 1.7 + x).sin() * 2.;
-                let wide = (6. - n as f32 * 1.4) * k;
-                let c = alpha(LAMPS[side], 0.5 - n as f32 * 0.13);
-                art::capsule(p + vec2(sway - wide, 0.), p + vec2(sway + wide, 0.), 1.7 * k, c);
-            }
-            let post = Frame::new(top.p(x * 1.35, 1.0), 0., k);
-            let sway = (t * 2. + x + side as f32).sin() * 0.1;
-            post.capsule(0., 0., 0., -21., 2.4, INK);
-            post.capsule(0., -21., 6., -21., 2., INK);
-            pieces::lantern(post.sub(6., -12., sway, 0.68, 0.68), LAMPS[side]);
-        }
+        let drift = (t * 0.19).sin();
+        let berth = self.o + vec2(self.rx * 0.07 * drift, self.ry * 0.27);
+        sailboat(Frame::new(berth, 0., k * 1.35), t);
     }
 }

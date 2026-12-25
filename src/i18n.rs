@@ -181,7 +181,7 @@ strings! {
     QIsle => "Castaway isle", "Đảo hoang";
     QBeach => "Beach", "Bãi biển";
     QBare => "Land", "Đất";
-    QOpen => "For sale", "Chưa có chủ";
+    QOpen => "Land for sale", "Đất trống";
     QFair => "Festival", "Lễ hội";
     QChance => "Fortune", "Cơ hội";
     QTax => "Tax", "Thuế";

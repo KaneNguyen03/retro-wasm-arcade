@@ -65,6 +65,14 @@ pub(super) fn walk(from: usize, at: usize, k: f32) -> Step {
     }
 }
 
+pub(super) fn reach(s: Step) -> f32 {
+    if s.tile == s.next {
+        s.travel
+    } else {
+        s.travel.floor() + s.across
+    }
+}
+
 pub(super) fn flight(k: f32) -> (f32, f32) {
     let along = smooth(clampf(k / ARRIVE, 0., 1.));
     (along, clampf((along * PI).sin(), 0., 1.))
@@ -113,6 +121,7 @@ mod tests {
                 let s = walk(from, at, i as f32 / 4000.);
                 assert!((0. ..=1.).contains(&s.across) && (0. ..=1.).contains(&s.lift));
                 assert!(s.travel >= last, "never steps back");
+                assert!((reach(s) - s.travel).abs() < 1.);
                 last = s.travel;
                 if s.lift < 1e-4 && s.across >= 1. && stood.last() != Some(&s.next) {
                     stood.push(s.next);
@@ -122,6 +131,7 @@ mod tests {
             let path: Vec<_> = (0..=steps).map(|i| (from + i) % STOPS).collect();
             assert_eq!(stood, path);
             let end = walk(from, at, 1.);
+            assert_eq!(reach(end), steps as f32);
             assert_eq!((end.tile, end.next), (at, at));
             assert!(end.lift < 1e-4 && end.squash < 1e-4);
         }

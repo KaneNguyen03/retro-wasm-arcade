@@ -134,12 +134,22 @@ module.exports = {
           opening.push(v.dice);
           check("seat " + (i + 1) + " moves by the sum of two dice", v.turn === i && v.place === v.dice[0] + v.dice[1] && v.dice.every((n) => n >= 1 && n <= 6) && !targets.q_roll, text);
         }
-        if (!i) await shot("offer", "land and choose a transaction");
+        if (!i) {
+          await shot("offer", "land and choose a transaction");
+          check("a landing is seen close up, with a button for the whole board", v.view === "close" && !!targets.q_map, text);
+          await d.press("q_map", 1);
+          const whole = await read(d);
+          check("the map button shows the whole board and leaves the turn unchanged", whole.view === "map" && whole.ply === v.ply && whole.state === "offer", JSON.stringify(whole));
+          await shot("map", "the whole board while choosing");
+          await d.press("q_map", 1);
+          check("the map button returns to the close-up", (await read(d)).view === "close");
+        }
         const at = v.place;
         const house = HOUSES.find(([k, name]) => targets[k] && !seen.has(name));
         if (targets.q_pick && !seen.has("pick")) {
           seen.add("pick");
           check("a festival or flight offers arrows and a choice", Boolean(targets.q_prev && targets.q_next && targets.q_take), Object.keys(targets).join(", "));
+          check("a lot is picked on the whole board", v.view === "map", text);
           await shot("pick", "choose a lot for the festival, the crew or a flight");
           await d.press("q_pick", 1);
           await animate(d, 0.55);

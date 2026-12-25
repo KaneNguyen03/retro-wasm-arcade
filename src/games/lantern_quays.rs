@@ -26,6 +26,7 @@ const WALK: f32 = 2.35;
 const DICE: f32 = 0.75;
 const TURN_END: f32 = 1.15;
 const BOT_DECISION: f32 = 0.85;
+const LINGER: f32 = 1.1;
 const MATCH_SECONDS: f32 = 20.0 * 60.0;
 const PORT: Vec2 = vec2(354.0, 650.0);
 const LAND: Vec2 = vec2(660.0, 340.0);
@@ -66,6 +67,7 @@ pub struct LanternQuays {
     axis: i32,
     pick: i32,
     inspect: Option<usize>,
+    map: bool,
     suggested: std::cell::Cell<Option<(u32, u8)>>,
     unit: f32,
     // Presentation only.
@@ -75,6 +77,10 @@ pub struct LanternQuays {
     moving: f32,
     stage: f32,
     last: Option<Receipt>,
+    cam: f32,
+    floor: Option<f32>,
+    cut: f32,
+    close: bool,
     fx: Fx,
     keys: bool,
 }
@@ -98,6 +104,7 @@ impl LanternQuays {
             axis: 0,
             pick: 0,
             inspect: None,
+            map: false,
             suggested: Default::default(),
             unit: 1.0,
             size: LAND,
@@ -106,6 +113,10 @@ impl LanternQuays {
             moving: 0.0,
             stage: 0.0,
             last: None,
+            cam: 0.0,
+            floor: None,
+            cut: 1.0,
+            close: true,
             fx: Fx::default(),
             keys: false,
         }
@@ -133,13 +144,18 @@ impl LanternQuays {
     fn moved(&mut self, receipt: Receipt) {
         self.changed();
         self.pick = 0;
+        self.map = false;
         self.last = Some(receipt);
         if receipt.action.roll() {
             self.moving = WALK;
             sound::play_with(Sfx::Move, 0.55, 1.3);
         } else {
             self.moving = TURN_END;
-            let place = scene::Board::new(self.size).center(receipt.at);
+            let place = if self.near() {
+                self.stage().spot(receipt.at)
+            } else {
+                scene::Board::new(self.size).center(receipt.at)
+            };
             let color = if receipt.action.cost() {
                 scene::CORAL
             } else {
@@ -155,6 +171,73 @@ impl LanternQuays {
             };
             sound::play_with(sfx, volume, 1.0);
         }
+    }
+
+    fn near(&self) -> bool {
+        let Some(b) = &self.board else { return true };
+        if self.moving > 0.0 {
+            return self.last.is_some_and(|r| match r.action {
+                Action::Fly | Action::Flight | Action::Host => false,
+                Action::Upgrade => r.at == r.from,
+                _ => true,
+            });
+        }
+        if self.map || b.over() {
+            return false;
+        }
+        if b.roll().is_some() {
+            return !b.choices().any(|c| c >= quays::HOST);
+        }
+        self.last.is_some() && !self.mine(b.turn()) && self.stage < LINGER
+    }
+
+    fn view_target(&self) -> (f32, f32) {
+        let Some(b) = &self.board else {
+            return (scene::stroll(self.clock), self.panel().y - 10.0);
+        };
+        let at = match self.last.filter(|_| self.moving > 0.0) {
+            Some(r) if !common::calm() => scene::landing(self.moving, r),
+            Some(r) => r.at as f32,
+            None => b.players()[self.actor(b)].at as f32,
+        };
+        let floor = if !self.tall() {
+            self.size.y * 0.96
+        } else if self.moving <= 0.0 && b.roll().is_some() {
+            self.info().y - 10.0
+        } else {
+            self.goals().y - 10.0
+        };
+        (at, floor)
+    }
+
+    fn stage(&self) -> scene::Stage {
+        let (at, floor) = self.view_target();
+        let cam = if self.board.is_some() { self.cam } else { at };
+        let floor = if self.tall() { self.floor.unwrap_or(floor) } else { self.size.y * 0.96 };
+        scene::Stage::new(self.size, floor, cam)
+    }
+
+    fn follow(&mut self, dt: f32) {
+        let near = self.near();
+        let (at, floor) = self.view_target();
+        let lap = quays::STOPS as f32;
+        let gap = (at - self.cam + lap * 0.5).rem_euclid(lap) - lap * 0.5;
+        let jump = common::calm() || gap.abs() > 2.5;
+        if near != self.close || near && gap.abs() > 2.5 {
+            self.cut = 0.0;
+        } else {
+            self.cut += dt;
+        }
+        if jump || near != self.close {
+            self.cam = at;
+        } else {
+            self.cam += gap * (1.0 - (-14.0 * dt).exp());
+        }
+        self.floor = Some(match self.floor {
+            Some(old) if !jump => old + (floor - old) * (1.0 - (-12.0 * dt).exp()),
+            _ => floor,
+        });
+        self.close = near;
     }
 
     fn settle(&mut self) {
@@ -373,6 +456,7 @@ impl ArcadeGame for LanternQuays {
             self.size = size;
             self.changed();
             self.fx.clear();
+            self.floor = None;
         }
         size
     }
@@ -409,6 +493,7 @@ impl ArcadeGame for LanternQuays {
         if self.status == Status::Running {
             self.input(input);
         }
+        self.follow(dt);
     }
 
     fn interrupted(&mut self) {
@@ -498,7 +583,7 @@ impl ArcadeGame for LanternQuays {
         let code = t.and_then(|v| v.code.as_deref()).unwrap_or("");
         let _ = write!(
             out,
-            r#"{{"state":"{}","place":{},"dice":{:?},"people":{},"bots":{},"ply":{},"turn":{},"winners":{},"hand":{},"me":{},"seats":{},"code":"{}","worth":{:?},"round":{},"levels":{:?},"owners":{:?},"botChoice":{},"picked":{},"inspect":{},"win":"{}","moving":{}}}"#,
+            r#"{{"state":"{}","place":{},"dice":{:?},"people":{},"bots":{},"ply":{},"turn":{},"winners":{},"hand":{},"me":{},"seats":{},"code":"{}","worth":{:?},"round":{},"levels":{:?},"owners":{:?},"botChoice":{},"picked":{},"inspect":{},"view":"{}","win":"{}","moving":{}}}"#,
             self.screen(),
             b.map_or(0, |g| g.players()[g.turn()].at),
             b.and_then(Game::roll).map_or([0, 0], Roll::dice),
@@ -524,6 +609,7 @@ impl ArcadeGame for LanternQuays {
             b.filter(|g| !g.over()).map_or(0, |g| self.suggest(g)),
             b.and_then(|g| self.picked(g)).unwrap_or(0),
             self.inspect.map_or(-1, |i| i as i32),
+            if self.near() { "close" } else { "map" },
             b.filter(|g| g.over()).map_or("", |g| match g.victory() {
                 Some((_, quays::Win::Beaches)) => "beaches",
                 Some((_, quays::Win::Line)) => "line",

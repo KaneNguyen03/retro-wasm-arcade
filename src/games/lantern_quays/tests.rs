@@ -657,6 +657,12 @@ fn the_decision_never_covers_the_board_and_its_buttons_stay_large_on_every_scree
             for (key, r, _) in g.buttons() {
                 assert!(r.w.min(r.h) * k >= crate::ui::MIN_TARGET, "{screen:?} {key:?} {r:?} {k}");
                 assert!(boxes.iter().chain(&cards).all(|o| !o.overlaps(&r)), "{screen:?} {key:?}");
+                if key == Key::Map {
+                    let near = map.o.clamp(r.point(), r.point() + r.size()) - map.o;
+                    let gap = near.x.abs() / map.rx + near.y.abs() / map.ry;
+                    assert!(gap >= 1., "{screen:?} {r:?} {gap}");
+                    continue;
+                }
                 boxes.push(r);
             }
             if b.roll().is_some() {
@@ -927,7 +933,7 @@ fn long_names_and_the_largest_amounts_fit_the_narrow_column_in_a_room() {
     }
     for (text, room) in [
         (format!("{} trả {}", tag(0), tag(3)), g.outcome().w),
-        (format!("20s · {} · Vòng 90", tag(0)), g.cap().w - 16.),
+        (format!("20s · {} · Vòng 90", tag(0)), g.cap().w - 32.),
         (format!("{} · 6 + 6 = 12 · 20s", tag(1)), g.info().w),
         (format!("Khách sạn · Thuê 8.580K · {}", tag(2)), g.info().w),
         ("12 = 6 + 6 · Xuất phát".into(), g.roll_button().w - 16.),
@@ -1142,4 +1148,47 @@ fn a_flight_needs_confirmation_after_tapping_a_different_destination() {
     assert_eq!(g.board.as_ref(), Some(&b));
     tap(&mut g, "q_pick");
     assert_eq!(g.last.unwrap().at, plot);
+}
+
+#[test]
+fn a_landing_is_seen_close_up_and_a_lot_to_pick_is_seen_on_the_whole_board() {
+    let mut g = local(4);
+    assert!(!g.near(), "the first player plans on the whole board");
+    tap(&mut g, "q_roll");
+    assert!(g.near());
+    wait(&mut g);
+    assert_eq!(g.screen(), "offer");
+    assert!(g.near());
+    let before = g.board.clone();
+    let lot = scene::Board::new(g.size).center(9);
+    touch(&mut g, lot);
+    assert_eq!((g.inspect, &g.board), (None, &before), "no lot is tapped through the close-up");
+    tap(&mut g, "q_map");
+    assert!(!g.near());
+    tap(&mut g, "q_map");
+    assert!(g.near());
+    assert_eq!(g.board, before);
+    tap(&mut g, "q_take");
+    assert!(g.near());
+    wait(&mut g);
+    assert!(!g.near(), "the next person on this device plans on the whole board");
+    g.board = Some(reach(|b| b.turn() == 0 && b.choices().any(|c| c >= quays::HOST)));
+    assert!(!g.near() && !shown(&g, "q_map"));
+}
+
+#[test]
+fn the_close_up_follows_the_walk_and_stops_on_the_landing_square() {
+    for screen in SCREENS {
+        let mut g = local(2);
+        fit(&mut g, screen);
+        tap(&mut g, "q_roll");
+        let at = g.last.unwrap().at;
+        wait(&mut g);
+        let (seen, floor) = (g.stage(), g.info().y);
+        let spot = seen.spot(at);
+        assert!((spot.x - seen.o.x).abs() < 1., "{screen:?} {spot} {}", seen.o);
+        let edge = if g.tall() { floor } else { g.size.y };
+        assert!(seen.o.y + 73. * seen.u <= edge, "{screen:?}: the square runs under the choices");
+        assert!(seen.o.y - 45. * seen.u >= g.seat_card(1).y, "{screen:?}: no room for the piece");
+    }
 }

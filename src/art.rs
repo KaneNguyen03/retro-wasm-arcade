@@ -401,6 +401,26 @@ impl Frame {
         emit(&vs[..n + 2], &FAN[..n * 3]);
     }
 
+    /// A closed outline through `pts` with mitred corners, centred on the edge.
+    pub fn trace(&self, pts: &[(f32, f32)], thickness: f32, c: Color) {
+        let n = pts.len().min(SEG_PLAIN + 1);
+        if n < 3 {
+            return;
+        }
+        let half = thickness * self.scale() / 2.0;
+        let at = |i: usize| self.p(pts[i % n].0, pts[i % n].1);
+        let mut vs = [vert(self.o, c); (SEG_PLAIN + 2) * 2];
+        for i in 0..=n {
+            let p = at(i);
+            let a = (p - at(i + n - 1)).normalize_or_zero().perp();
+            let b = (at(i + 1) - p).normalize_or_zero().perp();
+            let out = (a + b) / (1.0 + a.dot(b)).max(0.5) * half;
+            vs[i * 2] = vert(p + out, c);
+            vs[i * 2 + 1] = vert(p - out, c);
+        }
+        emit(&vs[..(n + 1) * 2], &STRIP[..n * 6]);
+    }
+
     /// A star with `points` tips (at most 12); `rot` in radians.
     #[allow(clippy::too_many_arguments)]
     pub fn star(&self, x: f32, y: f32, outer: f32, inner: f32, points: usize, rot: f32, c: Color) {
@@ -470,6 +490,20 @@ pub fn rrect(r: Rect, radius: f32, c: Color) {
 
 pub fn rrect_v(r: Rect, radius: f32, top: Color, bottom: Color) {
     WORLD.rrect_v(r.x, r.y, r.w, r.h, radius, top, bottom);
+}
+
+/// Fills from a wavy top edge at `y` down to `bottom`, across `w`: one
+/// sheet of a layered sea.
+pub fn wave(w: f32, y: f32, bottom: f32, amp: f32, length: f32, phase: f32, c: Color) {
+    let n = ((w / length * 10.0).ceil() as usize).clamp(8, SEG);
+    let mut vs = [vert(Vec2::ZERO, c); (SEG + 1) * 2];
+    for i in 0..=n {
+        let x = w * i as f32 / n as f32;
+        let crest = (x / length * TAU + phase).sin() * amp;
+        vs[i * 2] = vert(vec2(x, y + crest), c);
+        vs[i * 2 + 1] = vert(vec2(x, bottom), c);
+    }
+    emit(&vs[..(n + 1) * 2], &STRIP[..n * 6]);
 }
 
 /// A four-point glint.

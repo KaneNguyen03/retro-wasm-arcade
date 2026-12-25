@@ -6,9 +6,9 @@ const STEPPED: f32 = 3.5;
 
 pub(super) fn sample(i: usize) -> Option<(usize, u8)> {
     match i {
-        2 => Some((0, 2)),
+        2 | 11 => Some((0, 2)),
         5 => Some((0, 4)),
-        11 | 23 => Some((1, 3)),
+        6 | 23 => Some((1, 3)),
         13 => Some((1, 1)),
         17 => Some((2, 5)),
         21 => Some((3, 2)),
@@ -63,8 +63,73 @@ fn settled(now: Now, i: usize) -> Option<(Receipt, f32)> {
     }
 }
 
-fn arc(a: Vec2, b: Vec2, u: f32, height: f32) -> Vec2 {
+pub(super) fn arc(a: Vec2, b: Vec2, u: f32, height: f32) -> Vec2 {
     a.lerp(b, u) - vec2(0., (clampf(u, 0., 1.) * PI).sin() * height)
+}
+
+pub(super) fn hit(k: f32) -> f32 {
+    ease_out(k * 2.6)
+}
+
+pub(super) fn lot(i: usize, p: Vec2, q: f32, (seat, level): (Option<usize>, u8), now: Now, t: f32) {
+    let mut c = seat.map_or(CREAM, |s| SEATS[s]);
+    let (mut level, mut wide, mut tall, mut hop) = (level, 1., 1., 0.);
+    let mut site = None;
+    let top = |level: u8| pieces::HEIGHTS[usize::from(level).min(5)];
+    if let Some((r, k)) = settled(now, i) {
+        match r.action {
+            Action::Buy | Action::Develop | Action::Upgrade => {
+                let old = if r.action == Action::Upgrade { top(level.max(1) - 1) } else { 0. };
+                tall = motion::rise(old / top(level).max(1.), k);
+                site = Some(k);
+            }
+            Action::Takeover(s) => {
+                let turn = smooth(k / 0.75) * PI;
+                wide = turn.cos().abs().max(0.06);
+                hop = turn.sin() * 12. * q;
+                if turn < PI * 0.5 {
+                    c = SEATS[s];
+                }
+            }
+            Action::Sell => {
+                level = 1;
+                c = SEATS[r.seat];
+                tall = 1. - smooth(k / 0.7);
+                site = Some(k);
+            }
+            _ => {}
+        }
+    }
+    let tall = tall.max(0.02);
+    let ground = Frame::new(p, 0., q);
+    let f = Frame::stretched(p - vec2(0., hop), 0., q * wide, q * tall);
+    if quays::square(i) == Square::Beach {
+        if seat.is_some() || level > 0 {
+            let open = tall.min(1.) * wide;
+            pieces::parasol(Frame::new(p - vec2(0., hop), 0., q), open, c, t + i as f32);
+        } else {
+            pieces::shell(ground, t + i as f32);
+        }
+    } else if level > 0 && tall > 0.03 {
+        if let Some(k) = site.filter(|_| level > 1) {
+            pieces::scaffold(ground, top(level) * 0.8, k);
+        }
+        pieces::building(f, level, c, t + i as f32);
+    }
+    if let Some(k) = site {
+        pieces::dust(ground, k);
+        if k > 0.55 && tall > 0.5 {
+            let shine = (k - 0.55) / 0.45;
+            for x in [-13., 12.] {
+                art::sparkle(
+                    ground.p(x, -top(level) * 0.8 - 6. * shine),
+                    q * 7. * (shine * PI).sin(),
+                    shine,
+                    CREAM,
+                );
+            }
+        }
+    }
 }
 
 struct Pose {
@@ -95,34 +160,19 @@ impl Board {
             k = ease_out(part * 1.6);
         }
         if k < 1. {
-            tile.rect(-0.48, 0.24, 0.96, 0.48, paint(old));
+            tile.rect(-0.47, 0.26, 0.94, 0.45, paint(old));
         }
-        tile.rect(-0.48, 0.24, 0.96 * k, 0.48, paint(owner));
-        tile.rect(-0.48, 0.22, 0.96, 0.028, alpha(INK, 0.28));
+        tile.rect(-0.47, 0.26, 0.94 * k, 0.45, paint(owner));
+        let rule = if owner.is_some() { INK } else { alpha(INK, 0.3) };
+        tile.rect(-0.47, 0.23, 0.94, 0.045, rule);
     }
 
     pub(super) fn shore(self, i: usize, t: f32) {
         let tile = self.tile(i);
         let lap = (t * 1.5 + i as f32).sin() * 0.035;
-        tile.vgrad(-0.48, -0.72, 0.96, 0.34 + lap, mix(SEA, INK, 0.12), mix(SEA, WHITE, 0.3));
-        tile.rect(-0.48, -0.39 + lap, 0.96, 0.1, alpha(SEA, 0.35));
-        for j in 0..6 {
-            let x = j as f32 * 0.16 - 0.40;
-            let y = -0.39 + lap + if j % 2 == 0 { 0.018 } else { -0.018 };
-            tile.ellipse(x, y, 0.08, 0.052, WHITE);
-        }
-        for (j, y) in [-0.63, -0.52].into_iter().enumerate() {
-            let x = (t * 0.9 + j as f32 * 2.1).sin() * 0.12;
-            for dx in [-0.2, 0.18] {
-                tile.arc(x + dx, y, 0.09, 0.022, PI * 1.15, PI * 1.85, alpha(WHITE, 0.8));
-            }
-        }
-        for j in 0..7 {
-            let n = i as u32 * 9 + j;
-            let x = art::hash(n + 700) * 0.86 - 0.43;
-            let y = art::hash(n + 760) * 0.42 - 0.24;
-            tile.disc(x, y, 0.017, hex(0xd9a95c));
-        }
+        tile.rect(-0.47, -0.71, 0.94, 0.4 + lap, WHITE);
+        tile.rect(-0.47, -0.71, 0.94, 0.34 + lap, SHALLOW);
+        tile.tri((-0.3, -0.56), (0.1, -0.58), (-0.2, -0.52), alpha(CREAM, 0.8));
     }
 
     pub(super) fn trail(self, i: usize, now: Now) {
@@ -184,86 +234,21 @@ impl Board {
         }
     }
 
-    fn lot(self, i: usize, (seat, level): (Option<usize>, u8), now: Now, t: f32) {
-        let q = self.sprite();
-        let p = self.tile(i).p(0., if far(i) { 0.62 } else { 0.48 });
-        let mut c = seat.map_or(CREAM, |s| SEATS[s]);
-        let (mut level, mut wide, mut tall, mut hop) = (level, 1., 1., 0.);
-        let mut site = None;
-        let top = |level: u8| pieces::HEIGHTS[usize::from(level).min(5)];
-        if let Some((r, k)) = settled(now, i) {
-            match r.action {
-                Action::Buy | Action::Develop | Action::Upgrade => {
-                    let old = if r.action == Action::Upgrade { top(level.max(1) - 1) } else { 0. };
-                    tall = motion::rise(old / top(level).max(1.), k);
-                    site = Some(k);
-                }
-                Action::Takeover(s) => {
-                    let turn = smooth(k / 0.75) * PI;
-                    wide = turn.cos().abs().max(0.06);
-                    hop = turn.sin() * 12. * q;
-                    if turn < PI * 0.5 {
-                        c = SEATS[s];
-                    }
-                }
-                Action::Sell => {
-                    level = 1;
-                    c = SEATS[r.seat];
-                    tall = 1. - smooth(k / 0.7);
-                    site = Some(k);
-                }
-                _ => {}
-            }
-        }
-        let tall = tall.max(0.02);
-        let ground = Frame::new(p, 0., q);
-        let f = Frame::stretched(p - vec2(0., hop), 0., q * wide, q * tall);
-        if quays::square(i) == Square::Beach {
-            if seat.is_some() || level > 0 {
-                let open = tall.min(1.) * wide;
-                pieces::parasol(Frame::new(p - vec2(0., hop), 0., q), open, c, t + i as f32);
-            } else {
-                pieces::shell(ground, t + i as f32);
-            }
-        } else if level > 0 && tall > 0.03 {
-            if let Some(k) = site.filter(|_| level > 1) {
-                pieces::scaffold(ground, top(level) * 0.8, k);
-            }
-            pieces::building(f, level, c, t + i as f32);
-        }
-        if let Some(k) = site {
-            pieces::dust(ground, k);
-            if k > 0.55 && tall > 0.5 {
-                let shine = (k - 0.55) / 0.45;
-                for x in [-13., 12.] {
-                    art::sparkle(
-                        ground.p(x, -top(level) * 0.8 - 6. * shine),
-                        q * 7. * (shine * PI).sin(),
-                        shine,
-                        CREAM,
-                    );
-                }
-            }
-        }
-    }
-
-    pub(super) fn buildings(self, b: Option<&Game>, now: Now, t: f32) {
+    pub(super) fn buildings(self, b: &Game, now: Now, t: f32) {
         for d in 0..=quays::STOPS / 2 {
             for (side, i) in [16 - d, (16 + d) % quays::STOPS].into_iter().enumerate() {
-                let here = match b {
-                    Some(g) => (g.plots()[i].owner, g.plots()[i].level),
-                    None => sample(i).map_or((None, 0), |(s, level)| (Some(s), level)),
-                };
+                let here = (b.plots()[i].owner, b.plots()[i].level);
                 let lot = matches!(quays::square(i), Square::City(_) | Square::Beach);
                 if !lot || side == 1 && i == 16 - d {
                     continue;
                 }
-                if b.is_some_and(|g| g.winning(i)) {
+                if b.winning(i) {
                     let f = Frame::new(self.tile(i).p(0., 0.4), 0., self.sprite());
                     let high = 62. + 6. * (t * 3. + i as f32).sin();
                     f.vgrad(-17., -high, 34., high, alpha(GOLD, 0.), alpha(GOLD, 0.5));
                 }
-                self.lot(i, here, now, t);
+                let p = self.tile(i).p(0., if far(i) { 0.62 } else { 0.48 });
+                self::lot(i, p, self.sprite(), here, now, t);
                 if let (Some(s), level) = here {
                     self.badge(i, s, level);
                 }
@@ -285,7 +270,7 @@ impl Board {
         };
         if r.action == Action::Tax {
             let f = Frame::new(self.tile(r.at).p(0.10, -0.15), 0., self.sprite());
-            pieces::stamp(f, ease_out(p * 2.6));
+            pieces::stamp(f, hit(p));
         }
         if r.action == Action::Flight {
             let (a, z) = (self.center(r.from), self.center(r.at));
@@ -410,7 +395,7 @@ impl Board {
     }
 
     pub(super) fn tokens(self, b: &Game, now: Now, t: f32) {
-        let q = self.sprite() * 0.76;
+        let q = self.sprite() * 0.8;
         let mut poses: [Option<(Pose, usize)>; QUAYS_SEATS] = Default::default();
         for s in b.seats() {
             poses[s] = Some((self.pose(b, s, now), s));
@@ -449,25 +434,18 @@ impl Board {
             pieces::person(f, s, pose.step);
             let held = b.players()[s];
             if held.at == quays::ISLE && held.stuck > 0 && pose.p == pose.ground {
-                let buoy = Frame::stretched(f.p(0., -14.), 0., q, q * 0.5);
-                buoy.ring(0., 0., 16., 8.4, INK);
-                buoy.ring(0., 0., 16., 6., WHITE);
-                for a in 0..4 {
-                    let a = a as f32 * TAU / 4. + 0.4;
-                    buoy.arc(0., 0., 16., 6., a, a + 0.8, CORAL);
-                }
+                pieces::buoy(f.sub(0., -7., 0., 1., 1.));
             }
             if on {
-                let up = -75. - (t * 4.).sin() * 2.;
-                f.tri((-8., up - 9.), (8., up - 9.), (0., up + 2.), WHITE);
-                f.tri((-6., up - 8.), (6., up - 8.), (0., up), SEATS[s]);
+                let up = -63. - (t * 4.).sin() * 2.;
+                pieces::marker(f.sub(0., up, 0., 1., 1.), GOLD);
             }
         }
     }
 
     fn airborne(self, pose: &Pose, s: usize, along: f32, lift: f32, now: Now) {
         let Some((r, _)) = now else { return };
-        let q = self.sprite() * 0.76;
+        let q = self.sprite() * 0.8;
         let (a, z) = (self.center(r.from), self.center(r.at));
         let dir = if z.x < a.x { -1. } else { 1. };
         for i in 1..6 {
@@ -525,55 +503,6 @@ impl Board {
                 let turn = (u * TAU * 1.5 + i as f32).cos().abs().max(0.25);
                 pieces::coin(Frame::stretched(p, 0., q * 0.62 * turn, q * 0.62));
             }
-        }
-    }
-
-    pub(super) fn stroll(self, t: f32) {
-        let q = self.sprite() * 0.76;
-        let k = self.size() / 406.;
-        let mut spots = [(Vec2::ZERO, 0., 0usize); QUAYS_SEATS];
-        for (s, spot) in spots.iter_mut().enumerate() {
-            let u = t / 3.2 + s as f32 * 0.25;
-            let at = [31, 7, 14, 24][s] + u as usize;
-            let across = clampf(u.fract() / 0.2, 0., 1.);
-            let p = self
-                .stop(at % quays::STOPS)
-                .lerp(self.stop((at + 1) % quays::STOPS), across);
-            *spot = (p, (across * PI).sin().max(0.), s);
-        }
-        spots.sort_unstable_by(|a, b| a.0.y.total_cmp(&b.0.y));
-        for (p, lift, s) in spots {
-            pieces::stand(Frame::new(p, 0., q), s, false, t);
-            pieces::person(Frame::new(p - vec2(0., lift * 15. * k), 0., q), s, lift);
-        }
-    }
-
-    pub(super) fn excursion(self, t: f32) {
-        let u = ((t / 12.).fract() - 0.4) / 0.22;
-        if !(0. ..1.).contains(&u) {
-            return;
-        }
-        let port = |i: &usize| quays::square(*i) == Square::Airport;
-        let trip = Receipt {
-            seat: 2,
-            from: (0..quays::STOPS).find(port).unwrap_or(0),
-            at: 13,
-            action: Action::Fly,
-            amount: 0,
-            sold: 0,
-            sold_plots: 0,
-        };
-        let (along, lift) = motion::flight(u);
-        let (a, z) = (self.center(trip.from), self.center(trip.at));
-        let pose = Pose {
-            p: arc(a, z, along, self.cloud(a, z)),
-            ground: a.lerp(z, along),
-            step: 0.,
-            squash: 0.,
-            fly: None,
-        };
-        if along < 1. {
-            self.airborne(&pose, trip.seat, along, lift, Some((trip, Beat::Go(u))));
         }
     }
 }
