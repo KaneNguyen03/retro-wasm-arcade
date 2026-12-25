@@ -32,7 +32,7 @@ function trap(): void {
 
 describe("a round stepped a tick at a time in the server's wasm is the crate stepped natively", () => {
   it("is in every state the crate was in, tick for tick, and ends in the judge's verdict", () => {
-    expect([ABI, logs.length, fixture.steps.length, fixture.refusals.length]).toEqual([16, 6, 54, 216]);
+    expect([ABI, logs.length, fixture.steps.length, fixture.refusals.length]).toEqual([17, 6, 54, 216]);
     for (const [index, log] of logs.entries()) {
       const round = fresh(index);
       const ticks = played[index].length / 2;

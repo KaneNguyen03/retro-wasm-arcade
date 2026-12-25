@@ -337,7 +337,13 @@ Rust (from `cargo metadata --no-deps`, offline):
   reads `crates/rng`, which forbids `unsafe` too, and allows it only its
   float method, which the arena may not call, and one cast.
 - `crates/quays` depends only on `proto`. The same source rules apply as in
-  `crates/cards/src`. **(checked)** The caller supplies every random offer.
+  `crates/cards/src`. **(checked)** The caller supplies every roll. Local games
+  can continue until a player wins. A room uses the bounded replay mode.
+  The Worker checks the stored rules version against `proto::QUAYS_VERSION`
+  before replaying a room. Its clock decides when to close play and the
+  engine supplies the standings. Only `server/src/core.ts` and the adapter
+  in `server/src/tables/rules.ts` may name the `lq_*` exports in server
+  source. **(checked)** See [ADR 0012](adr/0012-private-market-replay.md).
 - `crates/core-wasm` depends on `cards`, `proto`, `quays` and `arcade-core` only,
   so nothing the client needs (macroquad and its tree) reaches the server's
   wasm. **(checked)**

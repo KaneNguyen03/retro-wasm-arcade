@@ -155,6 +155,9 @@ never in seconds: under software rendering a frame can take a second.
 (a fuse, a timer); steer at speed 1 or 2, wait at 8 or more. `state` is
 `window.arcade`: score, status, and `probe`.
 
+An ending's `step(d, i, state, shot)` can call `await shot(suffix, label)`
+to capture a game's own results screen before opening the arcade score card.
+
 `lockstep: true` is optional. The game's pages then draw only the frames the
 driver grants, so input lands on the same frame and the run repeats on any
 machine; it suits a game whose enemies fight back

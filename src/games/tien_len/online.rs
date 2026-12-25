@@ -329,12 +329,6 @@ const AGAIN_WAIT: f32 = 3.0;
 const ERROR_SIZE: f32 = 22.0;
 const ERROR_LINE: f32 = 28.0;
 
-fn error_lines(s: &str, room: f32, measure: impl Fn(&str) -> f32) -> Vec<&str> {
-    let starts = crate::ui::wrap(s, room, measure);
-    let ends = starts.iter().skip(1).copied().chain([s.len()]);
-    starts.iter().zip(ends).map(|(&a, b)| s[a..b].trim()).collect()
-}
-
 pub(super) fn halves(s: &str) -> Option<(&str, &str)> {
     s.split_once(" · ").or_else(|| s.match_indices(' ').min_by_key(|m| m.0.abs_diff(s.len() / 2)).map(|(i, _)| (&s[..i], &s[i + 1..])))
 }
@@ -1255,7 +1249,7 @@ impl TienLen {
             Screen::Error(code) => {
                 let r = l.panel;
                 card_panel(r, pal::RED);
-                let lines = error_lines(error_text(code), r.w - 30.0, |t| text_width(t, ERROR_SIZE));
+                let lines = crate::ui::lines(error_text(code), r.w - 30.0, |t| text_width(t, ERROR_SIZE));
                 let top = r.center().y - ERROR_LINE * (lines.len() as f32 - 1.0) / 2.0;
                 for (i, line) in lines.iter().enumerate() {
                     crate::ui::center_fit(line, r.center().x, top + ERROR_LINE * i as f32, ERROR_SIZE, r.w - 30.0, pal::WHITE);
@@ -2478,7 +2472,7 @@ mod tests {
             set_lang(lang);
             for s in [S::TlErrGuestShare, S::TlErrDailyHands] {
                 let wide = |t: &str| t.chars().count() as f32 * ERROR_SIZE * 0.6;
-                let lines = error_lines(tr(s), panel.w - 30.0, wide);
+                let lines = crate::ui::lines(tr(s), panel.w - 30.0, wide);
                 assert!(ERROR_LINE * lines.len() as f32 + 32.0 <= panel.h, "{s:?}: {lines:?}");
                 assert!(lines.iter().all(|line| wide(line) <= panel.w - 30.0), "{s:?}: {lines:?}");
             }

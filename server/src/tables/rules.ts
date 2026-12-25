@@ -370,7 +370,7 @@ export class QuaysHand {
     return choice;
   }
 
-  view(): { turn: number; over: boolean; winners: number; rolls: number[] } {
+  view(): { turn: number; over: boolean; winners: number; leaders: number; rolls: number[] } {
     const n = guarded(() => core().lq_view(this.h));
     if (!n) throw new Error("no market");
     return JSON.parse(readOut(n));

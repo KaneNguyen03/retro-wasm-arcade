@@ -78,6 +78,8 @@ fn constants() -> Vec<(&'static str, String)> {
 
 fn server_constants() -> Vec<(&'static str, String)> {
     constants![
+        number(QUAYS_MAX_PLIES),
+        number(QUAYS_VERSION),
         number(ARENA_SEATS),
         number(ARENA_TICK_MS),
         number(ARENA_ROUND_TICKS),

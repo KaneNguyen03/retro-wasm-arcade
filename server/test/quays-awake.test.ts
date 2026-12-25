@@ -1,13 +1,14 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CLOSE_TABLES_FULL, DAY_MS, TABLE_JOIN_PATH } from "../src/gen/proto";
+import { CLOSE_TABLES_FULL, DAY_MS, QUAYS_MAX_PLIES, QUAYS_VERSION, TABLE_JOIN_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { AWAKE_HOLD, reserve, tally } from "../src/limits/tables";
-import { utcDayOf } from "../src/shared/time";
+import { dayOf, utcDayOf } from "../src/shared/time";
 import { CLOCK } from "../src/tables/config";
 import { TimedOut } from "../src/tables/deadline";
-import { internals, snapshot, vars } from "./seams";
-import { advance, banked, coins, deal, plainDeals, Player, skew, until } from "./tables-helpers";
+import { handsOn, setTableWrites, tableWrites } from "./connection-helpers";
+import { clock, internals, seeds, snapshot, vars } from "./seams";
+import { advance, banked, coins, deal, plainDeals, Player, playQuays, shortQuays, skew, until } from "./tables-helpers";
 
 const LINE = TABLE_LIMITS.quaysAwakeMsDay;
 const GAME = CLOCK.handMax;
@@ -18,7 +19,7 @@ const CARD_BILL =
 const AWAKE_BILL =
   "INSERT INTO table_writes (day, writes, d1_rows, requests, quays_ms) VALUES (?, ?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests, quays_ms = quays_ms + excluded.quays_ms RETURNING day, writes, requests";
 const CARD_DEAL =
-  "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?";
+  "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + (SELECT COALESCE(SUM(CASE WHEN instr(ref, ?) = 1 THEN ? ELSE ? END), 0) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?";
 const AWAKE_ROOM = " AND quays_ms + ? * (1 + (SELECT COUNT(*) FROM table_holds WHERE at > ? AND instr(ref, ?) = 1)) <= ?";
 const RELEASE = "DELETE FROM table_holds WHERE ref = ?";
 const MONEY = /accounts|coin_|hand_points|weekly|tickets|bests/;
@@ -26,7 +27,8 @@ const MONEY = /accounts|coin_|hand_points|weekly|tickets|bests/;
 async function room(game = "lantern_quays", people = 2): Promise<Player[]> {
   const host = await Player.make({ aged: true });
   expect((await host.join("/v1/tables/rooms", { game, room: "standard" })).status).toBe(200);
-  await plainDeals(host.table);
+  if (game === "lantern_quays") await shortQuays(host.table);
+  else await plainDeals(host.table);
   const code = (await host.latest()).code;
   const all = [host];
   for (let i = 1; i < people; i++) {
@@ -91,19 +93,6 @@ async function batchesOf(table: string): Promise<string[][]> {
   return out;
 }
 
-async function playOut(players: Player[], pace: number): Promise<number> {
-  const [first] = players;
-  for (let ply = 0; ply < 200; ply++) {
-    await until(() => first.state.phase === "results" || first.state.hand?.ply === ply, `ply ${ply} or the results`);
-    if (first.state.phase === "results") return ply;
-    const mover = players.find((p) => p.state.you === first.state.hand.turn)!;
-    await until(() => mover.state.hand?.ply === ply, "the mover sees the turn");
-    await skew(first.table, pace);
-    mover.send({ t: "quays", hand: first.state.hand.n, ply, choice: ply % 2 });
-  }
-  throw new Error("the game did not end");
-}
-
 function stuckWhile(db: D1Database, stuck: { on: boolean }): D1Database {
   const never = () => new Promise<never>(() => {});
   const real = new WeakMap<object, D1PreparedStatement>();
@@ -158,7 +147,7 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     const batches = await batchesOf(a.table);
     const startedAt = await snapshot(a.table, (v) => v.state!.hand!.startedAt);
     const pace = 5_000;
-    const plies = await playOut(players, pace);
+    const plies = await playQuays(players, pace);
     const ended = await snapshot(a.table, (v) => v.state!.since);
     const { quays_ms } = await usage(day);
     expect(plies).toBeGreaterThan(20);
@@ -192,7 +181,7 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
       t.ioTimeoutMs = 200;
       t.env = { ...t.env, DB: stuckWhile(t.env.DB, stuck) };
     });
-    expect(await playOut(players, 5_000)).toBeGreaterThan(20);
+    expect(await playQuays(players, 5_000)).toBeGreaterThan(20);
     const kept = await snapshot(a.table, (v) => v.state!.awakeMs ?? 0);
     expect(kept).toBeGreaterThan(0);
     expect((await usage(day)).quays_ms).toBe(0);
@@ -216,7 +205,7 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     await internals(a.table, (t: any) => {
       t.billSoftly = async () => {};
     });
-    expect(await playOut(players, 5_000)).toBeGreaterThan(20);
+    expect(await playQuays(players, 5_000)).toBeGreaterThan(20);
     const kept = await snapshot(a.table, (v) => v.state!.awakeMs ?? 0);
     expect([kept > 0, (await usage(day)).quays_ms]).toEqual([true, 0]);
     await internals(a.table, (t: any) =>
@@ -239,10 +228,62 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     await deal(a, START);
     const day = await today(a.table);
     await skew(a.table, -10 * 60_000);
-    expect(await playOut(players, 1_000)).toBeGreaterThan(20);
+    expect(await playQuays(players, 1_000)).toBeGreaterThan(20);
     expect((await usage(day)).quays_ms).toBe(0);
     expect(await snapshot(a.table, (v) => v.state!.awakeMs ?? 0)).toBe(0);
     expect(await holds()).toEqual([]);
+  });
+
+  it("ends an empty room on the last player's return deadline and releases its hold", async () => {
+    const [a, b] = await room();
+    await clock(a.table, (c) => c.hold(c.now() - c.skew));
+    await deal(a, START);
+    a.close();
+    await until(() => b.state.seats[0].away, "first player disconnected");
+    await advance(a.table, 2_000);
+    b.close();
+    await until(() => snapshot(a.table, (v) => v.state!.seats[1].offlineSince !== null), "last player disconnected");
+    await advance(a.table, CLOCK.quaysReturn - 1);
+    expect(await phase(a.table)).toBe("playing");
+    await advance(a.table, 1);
+    expect(await phase(a.table)).toBe("results");
+    expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBeNull();
+    expect(await holds()).toEqual([]);
+    expect((await usage(await today(a.table))).quays_ms).toBe(2_000 + CLOCK.quaysReturn);
+  });
+
+  it("checks the actual room hold when joining by code alone and still admits a returning player", async () => {
+    const [host] = await room("lantern_quays", 1);
+    const [card] = await room("tien_len", 1);
+    const code = host.state.code;
+    const friend = await Player.make({ aged: true });
+    await setTableWrites(await today(host.table), TABLE_LIMITS.writesAllTablesDay - 400);
+    expect((await friend.join(TABLE_JOIN_PATH, { code })).status).toBe(429);
+    expect((await host.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
+    expect((await friend.join(TABLE_JOIN_PATH, { code: card.state.code })).status).toBe(200);
+  });
+
+  it("holds room for a long game at admission and counts that hold at a later card deal", async () => {
+    const [host] = await room();
+    const [card] = await room("tien_len");
+    const day = await today(host.table);
+    const max = TABLE_LIMITS.writesAllTablesDay;
+    await setTableWrites(day, max - QUAYS_MAX_PLIES);
+    await deal(host, START);
+    expect(host.closedWith).toBe(CLOSE_TABLES_FULL);
+    expect(await holds()).toEqual([]);
+    await setTableWrites(day, 0);
+    const [other] = await room();
+    await deal(other, START);
+    await setTableWrites(day, max - QUAYS_MAX_PLIES);
+    await deal(card, START);
+    expect(card.closedWith).toBe(CLOSE_TABLES_FULL);
+    expect(await holds()).toHaveLength(1);
+    await advance(other.table, GAME);
+    expect(await holds()).toEqual([]);
+    const [next] = await room("poker");
+    await deal(next, START);
+    expect(await phase(next.table)).toBe("playing");
   });
 
   it("a game cut off at its longest counts as that long, never longer", async () => {
@@ -251,7 +292,9 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     const day = await today(a.table);
     await advance(a.table, GAME + 90_000);
     await until(() => a.state.phase === "results", "the game was cut off");
-    expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBe("too_long");
+    expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBeNull();
+    expect(a.state.result.winners).toBe(3);
+    expect(a.state.hand.choices).toEqual([]);
     expect(await usage(day)).toEqual({ hands: 1, quays_ms: GAME });
     expect(await holds()).toEqual([]);
   });
@@ -315,16 +358,75 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     expect([(await usage(day - 1)).quays_ms, (await usage(day)).quays_ms, (await usage(day + 1)).quays_ms]).toEqual([LINE, 0, GAME]);
   });
 
-  it("card tables send the statements they always did; only a Lantern Quays deal and bill carry the awake time", () => {
+  it("all tables count weighted holds, only a Lantern Quays deal and bill carry the awake time", () => {
     expect(statements((db) => tally(db, 7, 3, 2, 1))).toEqual([[CARD_BILL, [7, 3, 2, 1]]]);
     expect(statements((db) => tally(db, 7, 3, 2, 1, 0))).toEqual([[CARD_BILL, [7, 3, 2, 1]]]);
     expect(statements((db) => tally(db, 7, 3, 2, 1, 900))).toEqual([[AWAKE_BILL, [7, 3, 2, 1, 900]]]);
     const d = { day: 5, utc: 7, hold: "r-X:1:1", keys: ["a"], now: 10_000_000, cost: 3, mine: { writes: 4, rows: 2 }, budgets: { d1Rows: 100, writes: 200, requestsStop: 300 } };
-    const binds = [3, 7, 2, 4, 100, 4, TABLE_LIMITS.writesPerHand, 10_000_000 - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, 200, "r-X:1:1", 300];
+    const binds = [3, 7, 2, 4, 100, 4, AWAKE_HOLD, 800, TABLE_LIMITS.writesPerHand, 10_000_000 - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, 200, "r-X:1:1", 300];
     expect(statements((db) => reserve(db, d))[1]).toEqual([CARD_DEAL, binds]);
     const quays = statements((db) => reserve(db, { ...d, awakeMs: GAME }));
-    expect([quays[1][0].startsWith(CARD_DEAL + AWAKE_ROOM), quays[1][1].slice(0, binds.length + 4)]).toEqual([true, [...binds, GAME, 10_000_000 - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, LINE]]);
+    const weighted = [...binds];
+    weighted[10] = 800;
+    expect([quays[1][0].startsWith(CARD_DEAL + AWAKE_ROOM), quays[1][1].slice(0, binds.length + 4)]).toEqual([true, [...weighted, GAME, 10_000_000 - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, LINE]]);
     const card = statements((db) => reserve(db, d)).map(([sql]) => sql);
     expect(quays.map(([sql]) => sql).filter((sql) => !sql.startsWith("INSERT INTO rate_limits") && !sql.startsWith("SELECT key FROM rate_limits")).map((sql) => (sql.startsWith(CARD_DEAL) ? CARD_DEAL : sql))).toEqual(card);
+  });
+});
+
+describe("Lantern Quays: a game charged for more than one hand of writes", () => {
+  const PLIES = 100;
+
+  async function longGame(): Promise<Player[]> {
+    const players = await room();
+    await clock(players[0].table, (c) => {
+      const now = c.now();
+      const beforeMidnight = (utcDayOf(now) + 1) * DAY_MS - 2 * GAME;
+      c.hold(Math.min(now, beforeMidnight) - c.skew);
+    });
+    await seeds(players[0].table, () => 0n);
+    await deal(players[0], START);
+    return players;
+  }
+
+  async function play(players: Player[]): Promise<void> {
+    const [a] = players;
+    for (let ply = 0; ply < PLIES; ply++) {
+      await until(() => a.closedWith !== null || players.every((p) => p.state.hand?.ply === ply), `ply ${ply} or a close`);
+      if (a.closedWith !== null) return;
+      expect(a.state.phase).toBe("playing");
+      await skew(a.table, 1_000);
+      players[a.state.hand.turn].send({ t: "quays", v: QUAYS_VERSION, hand: 1, ply, choice: ply % 2 });
+    }
+    await until(() => a.state.hand.ply === PLIES, "the last move");
+  }
+
+  it("is counted write by write, and charged as that many more hands to each player when it ends", async () => {
+    const players = await longGame();
+    const [a] = players;
+    const vietnamDay = await snapshot(a.table, (v) => dayOf(v.now));
+    await play(players);
+    await advance(a.table, GAME);
+    await until(() => a.state.phase === "results", "the game is ranked on its clock");
+    const writes = await snapshot(a.table, (v) => v.state!.hand!.writes!);
+    expect(writes).toBeGreaterThanOrEqual(PLIES);
+    const hands = await handsOn(vietnamDay);
+    for (const p of players) expect(hands.get(p.id)).toBe(Math.ceil(writes / TABLE_LIMITS.writesPerHand));
+    expect(await tableWrites(await today(a.table))).toBeGreaterThanOrEqual(writes);
+  });
+
+  it("is ended by the day's hard stop, less than one bill past it, and ranks nobody", async () => {
+    const players = await longGame();
+    const [a, b] = players;
+    const billed = TABLE_LIMITS.writesStopDay - 30;
+    await setTableWrites(await today(a.table), billed);
+    const before = await snapshot(a.table, (v) => v.written);
+    await play(players);
+    await until(() => b.closedWith !== null, "both are closed out");
+    expect([a.closedWith, b.closedWith]).toEqual([CLOSE_TABLES_FULL, CLOSE_TABLES_FULL]);
+    expect(await snapshot(a.table, (v) => v.state!.hand!.result)).toMatchObject({ aborted: "tables_full", finish: [] });
+    const written = (await snapshot(a.table, (v) => v.written)) - before;
+    expect(billed + written).toBeLessThan(TABLE_LIMITS.writesStopDay + TABLE_LIMITS.writesBilledEvery);
+    expect(await holds()).toEqual([]);
   });
 });

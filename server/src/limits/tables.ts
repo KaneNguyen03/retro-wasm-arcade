@@ -2,7 +2,7 @@ import type { Env } from "../index";
 import { HOUR_MS } from "../shared/config";
 import { newId, sha256 } from "../shared/crypto";
 import { clientIp, HttpError } from "../shared/http";
-import { DAY_MS } from "../gen/proto";
+import { DAY_MS, QUAYS_MAX_PLIES } from "../gen/proto";
 import { dealRows, TABLE_LIMITS, tableBudgets } from "./budgets";
 import { dayOf, utcDayOf } from "../shared/time";
 
@@ -33,23 +33,35 @@ export async function addressKey(env: Env, req: Request, salt: string): Promise<
   return (await sha256((row ? row.value : "") + tableAddress(req))).slice(0, 32);
 }
 
+/** The start of the hold of a game whose awake time is metered (Lantern Quays): a deal counts the games in play by it. */
+export const AWAKE_HOLD = "q:";
+
+const CARD_WRITES = TABLE_LIMITS.writesPerHand;
+const QUAYS_WRITES = Math.ceil(QUAYS_MAX_PLIES * 1.1 / CARD_WRITES) * CARD_WRITES;
+const HELD_WRITES = "SELECT COALESCE(SUM(CASE WHEN instr(ref, ?) = 1 THEN ? ELSE ? END), 0) FROM table_holds WHERE at > ?";
+const holdArgs = (now: number) => [AWAKE_HOLD, QUAYS_WRITES, CARD_WRITES, now - TABLE_LIMITS.holdLastsMs];
+
 /** Accounts linked to Google count only against their own caps (the owner's rule, item 76): their address's hands cap and share are a guest's. */
-export async function dailyCap(env: Env, account: string, guest: boolean, ipKey: string, now: number): Promise<HttpError | null> {
+export async function dailyCap(env: Env, account: string, guest: boolean, ipKey: string, now: number): Promise<{ error: HttpError | null; quaysFull: boolean }> {
   const [counts, all, open] = await env.DB.batch<Record<string, number | string>>([
     env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account, guest ? `ip:${ipKey}` : ""),
     env.DB.prepare("SELECT writes, d1_rows, requests FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
-    env.DB.prepare("SELECT COUNT(*) AS holds FROM table_holds WHERE at > ?").bind(now - TABLE_LIMITS.holdLastsMs),
+    env.DB.prepare(`SELECT (${HELD_WRITES}) AS holds`).bind(...holdArgs(now)),
   ]);
   const hands = counts.results as { account_id: string; hands: number }[];
   const day = (all.results as { writes: number; d1_rows: number; requests: number }[])[0] ?? { writes: 0, d1_rows: 0, requests: 0 };
   const held = (open.results as { holds: number }[])[0]?.holds ?? 0;
   const budgets = tableBudgets(env);
-  if (day.writes + TABLE_LIMITS.writesPerHand * (held + 1) > budgets.writes || day.d1_rows + dealRows(2) > budgets.d1Rows || day.requests >= budgets.requests) {
-    return tablesFull();
+  const room = budgets.writes - day.writes - held;
+  let error: HttpError | null = null;
+  if (room < CARD_WRITES || day.d1_rows + dealRows(2) > budgets.d1Rows || day.requests >= budgets.requests) {
+    error = tablesFull();
+  } else if (hands.some((h) => h.account_id === account && h.hands >= TABLE_LIMITS.handsPerAccountDay)) {
+    error = new HttpError(429, "daily_hands", "that is all the hands for today");
+  } else if (hands.some((h) => h.account_id !== account && h.hands >= TABLE_LIMITS.handsPerAddressDay)) {
+    error = sharesSpent(env, guest);
   }
-  if (hands.some((h) => h.account_id === account && h.hands >= TABLE_LIMITS.handsPerAccountDay)) return new HttpError(429, "daily_hands", "that is all the hands for today");
-  if (hands.some((h) => h.account_id !== account && h.hands >= TABLE_LIMITS.handsPerAddressDay)) return sharesSpent(env, guest);
-  return null;
+  return { error, quaysFull: room < QUAYS_WRITES };
 }
 
 /** The refusal for a spent share or a guest address's hands: one that tells a guest to sign in where Google sign-in is on and lifts it. */
@@ -167,9 +179,6 @@ export function charge(
   ];
 }
 
-/** The start of the hold of a game whose awake time is metered (Lantern Quays): a deal counts the games in play by it. */
-export const AWAKE_HOLD = "q:";
-
 /** A bill's row for a UTC day. `awakeMs`: milliseconds ended Lantern Quays games kept the table awake, as it estimates them; `stray`: socket calls whose ticket failed and messages no line counts, recorded outside the requests. Without either, the statement is the one every card table sends. */
 export function tally(db: D1Database, day: number, writes: number, rows: number, requests: number, awakeMs = 0, stray = { calls: 0, messages: 0 }): D1PreparedStatement {
   const more = [...(awakeMs > 0 ? [["quays_ms", awakeMs] as const] : []), ...(stray.calls > 0 ? [["stray", stray.calls] as const] : []), ...(stray.messages > 0 ? [["stray_messages", stray.messages] as const] : [])];
@@ -211,8 +220,8 @@ export function reserve(
 ): D1PreparedStatement[] {
   const { day, utc, hold, keys, now, cost, mine, budgets, awakeMs } = deal;
   const players = awakeMs === undefined ? [] : (deal.players ?? []);
-  const room = "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?";
-  const binds = [cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, budgets.writes, hold, budgets.requestsStop];
+  const room = `UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + (${HELD_WRITES}) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?`;
+  const binds = [cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, ...holdArgs(now), awakeMs === undefined ? CARD_WRITES : QUAYS_WRITES, budgets.writes, hold, budgets.requestsStop];
   const shares = players.map((p) => shareKey(p.account));
   const window = shareWindow(now);
   const full = `SELECT key FROM rate_limits WHERE key IN (${shares.map(() => "?").join(", ")}) AND window_start = ? AND count + ? > ?`;
