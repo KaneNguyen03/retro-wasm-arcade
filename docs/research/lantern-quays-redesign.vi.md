@@ -1,0 +1,29 @@
+# Lantern Quays · Kế hoạch ngày 25/12/2026
+
+## Mục tiêu
+
+Bạn mới vào phòng có thể tự tìm luật, biết mình đang chờ ai, so sánh số tiền trả ngay với tiền thuê trong tương lai và hiểu vì sao ván kết thúc. Giả định chính là nhóm bạn chơi trên điện thoại. Cần kiểm chứng với người chơi thật.
+
+Phạm vi gồm trải nghiệm chung máy và phòng riêng. Giữ nguyên hai đường thắng, giá đất, điểm, giới hạn thời gian của phòng và chế độ giảm chuyển động. Giữ nguyên cơ chế phát lại của luật v2. Không thêm theo dõi người chơi.
+
+## Bằng chứng và tiêu chí nghiệm thu
+
+Mốc so sánh là [PR 220](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/220) tại `53c642a`, ảnh Chromium, hai bài review của chủ repo và bản tích hợp với `b35837e` (494.208 byte gzip). Những nhận xét về mức độ dễ hiểu là giả thuyết cho đến khi có người chơi thử.
+
+| Thứ tự | Người phụ trách | Vấn đề và điều kiện qua bước |
+| --- | --- | --- |
+| 1 | Kỹ thuật | Gộp thay đổi của cả hai game, sinh lại giao thức. Phòng vắng kết thúc sau thời gian quay lại. Mỗi ván giữ đủ chỗ cho mức ghi đã đo. Kiểm tra cả bàn bài với D1 cục bộ. |
+| 2 | Thiết kế và client | Mở luật ở phòng chờ và trong ván. Hiện rõ lượt, thời gian thật và chi phí. Chốt sổ cần xác nhận, mặc định chơi tiếp. Nút từ 44 px, hai ngôn ngữ. |
+| 3 | Mỹ thuật | Bưu thiếp du lịch ven vịnh. Kiểm tra hình khối đảo, thuyền và hướng đi ngay trên canvas. Màu người chơi có dấu hiệu phụ. Bỏ quầng sáng tốn tài nguyên. |
+| 4 | QA | Kiểm tra vào phòng, mất kết nối, mua đất, xây, bay, bán bắt buộc, hai kiểu thắng và hết giờ. Đọc ảnh ở bốn cỡ. Kiểm tra kích thước dưới 520.000 byte gzip và 1.200.000 byte thô. |
+| 5 | Review | Review code và bảo mật độc lập, xử lý phản hồi. Chỉ chủ repo phát hành đồng bộ client và Worker sau khi CI đúng commit đạt. |
+
+## Chọn hình ảnh
+
+Đã cân nhắc bản đồ tuyến tàu, mô hình gỗ, bưu thiếp du lịch, họa tiết gốm ven biển, vé phà, tranh lụa và bảng hiệu chợ cá. Chọn bưu thiếp vì mảng màu lớn dễ vẽ bằng hình học, tách tầng nhìn được ở cỡ nhỏ và có chỗ cho tên địa danh. Rủi ro chính là chữ chìm trên nước sáng và đảo lẫn vào các ô. Đọc ảnh khi bàn đông quân và khi tắt chuyển động để kiểm chứng.
+
+## Thử với người chơi trước phát hành
+
+Mời năm người chưa biết luật, chia đều giữa hai hướng màn hình nếu có thể. Đưa máy ở màn chọn chỗ, không gợi ý. Ghi riêng lần đầu tìm luật, dự đoán số dư sau khi mua, nhận biết khi nào đến lượt và cách xem ai thắng. Mục tiêu đề xuất là ít nhất bốn người tự hoàn tất từng việc và không ai vô tình chốt sổ. Ghi nhận từng chỗ phải trợ giúp. Không suy ra kết quả này từ các lượt bot.
+
+Nếu phát sinh lỗi, giữ bản cũ đồng bộ ở cả hai phía. [Quy trình phát hành và khôi phục](../online-tables.md#lantern-quays-private-rooms) áp dụng cả khi chỉ một phía có lỗi.
