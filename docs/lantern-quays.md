@@ -9,7 +9,7 @@ Two to four players race to own four beaches or develop a whole side of a harbou
 | **Four beaches** | Own Ha Long, Pearl Bay, Nice and Rio at the same time. |
 | **Whole side** | Own the beach on one side and at least a level 1 house on every city on that side. Hotels count. Bare land does not. |
 
-The first player to complete either goal wins immediately. The two progress bars show the current player's beaches and closest side. Open the coin button to compare everyone's progress, cash and wealth. Owning an entire colour doubles that group's rent. Collecting three colours no longer ends the game.
+The first player to complete either goal wins immediately. The two progress bars show the current player's beaches and closest side. In landscape they are hidden during a close-up. Open the coin button to compare everyone's progress, cash and wealth. Owning an entire colour doubles that group's rent. Collecting three colours no longer ends the game.
 
 | Beach | Cities that need houses |
 | --- | --- |
@@ -25,6 +25,8 @@ For example, a player with Pearl Bay, houses in Bali, Manila and Kobe, and bare 
 - On **one device**, select 1–4 people and enough bots for 2–4 seats. Choose **Play here**. A star marks the player whose turn you are watching.
 - In a **private room**, choose **Create room** and share the link or eight-character code. Friends can follow the link or choose **Enter code**. The host can adjust bots and start with at least two occupied seats. An eligible room starts automatically after three minutes. A new human taking a seat restarts the countdown. Reconnecting to a seat keeps the deadline.
 - Click or tap, or use the arrow keys and Space. Open the guide at setup, while waiting in a room or before a roll. **More rules** explains special spaces. The guide and ledger pause local play. The room clock keeps running online.
+
+The game switches between two views. A close-up follows the piece as it walks and stays on the square where it lands. The whole board appears before your own roll and whenever you pick a lot. During a close-up the map button in the corner shows the whole board. Press it again to return.
 
 Tap a property before rolling to see its full name and code. A vacant lot shows the price and prospective rent for the active player. An occupied lot shows the owner, building and current rent. Tap again to restore the goals. For a flight, festival or crew, tap an eligible lot or use the arrows to preview a choice. Confirm with the action button.
 

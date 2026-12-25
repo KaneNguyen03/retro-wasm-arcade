@@ -20,9 +20,17 @@ Mốc so sánh là [PR 220](https://github.com/KaneNguyen03/retro-wasm-arcade/pu
 
 ## Chọn hình ảnh
 
-**Đang cùng chọn hướng.** [Bảng so sánh 20 phong cách](lantern-quays-art.vi.md) mở rộng phạm vi sau bản thử đầu. Cảnh vịnh buổi sáng là bản khảo sát cục bộ. Chưa chốt hình ảnh để phát hành.
+**Đã chốt ngày 25/12/2026.** Chủ sản phẩm chọn hướng kết hợp trong [bảng so sánh 20 phong cách](lantern-quays-art.vi.md):
 
-Đã cân nhắc bản đồ tuyến tàu, mô hình gỗ, bưu thiếp du lịch, họa tiết gốm ven biển, vé phà, tranh lụa và bảng hiệu chợ cá. Bản thử dùng bưu thiếp vì mảng màu lớn dễ vẽ bằng hình học, tách tầng nhìn được ở cỡ nhỏ và có chỗ cho tên địa danh. Rủi ro chính là chữ chìm trên nước sáng và đảo lẫn vào các ô. Đọc ảnh khi bàn đông quân và khi tắt chuyển động để kiểm chứng.
+| Lớp | Phong cách | Áp dụng |
+| --- | --- | --- |
+| Ô, nhà, nút, thẻ người chơi | 01 Truyện tranh viền đậm | Viền xanh đen cùng độ dày, mảng màu phẳng. Ô đang đứng nhô lên và đổi sang vàng. |
+| Biển, đảo, mây, núi | 02 Giấy cắt nhiều lớp | Mỗi lớp một màu phẳng, trôi chậm khác nhau khi góc nhìn di chuyển. |
+| Bốn người chơi | 09 Minh họa nhân vật | Ếch, mèo, bói cá và trâu. Phân biệt được bằng hình bóng, không chỉ bằng màu. |
+
+Ảnh mẫu đặt ba ô lớn trước vịnh nên ván đấu có hai góc nhìn. Khi quân đi và khi chọn giao dịch, màn hình bám theo quân ở cận cảnh. Khi đến lượt gieo, chọn ô để bay hay mở hội, hoặc bấm nút bản đồ, màn hình hiện cả bàn 32 ô.
+
+Trước đó đã cân nhắc bản đồ tuyến tàu, mô hình gỗ, bưu thiếp du lịch, họa tiết gốm ven biển, vé phà, tranh lụa và bảng hiệu chợ cá. Bản thử đầu dùng bưu thiếp vì mảng màu lớn dễ vẽ bằng hình học, tách tầng nhìn được ở cỡ nhỏ và có chỗ cho tên địa danh. Rủi ro chính là chữ chìm trên nước sáng và đảo lẫn vào các ô. Đọc ảnh khi bàn đông quân và khi tắt chuyển động để kiểm chứng.
 
 ## Thử với người chơi trước phát hành
 

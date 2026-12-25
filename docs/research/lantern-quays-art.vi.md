@@ -29,8 +29,12 @@ Nhận định về ưu, nhược điểm và công vẽ là dự kiến khi áp
 | 19 | Đất nặn mềm · [Sculplings](https://store.steampowered.com/app/3062680/Sculplings/) | Cảm giác gần gũi, vui tay. Hình tròn mềm phù hợp với quân cờ và xúc xắc. | Nếu mọi thứ đều tròn, quân, cây và nhà khó phân biệt từ xa. Tạo chất bề mặt cũng tốn công. | Cao | Thử một bộ quân riêng có dáng khác nhau. Giữ đường bao dứt khoát ở kích thước nhỏ. |
 | 20 | Thành phố tả thực · [Cities: Skylines II](https://store.steampowered.com/app/949230/Cities_Skylines_II/) | Thể hiện quy mô khu đô thị và mối liên hệ giữa địa hình, cầu cảng và đường phố. | Tỷ lệ tự nhiên làm quân cờ quá nhỏ. Dựng chi tiết đô thị sẽ vượt xa phạm vi mỹ thuật hiện tại. | Cao | Chỉ tham khảo dáng cửa sông và đường bờ khi bố trí vịnh. Không dựng đô thị chi tiết. |
 
+## Quyết định
+
+Chủ sản phẩm chọn kết hợp 01 cho ô, nhà và nút, 02 cho cảnh vịnh, 09 cho bốn nhân vật. [Cách áp dụng vào ván đấu](lantern-quays-redesign.vi.md#chọn-hình-ảnh).
+
 ## Phép thử đề xuất
 
-So cùng cảnh Cơ hội, Bali và Thuế. Ở lượt đầu, Bali chưa có chủ, mua 180K và cho thuê 60K. Dùng cùng cỡ chữ, vị trí nút, số tiền và quân đang đi cho cả ba hướng. Mẫu 01 dùng nét viền đậm, 02 tách lớp giấy và 03 tạo khối bằng các mặt màu. Chưa chốt phong cách. Hướng ưu tiên thử trước là 01 cho quân và ô, 02 cho phần vịnh. Giữ hình bóng riêng cho từng người, tránh chỉ thay màu.
+So cùng cảnh Cơ hội, Bali và Thuế. Ở lượt đầu, Bali chưa có chủ, mua 180K và cho thuê 60K. Dùng cùng cỡ chữ, vị trí nút, số tiền và quân đang đi cho cả ba hướng. Mẫu 01 dùng nét viền đậm, 02 tách lớp giấy và 03 tạo khối bằng các mặt màu. Phép thử với người mới vẫn chưa làm và nên có trước khi phát hành. Giữ hình bóng riêng cho từng người, tránh chỉ thay màu.
 
 Đảo thứ tự ba mẫu giữa năm người mới. Yêu cầu nhận ra quân đang đi, chi phí mua và tiền khách sẽ trả. Thử thêm một ô có bốn quân, đổi sang màn ngang và kiểm tra thang xám. Ghi câu trả lời, thời gian và từng lần cần gợi ý. Mục tiêu ban đầu là bốn trong năm người hiểu cả ba việc trước khi được chỉ dẫn. Xem [kế hoạch phát triển](lantern-quays-redesign.vi.md) cho các bước kiểm tra cả ván.
