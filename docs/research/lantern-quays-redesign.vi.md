@@ -20,7 +20,9 @@ Mốc so sánh là [PR 220](https://github.com/KaneNguyen03/retro-wasm-arcade/pu
 
 ## Chọn hình ảnh
 
-Đã cân nhắc bản đồ tuyến tàu, mô hình gỗ, bưu thiếp du lịch, họa tiết gốm ven biển, vé phà, tranh lụa và bảng hiệu chợ cá. Chọn bưu thiếp vì mảng màu lớn dễ vẽ bằng hình học, tách tầng nhìn được ở cỡ nhỏ và có chỗ cho tên địa danh. Rủi ro chính là chữ chìm trên nước sáng và đảo lẫn vào các ô. Đọc ảnh khi bàn đông quân và khi tắt chuyển động để kiểm chứng.
+**Đang cùng chọn hướng.** [Bảng so sánh 20 phong cách](lantern-quays-art.vi.md) mở rộng phạm vi sau bản thử đầu. Cảnh vịnh buổi sáng là bản khảo sát cục bộ. Chưa chốt hình ảnh để phát hành.
+
+Đã cân nhắc bản đồ tuyến tàu, mô hình gỗ, bưu thiếp du lịch, họa tiết gốm ven biển, vé phà, tranh lụa và bảng hiệu chợ cá. Bản thử dùng bưu thiếp vì mảng màu lớn dễ vẽ bằng hình học, tách tầng nhìn được ở cỡ nhỏ và có chỗ cho tên địa danh. Rủi ro chính là chữ chìm trên nước sáng và đảo lẫn vào các ô. Đọc ảnh khi bàn đông quân và khi tắt chuyển động để kiểm chứng.
 
 ## Thử với người chơi trước phát hành
 
