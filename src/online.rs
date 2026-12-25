@@ -35,6 +35,8 @@ pub mod flag {
     pub const LINKED: u32 = 4;
     /// The recovery code of this device's account is known here.
     pub const CODE: u32 = 16;
+    /// Bomb Factory rooms: a server that is not the live one.
+    pub const ARENA: u32 = 32;
 }
 
 /// Account actions done by the page (prompts, Google's own button).

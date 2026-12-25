@@ -143,7 +143,7 @@ strings! {
     LineTienLen => "Play out all your cards first", "Đánh hết bài trước là thắng";
     LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em, chơi bằng chip tập";
     LineQuays => "Build up a shore or own four beaches", "Xây trọn một dãy hoặc mua đủ bốn bãi biển";
-    LineBombFactory => "Outlast the factory's robots", "Trụ lại sau cùng giữa các robot";
+    LineBombFactory => "Outlast your rivals on the beach", "Trụ lại sau cùng trên bãi biển";
     LineSolitaire => "Build four suits from ace to king", "Xếp bốn chất từ át đến K";
     LineXiDach => "Twenty-one against the dealer, practice chips", "Xì dách với nhà cái, chơi bằng chip tập";
     QLocal => "Same device", "Chơi chung máy";
@@ -373,6 +373,10 @@ strings! {
     Goal => "Goal", "Mục tiêu";
     PairsLeft => "Pairs left", "Cặp còn";
     BombRivals => "Rivals", "Đối thủ";
+    BombCrab => "Crab", "Cua";
+    BombWhale => "Whale", "Cá voi";
+    BombTurtle => "Turtle", "Rùa";
+    BombDuck => "Duck", "Vịt";
     Gun => "Gun", "Súng";
     Fire => "Fire", "Bắn";
     TimeUp => "Time's up", "Hết giờ";
@@ -389,19 +393,19 @@ strings! {
     WhyPairsLeft => "{} pairs left", "Còn {} cặp";
     WhyBoardCleared => "{}s to spare", "Còn dư {} giây";
     WhyGliderLost => "On flock {}", "Ở đàn {}";
-    WhyBombFactory => "{} of {} robots knocked out", "Hạ {} trên {} robot";
-    BombEasy => "Easy robots", "Robot mức dễ";
-    BombNormal => "Normal robots", "Robot mức vừa";
-    BombOvertime => "Overtime", "Tăng ca";
-    BombShutdown => "The floor shuts down from the edge", "Đóng xưởng: sàn tắt điện dần từ ngoài vào";
-    BombOwnCanister => "Caught by your own canister", "Dính bình của chính mình";
-    BombBeamed => "Caught in a robot's beam", "Dính tia của robot";
-    BombDarkFloor => "Caught on the dark floor", "Kẹt trên sàn đã tắt điện";
-    BombTimeUp => "Time's up: {} of {} robots still standing", "Hết giờ: còn {} trên {} robot trụ lại";
-    BombCanister => "Canister", "Bình";
+    WhyBombFactory => "{} of {} rivals knocked out", "Hạ {} trên {} đối thủ";
+    BombEasy => "Easy rivals", "Đối thủ mức dễ";
+    BombNormal => "Normal rivals", "Đối thủ mức vừa";
+    BombOvertime => "Rising tide", "Triều lên";
+    BombShutdown => "The tide comes in from the edge", "Nước tràn dần từ ngoài vào";
+    BombOwnCanister => "Caught in your own splash", "Dính nước của chính mình";
+    BombBeamed => "Caught in a rival's splash", "Dính nước của đối thủ";
+    BombDarkFloor => "Swept away by the tide", "Bị nước cuốn trôi";
+    BombTimeUp => "Time's up: {} of {} rivals still standing", "Hết giờ: còn {} trên {} đối thủ trụ lại";
+    BombCanister => "Water balloon", "Bóng nước";
     BombLevel => "Level", "Mức";
     BombSession => "Wins this session", "Thắng trong phiên";
-    BombRotate => "Turn the phone sideways for a bigger floor", "Xoay ngang điện thoại để sàn rộng hơn";
+    BombRotate => "Turn the phone sideways for a bigger beach", "Xoay ngang điện thoại để bãi biển rộng hơn";
     BombShared => "Shared 1st place", "Đồng hạng nhất";
     BombSecond => "2nd place", "Hạng nhì";
     BombThird => "3rd place", "Hạng ba";
@@ -430,7 +434,7 @@ strings! {
     TlNeedTwo TlPointsPerUnit TlPointsShort PkStartChips PkBlinds TlSetupHint TlSitDown TlErrNoName TlErrRemoved
     TlErrTooManyTables TlErrTooManyRooms TlErrWrongGame TlErrClosed TlErrTooFast TlErrTablesFull TlErrDailyHands TlErrGuestShare
     ChatTitle ChatSend ChatTurnOff ChatTurnOn ChatIsOff ChatNothingYet ChatSlow ChatTooLong ChatEmpty ChatEmoji
-    ChatNotSeated ChatMute ChatUnmute FunTitle FunTurnOff FunTurnOn FunIsOff FunThrowAt FunLost FunHurry FunEasy
+    ChatNotSeated ChatMute ChatUnmute ChatHostNow FunTitle FunTurnOff FunTurnOn FunIsOff FunThrowAt FunLost FunHurry FunEasy
     FunIsThatAll FunLucky FunWatch FunTomato FunEgg FunSlipper FunBalloon FunFlower FunHeart FunBomb TlRules TlSetup
     TlRulesTitle TlRuleSpade TlRuleCong TlRuleBombs TlRuleNoTwo TlRuleColour TlRulePay TlPayPlace TlPayAll
     TlPayCards TlOn TlOff TlRulesHostHint TlRulesSeeHint TlClose TlPlaces TlChopsCol TlLeftovers TlTotal TlCongTag
@@ -441,6 +445,8 @@ strings! {
     SolDealAgain SolNoMove SolSessionBest XdName XdDeal XdHit XdStand XdNext XdLine
     XdDealer XdPoints XdBust XdFive XdAceTen XdTwoAces XdWon XdTie XdLost XdNeed XdWhy XdWhyBroke XdIntro XdAceOne XdHands
     XdDealerBust XdDealerAceTen XdDealerTwoAces XdDealerFive XdRunWon XdRunLost XdRunEven
+    BfNotOpen BfPlaying BfOutOfStep BfVoid BfRoundLost BfLive
+    BfDailyLimit BfIdle BfRoomGone BfFull BfBusy BfClosed BfOtherTab BfSignedOut BfSeatClosed BfNoRounds BfBadCode BfTooMany BfLeftRoom BfNoName BfDropped BfLeave BfLeaveAsk BfLeaveBody BfReconnecting BfPlayers BfResult BfNewHost BfHostTag BfNeedTwo
 }
 
 /// An amount as the card screens write it: thousands grouped the current
@@ -536,7 +542,7 @@ fn game_hint_vi(id: &str) -> Option<[&'static str; 2]> {
         "tien_len" => ["Nhấn chọn bài, rồi bấm Đánh", "Mũi tên+Lên chọn, Xuống qua"],
         "lantern_quays" => ["Chạm hoặc dùng phím mũi tên", "Phím cách để xác nhận"],
         "poker" => ["Nhấn một nút để chơi Hold'em", "Hai lá riêng + năm lá chung"],
-        "bomb_factory" => ["Mũi tên hoặc WASD: di chuyển", "Space hoặc Enter: đặt bình"],
+        "bomb_factory" => ["Mũi tên hoặc WASD: di chuyển", "Space/Enter: thả bóng nước"],
         "solitaire" => ["Nhấn một chồng để đi bài", "Kéo bài thả vào chồng khác"],
         "xi_dach" => ["Nhấn Rút bài để lấy thêm lá", "Nhấn Dằn khi đủ 16 điểm"],
         _ => return None,

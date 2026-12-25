@@ -79,7 +79,11 @@ again and come up; every time, and after its one retry the page must show
 its loading error with Try again and draw no frame, and Try again must bring
 the arcade up once the file loads (`-strings-failed`). Without the font the
 arcade must still come up, in macroquad's built-in face (`-font-failed`).
-Then fresh browsers with
+With the wasm's download held back, the page shows a loading sign, which
+goes at the first frame (`-wasm-loading`); when that download fails, the
+sign goes and the load error shows with fixed English and Vietnamese text
+and Try again (`-wasm-failed`; `gl.js` only logs the failure, so its two
+catches call the page's `arcadeLoadFailed`). Then fresh browsers with
 a Vietnamese language, Vietnam's time zone, or a `?room=` link must start
 the page with `lang="vi"`, and an English one in UTC with `lang="en"`. The
 check's own browser is pinned to en-US in UTC.
@@ -134,7 +138,13 @@ it; LOBBY must lead back. Endings
 marked `everywhere: true` (Hook Miner's time-up) also run on the touch
 screens, where PLAY AGAIN must start a new run.
 
-**Bomb Factory** (`bomb_factory`). It has no `plays/` script, so the checks
+**Bomb Factory** (`bomb_factory`). Its online rooms (`?api=` pages only, bit
+32 of `arcade_net_flags`) are played by two pages in the online check
+(`online-arena`, `online-arena-drop`; "Online check", below), and every
+screen is also tested in `cargo test` against a fake connection. It is drawn
+from pictures the page loads (`assets/images/bomb_factory/`, ADR 0014): before
+its first still at each size the check waits for them, and every one must
+load with none failed (`window.arcadePics`). It has no `plays/` script, so the checks
 every game has (above) give it generic input and do not ask it to score.
 Here it must be in `window.arcade.games`, its card must come into view
 in the lobby, and its link without `?seed=` must open it, running. Then a whole
@@ -446,6 +456,48 @@ balances, winners and round, then starts a rematch. The report has the
 room, play and results at all four sizes. The four seats
 are needed even with `--quick`. This check also runs with `--table-only`.
 
+The Bomb Factory room check (`--arena-only` runs it alone, without the
+seeding and the `no-preflight` record) plays a real room: a second
+`wrangler dev --local` session runs the PoC environment from both configs,
+the platform's and the arena's (`services/arena`), so the room's object
+binding and the arena's door to the platform are wired in one local session;
+its D1 and the room's storage are in its own temporary folder, with no test
+hooks and the room's real 50 ms tick. A desktop host opens a room and a
+phone joins by code, after a well-formed wrong code (the failed screen, then
+Try again with the code sheet filled with what was typed). They play one
+round with no bots, where the phone plants and stands still (`end.ranks` is
+`[1,2]`), then a second, after the host puts a bot chip on a slot and
+takes it off (the chip itself is shown by the still only; Start then asks
+for no bots and the count says two players), where the phone's socket is
+closed: its comeback join
+is held with `page.route` while the reconnecting line is shown, answers 409
+`playing`, a bot takes the seat (the room's tick codes), the host plants
+and stands still (`end.ranks` is `[2,1]`), and the phone comes back by the
+share link. Each plant must leave its page (an `in` frame with a code), the
+`round` stills are taken in play before the plant, and neither page may be
+told it is out of step (a `step` frame). Three windows the room keeps for seconds only, the
+count, the result line between `over` and `end`, and the reconnecting line,
+are held open by the shared socket hook (`lib/sockets.js`: `__gate` holds
+messages back and `__release()` hands them on in order) or by the held join,
+never by racing the clock; the held join is let go within 9 s, since the
+page gives a join up after 10 s and joins again. Records: `online-arena` (16 stills: friends,
+failed, code, waiting-alone, waiting, count, round, result, end) and
+`online-arena-drop` (5: bot, reconnecting, dropped, end, back), the phone's
+at 390x844 and turned to 844x390. The 44 px check does
+not count on `count`, `round`, `result` and `reconnecting` (a round has no
+room buttons) or `code` (its buttons are the page's). The wrong code's 404
+and the refused comeback's 409 are the only browser errors allowed. Its own
+record (`arena-no-preflight`) checks that no OPTIONS reached that session,
+that its log holds the page's `POST /v1/arena/rooms`, that the scene
+spent under 250 of the address's part of the arena's day (D1's
+`rate_limits`) and, when neither scene record has an issue, that no
+round's hold is left (D1's `arena_holds`: both rounds have ended, so each
+`result` has given its hold back). Each still is taken one drawn frame
+after its screen is reached: the hub reads a game's HUD line before the
+game's update, so a screen's first frame can show the line of the screen
+before it. Within 7 minutes before 00:00 UTC it waits until after
+midnight, since no round opens in the day's last 130 s.
+
 The table part (`--table-only` runs it alone) also drives chat in a private
 Tiến lên room through the page's own text field (`#arcade-chat-input`,
 `page.fill` then Enter): a message across with its bubble at the sender's
@@ -593,6 +645,7 @@ random seeds and runs on the real clock ([backend.md](../../docs/backend.md),
 check.js          the run: viewports, checks, report
 online.js         the online check against a local wrangler dev
 quays-online.js   four devices in one private Lantern Quays game
+arena-online.js   two pages in one real Bomb Factory room (online-arena, online-arena-drop)
 reconnect.js      reconnects against a running local server (--api)
 end-of-hand.js    the end of a hand on two pages, against a running local server (--api)
 lib/driver.js     page driver: frames, targets, keys, mouse, touch, scrolling
@@ -600,6 +653,16 @@ lib/server.js     static file server for dist/
 lib/image.js      PNG reader and the blank measure
 lib/report.js     contact sheet
 lib/table.js      online table helpers: probe, scripted move, name sheet
+lib/sockets.js    the page's sockets, watched: freeze, flap, and a gate that holds messages back
+lib/sockets.test.js
+                  the gate and the freeze against a stub socket in node:vm;
+                  the lint step of scripts/check.sh runs it
 lib/wire.js       WIRE=record: what each page says to the server, as JSON lines
+lib/arena-page.test.js
+                  the page's Bomb Factory rooms (web/arcade_tables.js with
+                  web/arcade_net.js in node:vm, a stub socket and a fake
+                  clock): a card table as before, the arena's paths, no ping
+                  or leave, a whole round queued, 4003 and the flag; the
+                  lint step of scripts/check.sh runs it
 plays/<id>.js     per-game play scripts
 ```

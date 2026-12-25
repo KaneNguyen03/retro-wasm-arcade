@@ -1,6 +1,6 @@
 # 0013. A game hub: one platform Worker, and a service per real-time game
 
-- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, how a result reaches `bank()`, and the first game service with its two checks, below) and 2026-12-22 (what a game service's word can do to the quota, below)
+- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, how a result reaches `bank()`, and the first game service with its two checks, below) and 2026-12-22 (what a game service's word can do to the quota; the platform's door, the admit routes and when production gets its first game service; and the PoC's pair, below)
 - Date: 2026-12-18
 - Source: the owner's decisions of 2026-12-18 on the game-hub plan, after three designs were compared and judged (the one that keeps today's Worker as the platform scored highest on the safety of money and of the free plan); this PR. Replaces the "one Worker" decision of [ADR 0010](0010-modular-monolith-not-microservices.md) and keeps the rest of it.
 
@@ -255,3 +255,54 @@ v2"):
   share one account's caps together. Whether a seat is a guest is the
   platform's own read of its accounts. The address's hash is the room's
   word until PR 6.
+
+Amended 2026-12-22 (Bomb Factory online, PR 6a: the platform's door and
+the admit routes).
+
+- **The platform's door exists.** `ArenaCalls`
+  (`server/src/services/entry.ts`) is the named entrypoint a game
+  service's binding carries: one entrypoint per game, the fallback this
+  ADR named, so the game's id is the class's own and never read from a
+  message.
+- **The address is the platform's word now.** The admit route makes a
+  guest's address key and records it; `open` reads that record and not
+  the hash a room sends
+  ([`docs/game-services.md`](../game-services.md), "`open`").
+- **Production gets its first game service at the switch-on, not
+  before.** The Consequences give the deploy order: a game service is
+  deployed, switched off, before the platform that binds its class. That
+  order stands and is followed at PR 11. Until then production's config
+  binds no room class and the arena's production Worker is not deployed:
+  a platform that bound it would fail every deploy until the owner had
+  deployed the service by hand, and Jenkins deploys the platform on a
+  push to `main`. The arena is off there by the binding's absence: its
+  routes answer `arena_off` before a body is read. The PoC carries its
+  own pair (PR 6b).
+- **What a sitting costs outside a round is counted** by the platform,
+  on a line of the UTC day, because limits per address do not hold the
+  account's quota and the PoC spends the same quota as production
+  ("The day's count outside a round").
+
+Amended 2026-12-22 (Bomb Factory online, PR 6b: the PoC's pair).
+
+- **The PoC twin.** The arena's config holds a PoC twin
+  (`neon-arcade-arena-poc`, no address) whose `PLATFORM` binding names
+  the PoC platform, and the PoC platform binds the twin's rooms by
+  `script_name`. A test pins both names, and `scripts/deploy-arena.sh`
+  refuses a twin that names any other platform: a PoC room bound to
+  production would write production's points. The account then holds a
+  third Worker script, with no address and no route.
+- **The order when two Workers bind each other.** The first time: the
+  platform that exports `ArenaCalls` and binds no rooms, then the game
+  service, then the platform that binds them. After that, either first,
+  unless a call's shape changes: then the platform first, since the
+  contract only grows on its side.
+- **The PoC can play rounds before the switch-on.** Two variables lift
+  its round lines above the running split's 0, up to the switch-on
+  split's and no further; production's config sets neither. For the
+  PoC's trial week the owner gave them the room of the card tables'
+  requests: production's split before the switch-on is lowered to a line
+  of 65,000 and a stop of 75,000, so the PoC's 15,200 held (19,000 at
+  most) fit the account's 100,000 exactly. That is a change to
+  production. At switch-on these numbers would make 119,000: PR 11 sets
+  the split anew and ends them.

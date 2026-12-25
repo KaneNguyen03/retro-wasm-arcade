@@ -20,6 +20,7 @@ mod i18n;
 mod kit;
 mod lobby;
 mod online;
+mod pics;
 mod points;
 mod sound;
 mod table;
@@ -135,6 +136,16 @@ struct Session {
     online: bool,
     hands: HandRuns,
     heading: hud::Heading,
+    words: SheetWords,
+}
+
+type SheetWords = ([S; 3], bool, bool);
+
+fn sheet_words(kept: &mut SheetWords, game: &dyn ArcadeGame, busy: bool) -> SheetWords {
+    if !busy {
+        *kept = (game.leave_words(), game.live_while_paused(), game.leave_asks());
+    }
+    *kept
 }
 
 enum Screen {
@@ -229,6 +240,7 @@ impl Hub {
             online: false,
             hands: HandRuns::default(),
             heading: hud::Heading::default(),
+            words: ([S::LeaveAsk, S::LeaveBody, S::LeaveGo], false, false),
         });
     }
 
@@ -589,7 +601,7 @@ impl Hub {
                 }
             }
             kit::icon_button(menu_rect, Icon::Back, hud_taps.held(menu_rect));
-            leave |= hud_taps.tapped(menu_rect);
+            ask_leave |= hud_taps.tapped(menu_rect);
             if !over {
                 kit::icon_button(pause_rect, Icon::Pause, hud_taps.held(pause_rect));
             }
@@ -646,14 +658,15 @@ impl Hub {
         if taps.pressed {
             session.fresh_press = sheet_up && listening;
         }
+        let (words, live, going) = sheet_words(&mut session.words, game.as_ref(), busy);
         if session.paused {
             let mut sheet_taps = taps;
             sheet_taps.enabled = taps.enabled && !busy && session.fresh_press;
             let rise = ui::opening(session.pause_age, theme::motion::SHEET_IN);
             let asked = if session.leave_sheet {
-                hud::leave_sheet(&sheet_taps, w, h, inset, rise, ui.scale)
+                hud::leave_sheet(&sheet_taps, w, h, inset, rise, words, ui.scale)
             } else {
-                hud::pause_sheet(&sheet_taps, w, h, inset, rise, !table, game.live_while_paused(), ui.scale)
+                hud::pause_sheet(&sheet_taps, w, h, inset, rise, !table, live, going, if table { S::SheetLeave } else { words[2] }, ui.scale)
             };
             close = asked == hud::Asked::Close || (asked == hud::Asked::Nothing && confirm);
             ask_leave |= asked == hud::Asked::Leave;
@@ -697,17 +710,17 @@ impl Hub {
 
         // Shortcuts work in every state.
         let pressed = |k| !busy && is_key_pressed(k);
-        if table {
-            ask_leave |= pressed(KeyCode::Escape);
-        } else {
-            leave |= pressed(KeyCode::Escape);
-        }
+        ask_leave |= pressed(KeyCode::Escape);
         // Back (the browser's button, Android's gesture) pauses a run first,
         // and leaves from the pause sheet or the results card.
         let back = back && !busy;
         let over = session.outcome.is_some();
         let pause_by_back = back && !session.paused && !over;
-        leave |= back && !pause_by_back;
+        if game.leave_asks() && !game.keeps_seat() {
+            ask_leave |= back && !pause_by_back;
+        } else {
+            leave |= back && !pause_by_back;
+        }
         if (pressed(KeyCode::P) || toggle_pause || pause_by_back || close) && (session.paused || !over) {
             session.paused = !session.paused;
             session.leave_sheet = false;
@@ -728,9 +741,8 @@ impl Hub {
         if restart || leave {
             leave_run(game.as_mut(), best);
         }
-        let kept = leave && game.leave_asks();
         if leave {
-            if kept {
+            if games::left_to_hub(game.as_mut()) {
                 self.lobby.toast(S::SeatKept);
                 self.ledger.refresh_after(HAND_LEFT_REFRESH);
             }

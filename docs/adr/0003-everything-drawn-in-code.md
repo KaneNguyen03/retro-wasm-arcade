@@ -1,6 +1,6 @@
 # 0003. No image assets: everything drawn in code
 
-- Status: Accepted
+- Status: Accepted; amended by [0014](0014-bomb-factory-pictures-as-files.md) (Bomb Factory's pictures, 2026-12-24)
 - Date: 2026-11-27 (guardrail in `d2927df`)
 - Source: AGENTS.md "The owner's rules", `docs/assets.md`, `scripts/guardrails.sh`; the size and copied-art reasoning in Context is inferred
 

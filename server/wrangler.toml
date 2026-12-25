@@ -90,16 +90,18 @@ TABLE_REQUESTS_STOP_DAY = "3000"
 TABLE_REQUESTS_GUEST_DAY = "600"
 TABLE_REQUESTS_SIGNED_IN_DAY = "700"
 TABLE_REQUESTS_ADDRESS_DAY = "1200"
-ARENA_REQUESTS_DAY = "0"
+ARENA_REQUESTS_DAY = "15200"
+ARENA_AWAKE_MS_DAY = "5200000"
+ARENA_OUTSIDE_DAY = "1000"
+ARENA_OPENS_DAY = "80"
+ARENA_OPENS_KEY_DAY = "80"
 GOOGLE_CLIENT_ID = ""
 TABLE_STAKES = "off"
 TABLE_POINTS = "on"
 SHARE_BASE = "https://poc.neon-arcade-f2w.pages.dev/?room="
 
-# No cron in the PoC (the free plan allows five per account); nothing in it
-# needs the daily clean-up for a short trial.
 [env.poc.triggers]
-crons = []
+crons = ["17 20 * * *"]
 
 [[env.poc.durable_objects.bindings]]
 name = "TABLES"
@@ -108,6 +110,11 @@ class_name = "CardTable"
 [[env.poc.durable_objects.bindings]]
 name = "LOBBY"
 class_name = "TableLobby"
+
+[[env.poc.durable_objects.bindings]]
+name = "ARENA_ROOMS"
+class_name = "ArenaRoom"
+script_name = "neon-arcade-arena-poc"
 
 [[env.poc.migrations]]
 tag = "tables-v1"

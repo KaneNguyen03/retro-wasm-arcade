@@ -385,6 +385,8 @@ scripts/deploy-api-poc.sh  deploy the online tables' PoC server (--env poc; docs
 scripts/deploy-api-d1.sh   sourced by both: checks the database id and writes the config wrangler gets (docs/backend.md)
 scripts/build-rules-wasm.sh  build the card rules to server/src/core.wasm for the online tables
 scripts/test-deploy-api.sh  tests deploy-api.sh and deploy-api-poc.sh against a fake wrangler
+scripts/deploy-arena.sh  deploy the bomb arena's game service, its PoC twin only (--poc; docs/online-tables.md, "The PoC environment")
+scripts/test-deploy-arena.sh  tests deploy-arena.sh against a fake wrangler and rules build
 scripts/check-live.sh    is the deployed site serving the wasm?
 scripts/new-game.sh      scaffold a new game
 scripts/deploy.sh        build and deploy to Cloudflare Pages

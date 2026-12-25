@@ -25,6 +25,8 @@ pub enum Join {
     Code = 3,
     /// Back to the table this device sat at (arg: its id).
     Resume = 4,
+    /// The last join that was not a `Resume`, again (arg unused).
+    Again = 5,
 }
 
 /// The connection, as `web/arcade_tables.js` reports it.
@@ -95,6 +97,13 @@ impl Asked {
         asked
     }
 
+    /// Asks for a Bomb Factory room's code.
+    pub fn arena(conn: &mut dyn Conn) -> Asked {
+        let asked = Asked(conn.prompt());
+        conn.enter_arena_code();
+        asked
+    }
+
     /// How the prompt ended, or `None` while it is still open or not yet
     /// opened. `age`: seconds since asking. A page older than bridge 2
     /// reports no prompts; after the settle time this answers `Joined`, so
@@ -133,12 +142,19 @@ pub trait Conn {
     /// The oldest message from the table, as `key=value` lines.
     fn next(&mut self) -> Option<String>;
     /// A message to the table.
-    fn send(&mut self, msg: ClientMsg);
+    fn send(&mut self, msg: ClientMsg) {
+        self.send_raw(&msg.to_json());
+    }
+    /// A message to the table as the JSON text it goes as: a Bomb Factory
+    /// room's, which proto writes (`ArenaStart`, `ArenaInput`).
+    fn send_raw(&mut self, json: &str);
     fn leave(&mut self);
     /// Shares the private room's link (the phone's share sheet, or a copy).
     fn share(&mut self);
     /// Asks for a room code, then joins it (a room of Poker when `poker`).
     fn enter_code(&mut self, poker: bool);
+    /// Asks for a Bomb Factory room's code, then joins it.
+    fn enter_arena_code(&mut self);
     /// Code prompts closed so far, times 4, plus how the last ended (0
     /// cancelled, 1 a join began, 2 not a room code), or 3 while one is open.
     fn prompt(&self) -> u32;
@@ -303,8 +319,7 @@ impl Conn for JsConn {
         None
     }
 
-    fn send(&mut self, msg: ClientMsg) {
-        let json = msg.to_json();
+    fn send_raw(&mut self, json: &str) {
         #[cfg(target_arch = "wasm32")]
         // SAFETY: the pointer/length pair describes `json`; copied at once.
         unsafe {
@@ -334,6 +349,10 @@ impl Conn for JsConn {
 
     fn enter_code(&mut self, poker: bool) {
         self.prompt_game((poker as u32) << 1);
+    }
+
+    fn enter_arena_code(&mut self) {
+        self.prompt_game(8);
     }
 
     fn prompt(&self) -> u32 {
@@ -873,8 +892,8 @@ pub mod fake {
             let mut c = self.borrow_mut();
             (!c.inbox.is_empty()).then(|| c.inbox.remove(0))
         }
-        fn send(&mut self, msg: ClientMsg) {
-            self.borrow_mut().sent.push(msg.to_json());
+        fn send_raw(&mut self, json: &str) {
+            self.borrow_mut().sent.push(json.to_string());
         }
         fn leave(&mut self) {
             let mut c = self.borrow_mut();
@@ -892,19 +911,26 @@ pub mod fake {
         }
         fn enter_code(&mut self, poker: bool) {
             let mut c = self.borrow_mut();
-            c.codes_asked += 1;
             c.poker_code = Some(poker);
-            let closed = ((c.prompts >> 2) + 1) * 4;
-            c.prompts = closed;
-            match c.code.clone() {
-                Some(code) if code.len() == 8 => {
-                    c.prompts = closed + 1;
-                    c.joins.push((Join::Code, format!("{}{code}", if poker { "poker:" } else { "" })));
-                    c.status = Some(Status::Joining);
-                }
-                Some(_) => c.prompts = closed + 2,
-                None => {}
+            ask(&mut c, if poker { "poker:" } else { "" });
+        }
+        fn enter_arena_code(&mut self) {
+            ask(&mut self.borrow_mut(), "bomb_factory:");
+        }
+    }
+
+    fn ask(c: &mut FakeConn, prefix: &str) {
+        c.codes_asked += 1;
+        let closed = ((c.prompts >> 2) + 1) * 4;
+        c.prompts = closed;
+        match c.code.clone() {
+            Some(code) if code.len() == 8 => {
+                c.prompts = closed + 1;
+                c.joins.push((Join::Code, format!("{prefix}{code}")));
+                c.status = Some(Status::Joining);
             }
+            Some(_) => c.prompts = closed + 2,
+            None => {}
         }
     }
 }

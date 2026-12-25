@@ -14,6 +14,8 @@
 #            forbidden dependencies between layers) and its self-test,
 #            the online check's own-play rule (tools/harness/lib/table.test.js),
 #            the page's account rules (tools/harness/lib/net.test.js),
+#            the page's Bomb Factory rooms (tools/harness/lib/arena-page.test.js),
+#            the browser check's socket hook (tools/harness/lib/sockets.test.js),
 #            the files generated from crates/proto are up to date
 #            (scripts/gen-proto.sh --check),
 #            every game has tests and is registered,
@@ -28,8 +30,8 @@
 #            Node.js too, for crates/proto's test of the page's flatten), the
 #            3,000 rounds of bots behind the arena's cap on a seat's messages
 #            (crates/core/tests/arena.rs), and scripts/test-deploy.sh,
-#            scripts/test-deploy-api.sh (the deploy scripts against a fake
-#            wrangler)
+#            scripts/test-deploy-api.sh, scripts/test-deploy-arena.sh (the
+#            deploy scripts against a fake wrangler)
 #   server   the arcade server in server/: TypeScript check and its tests
 #            (vitest inside workerd through Miniflare, a local D1 database; no
 #            Cloudflare account, no network). SKIPPED with a message when
@@ -157,6 +159,8 @@ step_lint() {
     node tools/architecture/test.js || { fail "architecture self-test (above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/table.test.js || { fail "the online check's own-play rule (tools/harness/lib/table.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/net.test.js || { fail "the page's account rules (tools/harness/lib/net.test.js, above)"; bad=1; }
+    node --test --test-reporter=dot tools/harness/lib/arena-page.test.js || { fail "the page's Bomb Factory rooms (tools/harness/lib/arena-page.test.js, above)"; bad=1; }
+    node --test --test-reporter=dot tools/harness/lib/sockets.test.js || { fail "the browser check's socket hook (tools/harness/lib/sockets.test.js, above)"; bad=1; }
   else
     fail "node is not installed"
     bad=1
@@ -219,7 +223,8 @@ step_test() {
   # deploy.sh and deploy-api.sh against a fake wrangler: no network,
   # nothing is deployed.
   scripts/test-deploy.sh || return 1
-  scripts/test-deploy-api.sh
+  scripts/test-deploy-api.sh || return 1
+  scripts/test-deploy-arena.sh
 }
 
 step_server() {

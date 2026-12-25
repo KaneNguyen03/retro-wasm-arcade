@@ -160,7 +160,7 @@ fn signed(out: &mut String, name: &str, n: i32) {
 }
 
 #[inline]
-fn digits(out: &mut String, mut n: u64) {
+pub(crate) fn digits(out: &mut String, mut n: u64) {
     let mut buf = [0u8; 20];
     let mut i = buf.len();
     loop {

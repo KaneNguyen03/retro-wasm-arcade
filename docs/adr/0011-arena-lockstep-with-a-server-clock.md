@@ -1,6 +1,6 @@
 # 0011. The bomb arena runs in lockstep, with the server as the clock
 
-- Status: Accepted; amended 2026-12-20 (the wire, the judge and the send window, below) , 2026-12-21 (the room steps the arena, and what the room does with a client out of step, below) and 2026-12-22 (no log leaves the room, and when one would need a signature, below)
+- Status: Accepted; amended 2026-12-20 (the wire, the judge and the send window, below), 2026-12-21 (the room steps the arena, and what the room does with a client out of step, below) and 2026-12-22 (no log leaves the room, and when one would need a signature, below)
 - Date: 2026-12-17
 - Source: the PRs that add `crates/arena` (Bomb Factory, the simulation); the room and the client that carry this out are later PRs
 
@@ -101,7 +101,10 @@ yet (`docs/game-services.md`, "The registered round").
   change: it holds its codes for a window of 4 ticks and sends them
   together, only when one differs from the last it sent
   (`proto::ArenaSender`). The room plays them one a tick from the
-  message's arrival and then holds the last. So every input reaches the
+  message's arrival and then holds the last, without its plant (a plant
+  is played on its own tick only; the sender remembers the same). After
+  the round's last tick the room takes one end message: the hash report
+  of that tick. So every input reaches the
   simulation 3 ticks, 150 ms, later than "a round trip plus a tick"
   (the delay at each window: `docs/game-services.md`, "The registered
   round"). The reason for a window at all is the free plan: socket
@@ -117,6 +120,10 @@ yet (`docs/game-services.md`, "The registered round").
   offline, on every client and in the judge.
 - **The hash report rides with the inputs**: every 100 ticks and at the
   end, in the next message the client sends, or in one of its own.
+- **What the room says besides the tick is proto's too** (2026-12-22, PR
+  7a): `proto::ArenaRoomMsg` (`room`, `count`, `step`, `over`, `end`,
+  `void`, `refused`) and the host's `proto::ArenaStart`, each read only as
+  its writer writes it (`docs/game-services.md`, "The arena's room").
 - **A bot that takes a seat is in the log**: a code of its tick names it
   and its level, the seat has code 0 while it plays, and another code
   gives the seat back. Every client runs that bot, and so does the judge,
@@ -175,16 +182,17 @@ decides the round, so a client's hash changes nothing whichever way it
 goes: the room tells the seat (`{"t":"step","k":tick}`) and lets it play
 on. Dropping it would hand an honest player's glitch to a bot. Sending the
 log to a client that asks for it, so it can step again, is the client's
-part (PR 7).
+part (PR 7). (2026-12-22: it will not, and the client does not step
+again; below.)
 
 Amended 2026-12-22 (PR 5 of the online rooms). **No sealed, signed log is
 built, and the room keeps no secret.**
 
 - **No log leaves the room today.** `result` carries places and a count,
-  never a log. The room's log lives in its memory, serves only its own
-  stepping again after a lost arena, and goes when the round ends; an
-  eviction voids the round. Each client holds the ticks it was sent, over
-  its own socket, as lockstep needs.
+  never a log. The room's log lives in its memory, serves only the room's
+  own stepping, and goes when the round ends; an eviction voids the round.
+  Each client steps the ticks it is sent over its own socket as they
+  come, and keeps none (PR 7b).
 - **The rule stands for the day one does, and it is narrower than
   written.** A signature is needed when a log comes back from outside the
   binding: a client that uploads its copy, or a replay kept where others
@@ -193,7 +201,13 @@ built, and the room keeps no secret.**
 - **The judge of a whole log stays an oracle.** `arena::judge`, `ar_judge`
   and the sealed form of the log are called by no Worker, only by tests,
   which hold the room's own verdict to them.
-- **A client out of step steps again from its own copy** of the ticks; the
-  room sends no log. That mends a passing fault only, never a
-  deterministic one. Whether the room's notice should carry its own hash
-  at that tick is decided with the client (PR 7).
+- **A client out of step says so and plays on** (PR 7b): it keeps no
+  ticks and does not step again, and the room's places count, so the
+  room's notice stays `{"t":"step","k":tick}`.
+- **The client sends from the live tick only** (PR 7b,
+  `src/games/bomb_factory/lockstep.rs`): one message a window, as
+  `proto::ArenaSender` gives it, when the tick it steps is the last one
+  the page holds. A page that catches up (a hidden tab, a slow frame)
+  steps and sends nothing, not even a hash report: past the round each
+  message would be one of the sitting's ten. The round's last tick gets
+  no reply, so the end message is the one hash the room takes after it.

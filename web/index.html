@@ -40,6 +40,38 @@
       -webkit-touch-callout: none;
       -webkit-tap-highlight-color: transparent;
     }
+    #arcade-loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    #arcade-loading[hidden],
+    #arcade-load-error:not([hidden]) + #arcade-loading {
+      display: none;
+    }
+    #arcade-loading::before {
+      content: "";
+      width: 36px;
+      height: 36px;
+      box-sizing: border-box;
+      border: 3px solid #232946;
+      border-top-color: #4ec5d4;
+      border-radius: 50%;
+      animation: arcade-loading 0.9s linear infinite;
+    }
+    @keyframes arcade-loading {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #arcade-loading::before {
+        animation: none;
+      }
+    }
     #arcade-load-error {
       position: fixed;
       inset: 0;
@@ -205,13 +237,16 @@
   <link data-trunk rel="copy-file" href="arcade_net.js">
   <link data-trunk rel="copy-file" href="arcade_tables.js">
   <link data-trunk rel="copy-file" href="arcade_chat.js">
+  <link data-trunk rel="copy-file" href="arcade_pics.js">
   <!-- The font and its licence, fetched by the wasm at start (src/common.rs) and used by the overlays (@font-face above). -->
   <link data-trunk rel="copy-dir" href="../assets/fonts">
   <link data-trunk rel="copy-dir" href="../assets/i18n">
+  <link data-trunk rel="copy-dir" href="../assets/images">
 </head>
 <body>
   <canvas id="glcanvas" tabindex="1"></canvas>
   <div id="arcade-load-error" role="alert" hidden><p></p><button type="button" onclick="location.reload()"></button></div>
+  <div id="arcade-loading" aria-hidden="true"></div>
   <script src="gl.js"></script>
   <script src="arcade_proto.js"></script>
   <script src="arcade_storage.js"></script>
@@ -222,11 +257,22 @@
   <script src="arcade_net.js"></script>
   <script src="arcade_tables.js"></script>
   <script src="arcade_chat.js"></script>
+  <script src="arcade_pics.js"></script>
   <script>
+    window.arcadeLoadFailed = function () {
+      var box = document.getElementById("arcade-load-error");
+      box.querySelector("p").textContent = "The game did not load. Check your connection and try again. · Không tải được trò chơi. Kiểm tra mạng rồi thử lại.";
+      box.querySelector("button").textContent = "Try again · Thử lại";
+      box.hidden = false;
+    };
     // Relative URL, so the site works from any base path.
     load("retro-wasm-arcade.wasm");
     var arcadeCanvas = document.getElementById("glcanvas");
     arcadeCanvas.focus();
+    (function loading() {
+      if (window.arcade && window.arcade.frame > 0) document.getElementById("arcade-loading").hidden = true;
+      else if (document.getElementById("arcade-load-error").hidden) window.requestAnimationFrame(loading);
+    })();
     // Keep keyboard focus on the canvas and stop page gestures (pinch, double-tap zoom, context menu).
     window.addEventListener("pointerdown", function (e) { if (!(e.target && e.target.id === "arcade-chat-input")) arcadeCanvas.focus(); });
     document.addEventListener("gesturestart", function (e) { e.preventDefault(); });

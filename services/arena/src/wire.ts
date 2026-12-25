@@ -13,6 +13,16 @@ export interface ArenaTick {
   random: number;
 }
 
+/** What a room sends its seats besides the tick (proto `ArenaRoomMsg`), with the wire's keys in the wire's order. */
+export type RoomMsg =
+  | { t: "room"; code: string; host: boolean; you: number; seats: { seat: number; name: string }[]; playing: boolean }
+  | { t: "step"; k: number }
+  | { t: "refused"; reason: string }
+  | { t: "count"; ms: number; players: number; index: number }
+  | { t: "over"; n: number }
+  | { t: "void" }
+  | { t: "end"; ranks: number[] };
+
 const across = (d: number) => d === 3 || d === 4;
 const along = (d: number) => d === 1 || d === 2;
 
@@ -35,8 +45,8 @@ function codesOf(text: string, n: number, ok: (code: number) => boolean): number
   return codes.every(ok) ? codes : null;
 }
 
-function parsed(raw: string): Record<string, unknown> | null {
-  if (raw.length > 200) return null;
+function parsed(raw: string, most = 200): Record<string, unknown> | null {
+  if (raw.length > most) return null;
   try {
     const m = JSON.parse(raw) as unknown;
     return m !== null && typeof m === "object" && !Array.isArray(m) ? (m as Record<string, unknown>) : null;
@@ -78,4 +88,50 @@ export function readTick(raw: string): ArenaTick | null {
   const codes = codesOf(m.i, ARENA_SEATS, isTickCode);
   const tick = codes ? { n: m.n as number, codes, random: m.r as number } : null;
   return tick && tickJson(tick) === raw ? tick : null;
+}
+
+const whole = (x: unknown, least: number, most: number) => Number.isInteger(x) && (x as number) >= least && (x as number) <= most;
+
+/** The host's start (proto `ArenaStart`), only as its writer writes it; anything else is null. */
+export function readStart(raw: string): { bots: number } | null {
+  const m = parsed(raw);
+  return m && m.t === "start" && whole(m.bots, 0, ARENA_SEATS - 1) && `{"t":"start","bots":${m.bots}}` === raw ? { bots: m.bots as number } : null;
+}
+
+function roomMsgOf(m: Record<string, unknown>): RoomMsg | null {
+  const text = (x: unknown, shape: RegExp) => typeof x === "string" && shape.test(x);
+  const flags = typeof m.host === "boolean" && typeof m.playing === "boolean";
+  const seats = Array.isArray(m.seats) ? m.seats.map((s) => ({ seat: s?.seat, name: s?.name })) : [];
+  const ranks = Array.isArray(m.ranks) ? m.ranks : [];
+  switch (m.t) {
+    case "room": {
+      const seated = seats.length > 0 && seats.every((s, i) => whole(s.seat, i > 0 ? seats[i - 1].seat + 1 : 0, ARENA_SEATS - 1) && typeof s.name === "string" && s.name.length <= 24);
+      const ok = seated && flags && text(m.code, /^[A-Za-z0-9_-]{1,40}$/) && whole(m.you, 0, ARENA_SEATS - 1);
+      return ok ? { t: "room", code: m.code as string, host: m.host as boolean, you: m.you as number, seats, playing: m.playing as boolean } : null;
+    }
+    case "step":
+      return whole(m.k, 1, ARENA_ROUND_TICKS) ? { t: "step", k: m.k as number } : null;
+    case "refused":
+      return text(m.reason, /^[a-z_]{1,32}$/) ? { t: "refused", reason: m.reason as string } : null;
+    case "count":
+      return whole(m.ms, 0, 0xffffffff) && whole(m.players, 2, ARENA_SEATS) && whole(m.index, 0, (m.players as number) - 1) ? { t: "count", ms: m.ms as number, players: m.players as number, index: m.index as number } : null;
+    case "over":
+      return whole(m.n, 1, ARENA_ROUND_TICKS) ? { t: "over", n: m.n as number } : null;
+    case "void":
+      return { t: "void" };
+    case "end":
+      return ranks.length >= 2 && ranks.length <= ARENA_SEATS && ranks.every((r) => whole(r, 1, ranks.length)) ? { t: "end", ranks } : null;
+  }
+  return null;
+}
+
+/**
+ * A room's message, only as its `say` writes one (`JSON.stringify` of a
+ * `RoomMsg`) and proto's `ArenaRoomMsg` reads it: no key more or less, the
+ * keys in their order, numbers as numbers. Anything else is null.
+ */
+export function readRoomMsg(raw: string): RoomMsg | null {
+  const m = parsed(raw, 1_000);
+  const msg = m && roomMsgOf(m);
+  return msg && JSON.stringify(msg) === raw ? msg : null;
 }

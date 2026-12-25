@@ -14,7 +14,7 @@ the old one, and updates [../architecture.md](../architecture.md),
 | --- | --- | --- |
 | [0001](0001-shared-no-std-rules-crate.md) | One no_std rules crate for client and server, compiled to wasm for the server | Accepted, amended 2026-12-08 and 2026-12-17 |
 | [0002](0002-server-authoritative-tables-on-durable-objects.md) | Server-authoritative card tables on Durable Objects | Accepted |
-| [0003](0003-everything-drawn-in-code.md) | No image assets: everything drawn in code | Accepted |
+| [0003](0003-everything-drawn-in-code.md) | No image assets: everything drawn in code | Accepted; amended by 0014 for Bomb Factory's pictures |
 | [0004](0004-cloudflare-free-plan-with-budgets.md) | Cloudflare free plan, with write budgets and daily caps | Accepted |
 | [0005](0005-self-hosted-jenkins.md) | Self-hosted Jenkins that polls GitHub and deploys main; pull requests checked on GitHub Actions without secrets; a nightly fuzz there too | Accepted, amended 2026-12-05 and 2026-12-15 |
 | [0006](0006-coins-are-free-never-bought-or-sold.md) | Coins are earned free, never bought, sold or transferred | Accepted |
@@ -25,3 +25,4 @@ the old one, and updates [../architecture.md](../architecture.md),
 | [0011](0011-arena-lockstep-with-a-server-clock.md) | The bomb arena runs in lockstep: every client steps the same integer simulation; the server is the clock, stamps inputs and judges a disagreement by replaying the log; a server-run simulation is the fallback | Accepted, amended 2026-12-20, 2026-12-21 and 2026-12-22 |
 | [0012](0012-private-market-replay.md) | Lantern Quays shares deterministic rules and replays public turns in private rooms | Accepted, amended 2026-12-22 |
 | [0013](0013-game-hub-platform-and-game-services.md) | A game hub: today's Worker is the platform and the only script with D1; a real-time game gets its own Worker with one Durable Object class and no D1, reached from the platform ([contract v1](../game-services.md)); one credit stays one batch in the platform | Accepted, amended 2026-12-20, 2026-12-21 and 2026-12-22 |
+| [0014](0014-bomb-factory-pictures-as-files.md) | Bomb Factory's beach look: pictures as WebP files next to their manifest, decoded by the page, each with a code-drawn fallback | Accepted |

@@ -160,8 +160,10 @@ pub fn replay(log: &[u8]) -> Result<Verdict, Refused> {
 /// ends in the state it names. That hash is no authenticator: anyone can
 /// seal a log. So the room decides with the arena it steps itself, and a
 /// client whose hash differs is out of step, never a reason to void the
-/// round; a log that leaves the room is cut at the end, sealed with the
-/// verdict's hash and signed with an HMAC under a Worker secret.
+/// round. No log leaves the room; one that comes back from outside its
+/// service binding (a client's upload, a replay kept where others can
+/// write) would need a signature as well (`docs/adr/0011`, amended
+/// 2026-12-22).
 pub fn judge(log: &[u8]) -> Result<Verdict, Refused> {
     let log = read(log)?;
     play(&log, true).and_then(|verdict| if verdict.hash == log.hash { Ok(verdict) } else { Err(Refused::NotReproducible) })

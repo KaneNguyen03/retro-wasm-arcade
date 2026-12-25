@@ -83,6 +83,8 @@ export const CLOCK = {
   resultsPrivate: 60_000,
   /** An offline player keeps their seat this long. */
   seatHold: 120_000,
+  /** A private room's host offline this long hands the room on; a phone that sleeps or changes network for less keeps it. */
+  hostOffline: 30_000,
   /** A join ticket must open its socket within this. */
   ticket: 60_000,
   /** Time limit for a game. Lantern Quays ranks by wealth, card tables refund their stakes. */
@@ -146,6 +148,9 @@ export const IDLE_HANDS = 2;
 
 /** Per account: tables sat at, and private rooms hosted, at once (tables/lobby.ts). */
 export const ACCOUNT_LIMITS = { tables: 2, rooms: 2 };
+
+/** How long the lobby counts a seat promised at a bomb arena admit as held, before any report names the account there: past the ticket's 60 s, the room's call to the platform before it accepts the socket (10 s at most) and the seat report after it (10 s at most), with a margin. */
+export const SEAT_PROMISE_MS = 90_000;
 
 /** The lobby forgets a table not heard from in this long (tables/lobby.ts). */
 export const STALE_MS = 30 * 60_000;

@@ -1047,7 +1047,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        let mut joined = Box::pin(join([Countdown(0, 1), Countdown(3, 2), Countdown(1, 3)]));
+        let mut joined = std::pin::pin!(join([Countdown(0, 1), Countdown(3, 2), Countdown(1, 3)]));
         let mut cx = Context::from_waker(Waker::noop());
         let mut polls = 0;
         let out = loop {
@@ -1059,10 +1059,20 @@ pub(crate) mod tests {
         assert_eq!((out, polls), ([1, 2, 3], 4));
     }
 
-    pub fn font_width(s: &str, size: f32) -> f32 {
+    fn font() -> &'static FontFile {
         static FONT: std::sync::OnceLock<FontFile> = std::sync::OnceLock::new();
-        let font = FONT.get_or_init(FontFile::load);
-        s.chars().map(|c| font.advance(c)).sum::<f32>() * size * TEXT_SCALE
+        FONT.get_or_init(FontFile::load)
+    }
+
+    pub fn font_width(s: &str, size: f32) -> f32 {
+        s.chars().map(|c| font().advance(c)).sum::<f32>() * size * TEXT_SCALE
+    }
+
+    pub fn font_rise(s: &str, size: f32) -> (f32, f32) {
+        let font = font();
+        let (lo, hi) = s.chars().filter_map(|c| font.outline(c)).fold((0.0f32, 0.0f32), |(lo, hi), at| (lo.min(font.i16(at + 4)), hi.max(font.i16(at + 8))));
+        let k = size * TEXT_SCALE / font.em();
+        (hi * k, -lo * k)
     }
 
     #[test]
@@ -1216,18 +1226,19 @@ pub(crate) mod tests {
             let long = self.u16(self.table(b"hhea") + 34);
             self.u16(self.table(b"hmtx") + 4 * self.glyph(c).min(long - 1)) as f32 / self.em()
         }
-        fn bitmap(&self, c: char, px: u16) -> (u32, u32) {
-            let (g, k) = (self.glyph(c), px as f32 / self.em());
+        fn outline(&self, c: char) -> Option<usize> {
+            let g = self.glyph(c);
             let loca = self.table(b"loca");
             let (from, to) = if self.u16(self.table(b"head") + 50) == 1 {
                 (self.u32(loca + 4 * g), self.u32(loca + 4 * g + 4))
             } else {
                 (2 * self.u16(loca + 2 * g), 2 * self.u16(loca + 2 * g + 2))
             };
-            if from == to {
-                return (0, 0);
-            }
-            let at = self.table(b"glyf") + from;
+            (from != to).then(|| self.table(b"glyf") + from)
+        }
+        fn bitmap(&self, c: char, px: u16) -> (u32, u32) {
+            let k = px as f32 / self.em();
+            let Some(at) = self.outline(c) else { return (0, 0) };
             let side = |lo: usize, hi: usize| ((self.i16(at + hi) - self.i16(at + lo)) * k).ceil() as u32 + 1;
             (side(2, 6), side(4, 8))
         }

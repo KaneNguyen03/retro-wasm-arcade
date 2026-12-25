@@ -13,7 +13,8 @@ fn read_back(json: &str) -> Option<String> {
     match f.str("t")? {
         "in" => ArenaInput::from_fields(&f)?.write_json(&mut out),
         "tick" => ArenaTick::from_fields(&f)?.write_json(&mut out),
-        _ => return None,
+        "start" => ArenaStart::from_fields(&f)?.write_json(&mut out),
+        _ => ArenaRoomMsg::from_fields(&f)?.write_json(&mut out),
     }
     Some(out)
 }
@@ -42,7 +43,7 @@ fn text_of(v: &wire::Json) -> String {
 #[test]
 fn what_is_sent_reads_back_as_it_was_written_and_what_no_writer_writes_is_not_read() {
     let (sent, refused, mistyped) = samples();
-    assert_eq!((sent.len(), refused.len(), mistyped.len()), (6, 24, 2));
+    assert_eq!((sent.len(), refused.len(), mistyped.len()), (25, 73, 6));
     for json in sent {
         assert_eq!(read_back(&json).as_deref(), Some(json.as_str()));
     }
@@ -79,6 +80,13 @@ fn a_code_holds_a_direction_the_one_held_across_it_and_a_plant_and_what_is_no_co
     let mut log = ArenaLog::start(4);
     ArenaLog::push(&mut log, &ArenaTick { tick: 0, codes: [53, 24, 52, 1], random: 2 });
     assert_eq!(ArenaLog::parse(&log).unwrap().ticks().next().map(|t| t.codes), Some([0, 0, 52, 1]));
+}
+
+#[test]
+fn the_sender_remembers_what_the_room_holds_the_last_code_without_its_plant() {
+    let mut sender = ArenaSender::default();
+    let mut window = |code: u8| (0..ARENA_SEND_WINDOW).filter_map(|_| sender.tick(code)).count();
+    assert_eq!([window(26), window(26), window(1), window(26)], [1, 1, 0, 1], "a plant window is sent each time; the code the room holds, 1, needs no message");
 }
 
 #[test]

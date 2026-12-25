@@ -32,6 +32,12 @@ impl<'a> Fields<'a> {
         bytes.into_iter().collect()
     }
 
+    /// How many lines the message has, a key given twice counted twice.
+    #[inline]
+    pub fn count(&self) -> usize {
+        self.lines.len()
+    }
+
     /// The value as a finite number.
     #[inline]
     pub fn num(&self, key: &str) -> Option<f64> {

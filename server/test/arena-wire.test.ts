@@ -1,31 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { inputJson, isInput, isTickCode, readInput, readTick, tickJson } from "../../services/arena/src/wire";
+import { inputJson, isInput, isTickCode, readInput, readRoomMsg, readStart, readTick, tickJson } from "../../services/arena/src/wire";
 import wire from "./fixtures/arena-wire.json";
 
 const samples = wire as { sent: Record<string, unknown>[]; refused: Record<string, unknown>[]; mistyped: Record<string, unknown>[] };
 const raw = (m: Record<string, unknown>) => JSON.stringify(m);
 
 describe("the room's TypeScript reader is as strict as proto's writer", () => {
-  it("reads every sent sample, of each kind, and writes it back byte for byte", () => {
-    expect(samples.sent.length).toBe(6);
+  const read = (text: string) => [readInput(text), readTick(text), readStart(text), readRoomMsg(text)] as const;
+
+  it("reads every sent sample with exactly one reader, and writes it back byte for byte", () => {
+    expect(samples.sent.length).toBe(25);
+    expect(new Set(samples.sent.map((m) => m.t))).toEqual(new Set(["in", "tick", "start", "room", "step", "refused", "count", "over", "void", "end"]));
     for (const m of samples.sent) {
       const text = raw(m);
-      if (m.t === "in") {
-        const input = readInput(text);
-        expect([input !== null, input && inputJson(input), readTick(text)], text).toEqual([true, text, null]);
-      } else {
-        const tick = readTick(text);
-        expect([tick !== null, tick && tickJson(tick), readInput(text)], text).toEqual([true, text, null]);
-      }
+      const [input, tick, start, said] = read(text);
+      const back = input ? inputJson(input) : tick ? tickJson(tick) : start ? `{"t":"start","bots":${start.bots}}` : JSON.stringify(said);
+      expect([read(text).filter((x) => x !== null).length, back], text).toEqual([1, text]);
     }
   });
 
   it("refuses every refused sample, and every mistyped one, a number sent as a string among them", () => {
-    expect([samples.refused.length, samples.mistyped.length]).toEqual([24, 2]);
+    expect([samples.refused.length, samples.mistyped.length]).toEqual([73, 6]);
     for (const m of [...samples.refused, ...samples.mistyped]) {
-      expect([readInput(raw(m)), readTick(raw(m))], raw(m)).toEqual([null, null]);
+      expect(read(raw(m)), raw(m)).toEqual([null, null, null, null]);
     }
-    expect(samples.mistyped.map(raw)).toEqual(['{"t":"in","i":"","k":"100","h":"0123456789abcdef"}', '{"t":"tick","n":"17","i":"00000000","r":0}']);
+    expect(samples.mistyped.slice(0, 2).map(raw)).toEqual(['{"t":"in","i":"","k":"100","h":"0123456789abcdef"}', '{"t":"tick","n":"17","i":"00000000","r":0}']);
   });
 
   it("refuses a same-axis pair and every code no honest client writes, and anything not written exactly as the writer writes it", () => {
@@ -43,6 +42,9 @@ describe("the room's TypeScript reader is as strict as proto's writer", () => {
     }
     for (const text of ['{"t":"tick", "n":0,"i":"00000000","r":0}', '{"n":0,"t":"tick","i":"00000000","r":0}', '{"t":"tick","n":0,"i":"00000000","r":0,"x":1}', '{"t":"tick","n":0.0,"i":"00000000","r":0}']) {
       expect(readTick(text), text).toBeNull();
+    }
+    for (const text of ['{"t": "void"}', '{"k":1,"t":"step"}', '{"t":"step","k":1.0}', '{"t":"start", "bots":1}', '{"bots":1,"t":"start"}', '{"t":"start","bots":1.0}']) {
+      expect(read(text), text).toEqual([null, null, null, null]);
     }
     expect(tickJson({ n: 3, codes: [99, 6, 50, 52], random: 1 })).toBe('{"t":"tick","n":3,"i":"00005052","r":1}');
   });

@@ -67,7 +67,11 @@ back, sum to 100,000 at most. Daily shares of those requests, per account
 (30,000 before switch-on, 10,000 at it), keep one address of 20 guest
 accounts under the tables' line in a UTC day, which touches two Vietnam
 days (of 50 accounts, just under it before switch-on, past the stop at
-switch-on: recomputed then); the owner
+switch-on: recomputed then). Amended 2026-12-22 (PR 6b, the owner's
+numbers for the PoC's trial week): before switch-on the line is 65,000,
+the stop 75,000, the address share 27,500 and 3,000 kept back, so the
+PoC's arena rounds fit (`docs/online-tables.md`); PR 11 sets the split
+anew. The owner
 chose that a Google-linked account counts only against its own share and
 hands, so a class on one school address is not cut off. They cannot keep an
 abuser with many addresses, or several Google accounts, from the stop, nor

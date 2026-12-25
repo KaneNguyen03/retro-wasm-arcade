@@ -2267,6 +2267,12 @@ impl ArcadeGame for TienLen {
         self.online.as_ref().is_some_and(|o| o.seated_at_play())
     }
 
+    fn left(&mut self) {
+        if let Some(o) = self.online.as_mut().filter(|o| !o.hand_on()) {
+            o.drop_table();
+        }
+    }
+
     fn name(&self) -> &'static str {
         "Tiến lên"
     }

@@ -150,7 +150,7 @@ impl Pad {
 
         let (c, r) = (self.action, self.action_radius);
         art::disc(c, r, if action { p.accent } else { p.line });
-        art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else { p.s2 });
+        art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else if label.is_empty() { p.s1 } else { p.s2 });
         if !icon(c, r) {
             kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::META, p.text_hi, 0.5);
         }
@@ -462,27 +462,22 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
             let standing = (1..=count).filter(|s| out & 1 << s == 0).count();
             label(format_args!("{standing}"), |s| text(s, lx, vy, ui::fit_number(s, vs, room), p.text_hi));
         }
-        Stat::Robots { count, out, .. } => robots(count, out, Rect::new(lx, label_y + 6.0, room, c.bottom() - label_y - 6.0), clock),
+        Stat::Robots { count, out, .. } => robots(count, out, Rect::new(lx, label_y + 6.0, room, c.bottom() - label_y - 6.0)),
     }
 }
 
-/// The robots of seats 1 to `count` side by side in `r`: a face on its seat
-/// colour's ring over the robot's name; dimmed, the name struck through,
-/// once knocked out (bit `seat` of `out`).
-fn robots(count: u8, out: u8, r: Rect, clock: f32) {
+/// The rivals of seats 1 to `count` side by side in `r`: Bomb Factory's
+/// animal of each seat on its seat colour over the animal's name; dimmed,
+/// the name struck through, once knocked out (bit `seat` of `out`).
+fn robots(count: u8, out: u8, r: Rect) {
     let p = CHROME;
     let w = r.w / f32::from(count.max(1));
     let radius = clampf((r.h - size::LABEL * 1.6) / 2.4, 7.0, 13.0).min(w / 2.0 - 4.0);
     for seat in 1..=count {
         let gone = out & 1 << seat != 0;
         let c = vec2(r.x + w * (f32::from(seat) - 0.5), r.y + radius + 5.0);
-        art::disc(c, radius + 2.5, crate::table_ui::SEAT_COLORS[usize::from(seat)]);
-        art::disc(c, radius, p.s1);
-        crate::table_ui::robot(c - vec2(0.0, radius * 0.12), radius * 0.8, seat, if gone { 0.0 } else { clock });
-        if gone {
-            art::disc(c, radius + 3.0, alpha(p.s1, 0.7));
-        }
-        let (name, fs) = ui::fitted(crate::table_ui::ROBOT_NAMES[usize::from(seat)], size::LABEL, w - 6.0);
+        crate::games::bomb_factory::avatar(c, radius, seat, gone);
+        let (name, fs) = ui::fitted(crate::games::bomb_factory::seat_name(seat), size::LABEL, w - 6.0);
         let y = c.y + radius + 6.0 + fs;
         text_center(&name, c.x, y, fs, if gone { p.text_low } else { p.text_hi });
         if gone {
@@ -537,14 +532,14 @@ pub fn app_bar(taps: &Taps, lay: &Layout, name: &str, line: &str, chip: Option<i
 /// lobby. A card table's ⋯ sheet says over a `live` (online) table that it
 /// does not stop.
 #[allow(clippy::too_many_arguments)]
-pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade: bool, live: bool, scale: f32) -> Asked {
+pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade: bool, live: bool, going: bool, leave: S, scale: f32) -> Asked {
     let p = crate::cards_art::pal();
     let head = if arcade { 36.0 } else if live { 40.0 } else { 16.0 };
     let s = if arcade { arcade_sheet(w, h, inset.bottom, head) } else { kit::Sheet::new(w, h, inset.bottom, head, 4) };
     s.draw(w, h, rise);
     let top = s.panel;
     if arcade {
-        kit::label(tr(S::Paused), top.x + 20.0, top.y + 29.0, ty::TITLE, top.w - 40.0, kit::FLOOR, p.text_hi, 0.0);
+        kit::label(tr(if going { S::BfLive } else { S::Paused }), top.x + 20.0, top.y + 29.0, ty::TITLE, top.w - 40.0, kit::FLOOR, p.text_hi, 0.0);
     } else if live {
         kit::label(tr(S::SheetLive), top.x + 20.0, top.y + 30.0, ty::META, top.w - 40.0, ty::CAPTION, p.amber, 0.0);
     }
@@ -554,12 +549,12 @@ pub fn pause_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, arcade
         ("resume", if arcade { Icon::Games } else { Icon::Table }, if arcade { S::Resume } else { S::SheetBack }),
         ("sound", if silent { Icon::SpeakerOff } else { Icon::Speaker }, S::SheetSound),
         ("music", Icon::Music, S::SheetMusic),
-        ("lobby", Icon::Back, S::SheetLeave),
+        ("lobby", Icon::Back, leave),
     ];
     let mut asked = Asked::Nothing;
     for (i, (target, icon, label)) in rows.into_iter().enumerate() {
         let r = s.row(i);
-        if arcade && target == "lobby" {
+        if arcade && !live && target == "lobby" {
             let (bh, half) = (r.h.min(52.0), (r.w - 52.0) / 2.0);
             let again = Rect::new(r.x + 20.0, r.center().y - bh / 2.0, half, bh);
             let lobby = Rect::new(again.right() + 12.0, again.y, half, bh);
@@ -608,14 +603,14 @@ fn arcade_sheet(w: f32, h: f32, bottom: f32, head: f32) -> kit::Sheet {
 }
 
 /// Asks before a hand in play is left: stay, or leave.
-pub fn leave_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, scale: f32) -> Asked {
+pub fn leave_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, [ask, body, go_word]: [S; 3], scale: f32) -> Asked {
     let p = crate::cards_art::pal();
     let s = kit::Sheet::new(w, h, inset.bottom, 84.0, 1);
     s.draw(w, h, rise);
     let top = s.panel;
     let (x, room) = (top.x + 20.0, top.w - 40.0);
-    kit::label(tr(S::LeaveAsk), x, top.y + 44.0, ty::TITLE, room, kit::FLOOR, p.text_hi, 0.0);
-    kit::label(tr(S::LeaveBody), x, top.y + 70.0, ty::LABEL, room, ty::CAPTION, p.text_mid, 0.0);
+    kit::label(tr(ask), x, top.y + 44.0, ty::TITLE, room, kit::FLOOR, p.text_hi, 0.0);
+    kit::label(tr(body), x, top.y + 70.0, ty::LABEL, room, ty::CAPTION, p.text_mid, 0.0);
     let r = s.row(0);
     let half = (r.w - 40.0 - 12.0) / 2.0;
     let stay = Rect::new(r.x + 20.0, r.y + 2.0, half, r.h - 4.0);
@@ -623,7 +618,7 @@ pub fn leave_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, scale:
     crate::harness::target("stay", stay, scale);
     crate::harness::target("lobby", go, scale);
     kit::button(stay, tr(S::LeaveStay), kit::Kind::Secondary, true, taps.held(stay) as u8 as f32, 1.0);
-    kit::button(go, tr(S::LeaveGo), kit::Kind::Danger, true, taps.held(go) as u8 as f32, 1.0);
+    kit::button(go, tr(go_word), kit::Kind::Danger, true, taps.held(go) as u8 as f32, 1.0);
     if taps.tapped(stay) || s.outside(taps) {
         Asked::Close
     } else if taps.tapped(go) {

@@ -20,7 +20,7 @@ online play, written in Rust and compiled to WebAssembly.
 | Tiến lên | The Vietnamese shedding card game, against bots (easy, normal, hard). | Public tables and private rooms |
 | Poker | Texas Hold'em with practice chips, against bots. | Public tables and private rooms |
 | [Lantern Quays](docs/lantern-quays.md) | Race to own four beaches or build a house in every city along one shore and own its beach. Play with 2–4 people or bots. | Private rooms |
-| Bomb Factory | An arena game against one to three robots (easy, normal): plant canisters, dodge their beams and outlast the rest as the floor switches off ring by ring. | No |
+| Bomb Factory | A beach arena game against one to three bots (easy, normal), each a sea animal: drop water balloons, dodge their splashes and outlast the rest as the tide comes in ring by ring. | No |
 | Xếp bài (Solitaire) | Klondike patience, draw one: every deal is one its hints can win; a hint costs 10 points of score, an undo 5. | No |
 | Xì dách | The Vietnamese twenty-one against a dealer bot: ten hands with practice chips, xì bàng, xì dách and ngũ linh. | No |
 
@@ -129,6 +129,10 @@ The depth is in [docs/](docs/): start with the [engineering overview](docs/overv
   (`assets/fonts/OFL-BeVietnamPro.txt`), a Latin and Vietnamese subset
   (`docs/assets.md`).
 - Sound and music: synthesised in `src/sound.rs`, made for this project.
+- Bomb Factory's pictures (`assets/images/bomb_factory/`): made for this
+  project with the open model FLUX.1-schnell (Apache-2.0) on Cloudflare's
+  Workers AI; prompts and hashes in the folder's `manifest.json`
+  (`docs/assets.md`).
 
 ## Licence
 

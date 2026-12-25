@@ -45,8 +45,8 @@ const AUTO_ROUNDS = { first: 66, tries: 12 };
 const ROUND_STILLS = [
   { name: "early", from: 100, to: 300, broke: true, label: "early: crates, and one just broken" },
   { name: "", from: 380, to: 460, label: "a round under way" },
-  { name: "overtime", from: 1840, to: 1855, label: "overtime: the banner, the outer ring warned" },
-  { name: "shutdown", from: 1958, to: 2040, label: "the shutdown: the outer ring dark, the next ring warned" },
+  { name: "overtime", from: 1840, to: 1855, label: "the rising tide: the banner, the outer ring warned" },
+  { name: "shutdown", from: 1958, to: 2040, label: "the tide: the outer ring under water, the next ring warned" },
 ];
 const ROBOTS_APART = 60;
 const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
@@ -673,6 +673,54 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.close();
         }
       }
+      {
+        const tab = await context.newPage();
+        watch(tab);
+        let release;
+        const held = new Promise((r) => (release = r));
+        try {
+          await tab.route("**/retro-wasm-arcade.wasm", async (r) => {
+            await held;
+            await r.continue();
+          });
+          await tab.goto(at({}), { waitUntil: "domcontentloaded" });
+          const sign = tab.locator("#arcade-loading");
+          const waiting = await sign.isVisible();
+          await shot("wasm-loading", "the first load with the wasm still on its way: the loading sign", tab);
+          release();
+          const ready = await up(tab);
+          check("while the wasm is on its way a loading sign shows, and it goes at the first frame", waiting && ready && !(await sign.isVisible()), `shown ${waiting}, ready ${ready}`);
+        } finally {
+          release();
+          await tab.close();
+        }
+      }
+      {
+        const tab = await context.newPage();
+        const logged = [];
+        tab.on("pageerror", (e) => issue("page error", String(e)));
+        tab.on("console", (m) => m.type() === "error" && logged.push(m.text()));
+        let release;
+        const held = new Promise((r) => (release = r));
+        try {
+          await tab.route("**/retro-wasm-arcade.wasm", async (r) => {
+            await held;
+            await r.abort();
+          });
+          await tab.goto(at({}), { waitUntil: "domcontentloaded" });
+          const sign = tab.locator("#arcade-loading");
+          const waiting = await sign.isVisible();
+          release();
+          const shown = await box(tab).waitFor({ state: "visible", timeout: 60000 }).then(() => true, () => false);
+          const words = shown ? await box(tab).innerText() : "";
+          check("a wasm download that fails shows the load error in both languages with Try again, not the loading sign", waiting && shown && !(await sign.isVisible()) && /did not load[\s\S]*Không tải được[\s\S]*Try again · Thử lại/.test(words), `${JSON.stringify(words)}, sign first ${waiting}`);
+          check("the failed download's only errors are its own (the console)", logged.length > 0 && logged.every((t) => /ERR_FAILED|Failed to fetch|TypeError/.test(t)), logged.join(" | "));
+          await shot("wasm-failed", "the wasm download failed: the load error in both languages, not the loading sign", tab);
+        } finally {
+          release();
+          await tab.close();
+        }
+      }
       const tab = await context.newPage();
       watch(tab, "fonts/BeVietnamPro-SemiBold.ttf");
       try {
@@ -885,6 +933,13 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       }
       await d.wake();
       await d.frames(6);
+      if (game.id === "bomb_factory") {
+        const done = () => window.arcadePics && window.arcadePics.asked > 0 && window.arcadePics.ready + window.arcadePics.failed === window.arcadePics.asked;
+        await d.page.waitForFunction(done, null, { timeout: 30000 }).catch(() => {});
+        const pics = await d.page.evaluate(() => window.arcadePics);
+        check("its pictures all load, none failed (window.arcadePics)", pics && pics.asked > 0 && pics.ready === pics.asked && pics.failed === 0, JSON.stringify(pics));
+        await d.frames(2);
+      }
       const field = (await d.state()).targets.field;
       const image = await shot("", "start");
       const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
@@ -1190,7 +1245,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await d.frames(36);
       await d.speed(1);
       await d.pad(-1, 0, 4);
-      await shot("controls", viewport.touch ? "a round under way, steered with the stick; the canister button on the right" : "a round under way, steered with the keys");
+      await shot("controls", viewport.touch ? "a round under way, steered with the stick; the water-balloon button on the right" : "a round under way, steered with the keys");
       await d.pad(0, 0, 2, true);
       await d.speed(8);
       const over = await d.until((a) => a.status !== "running", 400);
