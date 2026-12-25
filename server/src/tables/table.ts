@@ -260,6 +260,7 @@ export interface AdmitRequest {
   create?: boolean;
   /** Only come back to a seat already held; never take a new one. */
   resumeOnly?: boolean;
+  quaysFull?: boolean;
   /** The table's id (the object's name). */
   table: string;
   /** SHA-256 of the device key the player joins with. */
@@ -944,6 +945,7 @@ export class CardTable extends DurableObject<Env> {
     }
     if (seat < 0 && waiting < 0) {
       if (a.resumeOnly) return json({ error: "not_seated" }, 404);
+      if (a.quaysFull && gameOf(s) === "lantern_quays") return json({ error: "tables_full" }, 429);
       if (s.shareClosed?.window === shareWindow(now) && s.shareClosed.accounts.includes(a.account)) return json({ error: "daily_hands" }, 429);
       if (seatsLocked(s)) {
         // Between hands only: wait for an empty seat (a private room's host

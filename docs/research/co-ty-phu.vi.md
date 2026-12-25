@@ -1,6 +1,6 @@
 # Cờ Tỷ Phú dưới góc nhìn thiết kế trò chơi
 
-Ngày khảo sát 18/12/2026. Tài liệu này phân tích các luật được công bố, những khác biệt giữa các ấn bản và nhu cầu chơi cùng bạn bè. Phạm vi gồm bản cờ bàn, một bộ Việt hóa và các chế độ của bản số. Phần cuối mô tả lựa chọn riêng cho Neon Arcade.
+Ngày khảo sát 18/12/2026. Tài liệu này phân tích các luật được công bố, những khác biệt giữa các ấn bản và nhu cầu chơi cùng bạn bè. Phạm vi gồm bản cờ bàn, một bộ Việt hóa và các chế độ của bản số. Các nguồn được liên kết dưới đây dùng để đối chiếu luật. Bố cục bàn, cảnh cảng, quân cờ và giao diện được thiết kế riêng cho Neon Arcade.
 
 ## Trước khi bắt đầu
 
@@ -74,7 +74,7 @@ Khảo sát ngày 18 và 22/12/2026 gồm mô tả trò chơi, hướng dẫn c�
 | Mua lại khi dừng trên đất đối thủ | Một người giữ hai bãi, người khác giữ hai bãi thì sao? | Bãi vẫn đổi chủ được. Người mua trả tiền thuê và ba lần giá bãi. Với thành phố, họ trả tiền thuê và hai lần vốn đã xây. |
 | Du lịch có điểm đến tự chọn | Khi chỉ thiếu một ô, có thể làm gì ngoài chờ xúc xắc? | Đặt vé ở sân bay hoặc đổi vận may lấy quyền bay. Được nhắm cả tài sản đối thủ trừ khách sạn. Ai đang giữ lô lúc đến thì nhận tiền. |
 | Chọn nơi tăng tiền thuê | Người cần xây nốt một nhà có làm gì được ở ô lễ hội? | Nhận thưởng, tổ chức lễ hội để tăng tiền thuê, hoặc trả phí đưa thuyền thợ tới nâng một cấp nhà ở dãy mình đã có bãi. |
-| Thiếu tiền, bán tài sản, phá sản | Người thua sớm phải chờ các bạn bao lâu? | Bán lô ít vốn nhất trước, thu về 75% vốn. Hết tài sản vẫn được tiếp tục, có thể gây dựng lại nhờ lương qua đích. |
+| Thiếu tiền, bán tài sản, phá sản | Người thua sớm phải chờ các bạn bao lâu? | Thu về 75% vốn, bán ít lô nhất đủ trả. Hết tài sản vẫn được tiếp tục, có thể gây dựng lại nhờ lương qua đích. |
 
 ### Vì sao bỏ mốc 12 vòng
 
@@ -106,22 +106,22 @@ Một lượt luôn có hai thao tác, gieo rồi quyết định. Mỗi vòng �
 - **Chung máy** chơi tới khi đạt một trong hai đích. Sau 20 phút chơi và khi vòng đầu đã xong, người chơi có thêm lựa chọn chốt sổ theo tài sản trước một lần gieo. Có thể bỏ qua và tiếp tục. Thời gian xem sổ, xem hướng dẫn hoặc tạm dừng không tính vào 20 phút.
 - **Phòng riêng** cho 20 giây để gieo và 20 giây để quyết định. Máy đi thay khi hết hạn. Phòng giữ giới hạn 20 phút để quản lý chi phí máy chủ. Máy quyết định nốt nếu vừa gieo. Nếu chưa ai đạt đích, người giàu nhất thắng, kể cả đồng hạng. Mốc 720 thao tác chỉ để giới hạn lịch sử phát lại trên mạng. [Giao thức phòng](../online-tables.md#lantern-quays-private-rooms) ghi rõ cách nối lại ván.
 
-### Kết quả chơi thử bằng máy
+### Kết quả chơi thử bằng máy ngày 25/12/2026 (luật v3)
 
 Chạy `cargo run --release -p core-wasm --example quays_balance` với 25.000 hạt giống từ 1 đến 25.000 cho từng số ghế. Các ghế dùng cùng chiến thuật máy trong `crates/quays`. Một vòng gồm một lượt của mỗi ghế. Cột 90% cho biết số vòng mà 90% số ván đã kết thúc.
 
 | Số ghế | Bốn bãi | Trọn dãy | Chạm 720 thao tác | Số vòng trung vị | Mốc 90% |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 | 61,22% | 38,78% | 0,00% | 30 | 56 |
-| 3 | 48,38% | 51,60% | 0,02% | 32 | 55 |
-| 4 | 44,06% | 55,69% | 0,25% | 32 | 54 |
+| 2 | 67,04% | 32,96% | 0,00% | 29 | 52 |
+| 3 | 55,80% | 44,19% | 0,00% | 31 | 51 |
+| 4 | 50,62% | 49,24% | 0,14% | 31 | 51 |
 
 | Số ghế | Ghế 1 | Ghế 2 | Ghế 3 | Ghế 4 | Số chuyến bay mỗi ván | Số lần mua lại mỗi ván |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 | 50,18% | 49,82% | | | 6,84 | 1,23 |
-| 3 | 34,42% | 34,34% | 31,24% | | 10,63 | 2,73 |
-| 4 | 25,56% | 26,26% | 24,56% | 23,62% | 14,05 | 5,59 |
+| 2 | 50,11% | 49,89% | | | 6,50 | 1,66 |
+| 3 | 34,28% | 33,90% | 31,83% | | 10,10 | 3,38 |
+| 4 | 25,19% | 26,34% | 24,64% | 23,83% | 13,41 | 6,45 |
 
-Mỗi ván đóng góp một phần thắng, chia đều nếu có đồng hạng. Ở bàn ba người, ghế đầu hơn ghế cuối 3,18 điểm phần trăm. Ở bàn bốn người, trung bình mỗi ván có 4,21 khách sạn mới và chỉ 0,07 chuyến thuyền thợ. Cần theo dõi thêm lợi thế ghế và mức độ dễ nhận ra lựa chọn thuyền thợ.
+Mỗi ván đóng góp một phần thắng, chia đều nếu có đồng hạng. Ở bàn ba người, ghế đầu hơn ghế cuối 2,45 điểm phần trăm. Ở bàn bốn người, trung bình mỗi ván có 4,07 khách sạn mới và chỉ 0,08 chuyến thuyền thợ. Cần theo dõi thêm lợi thế ghế và mức độ dễ nhận ra lựa chọn thuyền thợ.
 
 Mô phỏng đếm lượt, không chạy đồng hồ 20 phút và không đo thời gian suy nghĩ của người thật. Một ván bốn người đi đủ 32 vòng có 128 lượt. Nếu mỗi lượt mất 10 giây thì ván đó mất 21 phút 20 giây, nên một phòng có bốn người thật vẫn có thể phải chốt theo tài sản. Tỷ lệ chạm 720 thao tác không cho biết tỷ lệ hết giờ.

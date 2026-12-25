@@ -38,26 +38,30 @@ export const AWAKE_HOLD = "q:";
 
 const CARD_WRITES = TABLE_LIMITS.writesPerHand;
 const QUAYS_WRITES = Math.ceil(QUAYS_MAX_PLIES * 1.1 / CARD_WRITES) * CARD_WRITES;
-const HELD_WRITES = "COALESCE(SUM(CASE WHEN instr(ref, ?) = 1 THEN ? ELSE ? END), 0)";
+const HELD_WRITES = "SELECT COALESCE(SUM(CASE WHEN instr(ref, ?) = 1 THEN ? ELSE ? END), 0) FROM table_holds WHERE at > ?";
 const holdArgs = (now: number) => [AWAKE_HOLD, QUAYS_WRITES, CARD_WRITES, now - TABLE_LIMITS.holdLastsMs];
 
 /** Accounts linked to Google count only against their own caps (the owner's rule, item 76): their address's hands cap and share are a guest's. */
-export async function dailyCap(env: Env, account: string, guest: boolean, ipKey: string, now: number, quays = false): Promise<HttpError | null> {
+export async function dailyCap(env: Env, account: string, guest: boolean, ipKey: string, now: number): Promise<{ error: HttpError | null; quaysFull: boolean }> {
   const [counts, all, open] = await env.DB.batch<Record<string, number | string>>([
     env.DB.prepare("SELECT account_id, hands FROM table_hands WHERE day = ? AND account_id IN (?, ?)").bind(dayOf(now), account, guest ? `ip:${ipKey}` : ""),
     env.DB.prepare("SELECT writes, d1_rows, requests FROM table_writes WHERE day = ?").bind(utcDayOf(now)),
-    env.DB.prepare(`SELECT ${HELD_WRITES} AS holds FROM table_holds WHERE at > ?`).bind(...holdArgs(now)),
+    env.DB.prepare(`SELECT (${HELD_WRITES}) AS holds`).bind(...holdArgs(now)),
   ]);
   const hands = counts.results as { account_id: string; hands: number }[];
   const day = (all.results as { writes: number; d1_rows: number; requests: number }[])[0] ?? { writes: 0, d1_rows: 0, requests: 0 };
   const held = (open.results as { holds: number }[])[0]?.holds ?? 0;
   const budgets = tableBudgets(env);
-  if (day.writes + held + (quays ? QUAYS_WRITES : CARD_WRITES) > budgets.writes || day.d1_rows + dealRows(2) > budgets.d1Rows || day.requests >= budgets.requests) {
-    return tablesFull();
+  const room = budgets.writes - day.writes - held;
+  let error: HttpError | null = null;
+  if (room < CARD_WRITES || day.d1_rows + dealRows(2) > budgets.d1Rows || day.requests >= budgets.requests) {
+    error = tablesFull();
+  } else if (hands.some((h) => h.account_id === account && h.hands >= TABLE_LIMITS.handsPerAccountDay)) {
+    error = new HttpError(429, "daily_hands", "that is all the hands for today");
+  } else if (hands.some((h) => h.account_id !== account && h.hands >= TABLE_LIMITS.handsPerAddressDay)) {
+    error = sharesSpent(env, guest);
   }
-  if (hands.some((h) => h.account_id === account && h.hands >= TABLE_LIMITS.handsPerAccountDay)) return new HttpError(429, "daily_hands", "that is all the hands for today");
-  if (hands.some((h) => h.account_id !== account && h.hands >= TABLE_LIMITS.handsPerAddressDay)) return sharesSpent(env, guest);
-  return null;
+  return { error, quaysFull: room < QUAYS_WRITES };
 }
 
 /** The refusal for a spent share or a guest address's hands: one that tells a guest to sign in where Google sign-in is on and lifts it. */
@@ -216,7 +220,7 @@ export function reserve(
 ): D1PreparedStatement[] {
   const { day, utc, hold, keys, now, cost, mine, budgets, awakeMs } = deal;
   const players = awakeMs === undefined ? [] : (deal.players ?? []);
-  const room = `UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + (SELECT ${HELD_WRITES} FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?`;
+  const room = `UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + (${HELD_WRITES}) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?`;
   const binds = [cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, ...holdArgs(now), awakeMs === undefined ? CARD_WRITES : QUAYS_WRITES, budgets.writes, hold, budgets.requestsStop];
   const shares = players.map((p) => shareKey(p.account));
   const window = shareWindow(now);

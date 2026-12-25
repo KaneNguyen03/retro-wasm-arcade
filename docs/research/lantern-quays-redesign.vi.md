@@ -2,7 +2,7 @@
 
 ## Mục tiêu
 
-Bạn mới vào phòng có thể tự tìm luật, biết mình đang chờ ai, so sánh số tiền trả ngay với tiền thuê trong tương lai và hiểu vì sao ván kết thúc. Giả định chính là nhóm bạn chơi trên điện thoại. Cần kiểm chứng với người chơi thật.
+Bạn mới vào phòng có thể tự tìm luật, biết mình đang chờ ai, so sánh số tiền trả ngay với tiền thuê trong tương lai và hiểu vì sao ván kết thúc. Ưu tiên nhóm bạn chơi trên điện thoại theo lựa chọn của chủ sản phẩm. Cần kiểm chứng với người chơi thật.
 
 Phạm vi gồm trải nghiệm chung máy và phòng riêng. Giữ nguyên hai đường thắng, giá đất, điểm, giới hạn thời gian của phòng và chế độ giảm chuyển động. Đổi sang luật v3 vì bán ít lô nhất có thể làm thay đổi kết quả phát lại. Không thêm theo dõi người chơi.
 

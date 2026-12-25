@@ -9,8 +9,8 @@ web
 ## Users
 
 Lantern Quays supports two to four seats on one device or in a private room.
-For this pass we assume friends on phones need to understand the first turn
-without a host explaining it. This is a design hypothesis awaiting playtesting.
+The priority is friends playing on phones. The first turn should make sense
+without a host explaining it. This still needs a playtest with new players.
 
 ## Product Purpose
 

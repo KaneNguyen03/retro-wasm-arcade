@@ -14,7 +14,9 @@ describe("Lantern Quays rules module", () => {
   const masks = [3, 7, 15, 9, 11, 5];
   it.each(masks)("refuses illegal choices from 0 through 255 without using a roll, over whole games with mask %i", (mask) => {
     const kinds = new Set<string>();
-    for (let g = masks.indexOf(mask); g < 3 * masks.length; g += masks.length) {
+    const games = Array.from({ length: 3 }, (_, i) => masks.indexOf(mask) + i * masks.length);
+    if (mask === 7) games.push(49);
+    for (const g of games) {
       const r = mulberry32(100 + g);
       const a = core().lq_new(g + 1, 7 * g + 3, mask);
       const b = core().lq_new(g + 1, 7 * g + 3, mask);

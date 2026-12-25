@@ -252,6 +252,17 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     expect((await usage(await today(a.table))).quays_ms).toBe(2_000 + CLOCK.quaysReturn);
   });
 
+  it("checks the actual room hold when joining by code alone and still admits a returning player", async () => {
+    const [host] = await room("lantern_quays", 1);
+    const [card] = await room("tien_len", 1);
+    const code = host.state.code;
+    const friend = await Player.make({ aged: true });
+    await setTableWrites(await today(host.table), TABLE_LIMITS.writesAllTablesDay - 400);
+    expect((await friend.join(TABLE_JOIN_PATH, { code })).status).toBe(429);
+    expect((await host.join(TABLE_JOIN_PATH, { code })).status).toBe(200);
+    expect((await friend.join(TABLE_JOIN_PATH, { code: card.state.code })).status).toBe(200);
+  });
+
   it("holds room for a long game at admission and counts that hold at a later card deal", async () => {
     const [host] = await room();
     const [card] = await room("tien_len");
