@@ -131,6 +131,7 @@ fn local(people: usize) -> LanternQuays {
     g.people = people;
     g.bots = 0;
     tap(&mut g, "q_start");
+    g.rng = Rng::new(1);
     g
 }
 

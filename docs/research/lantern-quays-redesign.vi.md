@@ -20,13 +20,17 @@ Mốc so sánh là [PR 220](https://github.com/KaneNguyen03/retro-wasm-arcade/pu
 
 ## Chọn hình ảnh
 
-**Đã chốt ngày 25/12/2026.** Chủ sản phẩm chọn hướng kết hợp trong [bảng so sánh 20 phong cách](lantern-quays-art.vi.md):
+**Đã chốt ngày 25/12/2026.** Chủ sản phẩm chọn duy nhất một phong cách là truyện tranh viền đậm dạng 3D, mã 01 trong [bảng so sánh 20 phong cách](lantern-quays-art.vi.md). Bản trước ghép thêm giấy cắt lớp và minh họa nhân vật đã bị bỏ.
 
-| Lớp | Phong cách | Áp dụng |
-| --- | --- | --- |
-| Ô, nhà, nút, thẻ người chơi | 01 Truyện tranh viền đậm | Viền xanh đen cùng độ dày, mảng màu phẳng. Ô đang đứng nhô lên và đổi sang vàng. |
-| Biển, đảo, mây, núi | 02 Giấy cắt nhiều lớp | Mỗi lớp một màu phẳng, trôi chậm khác nhau khi góc nhìn di chuyển. |
-| Bốn người chơi | 09 Minh họa nhân vật | Ếch, mèo, bói cá và trâu. Phân biệt được bằng hình bóng, không chỉ bằng màu. |
+| Quy ước | Cách áp dụng |
+| --- | --- |
+| Khối thật | Ô đất, nhà, quân cờ, đảo, mây, thuyền, xúc xắc và đồng xu đều là khối 3D, che khuất nhau theo chiều sâu. |
+| Viền mực | Cùng một màu xanh đen. Đường bao ngoài đậm, cạnh gấp bên trong mảnh bằng một nửa. |
+| Tô bóng | Ba mức sáng tách bạch, không chuyển màu. Đèn chiếu từ phía trên bên trái. |
+| Bóng đổ | Mỗi vật đứng trên ô đổ một bóng cứng cùng hướng. |
+| Nút và thẻ | Có cạnh dày bên dưới, cùng màu mực với bàn chơi. |
+
+Bốn quân là ếch, mèo, bói cá và trâu để phân biệt bằng hình bóng, không chỉ bằng màu. Trời và mặt nước là nền phẳng. Mọi hình đều tự thiết kế và vẽ bằng code.
 
 Ảnh mẫu đặt ba ô lớn trước vịnh nên ván đấu có hai góc nhìn. Khi quân đi và khi chọn giao dịch, màn hình bám theo quân ở cận cảnh. Khi đến lượt gieo, chọn ô để bay hay mở hội, hoặc bấm nút bản đồ, màn hình hiện cả bàn 32 ô.
 

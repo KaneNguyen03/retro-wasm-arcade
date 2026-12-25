@@ -13,6 +13,7 @@ use std::fmt::Write;
 mod controls;
 mod online;
 mod pieces;
+mod solid;
 mod scene;
 mod view;
 

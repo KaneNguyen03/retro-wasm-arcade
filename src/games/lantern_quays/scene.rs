@@ -3,6 +3,7 @@ use crate::art::{self, hex, mix, Frame};
 use crate::common::{alpha, calm, clampf};
 use crate::ui::size;
 use motion::Beat;
+use pieces::Kind;
 use std::f32::consts::{PI, TAU};
 
 mod effects;
@@ -11,6 +12,8 @@ mod motion;
 mod stage;
 
 use harbor::{backdrop, View};
+use solid::{Cam, Paint, Place};
+use stage::STEP;
 pub(super) use stage::Stage;
 
 type Now = Option<(Receipt, Beat)>;
@@ -18,7 +21,7 @@ type Now = Option<(Receipt, Beat)>;
 pub(super) const GOLD: Color = hex(0xffbf32);
 pub(super) const CORAL: Color = hex(0xef6344);
 pub(super) const CREAM: Color = hex(0xfff4d4);
-pub(super) const INK: Color = hex(0x173b50);
+pub(super) const INK: Color = hex(0x14283a);
 pub(super) const SEATS: [Color; 4] = [hex(0x269561), hex(0xd83e70), hex(0x2476c7), hex(0xed9919)];
 const DISTRICTS: [Color; 8] = [
     hex(0xef9970),
@@ -108,6 +111,26 @@ impl Board {
     fn size(self) -> f32 {
         self.rx.min(self.ry * 1.85)
     }
+    fn cam(self) -> Cam {
+        let s = self.rx * 0.1 * std::f32::consts::SQRT_2;
+        Cam::corner(self.o, s, self.ry / self.rx, clampf(self.size() / 170., 1.3, 2.8))
+    }
+    fn high(self) -> f32 {
+        let rise = self.ry / self.rx;
+        self.rx * 0.1414 * (1. - rise * rise).sqrt()
+    }
+    fn unit(self) -> f32 {
+        self.sprite() * 0.8 / (self.rx * 0.1414)
+    }
+    fn on(self, i: usize, x: f32, y: f32) -> Vec3 {
+        let flat = Self {
+            o: Vec2::ZERO,
+            rx: 10.,
+            ry: 10.,
+        };
+        let p = flat.tile(i).p(x, y);
+        vec3((p.x - p.y) * 0.5, 0., (p.x + p.y) * 0.5)
+    }
     fn sprite(self) -> f32 {
         let k = self.size() / 406.;
         k * 1.1 + 0.2 * (k / 0.42).min(1.)
@@ -150,14 +173,17 @@ impl Board {
             let at = quays::square(i);
             let owner = b.plots()[i].owner;
             let half = w * 0.5;
-            let round = if corner { 0.45 } else { 0.05 };
             let face = match at {
                 Square::Start => mix(GOLD, CREAM, 0.35),
                 Square::Isle => mix(SHALLOW, CREAM, 0.35),
                 Square::Beach => mix(SAND, CREAM, 0.4),
                 _ => CREAM,
             };
-            tile.rrect(-half + gap, -0.75 + gap, w - gap * 2., 1.5 - gap * 2., round, face);
+            if corner {
+                tile.disc(0., 0., 0.9, face);
+            } else {
+                tile.rect(-half + gap, -0.75 + gap, w - gap * 2., 1.5 - gap * 2., face);
+            }
             if let Square::City(d) = at {
                 tile.rect(-half + gap, -0.73, w - gap * 2., 0.2, DISTRICTS[d]);
                 tile.rect(-half + gap, -0.54, w - gap * 2., gap * 1.6, INK);
@@ -197,8 +223,10 @@ impl Board {
             let angle = if (i / 8) % 2 == 0 { angle } else { -angle };
             let pos = tile.p(
                 0.,
-                if special {
+                if special && far(i) {
                     0.408
+                } else if special {
+                    -0.44
                 } else if far(i) {
                     -0.25
                 } else {
@@ -229,40 +257,26 @@ impl Board {
                 }
             }
         }
-        let k = self.size() / 406.;
-        for d in 0..=quays::STOPS / 2 {
-            self.landmark(16 - d, k, now, t);
-            if d % 16 != 0 {
-                self.landmark(16 + d, k, now, t);
-            }
-        }
     }
 
-    fn landmark(self, i: usize, k: f32, now: Now, t: f32) {
-        let tile = self.tile(i);
+    fn landmark(self, paint: &mut Paint, i: usize, now: Now, t: f32) {
         let corner = i.is_multiple_of(8);
-        let f = if corner {
-            Frame::new(tile.o, 0., k * 1.04)
-        } else {
-            Frame::new(tile.p(0., -0.16), 0., k * 0.84)
-        };
+        let q = self.unit() * if corner { 0.95 } else { 0.64 };
+        let y = if corner { 0. } else if far(i) { -0.2 } else { 0.26 };
+        let at = Place::new(self.on(i, 0., y), paint.cam.yaw * 1.5, q);
         match quays::square(i) {
-            Square::Isle => pieces::island(f, t),
-            Square::Festival => pieces::fair(f, t),
-            Square::Airport => pieces::airport(f, t),
+            Square::Isle => pieces::put(paint, Kind::Isle, at, WHITE),
+            Square::Festival => pieces::fair(paint, at, t),
+            Square::Airport => pieces::airport(paint, at),
             Square::Chance => {
-                let turn = -0.21 + effects::spin(i, now);
-                pieces::chance(f.sub(0., -8., turn, 0.95, 0.95));
+                let turn = Mat3::from_rotation_y(effects::spin(i, now) - 0.1);
+                pieces::put(paint, Kind::Chance, at.sub(Vec3::ZERO, turn, Vec3::ONE), GOLD);
             }
-            Square::Tax => pieces::bill(f.sub(0., -8., 0.17, 0.95, 0.95)),
+            Square::Tax => pieces::put(paint, Kind::Bill, at, WHITE),
             Square::Start => {
-                let x = (t * 2.4).sin() * 0.045;
-                let arrow = [
-                    (x - 0.48, -0.34), (x + 0.11, -0.34), (x + 0.11, -0.61), (x + 0.61, -0.26),
-                    (x + 0.11, 0.10), (x + 0.11, -0.18), (x - 0.48, -0.18),
-                ];
-                tile.blob(x + 0.2, -0.26, &arrow, CORAL);
-                tile.trace(&arrow, 0.07, INK);
+                let nudge = (t * 2.4).sin() * 0.05;
+                let at = Place::new(self.on(i, nudge, 0.), PI * 0.5, self.unit() * 1.1);
+                pieces::put(paint, Kind::Arrow, at, CORAL);
             }
             _ => {}
         }
@@ -286,17 +300,17 @@ pub(super) fn paint(g: &LanternQuays) {
         return;
     }
     let tall = g.tall();
-    let shore = g.size.y * if tall { 0.235 } else { 0.3 };
+    let line = g.size.y * if tall { 0.235 } else { 0.3 };
     let wide = if tall { g.size.x } else { g.size.x - column(g.size) };
-    let sky = View {
+    let u = (line / if tall { 128. } else { 104. }).min(wide / 290.);
+    let view = View {
+        cam: harbor::sight(vec2(wide * 0.5, line), u, 900.),
         wide,
-        horizon: shore,
-        k: (shore / if tall { 128. } else { 104. }).min(wide / 290.),
-        cam: 0.,
+        top: 0.,
         boat: false,
         birds: true,
     };
-    backdrop(g.size, sky, t);
+    backdrop(g.size, view, t);
     if let Some(b) = &g.board {
         board(g, b, now, t);
     }
@@ -304,23 +318,29 @@ pub(super) fn paint(g: &LanternQuays) {
 
 fn board(g: &LanternQuays, b: &Game, now: Now, t: f32) {
     let m = Board::new(g.size);
-    m.base(t);
+    m.base(b, t);
     let pick = b
         .roll()
         .and_then(|_| g.picked(b))
         .map(|c| usize::from(c - quays::HOST) % quays::STOPS)
         .or(g.inspect);
     m.spaces(b, pick, now, t);
-    m.festival(b, now, t);
-    m.buildings(b, now, t);
-    m.errands(b, now, t);
-    m.tokens(b, now, t);
-    if let Some(at) = pick {
-        let k = m.size() / 406.;
-        let bob = (t * 4.).sin() * 4.;
-        let spot = m.center(at) - vec2(0., (46. + bob) * k);
-        pieces::marker(Frame::new(spot, 0., k.max(0.7)), GOLD);
+    let mut paint = Paint::new(m.cam(), INK);
+    m.buildings(&mut paint, b, now, t);
+    for i in 0..quays::STOPS {
+        m.landmark(&mut paint, i, now, t);
     }
+    m.festival(&mut paint, b, now, t);
+    m.errands(&mut paint, b, now, t);
+    m.tokens(&mut paint, b, now, t);
+    if let Some(at) = pick {
+        let q = m.unit();
+        let high = 70. * q + 0.2 * (t * 4.).sin();
+        let at = Place::new(m.on(at, 0., 0.) + Vec3::Y * high, paint.cam.yaw + (t * 2.).sin() * 0.5, q * 1.8);
+        paint.solid(&pieces::model(Kind::Marker), at, GOLD);
+    }
+    drop(paint);
+    m.overlay(b, now, t);
     m.payments(b, now);
     if b.over() && !calm() {
         effects::confetti(g.size, t);

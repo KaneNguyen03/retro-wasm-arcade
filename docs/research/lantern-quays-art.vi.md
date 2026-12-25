@@ -31,7 +31,7 @@ Nhận định về ưu, nhược điểm và công vẽ là dự kiến khi áp
 
 ## Quyết định
 
-Chủ sản phẩm chọn kết hợp 01 cho ô, nhà và nút, 02 cho cảnh vịnh, 09 cho bốn nhân vật. [Cách áp dụng vào ván đấu](lantern-quays-redesign.vi.md#chọn-hình-ảnh).
+Chủ sản phẩm chọn riêng 01, thể hiện bằng khối 3D, cho toàn bộ game. Không kết hợp phong cách khác. [Cách áp dụng vào ván đấu](lantern-quays-redesign.vi.md#chọn-hình-ảnh).
 
 ## Phép thử đề xuất
 

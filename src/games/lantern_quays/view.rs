@@ -1,7 +1,7 @@
 use super::scene::{self, city, CORAL, CREAM, GOLD, INK, SEATS};
 use super::*;
 use crate::art::{self, hex, Frame};
-use crate::common::{alpha, label};
+use crate::common::{alpha, clampf, label};
 use crate::kit;
 use crate::ui::size;
 use std::f32::consts::TAU;
@@ -21,7 +21,10 @@ fn plate(r: Rect, radius: f32, fill: Color) {
 }
 
 fn raised(r: Rect, drop: f32, radius: f32, fill: Color) {
-    art::rrect(Rect::new(r.x, r.y + drop, r.w, r.h), radius, INK);
+    let (w, deep) = (scene::LINE, drop * 1.7);
+    art::rrect(Rect::new(r.x, r.y, r.w, r.h + deep), radius, INK);
+    let side = Rect::new(r.x + w, r.y + w, r.w - 2. * w, r.h + deep - 2. * w);
+    art::rrect(side, (radius - w).max(0.), solid::tone(fill, 0.));
     plate(r, radius, fill);
 }
 
@@ -30,7 +33,7 @@ fn halo(r: Rect, g: f32, radius: f32, c: Color) {
 }
 
 fn box_at(r: Rect) {
-    let panel = Rect::new(r.x - 8., r.y - 6., r.w + 16., r.h + 13.);
+    let panel = Rect::new(r.x - 8., r.y - 6., r.w + 16., r.h + 9.);
     raised(panel, 3., 17., CREAM);
 }
 
@@ -341,9 +344,11 @@ impl LanternQuays {
                     waiting(vec2(p.center().x, p.y + 170.), self.clock);
                 }
             } else {
+                let mut paint = pieces::field(1.6);
                 for x in [p.x + 14., p.right() - 14.] {
-                    pieces::lantern(Frame::new(vec2(x, p.y + 13.), 0., 0.74), CORAL);
+                    pieces::hang(&mut paint, vec2(x, p.y + 13.), 0.8, pieces::Kind::Lantern, CORAL, 0.);
                 }
+                drop(paint);
                 line(tr(S::QLocal), p, 21.0, size::HEAD - 5.0, INK);
                 let tags = Rect::new(p.x + 3.0, p.y, p.w - 222.0, p.h);
                 side(tr(S::QPeople), tags, 63.0, INK, false);
@@ -574,13 +579,9 @@ impl LanternQuays {
         let center = avatar.center();
         art::disc(center, height * 0.41, INK);
         art::disc(center, height * 0.41 - 2., art::mix(SEATS[s], CREAM, 0.62));
-        let f = Frame::stretched(
-            center + vec2(0., height * 0.06),
-            0.,
-            height / if right && s == 2 { -56. } else { 56. },
-            height / 56.,
-        );
-        pieces::face(f, s);
+        let spot = center + vec2(0., height * 0.04);
+        let side = if right { -1. } else { 1. };
+        pieces::portrait(&mut pieces::field(height / 21.), spot, height / 58., s, side);
         let tx = if right { x + 3. } else { x + head + 3. };
         let room = width - head - 7.;
         let col = if on { INK } else { DIM };
@@ -616,11 +617,8 @@ impl LanternQuays {
             0.5,
         );
         if coin > 0. {
-            pieces::coin(Frame::new(
-                vec2(tx + (room + tw) * 0.5 + 2., cash_y),
-                0.,
-                height / 67.,
-            ));
+            let spot = vec2(tx + (room + tw) * 0.5 + 2., cash_y);
+            pieces::coin(&mut pieces::field(1.6), spot, height / 72., -0.4);
         }
         if on {
             let p = vec2(
@@ -744,27 +742,11 @@ impl LanternQuays {
         };
         for (i, &face) in pair.iter().enumerate() {
             let dir = if i == 0 { -1. } else { 1. };
-            let val = if turn > 0. {
-                ((a * 20.) as u8 + 3 * i as u8) % 6 + 1
-            } else {
-                face
-            };
-            let ground = spot + vec2(dir * (26. + hop * 12.) * k, 8. * k);
-            Frame::new(ground, 0., k).ellipse(
-                0.,
-                18.,
-                20. - hop * 7.,
-                6. - hop * 2.,
-                alpha(INK, 0.28 - hop * 0.14),
-            );
-            pieces::die(
-                Frame::new(
-                    ground - vec2(0., hop * 40. * k),
-                    dir * (0.19 + turn * TAU * 1.25),
-                    k * (1. + hop * 0.35),
-                ),
-                val,
-            );
+            let ground = spot + vec2(dir * (27. + hop * 12.) * k, 8. * k);
+            let up = ground - vec2(0., hop * 40. * k);
+            let tumble = vec3(turn * 9., dir * (0.5 + turn * 4.), turn * dir * 7.);
+            let mut paint = pieces::field(clampf(k * 2.4, 2., 4.4));
+            pieces::die(&mut paint, up, k * (0.98 + hop * 0.35), face, tumble);
         }
         if a >= 1. {
             let [x, y] = pair;
@@ -1152,7 +1134,7 @@ impl LanternQuays {
             let tile = [(-15., 9.), (-10., -6.), (10., -6.), (15., 9.)];
             f.poly(&tile, GOLD);
             f.trace(&tile, 2., INK);
-            pieces::person(f.sub(0., 4., 0., 0.36, 0.36), b.turn(), 0.);
+            pieces::portrait(&mut pieces::field(1.5), c - vec2(0., r.w * 0.05), r.w / 82., b.turn(), 1.);
             return;
         }
         let half = r.w * 0.34;
@@ -1178,13 +1160,16 @@ impl LanternQuays {
         use Key::*;
         let button = |c: Color| {
             let c = if on { c } else { art::mix(c, hex(0xb9c4bd), 0.7) };
-            let base = if c == INK { hex(0x0c2534) } else { INK };
             let radius = (r.h * 0.42).min(18.);
-            art::rrect(r, radius, base);
-            let w = if c == INK { 0. } else { scene::LINE };
+            let w = scene::LINE;
+            let fill = if c == INK { hex(0x2a5f8f) } else { c };
+            art::rrect(r, radius, INK);
             let y = r.y + w + depth * 2.;
-            let face = Rect::new(r.x + w, y, r.w - 2. * w, r.bottom() - y - w - 3. + depth * 2.);
-            art::rrect(face, radius - w, c);
+            let side = Rect::new(r.x + w, y, r.w - 2. * w, r.bottom() - y - w);
+            art::rrect(side, radius - w, solid::tone(fill, 0.));
+            let face = Rect { h: side.h - 4.4 + depth * 2., ..side };
+            art::rrect(Rect { h: face.h + 1.4, ..face }, radius - w, INK);
+            art::rrect(face, radius - w, fill);
             face
         };
         let ink = |c: Color| if c == INK || c == TEAL || c == RUST { CREAM } else { INK };
@@ -1193,13 +1178,13 @@ impl LanternQuays {
                 let active = self.board.as_ref().is_some_and(|b| self.mine(b.turn()));
                 let bg = button(GOLD);
                 let k = r.h / 68.;
-                for (dx, y, a, n) in [(20., 0., -0.18, 5), (42., 5., 0.28, 3)] {
-                    pieces::die(
-                        Frame::new(vec2(r.x + dx * k, bg.center().y + y * k), a, k * 0.63),
-                        n,
-                    );
+                let mut paint = pieces::field(clampf(k * 2., 1.6, 3.));
+                for (dx, y, a, n) in [(19., -3., 0.5, 5), (39., 5., -0.35, 3)] {
+                    let spot = vec2(r.x + dx * k, bg.center().y + y * k);
+                    pieces::die(&mut paint, spot, k * 0.46, n, vec3(0., a, 0.));
                 }
-                let offset = 57. * k;
+                drop(paint);
+                let offset = 55. * k;
                 let word = if on {
                     tr(S::QRoll)
                 } else if active {
@@ -1285,7 +1270,7 @@ impl LanternQuays {
                 art::disc(center, 21., INK);
                 art::disc(center, 18.7, CREAM);
                 match key {
-                    Assets => pieces::coin(Frame::new(center, 0., 1.2)),
+                    Assets => pieces::coin(&mut pieces::field(2.), center, 1.1, -0.4),
                     _ => line("?", r, 31., size::HEAD, INK),
                 }
                 return;

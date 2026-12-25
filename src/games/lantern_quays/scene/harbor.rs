@@ -1,219 +1,195 @@
 use super::*;
+use pieces::Kind;
 
-const SKY: Color = hex(0x9be1f6);
-const HAZE: Color = hex(0xfff5c9);
-const TIDE: Color = hex(0x007e97);
-const DEEP: Color = hex(0x184363);
-const SLATE: Color = hex(0x215070);
-const MOSS: Color = hex(0x598582);
+const SKY: Color = hex(0x7fd3f2);
+const GLARE: Color = hex(0xaee6f6);
+const HAZE: Color = hex(0xe2f7f5);
+const TIDE: Color = hex(0x18a5b8);
+const DEEP: Color = hex(0x0c7f9b);
+pub(super) const SEA: f32 = -30.;
+const LAP: f32 = STEP * quays::STOPS as f32 * 0.5;
 
-type Path<const N: usize> = [(f32, f32); N];
-
-const ROCK: Path<18> = [
-    (-30., 0.), (-23.5, -5.2), (-18., -13.8), (-13.5, -25.7), (-10., -41.), (-7.8, -49.9),
-    (-4.2, -55.8), (0.7, -58.4), (7., -58.), (11.8, -57.2), (15.2, -54.8), (17.3, -50.7),
-    (18., -45.), (27.2, -45.6), (33.8, -41.5), (37.7, -32.6), (39., -19.), (65., 0.),
+const LAND: [(Kind, f32, f32, f32, f32); 7] = [
+    (Kind::Cliff, -560., -1150., 3.1, 0.4),
+    (Kind::Spire, -290., -1500., 2.9, 1.),
+    (Kind::Cliff, 60., -1800., 2.7, 2.6),
+    (Kind::Spire, 330., -1300., 2.3, 2.),
+    (Kind::Cliff, 590., -1150., 3.2, 3.5),
+    (Kind::Spire, 830., -1600., 3.2, 0.),
+    (Kind::Cliff, 960., -1700., 2.6, 1.3),
 ];
-const BUSH: Path<21> = [
-    (-8., -36.), (-11.9, -39.2), (-13.5, -42.8), (-12.9, -46.7), (-10., -51.), (-6.6, -56.8),
-    (-2.2, -60.), (2.9, -60.8), (9., -59.), (13.2, -60.6), (17., -59.2), (20.2, -55.1),
-    (23., -48.), (27., -49.8), (31., -49.2), (35., -46.3), (39., -41.), (30., -33.),
-    (22., -34.), (15., -29.), (4., -37.),
-];
-const CRAG: Path<9> = [
-    (-26., 2.), (-15., -16.), (-6., -53.), (6., -63.), (23., -57.), (30., -21.), (39., -28.),
-    (48., -17.), (65., 2.),
-];
-const FACET: Path<6> = [(-26., 2.), (-15., -16.), (-6., -53.), (6., -63.), (10., -42.), (0., -7.)];
-const RANGE: Path<14> = [
-    (0., -14.), (50., -46.), (92., -29.), (130., -44.), (151., -26.), (168., -31.), (201., -20.),
-    (222., -29.), (245., -17.), (290., -48.), (318., -40.), (340., -14.), (340., 0.), (0., 0.),
-];
-const CLOUD: Path<16> = [
-    (-38., 0.), (-34.8, -3.8), (-30.8, -6.6), (-26., -8.2), (-20.4, -8.6), (-14., -8.),
-    (-9.1, -11.9), (-4.1, -13.9), (1.1, -14.1), (6.5, -12.5), (12., -9.), (17.5, -9.6),
-    (22.7, -9.), (27.7, -7.2), (32.5, -4.2), (37., 0.),
-];
-const BIRD: Path<10> = [
-    (-13., -1.), (-8.1, -1.4), (-4.1, -0.1), (-1., 3.), (0.9, -1.7), (3.9, -5.), (8., -7.),
-    (3.9, -2.8), (0.9, 1.9), (-1., 7.),
-];
-
-fn shadow(f: Frame, middle: (f32, f32), pts: &[(f32, f32)]) {
-    f.sub(3., 3., 0., 1., 1.).blob(middle.0, middle.1, pts, alpha(DEEP, 0.22));
-}
-
-fn cliff(f: Frame) {
-    shadow(f, (0., -14.), &ROCK);
-    f.blob(0., -14., &ROCK, SLATE);
-    f.quad((-10., -21.), (1., -31.), (4., -6.), (-21., -3.), MOSS);
-    f.trace(&ROCK, LINE, INK);
-    f.blob(12., -45., &BUSH, LEAF);
-    f.trace(&BUSH, LINE, INK);
-}
-
-fn crag(f: Frame) {
-    shadow(f, (12., -18.), &CRAG);
-    f.blob(12., -18., &CRAG, mix(SLATE, SHALLOW, 0.42));
-    f.blob(-4., -20., &FACET, mix(LEAF, SHALLOW, 0.45));
-    f.tri((8., -52.), (13., -46.), (10., -21.), alpha(CREAM, 0.6));
-}
-
-fn cloud(f: Frame) {
-    shadow(f, (0., -5.), &CLOUD);
-    f.blob(0., -5., &CLOUD, hex(0xe8f7f4));
-    f.sub(4., 0., 0., 0.8, 0.66).blob(0., -5., &CLOUD, WHITE);
-}
-
-pub(super) fn sailboat(f: Frame, t: f32) {
-    let f = f.sub(0., (t * 1.4).sin() * 1.3, (t * 0.9).sin() * 0.03, 1., 1.);
-    let tug = (t * 1.1).sin() * 1.4;
-    f.ellipse(1., 9., 36., 3.4, alpha(DEEP, 0.3));
-    for (pts, c) in [
-        ([(-2., -58.), (-3., -5.), (-33. - tug, -5.)], CREAM),
-        ([(3., -51.), (28. + tug, -6.), (3., -6.)], hex(0xf79a3e)),
-        ([(-1., -60.), (-20., -56. + tug), (-1., -51.)], CORAL),
-    ] {
-        f.poly(&pts, c);
-        f.trace(&pts, LINE, INK);
-    }
-    f.seg(0., -61., 0., 0., LINE, INK);
-    let hull = [(-32., -2.), (34., -2.), (22., 9.), (-20., 9.)];
-    f.poly(&hull, SLATE);
-    f.quad((-31., -1.), (33., -1.), (30., 2.), (-28., 2.), CORAL);
-    f.trace(&hull, LINE, INK);
-}
 
 pub(super) struct View {
+    pub cam: Cam,
     pub wide: f32,
-    pub horizon: f32,
-    pub k: f32,
-    pub cam: f32,
+    pub top: f32,
     pub boat: bool,
     pub birds: bool,
 }
 
+pub(super) fn sight(o: Vec2, u: f32, x: f32) -> Cam {
+    let pen = clampf(u * LINE, 2.2, 5.2);
+    Cam::sight(o, 280. * u, vec3(x, 130., 310.), pen)
+}
+
+fn copies(x: f32, eye: f32) -> impl Iterator<Item = f32> {
+    let near = x + ((eye - x) / LAP).round() * LAP;
+    [-1., 0., 1.].into_iter().map(move |n| near + n * LAP)
+}
+
+fn swell(cam: &Cam, w: f32, t: f32) {
+    for i in 0..44 {
+        let deep = art::hash(i + 660);
+        let z = -30. - 1430. * deep * deep;
+        let home = art::hash(i + 700) * LAP;
+        let long = 26. + 40. * art::hash(i + 9) + 6. * (t * 0.9 + i as f32).sin();
+        for x in copies(home, cam.eye_x()) {
+            let p = |dx: f32, dz: f32| cam.spot(vec3(x + dx, SEA, z + dz));
+            let mid = p(0., 0.);
+            if mid.x < -90. || mid.x > w + 90. {
+                continue;
+            }
+            let k = p(1., 0.).x - mid.x;
+            let c = if i % 3 == 0 { DEEP } else { hex(0xd9fbf5) };
+            let crest = [p(-long, 4.), p(-long * 0.45, -2.), p(long * 0.45, -2.), p(long, 4.)];
+            for pair in crest.windows(2) {
+                art::capsule(pair[0], pair[1], clampf(4. * k, 1.2, 5.), c);
+            }
+        }
+    }
+}
+
 pub(super) fn backdrop(size: Vec2, v: View, t: f32) {
     let (w, h) = (size.x, size.y);
-    let View { wide, horizon, k, cam, .. } = v;
-    art::vgrad(0., 0., w, horizon, SKY, HAZE);
-    let sun = vec2(wide * 0.75, horizon - 41. * k);
-    art::disc(sun, 31.5 * k, hex(0xffe08a));
-    art::disc(sun, 29. * k, GOLD);
-    let lap = 340. * k;
-    let slide = |share: f32| -(cam / quays::STOPS as f32).rem_euclid(1.) * lap * share;
-    let copies = |start: f32| {
-        let first = (-start / lap).floor() as i32 - 1;
-        (first..first + (w / lap).ceil() as i32 + 3).map(move |n| start + n as f32 * lap)
-    };
-    for (i, (x, y, s)) in [(28., 60., 1.), (207., 71., 0.72), (300., 86., 0.5)].into_iter().enumerate() {
-        let drift = (t * 0.07 + i as f32 * 2.).sin() * 12. * k;
-        for x in copies(slide(0.5) + x * k + drift) {
-            cloud(Frame::new(vec2(x, horizon - y * k), 0., s * k));
+    let cam = v.cam.behind();
+    let (line, u) = (cam.o.y, cam.s / 280.);
+    art::rect(0., 0., w, line, SKY);
+    art::rect(0., line - 62. * u, w, 62. * u, GLARE);
+    art::rect(0., line - 27. * u, w, 27. * u, HAZE);
+    art::rect(0., line, w, h - line, TIDE);
+    for (part, c) in [(0.08, 0.2), (0.24, 0.42), (0.5, 0.62)] {
+        let y = line + (h - line) * part;
+        art::rect(0., y, w, h - y, mix(TIDE, SHALLOW, c));
+    }
+    art::rect(0., line - 1., w, 2., INK);
+    let sun = vec2(v.wide * 0.74, (line - 58. * u).max(v.top + 34. * u));
+    art::disc(sun, 27. * u + cam.pen * 0.6, INK);
+    art::disc(sun, 27. * u, hex(0xf39a2b));
+    art::disc(sun - vec2(3.4, 3.8) * u, 22.4 * u, GOLD);
+    art::disc(sun - vec2(9., 10.) * u, 7. * u, hex(0xffe07a));
+    swell(&cam, w, t);
+    let eye = cam.eye_x();
+    let mut paint = Paint::new(cam, INK);
+    let place = |x: f32, y: f32, z: f32, yaw: f32, k: f32| Place::new(vec3(x, y, z), yaw, k);
+    let ahead = |screen: f32, z: f32| eye + (screen - cam.o.x) * (310. - z) / cam.s;
+    let cloud = pieces::model(Kind::Cloud);
+    for (i, (x, y, k)) in [(-420., 640., 4.6), (180., 730., 3.4), (720., 560., 4.)].into_iter().enumerate() {
+        let drift = (t * 0.07 + i as f32 * 2.).sin() * 70.;
+        for x in copies(x + drift, eye) {
+            paint.solid(&cloud, place(x, y, -2300., 0., k), WHITE);
         }
     }
-    for x in copies(slide(1.)) {
-        let range = Frame::new(vec2(x, horizon + 1.), 0., k);
-        for part in RANGE[..12].windows(2) {
-            range.quad(part[0], part[1], (part[1].0, 0.), (part[0].0, 0.), hex(0x9fb9b6));
+    let foam = pieces::model(Kind::Corner);
+    for (kind, x, z, k, yaw) in LAND {
+        let land = pieces::model(kind);
+        for x in copies(x, eye) {
+            let half = 100. * k * cam.s / (310. - z);
+            let at = cam.spot(vec3(x, SEA, z)).x;
+            if at + half < 0. || at - half > w {
+                continue;
+            }
+            let ring = Place {
+                scale: vec3(64. * k, 3., 58. * k),
+                ..place(x + 8. * k, SEA - 2., z, 0., 1.)
+            };
+            paint.solid(&foam, ring, hex(0xd9fbf5));
+            paint.solid(&land, place(x, SEA, z, yaw, k), WHITE);
         }
-    }
-    for (x, y, s) in [(118., 0., 0.5), (196., 0., -0.42), (276., 1., 0.62)] {
-        for x in copies(slide(2.) + x * k) {
-            crag(Frame::stretched(vec2(x, horizon + y * k), 0., s * k, s.abs() * k));
-        }
-    }
-    for (x, y, s) in [(15., 2., 1.15), (76., -1., 0.68), (240., -1., -0.5), (304., 1., -0.94)] {
-        for x in copies(slide(2.) + x * k) {
-            cliff(Frame::stretched(vec2(x, horizon + y * k), 0., s * k, s.abs() * k));
-        }
-    }
-    let flock = [(0.345, 66., 1.), (0.42, 78., 0.8), (0.31, 82., 0.55)];
-    for (x, y, s) in flock.into_iter().filter(|_| v.birds) {
-        let glide = vec2((t * 0.3 + y).sin() * 5., (t * 0.7 + y).sin() * 2.) * k;
-        let f = Frame::new(vec2(wide * x, horizon - y * k) + glide, 0., s * k);
-        f.poly(&BIRD[..4], INK);
-        f.quad(BIRD[3], BIRD[6], BIRD[7], BIRD[9], INK);
-    }
-    art::vgrad(0., horizon, w, h - horizon, SHALLOW, mix(SHALLOW, TIDE, 0.3));
-    art::rect(0., horizon - 0.8, w, 1.8, alpha(INK, 0.55));
-    for (i, part) in [0.09, 0.24, 0.46, 0.73].into_iter().enumerate() {
-        let i = i as f32;
-        let y = horizon + (h - horizon) * part;
-        let amp = (2. + i * 1.3) * k;
-        let long = (62. + i * 30.) * k;
-        let phase = t * (0.5 - i * 0.06) + i * 2.1 + slide(3. + i) / long * TAU;
-        let c = mix(SHALLOW, TIDE, 0.3 + i * 0.23);
-        art::wave(w, y - 3.4 * k, h, amp, long, phase, mix(c, DEEP, 0.24));
-        art::wave(w, y, h, amp, long, phase, mix(c, CREAM, 0.3));
-        art::wave(w, y + 1.8 * k, h, amp, long, phase, c);
-    }
-    for i in 0..26 {
-        let depth = art::hash(i + 660);
-        let y = horizon + (h - horizon) * (0.03 + 0.95 * depth);
-        let x = (w * 1.2 * art::hash(i + 700) + slide(2. + depth * 3.)).rem_euclid(w * 1.2) - w * 0.1;
-        let long = (8. + 24. * art::hash(i + 9)) * k * (1. + 0.2 * (t + i as f32).sin());
-        let c = if i % 3 == 0 { alpha(DEEP, 0.2) } else { alpha(CREAM, 0.42) };
-        art::WORLD.tri((x - long * 0.5, y), (x + long * 0.5, y - k), (x - long * 0.3, y + 2.2 * k), c);
     }
     if v.boat {
-        let x = wide * 0.335 + (t * 0.12).sin() * 20. * k;
-        sailboat(Frame::new(vec2(x, horizon + 3. * k), 0., k * 0.86), t);
+        let x = ahead(v.wide * 0.27, -430.) + (t * 0.12).sin() * 40.;
+        let mut at = place(x, SEA + (t * 1.4).sin() * 3., -430., -0.45, 1.75);
+        at.rot *= Mat3::from_rotation_z((t * 0.9).sin() * 0.04);
+        paint.solid(&pieces::model(Kind::Sailboat), at, WHITE);
+    }
+    drop(paint);
+    let flock = [(0.36, 70., 1.), (0.44, 80., 0.8), (0.31, 84., 0.6)];
+    for (x, y, s) in flock.into_iter().filter(|_| v.birds) {
+        let glide = vec2((t * 0.3 + y).sin() * 5., (t * 0.7 + y).sin() * 2.) * u;
+        let p = vec2(v.wide * x, (line - y * u).max(v.top + 12. * u)) + glide;
+        let f = Frame::new(p, 0., s * u);
+        for d in [-1., 1.] {
+            f.capsule(0., 1., 5. * d, -3., 2.6, INK);
+            f.capsule(5. * d, -3., 11. * d, -1., 2., INK);
+        }
     }
 }
 
 impl Board {
-    pub(super) fn base(self, t: f32) {
-        let f = self.frame();
-        let k = self.size() / 415.;
-        let depth = self.size() * 0.052;
-        let low = |y: f32| Frame {
-            o: f.o + vec2(0., y),
-            ..f
+    pub(super) fn base(self, b: &Game, t: f32) {
+        let cam = self.cam();
+        let unit = cam.s;
+        let mut paint = Paint::new(cam, INK);
+        let square = |half: f32, y: f32| {
+            [(-half, half), (half, half), (half, -half), (-half, -half)].map(|(x, z)| vec3(x, y, z))
         };
-        let corners = [(0.75, 0.75), (9.25, 0.75), (9.25, 9.25), (0.75, 9.25)];
-        let slab = |g: Frame, grow: f32, c: Color| {
-            g.rect(-grow, -grow, 10. + grow * 2., 10. + grow * 2., c);
-            for (x, y) in corners {
-                g.disc(x, y, 1.10 + grow, c);
+        paint.patch(&square(5.3 + 0.04 * (t * 1.3).sin(), -1.25), mix(TIDE, DEEP, 0.5));
+        let quay = pieces::model(Kind::Quay);
+        let post = pieces::model(Kind::Post);
+        let block = |x: f32, z: f32, size: Vec3| Place {
+            pos: vec3(x, -0.12 - size.y, z),
+            rot: Mat3::IDENTITY,
+            scale: size,
+        };
+        for side in [-4.25, 4.25] {
+            paint.solid(&quay, block(0., side, vec3(8.6, 0.62, 1.74)), WOOD);
+            paint.solid(&quay, block(side, 0., vec3(1.74, 0.62, 8.6)), WOOD);
+        }
+        for i in 0..5 {
+            let at = i as f32 * 1.6 - 3.2;
+            for (x, z) in [(at, 5.12), (-5.12, at)] {
+                paint.solid(&post, block(x, z, vec3(0.15, 1.2, 0.15)), WHITE);
             }
-        };
-        let edge = 1.8 * k.max(0.55) / (f.ax.length() * 0.8);
-        slab(low(depth * 2.1), 0.16, alpha(DEEP, 0.4));
-        for step in [1., 0.66, 0.33] {
-            slab(low(depth * step), edge, INK);
         }
-        for step in [0.92, 0.6, 0.3] {
-            slab(low(depth * step), 0., WOOD);
+        for (x, z) in [(1., 1.), (1., -1.), (-1., 1.), (-1., -1.)] {
+            let round = vec3(1.08, 0.8, 1.08);
+            paint.solid(&pieces::model(Kind::Corner), block(x * 4.25, z * 4.25, round), WOOD);
         }
-        let right = Frame {
-            o: f.o,
-            ax: f.ay,
-            ay: vec2(0., depth),
-        };
-        right.rect(1.5, 0., 7., 0.94, mix(WOOD, INK, 0.2));
-        slab(f, edge, INK);
-        f.rrect(1.44, 1.44, 7.12, 7.12, 0.62, mix(SHALLOW, WHITE, 0.55));
-        for (i, inset) in [1.62, 2.04, 2.6].into_iter().enumerate() {
-            let c = mix(SHALLOW, TIDE, i as f32 * 0.42);
-            let side = 10. - inset * 2.;
-            f.rrect(inset, inset, side, side, 0.8, mix(c, DEEP, 0.3));
-            low(3.2 * k).rrect(inset + 0.05, inset + 0.05, side - 0.1, side - 0.1, 0.76, c);
+        paint.fresh();
+        for (half, c) in [(3.42, hex(0xd9fbf5)), (3.24, SHALLOW), (2.5, mix(SHALLOW, TIDE, 0.6))] {
+            paint.patch(&square(half, -0.62), c);
         }
-        for i in 0..18 {
-            let p = f.p(2.5 + 5. * art::hash(i + 101), 2.5 + 5. * art::hash(i + 336));
-            let long = (7. + 9. * art::hash(i + 21)) * k * (1. + 0.2 * (t * 1.3 + i as f32).sin());
-            let c = alpha(CREAM, 0.45);
-            art::WORLD.tri((p.x - long, p.y), (p.x + long, p.y - k), (p.x - long * 0.6, p.y + 2.4 * k), c);
+        for i in 0..14 {
+            let x = art::hash(i + 101) * 5.4 - 2.7;
+            let z = art::hash(i + 336) * 5.4 - 2.7;
+            let long = 0.2 + 0.2 * art::hash(i + 21) + 0.04 * (t * 1.3 + i as f32).sin();
+            let along = vec3(long, 0., long) * 0.7;
+            let p = vec3(x, -0.62, z);
+            paint.line(p - along, p + along, 0.075 * unit, hex(0xd9fbf5));
         }
-        for (x, y, s) in [(-0.36, 0.09, 0.62), (0.33, 0.03, -0.72)] {
-            let p = self.o + vec2(self.rx * x, self.ry * y);
-            let g = Frame::stretched(p, 0., s * k, s.abs() * k);
-            g.ellipse(14., 1., 54., 10., mix(SHALLOW, WHITE, 0.5));
-            cliff(g);
+        for i in 0..quays::STOPS {
+            let owner = b.plots()[i].owner;
+            let at = Place {
+                pos: self.on(i, 0., 0.) - Vec3::Y * 0.17,
+                rot: Mat3::from_rotation_y(TAU * (i / 8) as f32 / 4. + PI * 0.5),
+                scale: vec3(0.94, 0.17, 1.44),
+            };
+            if i % 8 == 0 {
+                let at = Place { scale: vec3(0.95, 0.24, 0.95), ..at };
+                paint.solid(&pieces::model(Kind::Corner), at, CREAM);
+            } else {
+                paint.solid(&pieces::model(Kind::Tile), at, owner.map_or(WOOD, |s| SEATS[s]));
+            }
         }
-        let drift = (t * 0.19).sin();
-        let berth = self.o + vec2(self.rx * 0.07 * drift, self.ry * 0.27);
-        sailboat(Frame::new(berth, 0., k * 1.35), t);
+        for (x, z, k, yaw) in [(-1.7, -1.7, 0.0125, 0.6), (1.5, 1.2, 0.0095, 3.)] {
+            let at = Place::new(vec3(x, -0.62, z), yaw, k);
+            let ring = Place { scale: vec3(62. * k, 0.03, 62. * k), ..at };
+            paint.solid(&pieces::model(Kind::Corner), ring, hex(0xffd98a));
+            paint.solid(&pieces::model(Kind::Cliff), at, WHITE);
+        }
+        let drift = (t * 0.19).sin() * 0.5;
+        let berth = vec3(-0.5 + drift, -0.62, 1.1 + drift);
+        let at = Place::new(berth, cam.yaw + 0.5, 0.021);
+        paint.solid(&pieces::model(Kind::Sailboat), at, WHITE);
     }
 }

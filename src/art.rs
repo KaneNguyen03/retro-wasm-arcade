@@ -88,6 +88,13 @@ pub fn mesh(vertices: &[Vertex], indices: &[u16]) {
     emit(vertices, indices);
 }
 
+/// Turns hidden-surface removal on or off for what is drawn next: `z` from
+/// -1 (nearest) to 1.
+pub fn depth(on: bool) {
+    // SAFETY: as in `emit`.
+    unsafe { get_internal_gl() }.quad_gl.depth_test(on);
+}
+
 fn vert(p: Vec2, c: Color) -> Vertex {
     Vertex::new(p.x, p.y, 0.0, 0.0, 0.0, c)
 }
@@ -490,20 +497,6 @@ pub fn rrect(r: Rect, radius: f32, c: Color) {
 
 pub fn rrect_v(r: Rect, radius: f32, top: Color, bottom: Color) {
     WORLD.rrect_v(r.x, r.y, r.w, r.h, radius, top, bottom);
-}
-
-/// Fills from a wavy top edge at `y` down to `bottom`, across `w`: one
-/// sheet of a layered sea.
-pub fn wave(w: f32, y: f32, bottom: f32, amp: f32, length: f32, phase: f32, c: Color) {
-    let n = ((w / length * 10.0).ceil() as usize).clamp(8, SEG);
-    let mut vs = [vert(Vec2::ZERO, c); (SEG + 1) * 2];
-    for i in 0..=n {
-        let x = w * i as f32 / n as f32;
-        let crest = (x / length * TAU + phase).sin() * amp;
-        vs[i * 2] = vert(vec2(x, y + crest), c);
-        vs[i * 2 + 1] = vert(vec2(x, bottom), c);
-    }
-    emit(&vs[..(n + 1) * 2], &STRIP[..n * 6]);
 }
 
 /// A four-point glint.
