@@ -30,6 +30,20 @@ async function open(n: number): Promise<Player[]> {
 }
 
 describe("Lantern Quays private rooms", () => {
+  it("gives a new human a fresh countdown even when a bot already filled the second seat", async () => {
+    const [host] = await open(1);
+    await clock(host.table, (c) => c.hold(c.now() - c.skew));
+    host.send({ t: "seat", seat: 1, bot: 0 });
+    await until(() => host.state.seats[1].kind === "bot", "bot joined");
+    await advance(host.table, CLOCK.privateFill - 1_000);
+    const friend = await Player.make({ aged: true });
+    expect((await friend.join(TABLE_JOIN_PATH, { game, code: host.state.code })).status).toBe(200);
+    await advance(host.table, 1_000);
+    expect(await snapshot(host.table, (v) => v.state!.phase)).toBe("waiting");
+    await advance(host.table, CLOCK.privateFill - 1_000);
+    expect(await snapshot(host.table, (v) => v.state!.phase)).toBe("playing");
+  });
+
   it("gives players time to read the landing and refuses moves from older rules", async () => {
     const [a] = await open(2);
     await clock(a.table, (c) => c.hold(c.now() - c.skew));

@@ -42,7 +42,7 @@ export const TABLE_LIMITS = {
    *  the free plan's limits reset at 00:00 UTC, 07:00 in Vietnam): every
    *  write a table makes, in every phase, counted on the UTC day it was
    *  made (`TableState.unbilled`, `table_writes`). A deal needs room under
-   *  it for its own hand and for every hand in play (`writesPerHand` each,
+   *  it for its own hand and for every hand in play (a larger allowance for Lantern Quays,
    *  `table_holds`), and a join is refused when a deal would be: "the
    *  tables are full" until 07:00 in Vietnam. Past it, a table bills at
    *  every event what the event before it wrote (`TableState.near`). */
@@ -89,7 +89,7 @@ export const TABLE_LIMITS = {
    *  waiting (one, once the count passed `writesAllTablesDay`), so the
    *  count at all tables is never far behind. */
   writesBilledEvery: 40,
-  /** A hand in play holds `writesPerHand` at all tables (`table_holds`)
+  /** A hand in play holds storage writes at all tables (`table_holds`)
    *  from its deal until it ends; a hold whose table never ended its hand
    *  (gone for good) stops counting after this, a little past `CLOCK.handMax`. */
   holdLastsMs: 21 * 60_000,

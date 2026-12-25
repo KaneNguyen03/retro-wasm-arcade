@@ -133,7 +133,7 @@ export interface HandState {
   requestKeys?: string[];
   /** The Vietnam day each of `keys` was counted on, when not the deal's (an address key's salt day). */
   keyDays?: Record<string, number>;
-  /** The hand's hold at all tables (a table_holds ref): TABLE_LIMITS.writesPerHand reserved from its deal until it ends. */
+  /** The hand's hold at all tables (a table_holds ref): reserves storage writes from its deal until it ends. */
   hold?: string;
   /** Tiến lên: the seats dealt in, a mask (bit s for seat s); absent: all four. */
   seated?: number;
@@ -319,8 +319,16 @@ function gameOf(s: TableState): GameId {
   return s.game ?? "tien_len";
 }
 
-function quaysExpired(s: TableState, now: number): boolean {
-  return gameOf(s) === "lantern_quays" && !!s.hand && now >= s.hand.startedAt + CLOCK.handMax;
+function quaysEnd(s: TableState): number {
+  if (gameOf(s) !== "lantern_quays" || !s.hand) return Infinity;
+  const limit = s.hand.startedAt + CLOCK.handMax;
+  let last = 0;
+  for (const seat of s.seats) {
+    if (seat.kind !== "human" || seat.left) continue;
+    if (seat.offlineSince === null) return limit;
+    last = Math.max(last, seat.offlineSince + CLOCK.quaysReturn);
+  }
+  return Math.min(limit, last);
 }
 
 /** A bot's level for the k-th bot to sit, by game and room. */
@@ -951,7 +959,7 @@ export class CardTable extends DurableObject<Env> {
         // A seat taken while the results show counts as "play again" pressed:
         // the friend who just arrived is not dealt out for being slow.
         s.seats[seat] = { ...emptySeat(), kind: "human", account: a.account, name: a.name, offlineSince: now, keyHash: a.keyHash, ipKey: a.ipKey ?? null, ipDay: keyDay, guest: a.guest !== false, ready: s.phase === "results", chips: freshChips(s) };
-        if (s.phase === "waiting" && first) s.since = now;
+        if (s.phase === "waiting" && (first || gameOf(s) === "lantern_quays")) s.since = now;
         waitAfresh(s, before, now);
       }
     } else if (seat >= 0) {
@@ -1610,7 +1618,7 @@ export class CardTable extends DurableObject<Env> {
       await this.commit();
     }
     const s = this.state;
-    if (s?.phase === "playing" && !this.voidOnReload && quaysExpired(s, this.now())) {
+    if (s?.phase === "playing" && !this.voidOnReload && this.now() >= quaysEnd(s)) {
       await this.tick();
     } else if (s?.phase === "playing" && s.hand && !this.handOver() && (this.voidOnReload || this.now() - s.hand.turnSince > CLOCK.turn[gameOf(s)] + CLOCK.cutShort)) {
       await this.abort("tables_full");
@@ -1683,7 +1691,7 @@ export class CardTable extends DurableObject<Env> {
       }
       if (s.phase === "playing") {
         const h = s.hand!;
-        const expired = quaysExpired(s, now);
+        const expired = now >= quaysEnd(s);
         if (this.handOver() || (expired && h.moves.length % 2 === 0)) {
           await this.endHand();
           continue;
@@ -1821,7 +1829,7 @@ export class CardTable extends DurableObject<Env> {
       else if (seat.offlineSince !== null) {
         due = Math.min(due, Math.max(botDue, seat.offlineSince + CLOCK.quaysReturn));
       }
-      return Math.min(due, h.startedAt + CLOCK.handMax);
+      return Math.min(due, quaysEnd(s));
     }
     if (seat.kind === "bot") return since + CLOCK.bot;
     if (this.autoPass() || (auto && this.autoMove(turn) !== null)) return since + CLOCK.auto;
@@ -2282,7 +2290,7 @@ export class CardTable extends DurableObject<Env> {
       }
     }
     if (s.host === account) s.host = this.nextHost();
-    if (s.phase === "results") await this.tick();
+    if (s.phase === "results" || (s.phase === "playing" && this.now() >= quaysEnd(s))) await this.tick();
     else await this.commit(true);
   }
 
@@ -2364,7 +2372,7 @@ export class CardTable extends DurableObject<Env> {
     } else if (s.phase === "playing" && s.hand) {
       const turn = this.turnNow();
       const due = this.dueAt(turn);
-      const limit = s.hand.startedAt + CLOCK.handMax + 1;
+      const limit = Math.min(s.hand.startedAt + CLOCK.handMax + 1, quaysEnd(s));
       at(Math.min(due, limit));
       if (run && s.seats[turn].kind === "bot") {
         const slack = gameOf(s) === "lantern_quays" ? CHAIN_MOVES * CLOCK.quaysDecision + FALLBACK_MS : RUN_FALLBACK_MS;

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CLOSE_TABLES_FULL, DAY_MS, QUAYS_VERSION, TABLE_JOIN_PATH } from "../src/gen/proto";
+import { CLOSE_TABLES_FULL, DAY_MS, QUAYS_MAX_PLIES, QUAYS_VERSION, TABLE_JOIN_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { AWAKE_HOLD, reserve, tally } from "../src/limits/tables";
 import { dayOf, utcDayOf } from "../src/shared/time";
@@ -19,7 +19,7 @@ const CARD_BILL =
 const AWAKE_BILL =
   "INSERT INTO table_writes (day, writes, d1_rows, requests, quays_ms) VALUES (?, ?, ?, ?, ?) ON CONFLICT(day) DO UPDATE SET writes = writes + excluded.writes, d1_rows = d1_rows + excluded.d1_rows, requests = requests + excluded.requests, quays_ms = quays_ms + excluded.quays_ms RETURNING day, writes, requests";
 const CARD_DEAL =
-  "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?";
+  "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + (SELECT COALESCE(SUM(CASE WHEN instr(ref, ?) = 1 THEN ? ELSE ? END), 0) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?";
 const AWAKE_ROOM = " AND quays_ms + ? * (1 + (SELECT COUNT(*) FROM table_holds WHERE at > ? AND instr(ref, ?) = 1)) <= ?";
 const RELEASE = "DELETE FROM table_holds WHERE ref = ?";
 const MONEY = /accounts|coin_|hand_points|weekly|tickets|bests/;
@@ -234,6 +234,47 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     expect(await holds()).toEqual([]);
   });
 
+  it("ends an empty room on the last player's return deadline and releases its hold", async () => {
+    const [a, b] = await room();
+    await clock(a.table, (c) => c.hold(c.now() - c.skew));
+    await deal(a, START);
+    a.close();
+    await until(() => b.state.seats[0].away, "first player disconnected");
+    await advance(a.table, 2_000);
+    b.close();
+    await until(() => snapshot(a.table, (v) => v.state!.seats[1].offlineSince !== null), "last player disconnected");
+    await advance(a.table, CLOCK.quaysReturn - 1);
+    expect(await phase(a.table)).toBe("playing");
+    await advance(a.table, 1);
+    expect(await phase(a.table)).toBe("results");
+    expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBeNull();
+    expect(await holds()).toEqual([]);
+    expect((await usage(await today(a.table))).quays_ms).toBe(2_000 + CLOCK.quaysReturn);
+  });
+
+  it("holds room for a long game at admission and counts that hold at a later card deal", async () => {
+    const [host] = await room();
+    const [card] = await room("tien_len");
+    const day = await today(host.table);
+    const max = TABLE_LIMITS.writesAllTablesDay;
+    await setTableWrites(day, max - QUAYS_MAX_PLIES);
+    await deal(host, START);
+    expect(host.closedWith).toBe(CLOSE_TABLES_FULL);
+    expect(await holds()).toEqual([]);
+    await setTableWrites(day, 0);
+    const [other] = await room();
+    await deal(other, START);
+    await setTableWrites(day, max - QUAYS_MAX_PLIES);
+    await deal(card, START);
+    expect(card.closedWith).toBe(CLOSE_TABLES_FULL);
+    expect(await holds()).toHaveLength(1);
+    await advance(other.table, GAME);
+    expect(await holds()).toEqual([]);
+    const [next] = await room("poker");
+    await deal(next, START);
+    expect(await phase(next.table)).toBe("playing");
+  });
+
   it("a game cut off at its longest counts as that long, never longer", async () => {
     const [a] = await room();
     await deal(a, START);
@@ -306,21 +347,23 @@ describe("Lantern Quays: the awake time its games are counted for (an estimate, 
     expect([(await usage(day - 1)).quays_ms, (await usage(day)).quays_ms, (await usage(day + 1)).quays_ms]).toEqual([LINE, 0, GAME]);
   });
 
-  it("card tables send the statements they always did; only a Lantern Quays deal and bill carry the awake time", () => {
+  it("all tables count weighted holds, only a Lantern Quays deal and bill carry the awake time", () => {
     expect(statements((db) => tally(db, 7, 3, 2, 1))).toEqual([[CARD_BILL, [7, 3, 2, 1]]]);
     expect(statements((db) => tally(db, 7, 3, 2, 1, 0))).toEqual([[CARD_BILL, [7, 3, 2, 1]]]);
     expect(statements((db) => tally(db, 7, 3, 2, 1, 900))).toEqual([[AWAKE_BILL, [7, 3, 2, 1, 900]]]);
     const d = { day: 5, utc: 7, hold: "r-X:1:1", keys: ["a"], now: 10_000_000, cost: 3, mine: { writes: 4, rows: 2 }, budgets: { d1Rows: 100, writes: 200, requestsStop: 300 } };
-    const binds = [3, 7, 2, 4, 100, 4, TABLE_LIMITS.writesPerHand, 10_000_000 - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, 200, "r-X:1:1", 300];
+    const binds = [3, 7, 2, 4, 100, 4, AWAKE_HOLD, 800, TABLE_LIMITS.writesPerHand, 10_000_000 - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, 200, "r-X:1:1", 300];
     expect(statements((db) => reserve(db, d))[1]).toEqual([CARD_DEAL, binds]);
     const quays = statements((db) => reserve(db, { ...d, awakeMs: GAME }));
-    expect([quays[1][0].startsWith(CARD_DEAL + AWAKE_ROOM), quays[1][1].slice(0, binds.length + 4)]).toEqual([true, [...binds, GAME, 10_000_000 - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, LINE]]);
+    const weighted = [...binds];
+    weighted[10] = 800;
+    expect([quays[1][0].startsWith(CARD_DEAL + AWAKE_ROOM), quays[1][1].slice(0, binds.length + 4)]).toEqual([true, [...weighted, GAME, 10_000_000 - TABLE_LIMITS.holdLastsMs, AWAKE_HOLD, LINE]]);
     const card = statements((db) => reserve(db, d)).map(([sql]) => sql);
     expect(quays.map(([sql]) => sql).filter((sql) => !sql.startsWith("INSERT INTO rate_limits") && !sql.startsWith("SELECT key FROM rate_limits")).map((sql) => (sql.startsWith(CARD_DEAL) ? CARD_DEAL : sql))).toEqual(card);
   });
 });
 
-describe("Lantern Quays: a game that writes more than the 80 writes its deal holds", () => {
+describe("Lantern Quays: a game charged for more than one hand of writes", () => {
   const PLIES = 100;
 
   async function longGame(): Promise<Player[]> {

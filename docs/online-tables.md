@@ -207,9 +207,12 @@ are both required. There is no new binding or paid service; one migration
   reload extends the original action or game deadline. For a bot or a
   player who explicitly left, the server rolls after 1.4 seconds and
   decides after 2.8 seconds (`CLOCK.quaysRoll`, `CLOCK.quaysDecision`).
-  This pace also applies once the reconnect window has passed.
-- **There is no round limit.** A game ends in one of three ways, and none of
-  them is an abort.
+  The waiting room restarts its three-minute countdown when a new person
+  takes a seat, including one beside a bot. A reconnect keeps the countdown.
+- **There is no round limit.** A game can finish in four ways.
+  - If every human leaves, or the last disconnected human misses the
+    eight-second return window, the room settles as at the time limit.
+    Spectators and bots cannot keep an abandoned game running.
   - A player meets a winning condition of [the rules](lantern-quays.md) and
     wins alone.
   - 20 minutes have passed since the deal (`CLOCK.handMax`). No new roll
@@ -316,6 +319,10 @@ tables count this game's awake time and stop dealing it at a line.
   in the batch that deletes the game's hold. No batch and no Worker call
   is added. Until that bill goes through, the time waits in the table's
   state (`TableState.awakeMs`).
+- **Daily capacity.** At 20 minutes per game the shared allowance covers
+  15 full games per UTC day (15.625 game lengths). Each account has about
+  3.9 game lengths, enough to start three full games. Shorter games release
+  unused time. A start must always fit the entire 20 minutes.
 - **A game in play counts as 20 minutes.** Its hold in `table_holds`
   starts with `q:`. A deal needs room for the day's recorded time, 20
   minutes for every such hold, and 20 minutes for itself. The check is in
@@ -516,12 +523,12 @@ move a lot cost more (each move of a person is a save), so:
   clock, four people playing 720 actions used 732 writes at 0.3 seconds per
   action and 800 at 1.6 seconds, including alarms. Both runs counted as ten
   hands. One person with three bots used 168 writes for 286 actions. Reloads
-  and reconnects can add writes. A deal reserves 80 and the table bills
-  actual usage as above. At the awake-time limit of 15 games running at
-  once, 800 writes apiece would mean 10,800 more writes than reserved.
-  Near the daily limit that could reach the hard stop and interrupt games
-  at other tables too. One long game can do this under the PoC limits
-  (2,500 and 3,000).
+  and reconnects can add writes. The join check and the atomic deal both count an open
+  `q:` hold at 800 writes, the replay bound plus 10% rounded up to a whole
+  80-write hand. All other hands reserve 80. The hold is released on billing,
+  and actual writes still determine charges. Fifteen concurrent games now
+  reserve 12,000 writes. This covers the measured games. Reconnects and other
+  extra events can still exceed a hold, so the hard stop remains.
 - **All tables together count every write, on Cloudflare's day:** the free
   plan's limits reset at 00:00 UTC (07:00 in Vietnam), so the caps at all
   tables are kept per UTC day (`table_writes`, `utcDayOf`).
@@ -563,14 +570,14 @@ move a lot cost more (each move of a person is a save), so:
   - **Hands in play hold their writes.** A deal adds a hold for its hand
     (`table_holds`, one row keyed by table and hand) in the same D1 batch
     that takes the deal, so a deal sent again after a lost answer holds
-    once. Each hold stands for `writesPerHand` (80) writes until the hand
+    once. Each hold stands for 800 writes in Lantern Quays or 80 in cards until the hand
     ends or is aborted (the table's next bill deletes it), or until
     `holdLastsMs` (21 minutes, just past the longest hand) when its table
     is gone. So tables dealt together near the cap cannot all pass: each
     deal sees the others' holds.
   - **Three lines.**
     - `writesAllTablesDay` = 80,000: a deal (and a join) needs room for
-      its own 80 writes on top of what is billed and every open hold. Past
+      its own 800 or 80 writes on top of what is billed and every open hold. Past
       it, tables bill at every event.
     - `writesStopDay` = 90,000, the hard stop. In the event whose bill
       finds the day's billed total there, the table aborts any hand in
@@ -2037,7 +2044,7 @@ between people who talk; the caps above bound what collusion can move.
 - `crates/core-wasm`: the interface (refusals change nothing, handles,
   settlement balanced), and `the_checked_in_parity_fixture_is_current`.
 - `server/test/quays-awake.test.ts`: Lantern Quays' awake time, and that a
-  game past its deal's 80 writes is charged for them and ends at the hard
+  game using more than 80 writes is charged for them and ends at the hard
   stop. A played game's estimate and its one batch, the cut-off at 20
   minutes, the refusal
   at the line with nothing else changed, games in play counted, the UTC
