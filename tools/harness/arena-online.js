@@ -164,6 +164,8 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     await shot(a, "waiting", "desktop", true);
     await shot(b, "waiting", LANDSCAPE.name, true);
     await turn(b, portrait);
+    const room = (await b.d.state()).targets;
+    check("phone-portrait waiting room: the turn card stands in for the room (no leave, share or seat targets)", room.turn && !room.leave && !room.share && !room.slot_0, Object.keys(room).join(", "));
     await shot(b, "waiting", portrait.name, true);
     await turn(b, LANDSCAPE);
 
@@ -180,7 +182,12 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     await playing(b, "the first round");
     await roundShot(b, LANDSCAPE.name);
     await turn(b, portrait);
+    const upright = { tick: (await probe(b)).tick, sent: b.sent.length };
     await roundShot(b, portrait.name);
+    await wait(b, async () => (await probe(b)).tick > upright.tick, "ticks while upright", 10_000);
+    const over = (await b.d.state()).targets;
+    check("phone-portrait round: the turn card is over the round, which B's page goes on reading (probe tick moves) with no move sent (B's in frames)", over.turn && !over.stick && !over.action && coded(b, upright.sent).length === 0, `${Object.keys(over).join(", ")}; ${JSON.stringify(coded(b, upright.sent).slice(0, 2))}`);
+    await turn(b, LANDSCAPE);
     await playing(a, "the first round");
     await roundShot(a, "desktop");
     const sentBefore = b.sent.length;

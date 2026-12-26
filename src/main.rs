@@ -135,7 +135,7 @@ struct Session {
     fresh_press: bool,
     online: bool,
     hands: HandRuns,
-    heading: hud::Heading,
+    heading: (i32, i32),
     words: SheetWords,
 }
 
@@ -239,7 +239,7 @@ impl Hub {
             fresh_press: false,
             online: false,
             hands: HandRuns::default(),
-            heading: hud::Heading::default(),
+            heading: (0, 0),
             words: ([S::LeaveAsk, S::LeaveBody, S::LeaveGo], false, false),
         });
     }
@@ -265,7 +265,7 @@ impl Hub {
         self.contacts.extend(
             touches
                 .iter()
-                .filter(|t| !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled))
+                .filter(|t| t.phase != TouchPhase::Cancelled)
                 .map(|t| ui.to_world(t.position / dpi)),
         );
         if !touches.is_empty() {
@@ -423,22 +423,27 @@ impl Hub {
         let accent = game.accent();
         let reduced = lobby::reduced_motion();
         let table = game.chrome() == Chrome::Table;
+        let phone = self.touch_seen && hud::phone(w, h);
+        device::set_phone(phone);
+        let upright = phone && h > w && game.sideways();
 
         // Layout (`hud.rs`): HUD bar or side columns, optional touch pad, the
         // field in what is left, the status panel beside or under it.
-        let lay = if table { Layout::bar(w, h, inset) } else { Layout::new(w, h, inset, self.touch_seen && game.touch_controls() == TouchControls::Pad) };
+        let lay = if table { Layout::bar(w, h, inset) } else { Layout::new(w, h, inset, self.touch_seen && game.touch_controls() == TouchControls::Pad && !upright) };
         let hud_h = lay.hud_h;
         let (layout, field, field_target) = field_of(game.as_mut(), &lay, w, h, inset, table);
         let field_view = ui.fit(field, layout);
         self.stats.clear();
         game.hud_stats(&mut self.stats);
-        let status = if table { None } else { lay.status(field, self.stats.len()) };
+        let status = if table || upright { None } else { lay.status(field, self.stats.len()) };
         let over = session.outcome.is_some();
         let shown = session.outcome.as_ref().map_or(0.0, |o| panel_shown(o.status, o.age));
         let sheet_up = session.paused || shown > 0.0;
         let pad = lay.pad.as_ref().filter(|_| !over);
         let (menu_rect, pause_rect) = (lay.menu, lay.pause);
-        harness::target("field", field_target, ui.scale);
+        if !upright {
+            harness::target("field", field_target, ui.scale);
+        }
         if !sheet_up {
             harness::target("menu", menu_rect, ui.scale);
         }
@@ -461,14 +466,13 @@ impl Hub {
         let mut action_pressed = !busy && action_key(is_key_pressed(KeyCode::Space), is_key_pressed(KeyCode::Enter), table);
         let mut pad_state = ((0, 0), false);
         if let (Some(pad), false) = (pad, busy) {
-            pad_state = pad.read(&self.contacts);
-            pad_state.0 = session.heading.settle(pad_state.0, dt);
+            pad_state = pad.read(&self.contacts, session.heading);
             if pad_state.0 != (0, 0) {
                 (dx, dy) = pad_state.0;
             }
             action_pressed |= pad_state.1 && !session.action_held;
         }
-        session.action_held = pad_state.1;
+        (session.heading, session.action_held) = pad_state;
         let on_hud = lay.on_hud(taps.pos, status.map(|s| s.0));
         let on_pad = pad.is_some_and(|p| p.contains(taps.pos));
         let on_field = !on_hud && !on_pad && !busy;
@@ -485,7 +489,8 @@ impl Hub {
         // Either the game runs, or a sheet is up and takes the input.
         let mut restart = false;
         let mut leave = false;
-        if session.paused {
+        let held = session.paused || upright;
+        if held {
             session.pause_age += dt;
             game.interrupted();
             if game.live_while_paused() {
@@ -494,8 +499,8 @@ impl Hub {
                 }
             }
         }
-        if session.paused || session.outcome.is_some() {
-            if let (Some(outcome), false) = (&mut session.outcome, session.paused) {
+        if held || session.outcome.is_some() {
+            if let (Some(outcome), false) = (&mut session.outcome, held) {
                 // A finished game keeps animating under its card.
                 for _ in 0..harness::speed() {
                     outcome.age += dt;
@@ -543,24 +548,31 @@ impl Hub {
         let (layout, field, _) = if table { field_of(game.as_mut(), &lay, w, h, inset, table) } else { (layout, field, field_target) };
         let field_view = ui.fit(field, layout);
         art::rect(0.0, 0.0, w, h, theme::BG);
-        if !table {
-            kit::surface(Rect::new(field.x - 6.0, field.y - 6.0, field.w + 12.0, field.h + 12.0), 10.0, CHROME.s1, CHROME.line);
-            art::rect(field.x - 1.0, field.y - 1.0, field.w + 2.0, field.h + 2.0, accent);
-        }
-
         let shake = if session.paused || reduced { Vec2::ZERO } else { game.shake() };
         let shaken = View {
             scale: field_view.scale,
             offset: field_view.offset + shake * field_view.scale,
         };
-        clip(Some(field));
-        shaken.apply();
-        art::Frame::smooth(table);
-        game.draw();
-        art::Frame::smooth(false);
-        clip(None);
-        ui.apply();
-        if harness::testing() {
+        if upright {
+            let mut card_taps = taps;
+            card_taps.enabled = taps.enabled && !busy && !sheet_up;
+            if hud::turn_card(&card_taps, lay.area, self.clock, device::can_turn(), ui.scale) {
+                device::turn(true);
+            }
+        } else {
+            if !table {
+                kit::surface(Rect::new(field.x - 6.0, field.y - 6.0, field.w + 12.0, field.h + 12.0), 10.0, CHROME.s1, CHROME.line);
+                art::rect(field.x - 1.0, field.y - 1.0, field.w + 2.0, field.h + 2.0, accent);
+            }
+            clip(Some(field));
+            shaken.apply();
+            art::Frame::smooth(table);
+            game.draw();
+            art::Frame::smooth(false);
+            clip(None);
+            ui.apply();
+        }
+        if harness::testing() && !upright {
             self.targets.clear();
             game.targets(&mut self.targets);
             let k = field.w / layout.x;
@@ -695,6 +707,9 @@ impl Hub {
                 best_line: &best_line,
             };
             let (again, lobby) = card.draw(&card_taps, w, h, ui.scale, reduced, || {
+                if upright {
+                    return;
+                }
                 clip(Some(field));
                 shaken.apply();
                 game.draw_over_results();
@@ -742,6 +757,9 @@ impl Hub {
             leave_run(game.as_mut(), best);
         }
         if leave {
+            if game.sideways() {
+                device::turn(false);
+            }
             if games::left_to_hub(game.as_mut()) {
                 self.lobby.toast(S::SeatKept);
                 self.ledger.refresh_after(HAND_LEFT_REFRESH);

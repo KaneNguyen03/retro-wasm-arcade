@@ -387,6 +387,8 @@ strings! {
     BombLevel => "Level", "Mức";
     BombSession => "Wins this session", "Thắng trong phiên";
     BombRotate => "Turn the phone sideways for a bigger beach", "Xoay ngang điện thoại để bãi biển rộng hơn";
+    TurnSideways => "Turn your phone sideways to play", "Xoay ngang điện thoại để chơi";
+    FullScreen => "Full screen", "Toàn màn hình";
     BombShared => "Shared 1st place", "Đồng hạng nhất";
     BombSecond => "2nd place", "Hạng nhì";
     BombThird => "3rd place", "Hạng ba";

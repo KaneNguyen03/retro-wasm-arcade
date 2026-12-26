@@ -27,6 +27,13 @@
 //   arcade_device_vibrate(on, gap, again)
 //                                   vibrates `on` ms, then after `gap` ms
 //                                   `again` ms (0: once)
+//   arcade_device_can_turn()        1 when the page can go full screen and
+//                                   lock the screen on its side
+//   arcade_device_turn(on)          1 (from a tap): full screen, locked on its
+//                                   side; 0: gives back what 1 took. Refusals
+//                                   are ignored: Chrome locks only in full
+//                                   screen and iOS Safari has neither on a
+//                                   phone (https://developer.mozilla.org/en-US/docs/Web/API/ScreenOrientation/lock)
 //
 // The entries are pushed with history.pushState (same URL). Entries are only
 // ever added, never re-added after a Back, except when the wasm asks for more
@@ -54,6 +61,8 @@
   var memoryName = "";
   var insets = [0, 0, 0, 0];
   var probe = null;
+  var locked = false;
+  var entered = false;
   var GUARD = "neon-arcade-guard";
   // How many of our entries are on top (the state survives a reload).
   var depth = (window.history.state && Number(window.history.state[GUARD])) || 0;
@@ -72,6 +81,14 @@
       backs += 1;
     }
   });
+
+  function canTurn() {
+    try {
+      return Boolean(document.fullscreenEnabled && window.screen.orientation && typeof window.screen.orientation.lock === "function");
+    } catch (e) {
+      return false;
+    }
+  }
 
   function readInsets() {
     try {
@@ -183,6 +200,31 @@
         /* not allowed yet (no tap so far) or not supported: no buzz */
       }
     };
+    importObject.env.arcade_device_can_turn = function () {
+      return canTurn() ? 1 : 0;
+    };
+    importObject.env.arcade_device_turn = function (on) {
+      if (on && canTurn()) {
+        var lock = function () {
+          locked = true;
+          return window.screen.orientation.lock("landscape");
+        };
+        if (document.fullscreenElement) {
+          lock().catch(function () {});
+        } else {
+          entered = true;
+          document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(lock).catch(function () {});
+        }
+      } else if (!on) {
+        if (locked) {
+          window.screen.orientation.unlock();
+        }
+        if (entered && document.fullscreenElement) {
+          document.exitFullscreen().catch(function () {});
+        }
+        locked = entered = false;
+      }
+    };
     importObject.env.arcade_device_coarse_pointer = function () {
       try {
         return window.matchMedia && window.matchMedia("(pointer: coarse)").matches ? 1 : 0;
@@ -281,5 +323,5 @@
 
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_device_crate_version` (src/device.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 4 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 5 });
 })();

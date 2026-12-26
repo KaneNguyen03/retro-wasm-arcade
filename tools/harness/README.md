@@ -147,7 +147,14 @@ its first still at each size the check waits for them, and every one must
 load with none failed (`window.arcadePics`). It has no `plays/` script, so the checks
 every game has (above) give it generic input and do not ask it to score.
 Here it must be in `window.arcade.games`, its card must come into view
-in the lobby, and its link without `?seed=` must open it, running. Then a whole
+in the lobby, and its link without `?seed=` must open it, running. On an
+upright phone (phone-portrait) it is played on its side only
+(`ArcadeGame::sideways`): both its records check the hub's turn card instead
+(the generic one: the card stands in for the field, the pad and the status,
+its button is a fingertip, and turned on its side, `page.setViewportSize`,
+the field and the pad are back; this one: a round the bot plays waits under
+the card at tick 0, `-turn`, runs at once once turned, `-sideways`, and
+waits again turned back), and the rest is left to phone-landscape. Then a whole
 round is played by a bot on the player's seat (`?auto=<n>`, local pages
 only: round `n`, the same in the browser and in `cargo test`). The check tries rounds from `AUTO_ROUNDS.first`
 until one has, in each window of `ROUND_STILLS`, a tick where that robot
@@ -451,7 +458,9 @@ the platform's and the arena's (`services/arena`), so the room's object
 binding and the arena's door to the platform are wired in one local session;
 its D1 and the room's storage are in its own temporary folder, with no test
 hooks and the room's real 50 ms tick. A desktop host opens a room and a
-phone joins by code, after a well-formed wrong code (the failed screen, then
+phone joins by code (turned upright in the waiting room and in the first
+round, it shows the turn card: no room buttons, and in the round its page
+goes on reading ticks and sends no move), after a well-formed wrong code (the failed screen, then
 Try again with the code sheet filled with what was typed). They play one
 round with no bots, where the phone plants and stands still (`end.ranks` is
 `[1,2]`), then a second, after the host puts a bot chip on a slot and

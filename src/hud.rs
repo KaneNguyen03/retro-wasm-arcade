@@ -31,37 +31,19 @@ pub const HUD_BAR: f32 = 56.0;
 pub const GAP: f32 = 10.0;
 /// Width of each side column on a phone on its side (before tablet scaling).
 const COLUMN: f32 = 124.0;
-/// Below this height a landscape window uses side columns, not a bar.
+/// A window whose short side is under this is a phone's: on its side it gets
+/// side columns, not a bar ([`phone`]).
 const SHORT: f32 = 480.0;
 
-/// How long a new direction on the d-pad is held before the heading
-/// turns to it, so a thumb on the line between two does not flicker it.
-pub const TURN_DELAY: f32 = 0.08;
+/// How far the thumb must lead on the other axis before the d-pad turns to
+/// it (about 52 degrees from the axis held), so a thumb on the line between
+/// two directions does not flicker the heading, and a turn acts at once.
+pub const TURN_LEAD: f32 = 1.3;
 
-/// The d-pad's direction as it steers: a first press and a release act at
-/// once, a turn from one direction to another after [`TURN_DELAY`].
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Heading {
-    dir: (i32, i32),
-    next: (i32, i32),
-    held: f32,
-}
-
-impl Heading {
-    /// Takes the direction read this frame (`dt` long) and returns the one
-    /// to steer by.
-    pub fn settle(&mut self, raw: (i32, i32), dt: f32) -> (i32, i32) {
-        if raw == (0, 0) || self.dir == (0, 0) || raw == self.dir {
-            *self = Heading { dir: raw, next: raw, held: 0.0 };
-        } else {
-            self.held = if raw == self.next { self.held + dt } else { dt };
-            self.next = raw;
-            if self.held >= TURN_DELAY {
-                self.dir = raw;
-            }
-        }
-        self.dir
-    }
+/// Whether a window of `w` x `h` hub units is a phone's, upright or on its
+/// side.
+pub fn phone(w: f32, h: f32) -> bool {
+    w.min(h) < SHORT
 }
 
 /// Geometry of the on-screen d-pad and action button.
@@ -104,14 +86,16 @@ impl Pad {
     }
 
     /// Direction held on the d-pad as (dx, dy), and whether the action
-    /// button is held.
-    pub fn read(&self, contacts: &[Vec2]) -> ((i32, i32), bool) {
+    /// button is held. `was` is the direction it read last frame: a turn
+    /// away from it waits for the thumb to lead by [`TURN_LEAD`].
+    pub fn read(&self, contacts: &[Vec2], was: (i32, i32)) -> ((i32, i32), bool) {
         let mut dir = (0, 0);
         let mut action = false;
+        let lead = |held: i32| if held != 0 { TURN_LEAD } else { 1.0 };
         for &p in contacts {
             let v = p - self.stick;
             if v.length() < self.stick_radius * 1.5 && v.length() > self.stick_radius * 0.18 {
-                dir = if v.x.abs() > v.y.abs() {
+                dir = if v.x.abs() * lead(was.0) > v.y.abs() * lead(was.1) {
                     (v.x.signum() as i32, 0)
                 } else {
                     (0, v.y.signum() as i32)
@@ -180,7 +164,7 @@ impl Layout {
     pub fn new(w: f32, h: f32, inset: Insets, with_pad: bool) -> Layout {
         let portrait = h > w;
         let b = ui::MIN_TARGET;
-        if !portrait && h < SHORT {
+        if !portrait && phone(w, h) {
             let k = clampf(w.min(h) / 390.0, 1.0, 1.6);
             let col_w = COLUMN * k;
             let top = inset.top;
@@ -628,6 +612,41 @@ pub fn leave_sheet(taps: &Taps, w: f32, h: f32, inset: Insets, rise: f32, [ask, 
     }
 }
 
+/// The card a game played on its side (`ArcadeGame::sideways`) shows on an
+/// upright phone in place of its field and pad, centred in `area`: a phone
+/// turning on its side, the words, and (`button`, where the page can lock
+/// the screen) a button for full screen on its side. True when that button
+/// is tapped.
+pub fn turn_card(taps: &Taps, area: Rect, clock: f32, button: bool, scale: f32) -> bool {
+    let p = CHROME;
+    let w = (area.w - 32.0).min(360.0);
+    let h = 220.0 + if button { 68.0 } else { 0.0 };
+    let card = Rect::new(area.center().x - w / 2.0, area.y + ((area.h - h) / 2.0).max(0.0), w, h);
+    crate::harness::target("turn", card, scale);
+    kit::surface(card, 20.0, p.s1, p.line);
+    let c = vec2(card.center().x, card.y + 92.0);
+    let t = (clock % 2.8) / 1.4;
+    let turned = if calm() { 0.0 } else { art::smooth(clampf(1.0 - (t - 1.0).abs() * 2.5 + 0.75, 0.0, 1.0)) };
+    let set = art::Frame::new(c, turned * TAU / 4.0, 1.0);
+    set.rrect(-26.0, -46.0, 52.0, 92.0, 10.0, p.text_hi);
+    set.rrect(-21.0, -38.0, 42.0, 72.0, 5.0, p.s3);
+    set.rect(-7.0, -43.0, 14.0, 2.5, p.s1);
+    set.disc(0.0, 40.0, 3.0, p.s1);
+    set.tri((-7.0, -10.0), (-7.0, 10.0), (10.0, 0.0), p.accent);
+    let (r, a0, a1) = (64.0, -TAU * 0.22, -TAU * 0.03);
+    art::Frame::at(c).arc(0.0, 0.0, r, 4.0, a0, a1, p.accent);
+    let head = art::Frame::new(c + Vec2::from_angle(a1) * r, a1, 1.0);
+    head.tri((0.0, 10.0), (8.0, -2.0), (-8.0, -2.0), p.accent);
+    kit::label(tr(S::TurnSideways), c.x, card.y + 186.0, ty::TITLE, w - 32.0, ty::LABEL, p.text_hi, 0.5);
+    if !button {
+        return false;
+    }
+    let go = Rect::new(card.x + 20.0, card.y + 212.0, w - 40.0, 52.0);
+    crate::harness::target("fullscreen", go, scale);
+    kit::button(go, tr(S::FullScreen), kit::Kind::Primary, true, taps.held(go) as u8 as f32, 1.0);
+    taps.tapped(go)
+}
+
 /// A heart: two lobes and a point.
 fn heart(c: Vec2, r: f32, color: Color) {
     let f = art::Frame::at(c);
@@ -642,15 +661,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_pad_turns_only_once_a_new_direction_is_held() {
-        let mut h = Heading::default();
-        let frame = 1.0 / 60.0;
-        assert_eq!(h.settle((1, 0), frame), (1, 0), "a first press acts at once");
-        assert_eq!(h.settle((0, 1), frame), (1, 0), "a turn waits");
-        assert_eq!(h.settle((1, 0), frame), (1, 0), "a flicker back cancels it");
-        let turned = (0..8).map(|_| h.settle((0, 1), frame)).position(|d| d == (0, 1));
-        assert_eq!(turned, Some(4), "the turn comes once it has been held {TURN_DELAY} s");
-        assert_eq!(h.settle((0, 0), frame), (0, 0), "a release acts at once");
+    fn the_pad_turns_at_once_but_only_once_the_thumb_leads_on_the_other_axis() {
+        let pad = Pad { stick: Vec2::ZERO, stick_radius: 50.0, action: vec2(500.0, 0.0), action_radius: 40.0 };
+        let at = |degrees: f32| pad.read(&[Vec2::from_angle(degrees.to_radians()) * 40.0], (0, 0)).0;
+        let from = |degrees: f32, was| pad.read(&[Vec2::from_angle(degrees.to_radians()) * 40.0], was).0;
+        assert_eq!((at(40.0), at(50.0)), ((1, 0), (0, 1)), "from rest, the nearer axis");
+        assert_eq!((from(50.0, (1, 0)), from(40.0, (0, 1))), ((1, 0), (0, 1)), "a thumb near the line keeps the direction held");
+        assert_eq!((from(56.0, (1, 0)), from(34.0, (0, 1))), ((0, 1), (1, 0)), "past the lead it turns in the same frame");
+        assert_eq!(from(180.0, (1, 0)), (-1, 0), "a reversal acts at once");
+        assert_eq!(pad.read(&[vec2(5.0, 0.0)], (1, 0)).0, (0, 0), "the middle is no direction");
+    }
+
+    #[test]
+    fn a_phone_is_a_short_side_under_480_upright_or_on_its_side() {
+        for (w, h) in [(390.0, 844.0), (844.0, 390.0), (360.0, 780.0), (932.0, 430.0), (667.0, 375.0)] {
+            assert!(phone(w, h), "{w}x{h}");
+        }
+        for (w, h) in [(768.0, 1024.0), (1024.0, 768.0), (1100.0, 700.0)] {
+            assert!(!phone(w, h), "{w}x{h}");
+        }
     }
 
     #[test]
