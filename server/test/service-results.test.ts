@@ -366,11 +366,11 @@ describe("result gives back what a round did not use (contract v2), in a batch o
     expect([await awake(), (await counters(`arena:${accounts[0]}`))!.awake_ms, (await counters(`arena:ip:${address}`))!.awake_ms]).toEqual([130_000, 130_000, 130_000]);
     const said = { ...report(round, people(accounts, [1])), awakeMs: 1, at: NOW + 6 * HOUR, now: NOW, used: { requests: 0, awakeMs: 1 } };
     await result(env, GAME, said, NOW + 7_500);
-    expect([await awake(), (await counters(`arena:${accounts[0]}`))!.awake_ms, (await counters(`arena:ip:${address}`))!.awake_ms]).toEqual([17_500, 17_500, 17_500]);
+    expect([await awake(), (await counters(`arena:${accounts[0]}`))!.awake_ms, (await counters(`arena:ip:${address}`))!.awake_ms]).toEqual([11_500, 11_500, 11_500]);
   });
 
-  it("charges the time from open to result and 10 seconds, at least 10 seconds and at most the hold", async () => {
-    const charged: [number, number][] = [[-1_000, 10_000], [0, 10_000], [7_500, 17_500], [119_999, 129_999], [120_000, 130_000], [6 * HOUR, 130_000]];
+  it("charges the time from open to result and 4 seconds, at least 4 seconds and at most the hold", async () => {
+    const charged: [number, number][] = [[-1_000, 4_000], [0, 4_000], [7_500, 11_500], [125_999, 129_999], [126_000, 130_000], [6 * HOUR, 130_000]];
     for (const [ms, cost] of charged) {
       await env.DB.prepare("DELETE FROM table_writes").run();
       const { accounts, round, address } = await opened(1);
@@ -396,7 +396,7 @@ describe("result gives back what a round did not use (contract v2), in a batch o
     const { accounts, round, address } = await opened(2);
     const named = { ...report(round, people(accounts, [1, 2]), { requests: 100 }), addresses: [other.address], seats: accounts.map((account) => ({ account, address: other.address })) };
     await result(env, GAME, named, NOW + 7_500);
-    expect([await counters(`arena:ip:${address}`), await counters(`arena:ip:${other.address}`)]).toEqual([{ count: 100, awake_ms: 17_500 }, { count: 630, awake_ms: 130_000 }]);
+    expect([await counters(`arena:ip:${address}`), await counters(`arena:ip:${other.address}`)]).toEqual([{ count: 100, awake_ms: 11_500 }, { count: 630, awake_ms: 130_000 }]);
   });
 
   it("gives back to every address the hold charged, also to that of a guest who has linked Google since", async () => {
@@ -404,7 +404,7 @@ describe("result gives back what a round did not use (contract v2), in a batch o
     const { accounts, round } = await opened(2, NOW, 0, [x, y]);
     await env.DB.prepare("UPDATE accounts SET google_sub = ? WHERE id = ?").bind(`sub-${accounts[0]}`, accounts[0]).run();
     await result(env, GAME, report(round, people(accounts, [1, 2]), { requests: 100 }), NOW + 7_500);
-    expect([await counters(`arena:ip:${x}`), await counters(`arena:ip:${y}`)]).toEqual([{ count: 100, awake_ms: 17_500 }, { count: 100, awake_ms: 17_500 }]);
+    expect([await counters(`arena:ip:${x}`), await counters(`arena:ip:${y}`)]).toEqual([{ count: 100, awake_ms: 11_500 }, { count: 100, awake_ms: 11_500 }]);
   });
 
   it("a fault in the read of the hold's addresses does not block the credit: the points stand and the hold stays counted", async () => {
@@ -413,7 +413,7 @@ describe("result gives back what a round did not use (contract v2), in a batch o
     expect(await result({ ...env, DB: failing }, GAME, report(round, people(accounts, [1, 2]), { requests: 100 }), NOW + ROUND_MS)).toEqual({ answer: "ok", banked: { [accounts[0]]: 18 } });
     expect([(await banked(accounts[0])).total, await meter(), await awake(), await counters(`arena:ip:${address}`), await holds(), (await all("SELECT settled_at FROM service_rounds"))[0]]).toEqual([18, 1_230, 130_000, { count: 1_230, awake_ms: 130_000 }, 1, { settled_at: null }]);
     expect(await result(env, GAME, report(round, people(accounts, [1, 2]), { requests: 100 }), NOW + ROUND_MS)).toEqual({ answer: "ok", banked: { [accounts[0]]: 18 } });
-    expect([await meter(), await counters(`arena:ip:${address}`), await holds()]).toEqual([100, { count: 100, awake_ms: 130_000 }, 0]);
+    expect([await meter(), await counters(`arena:ip:${address}`), await holds()]).toEqual([100, { count: 100, awake_ms: 124_000 }, 0]);
   });
 
   it("its floor counts the hash reports of the round as long as the platform's own clock says it ran, and the 30 others", async () => {
@@ -434,7 +434,7 @@ describe("result gives back what a round did not use (contract v2), in a batch o
     const { accounts, round, address } = await opened(4);
     await env.DB.prepare("UPDATE table_writes SET arena_requests = 10, arena_ms = 10").run();
     await result(env, GAME, report(round, people(accounts, [1, 2, 3, 4])), NOW + 7_500);
-    expect([await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`)]).toEqual([0, 0, { count: 4 * 1 + 30, awake_ms: 17_500 }, { count: 4 * 1 + 30, awake_ms: 17_500 }]);
+    expect([await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`)]).toEqual([0, 0, { count: 4 * 1 + 30, awake_ms: 11_500 }, { count: 4 * 1 + 30, awake_ms: 11_500 }]);
   });
 
   it("gives back nothing once the hold is gone, though the round was never settled, and settles it", async () => {
@@ -449,9 +449,9 @@ describe("result gives back what a round did not use (contract v2), in a batch o
   it("gives back once: a second copy, and a copy after the hold is gone, give back nothing more", async () => {
     const { accounts, round, address } = await opened(4);
     await result(env, GAME, report(round, people(accounts, [1, 2, 3, 4]), { requests: 1_000 }), NOW + 60_000);
-    expect([await meter(), await awake()]).toEqual([1_000, 70_000]);
+    expect([await meter(), await awake()]).toEqual([1_000, 64_000]);
     await result(env, GAME, report(round, people(accounts, [1, 2, 3, 4]), { requests: 0 }), NOW + 7_500);
-    expect([await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await holds()]).toEqual([1_000, 70_000, { count: 1_000, awake_ms: 70_000 }, { count: 1_000, awake_ms: 70_000 }, 0]);
+    expect([await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await holds()]).toEqual([1_000, 64_000, { count: 1_000, awake_ms: 64_000 }, { count: 1_000, awake_ms: 64_000 }, 0]);
   });
 
   it("after 00:00 UTC it gives back to the day the hold was counted on, and counts its own rows on the day it writes them", async () => {
@@ -469,7 +469,7 @@ describe("result gives back what a round did not use (contract v2), in a batch o
     const { accounts, round, address } = await opened(2);
     await env.DB.prepare("UPDATE rate_limits SET window_start = window_start + 24, count = 77, awake_ms = 55 WHERE key IN (?, ?)").bind(`arena:${accounts[0]}`, `arena:ip:${address}`).run();
     await result(env, GAME, report(round, people(accounts, [1, 2]), { requests: 100 }), NOW + 7_500);
-    expect([await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await counters(`arena:${accounts[1]}`), await meter(), await awake()]).toEqual([{ count: 77, awake_ms: 55 }, { count: 77, awake_ms: 55 }, { count: 100, awake_ms: 17_500 }, 100, 17_500]);
+    expect([await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await counters(`arena:${accounts[1]}`), await meter(), await awake()]).toEqual([{ count: 77, awake_ms: 55 }, { count: 77, awake_ms: 55 }, { count: 100, awake_ms: 11_500 }, 100, 11_500]);
   });
 
   it("a credit stands when the give-back's batch fails; the next copy gives back, and credits nothing twice; a round over its hold then leaves its hold counted, not its excess", async () => {
@@ -487,21 +487,21 @@ describe("result gives back what a round did not use (contract v2), in a batch o
     await result({ ...env, DB: failing.db }, GAME, report(over.round, people(over.accounts, [1, 2]), { requests: 99_999 }), NOW + 7_500);
     expect([await meter(), await awake(), await counters(`arena:ip:${over.address}`), await holds()]).toEqual([...before, { count: 1_230, awake_ms: 130_000 }, 1]);
     await result(env, GAME, report(over.round, people(over.accounts, [1, 2]), { requests: 99_999 }), NOW + 7_500);
-    expect([await meter(), await awake(), await counters(`arena:ip:${over.address}`), await holds()]).toEqual([before[0]! + 1_230, before[1]! - 112_500, { count: 1_230, awake_ms: 17_500 }, 0]);
+    expect([await meter(), await awake(), await counters(`arena:ip:${over.address}`), await holds()]).toEqual([before[0]! + 1_230, before[1]! - 118_500, { count: 1_230, awake_ms: 11_500 }, 0]);
   });
 });
 
 describe("an empty result: a round that was opened and never began banks nothing and gives its hold back", () => {
   const stored = (round: string) => all("SELECT ranks, settled_at FROM service_rounds WHERE round = ?", round);
 
-  it("a lone guest's round, reported within 5 seconds of its open with 30 requests or fewer: ok, nothing banked, the outcome stored as [], the round settled, the hold gone; 30 requests and the time since open plus 10 seconds stay on the day's row, the account's share and the address's share", async () => {
+  it("a lone guest's round, reported within 5 seconds of its open with 30 requests or fewer: ok, nothing banked, the outcome stored as [], the round settled, the hold gone; 30 requests and the time since open plus 4 seconds stay on the day's row, the account's share and the address's share", async () => {
     for (const requests of [0, 7, 30]) {
       await env.DB.prepare("DELETE FROM table_writes").run();
       const { accounts, round, address } = await opened(1);
       expect([await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await holds()]).toEqual([630, 130_000, { count: 630, awake_ms: 130_000 }, { count: 630, awake_ms: 130_000 }, 1]);
       expect(await result(env, GAME, report(round, [], { requests }), NOW + 4_999)).toEqual({ answer: "ok", banked: {} });
       expect(await stored(round)).toEqual([{ ranks: "[]", settled_at: NOW + 4_999 }]);
-      expect([requests, await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await holds()]).toEqual([requests, 30, 14_999, { count: 30, awake_ms: 14_999 }, { count: 30, awake_ms: 14_999 }, 0]);
+      expect([requests, await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await holds()]).toEqual([requests, 30, 8_999, { count: 30, awake_ms: 8_999 }, { count: 30, awake_ms: 8_999 }, 0]);
       expect((await banked(accounts[0])).rows).toEqual([]);
     }
   });
@@ -566,7 +566,7 @@ describe("an empty result: a round that was opened and never began banks nothing
       await expect(result({ ...env, DB: db() }, GAME, report(round, people(accounts, [1]), { requests: 0 }), NOW + 3_000), what).rejects.toThrow(/network/);
       expect([what, await meter(), await awake(), await counters(`arena:ip:${address}`), await holds(), await stored(round)]).toEqual([what, 630, 130_000, { count: 630, awake_ms: 130_000 }, 1, [{ ranks: "[]", settled_at: null }]]);
       expect(await result(env, GAME, report(round, [], { requests: 0 }), NOW + 4_000), what).toEqual({ answer: "ok", banked: {} });
-      expect([what, await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await holds(), await stored(round)]).toEqual([what, 30, 14_000, { count: 30, awake_ms: 14_000 }, { count: 30, awake_ms: 14_000 }, 0, [{ ranks: "[]", settled_at: NOW + 4_000 }]]);
+      expect([what, await meter(), await awake(), await counters(`arena:${accounts[0]}`), await counters(`arena:ip:${address}`), await holds(), await stored(round)]).toEqual([what, 30, 8_000, { count: 30, awake_ms: 8_000 }, { count: 30, awake_ms: 8_000 }, 0, [{ ranks: "[]", settled_at: NOW + 4_000 }]]);
     }
   });
 

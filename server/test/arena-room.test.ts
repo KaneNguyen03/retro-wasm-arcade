@@ -330,7 +330,7 @@ describe("a round nobody of its layout watches any more is played to its end at 
     const lasted = sent.at - opened.at;
     expect([await open(env, "bomb_factory", opened.body, NOW), await result(env, "bomb_factory", sent.body, NOW + lasted)]).toEqual([{ answer: "ok" }, { answer: "ok", banked: {} }]);
     const charged = await env.DB.prepare("SELECT awake_ms FROM rate_limits WHERE key = ?").bind(`arena:${person.account}`).first<{ awake_ms: number }>();
-    expect([charged!.awake_ms, lasted < COUNTDOWN_TICKS * SLOW]).toEqual([lasted + 10_000, true]);
+    expect([charged!.awake_ms, lasted < COUNTDOWN_TICKS * SLOW]).toEqual([lasted + 4_000, true]);
     await until(async () => (await lastSeats(code)).closed === true, "the room closed");
     expect((await hook(code)).alarm).toBeNull();
   });

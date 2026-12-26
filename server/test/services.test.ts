@@ -126,7 +126,7 @@ describe("migration 0014 on a database with a share and a hold already written",
     const ranks = who.map((s, i) => ({ account: s.account, place: i + 1, own: true }));
     expect((await result(env, GAME, { room: "room-1", round, ranks, used: { requests: 100 } }, NOW + 7_500)).answer).toBe("ok");
     expect([await meter(), await Promise.all(who.map((s) => counters(`arena:${s.account}`))), await all("SELECT key FROM rate_limits WHERE key LIKE 'arena:ip:%'"), await all("SELECT ref FROM arena_holds")]).toMatchObject([
-      { arena_requests: 100, arena_ms: 17_500 },
+      { arena_requests: 100, arena_ms: 11_500 },
       [{ count: 100, awake_ms: 0 }, { count: 100, awake_ms: 0 }],
       [],
       [],
@@ -155,7 +155,7 @@ describe("migration 0016 on a database with a day, a share and a round already w
     await env.DB.batch(old());
     expect([await meter(), await dayOpens(), await counters(`arena:${who[0].account}`), await opens(`arena:${who[0].account}`)]).toEqual([{ arena_requests: 2460, arena_ms: 260_000, d1_rows: 15 }, 0, { count: 2460, awake_ms: 260_000 }, 0]);
     expect((await result(env, GAME, { room: "room-1", round, ranks: [], used: { requests: 0 } }, NOW + 3_000)).answer).toBe("ok");
-    expect([(await meter())!.arena_requests, await counters(`arena:${who[0].account}`)]).toEqual([1230 + 30, { count: 1230 + 30, awake_ms: 130_000 + 13_000 }]);
+    expect([(await meter())!.arena_requests, await counters(`arena:${who[0].account}`)]).toEqual([1230 + 30, { count: 1230 + 30, awake_ms: 130_000 + 7_000 }]);
     expect([(await open(env, GAME, body(who), NOW)).answer, await dayOpens(), await opens(`arena:${who[0].account}`)]).toEqual(["ok", 1, 1]);
   });
 });
@@ -234,7 +234,7 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
   it("the day's lines refuse at the right number, and a refusal writes nothing", async () => {
     const line = switchedOn.arenaRequests;
     expect([line, TABLE_LIMITS.arenaRequestsPerAccountDay, switchedOn.arenaAwakeMs]).toEqual([48_000, 12_000, 21_875_000]);
-    expect([TABLE_LIMITS.arenaAwakeMsPerAccountDay, TABLE_LIMITS.arenaRequestsPerAddressDay, TABLE_LIMITS.arenaAwakeMsPerAddressDay, TABLE_LIMITS.arenaChargeMost, TABLE_LIMITS.arenaAwakeUnseenMs]).toEqual([5_468_750, 12_000, 5_468_750, 2, 10_000]);
+    expect([TABLE_LIMITS.arenaAwakeMsPerAccountDay, TABLE_LIMITS.arenaRequestsPerAddressDay, TABLE_LIMITS.arenaAwakeMsPerAddressDay, TABLE_LIMITS.arenaChargeMost, TABLE_LIMITS.arenaAwakeUnseenMs]).toEqual([5_468_750, 12_000, 5_468_750, 2, 4_000]);
     await spent("arena_requests", line - 2430 + 1);
     expect(await open(env, GAME, body(await people(4)), NOW)).toEqual({ answer: "daily_limit" });
     await spent("arena_requests", line - 2430);
@@ -485,10 +485,10 @@ describe("open: a game service opens a round (contract v2's meter)", () => {
     expect([switchedOn.arenaOpens, switchedOn.arenaOpensKey * 4]).toEqual([640, 640]);
     expect(TABLE_LIMITS.arenaAwakeMsPerAccountDay * 4).toBe(switchedOn.arenaAwakeMs);
     expect([TABLE_LIMITS.arenaRequestsPerAddressDay * 4 <= switchedOn.arenaRequests, TABLE_LIMITS.arenaAwakeMsPerAddressDay * 4 <= switchedOn.arenaAwakeMs]).toEqual([true, true]);
-    expect(TABLE_LIMITS.arenaAwakeUnseenMs).toBe(ARENA_ROUND_AWAKE_MS - ARENA_ROUND_TICKS * ARENA_TICK_MS);
+    expect(TABLE_LIMITS.arenaAwakeUnseenMs).toBeLessThanOrEqual(ARENA_ROUND_AWAKE_MS - ARENA_ROUND_TICKS * ARENA_TICK_MS);
     expect((switchedOn.arenaAwakeMs * 128) / 1_000_000).toBe(0.8 * 3_500);
     const opens = (cap: number, hold: number, least: number) => Math.floor((cap - hold) / least) + 1;
-    expect([opens(AWAKE, 130_000, 5_000 + TABLE_LIMITS.arenaAwakeUnseenMs), opens(switchedOn.arenaAwakeMs, 130_000, 5_000 + TABLE_LIMITS.arenaAwakeUnseenMs)]).toEqual([356, 1_450]);
+    expect([opens(AWAKE, 130_000, 5_000 + TABLE_LIMITS.arenaAwakeUnseenMs), opens(switchedOn.arenaAwakeMs, 130_000, 5_000 + TABLE_LIMITS.arenaAwakeUnseenMs)]).toEqual([594, 2_417]);
     expect([opens(TABLE_LIMITS.arenaRequestsPerAccountDay, 630, 30), opens(switchedOn.arenaRequests, 630, 30)]).toEqual([380, 1_580]);
     expect(19 * roundHold(4).requests + roundHold(3).requests).toBe(switchedOn.arenaRequests);
   });
