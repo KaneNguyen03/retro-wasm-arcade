@@ -8,7 +8,7 @@ import { dayOf, utcDayOf, weekOf } from "../src/shared/time";
 import { admitted, DAY, HOUR, MONDAY, newAccount, NOW } from "./helpers";
 import { banked } from "./tables-helpers";
 
-const env = { ...production, REQUEST_SPLIT: "at-switch-on" };
+const env = { ...production };
 
 const GAME = "bomb_factory";
 const ROUND_MS = ARENA_ROUND_TICKS * ARENA_TICK_MS;
@@ -191,7 +191,7 @@ describe("result: a game service reports how a round ended, and its seats are cr
   });
 
   it("racing copies of one result tally the give-back's rows once: 25 copies of a round that banks nothing leave the day's rows where one copy does, and a round that banks adds only the credit's own tally for each copy", async () => {
-    const rows = async () => (await env.DB.prepare("SELECT d1_rows FROM table_writes WHERE day = ?").bind(UTC_DAY).first<{ d1_rows: number }>())?.d1_rows ?? 0;
+    const rows = async () => (await env.DB.prepare("SELECT d1_rows + arena_rows AS n FROM table_writes WHERE day = ?").bind(UTC_DAY).first<{ n: number }>())?.n ?? 0;
     const tallied = async (own: boolean, copies: number) => {
       const { accounts, round } = await opened(2);
       const before = await rows();
@@ -207,7 +207,7 @@ describe("result: a game service reports how a round ended, and its seats are cr
   });
 
   it("racing empty results tally the give-back's rows once: 25 copies leave the day's rows where one copy does, which is where one result that banks nothing leaves them", async () => {
-    const rows = async () => (await env.DB.prepare("SELECT d1_rows FROM table_writes WHERE day = ?").bind(UTC_DAY).first<{ d1_rows: number }>())?.d1_rows ?? 0;
+    const rows = async () => (await env.DB.prepare("SELECT d1_rows + arena_rows AS n FROM table_writes WHERE day = ?").bind(UTC_DAY).first<{ n: number }>())?.n ?? 0;
     const tallied = async (ranks: (accounts: string[]) => Rank[], copies: number) => {
       const { accounts, round } = await opened(2);
       const before = await rows();
@@ -381,13 +381,13 @@ describe("result gives back what a round did not use (contract v2), in a batch o
 
   it("a round charged above its hold shuts the next open by the day's line, and leaves each share at the hold", async () => {
     const { accounts, round, address } = await opened(4);
-    await env.DB.prepare("UPDATE table_writes SET arena_requests = ?").bind(48_000 - 2_430).run();
+    await env.DB.prepare("UPDATE table_writes SET arena_requests = ?").bind(40_000 - 2_430).run();
     await result(env, GAME, report(round, people(accounts, [1, 2, 3, 4]), { requests: 99_999 }), NOW + ROUND_MS);
-    expect([await meter(), await share(accounts[0]), await share(accounts[3]), (await counters(`arena:ip:${address}`))!.count]).toEqual([48_000, 2_430, 2_430, 2_430]);
+    expect([await meter(), await share(accounts[0]), await share(accounts[3]), (await counters(`arena:ip:${address}`))!.count]).toEqual([40_000, 2_430, 2_430, 2_430]);
     const next = await newAccount();
     const seat = { account: next.id, key: await sha256(next.key), address: freshAddress() };
     expect(await open(env, GAME, { room: "room-1", round: roundKey(), seats: [seat] }, NOW)).toEqual({ answer: "daily_limit" });
-    await env.DB.prepare("UPDATE table_writes SET arena_requests = ?").bind(48_000 - 630).run();
+    await env.DB.prepare("UPDATE table_writes SET arena_requests = ?").bind(40_000 - 630).run();
     expect(await open(env, GAME, { room: "room-1", round: roundKey(), seats: [seat] }, NOW)).toEqual({ answer: "ok" });
   });
 
@@ -461,8 +461,8 @@ describe("result gives back what a round did not use (contract v2), in a batch o
     await result({ ...env, DB: r.db }, GAME, report(round, people(accounts, [1, 2]), { requests: 300 }), midnight + 60_000);
     expect([await meter(UTC_DAY), await share(accounts[0]), await meter(UTC_DAY + 1)]).toEqual([300, 300, 0]);
     expect([await awake(UTC_DAY), await counters(`arena:ip:${address}`), await awake(UTC_DAY + 1)]).toEqual([130_000, { count: 300, awake_ms: 130_000 }, 0]);
-    const rows = await env.DB.prepare("SELECT d1_rows FROM table_writes WHERE day = ?").bind(UTC_DAY + 1).first<{ d1_rows: number }>();
-    expect(rows!.d1_rows).toBe(r.rows.reduce((n, x) => n + x, 0));
+    const rows = await env.DB.prepare("SELECT d1_rows, arena_rows FROM table_writes WHERE day = ?").bind(UTC_DAY + 1).first<{ d1_rows: number; arena_rows: number }>();
+    expect([rows!.d1_rows + rows!.arena_rows, rows!.arena_rows > 0]).toEqual([r.rows.reduce((n, x) => n + x, 0), true]);
   });
 
   it("a share that has moved on to a later day gets nothing back", async () => {

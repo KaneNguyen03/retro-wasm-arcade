@@ -48,6 +48,8 @@ export const ALARM_LEAST_MS = 10_000;
 export const UNSENT_MOST = 2;
 /** The most messages a sitting may send between two rounds: only a start means anything there. */
 export const WAITING_MESSAGES = 10;
+/** The most messages a socket the room closed may still send: the next resets the room, which alone ends that connection. */
+export const AFTER_CLOSE_MOST = 8;
 const PERMANENT = ["unknown_round", "too_old", "bad_result", "bad_request"];
 const CALL_MS = 10_000;
 const BOT_LEVEL = 1;
@@ -77,6 +79,7 @@ interface Meta {
   waited: number;
   since: number;
   gone?: boolean;
+  after?: number;
 }
 
 interface Seat {
@@ -328,7 +331,8 @@ export class ArenaRoom extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     this.used += 1;
     const meta = ws.deserializeAttachment() as Meta | null;
-    if (!meta || meta.gone || ws.readyState !== WebSocket.OPEN) return;
+    if (!meta) return;
+    if (meta.gone || ws.readyState !== WebSocket.OPEN) return this.afterClose(ws, meta);
     if (typeof raw !== "string" || raw.length > 200) return this.shut(ws, CLOSE_TOO_LARGE, "message too large");
     const p = this.play;
     const s = p ? p.layout.indexOf(meta.account) : -1;
@@ -336,6 +340,13 @@ export class ArenaRoom extends DurableObject<Env> {
     ws.serializeAttachment({ ...meta, cost: meta.cost + 1, waited: meta.waited + 1 } satisfies Meta);
     if (meta.waited >= WAITING_MESSAGES) return this.shut(ws, CLOSE_TOO_MANY, "too many messages");
     if (!p && !this.opening) return this.command(meta, raw);
+  }
+
+  private afterClose(ws: WebSocket, meta: Meta): void {
+    const after = (meta.after ?? 0) + 1;
+    // The edge keeps delivering from a socket the room closed while its peer never answers the Close (docs/game-services.md, "The PoC measurement of 2026-12-26"); a reset ends every connection: https://developers.cloudflare.com/durable-objects/api/state/#abort
+    if (after > AFTER_CLOSE_MOST) this.ctx.abort("a socket the room closed kept sending");
+    ws.serializeAttachment({ ...meta, after } satisfies Meta);
   }
 
   private close(ws: WebSocket, code: number, reason: string): void {

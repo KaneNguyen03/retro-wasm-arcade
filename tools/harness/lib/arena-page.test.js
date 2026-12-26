@@ -264,17 +264,17 @@ test("A room's 4003 sits again by the code once and keeps the key; only the plat
   assert.deepStrictEqual([card.posts.length, card.env.arcade_tables_status(), card.tables.error(), card.stored("net.table"), card.stored("net.account")], [1, 5, "4003", null, ACCOUNT], "a card table's 4003 is final, as before");
 });
 
-test("The link and the flag: a Bomb Factory room only where the arena is, never on the live site", () => {
+test("The link and the flag: a Bomb Factory room wherever a server is, the live site's included since the switch-on", () => {
   const link = "?room=abcd2345&g=bomb_factory";
   const live = page({ hostname: "arcade.example", search: link });
-  assert.deepStrictEqual([live.net.base, live.net.arena, live.env.arcade_net_flags() & 32, live.startRoom()], [LIVE, false, 0, "ABCD2345"]);
+  assert.deepStrictEqual([live.net.base, live.net.arena, live.env.arcade_net_flags() & 32, live.startRoom()], [LIVE, true, 32, "bomb_factory:ABCD2345"]);
   live.join(2, "bomb_factory:");
   const poc = page({ search: link });
   assert.deepStrictEqual([poc.net.base, poc.env.arcade_net_flags() & 32, poc.startRoom()], [POC, 32, "bomb_factory:ABCD2345"]);
   const local = page({ hostname: "127.0.0.1", search: "?api=http://127.0.0.1:8787&room=ABCD2345&g=bomb_factory" });
   assert.deepStrictEqual([local.env.arcade_net_flags() & 32, local.startRoom()], [32, "bomb_factory:ABCD2345"]);
   assert.strictEqual(page({ hostname: "localhost", search: "?api=none" }).env.arcade_net_flags(), 0);
-  return settle().then(() => assert.deepStrictEqual(live.posts.map((x) => x.path), ["/v1/tables/rooms"], "the live site posts no arena path"));
+  return settle().then(() => assert.deepStrictEqual(live.posts.map((x) => x.path), ["/v1/arena/rooms"], "the live site opens a Bomb Factory room"));
 });
 
 test("Try again repeats the last join, and the arena's code sheet opens filled with what was typed", async () => {

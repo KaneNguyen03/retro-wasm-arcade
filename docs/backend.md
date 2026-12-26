@@ -71,8 +71,8 @@ What Cloudflare's documentation said on 2026-11-28:
   Free (10 GB in its table, 1 GB in its FAQ); a card table needs kilobytes.
   These limits are the Cloudflare account's: production and the PoC share
   them. The tables count the Durable Object requests they cause and seat
-  nobody new past 65,000 a day in the PoC's trial week (80,000 before it),
-  30,000 once the bomb arena is switched on
+  nobody new past 30,000 a day since the bomb arena's switch-on (65,000 in
+  the PoC's trial week, 80,000 before it)
   (`docs/online-tables.md`, "Durable Object requests").
 - **This server uses no Durable Object yet.** Accounts, points and the board
   need no coordination beyond what D1 statements give, so they are plain
@@ -152,8 +152,8 @@ statements in `server/src` (the router and its domain folders), including index 
 | A run: ticket | 3 (ticket and its index, rate counter) |
 | A run: result | 8 to 10 (ticket, account, weekly row and its index, best score when beaten, the coin ledger row and its index, rate counter) |
 | Nickname change | 2 |
-| A bomb arena round (not switched on) | 11 to 38: `open` 4, each person and each address key with a guest; `result` the same and 1; and for each person who earned 4, with 1. A lone linked account that earns nothing writes 5 and 6 (`docs/game-services.md`, "The numbers at switch-on") |
-| A bomb arena admit (not switched on) | 4 for a join (the hourly count, the day's count outside a round and its address's part, a guest's address record once the room took it), 5 for a new room (a second hourly count); 1 more for a wrong code, and the day's salt once a UTC day. A socket: 3 (the hourly count, the day's count and its address's part). None is on the tables' 25,000 tally |
+| A bomb arena round | 11 to 38: `open` 4, each person and each address key with a guest; `result` the same and 1, all on the arena's own row line (`arenaD1RowsDay`, 10,000); and for each person who earned 4, with 1, on the tables' line, as a run's credit. A lone linked account that earns nothing writes 5 and 6 (`docs/game-services.md`, "The split at switch-on") |
+| A bomb arena admit | 4 for a join (the hourly count, the day's count outside a round and its address's part, a guest's address record once the room took it), 5 for a new room (a second hourly count); 1 more for a wrong code, and the day's salt once a UTC day. A socket: 3 (the hourly count, the day's count and its address's part). None is on the tables' 25,000 tally |
 | A hand at an online table | about 7 for one player, more with more people (the players' and addresses' daily counters, the hand count at all tables, the hand's hold and its release, the table's bills of its storage writes); a Tiến lên hand's weekly points (`TABLE_POINTS` on) 4 more for each person who earned (the `hand_points` row, the account, the week's row and its index) and 1 for the tally, and 1 more each when the clean-up deletes its row; every table counts the D1 rows of its deals, bills and banks of points, and deals at all tables stop at 25,000 a UTC day (`d1RowsAllTablesDay`), about 3,600 hands of one player, about 2,000 when they earn weekly points (about 12 rows a hand), or 1,500 of six people at six addresses (Poker, which earns none); the hands still in play, their weekly points and the bills still come, so at worst about 40,000 and those points, and the PoC's tables write about 2,500 at worst (deals stop at 1,500) (`docs/online-tables.md`) |
 
 So about **12 rows per run**. With the tables (and the PoC's) at their worst, the other
@@ -1190,8 +1190,8 @@ then it is skipped. To enable it:
 when `server/wrangler.toml` sets `REQUEST_SPLIT`: the split of the
 account's Durable Object requests is chosen in code (`REQUEST_SPLIT` in
 `server/src/limits/budgets.ts`, `docs/online-tables.md`), never by a
-variable. A Worker secret of that name would switch it too, so the
-deploy's runbook checks `wrangler secret list` for it.
+variable; since the switch-on no variable or secret of that name is read
+at all.
 `scripts/test-deploy-api.sh` tests it and `scripts/deploy-api-poc.sh`
 against a fake wrangler, every check in the table above for both: the id
 reaches wrangler only in the generated config, on one line; the tracked

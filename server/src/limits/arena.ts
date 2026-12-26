@@ -21,7 +21,8 @@ export function openRows(seats: number, addresses: number): number {
  * A round's hold on the bomb arena's meter, for `open`'s one batch: the
  * day's row takes the round's most (`roundHold`) and the batch's rows only
  * when the day has room for them (`budgets.arenaRequests`,
- * `budgets.arenaAwakeMs`, `budgets.d1Rows`) and has opened fewer rounds
+ * `budgets.arenaAwakeMs`, and the arena's own row line `budgets.arenaD1Rows`,
+ * never the card tables') and has opened fewer rounds
  * than `budgets.arenaOpens`, the round can end
  * before the UTC day does (its most is the day's own), each of `accounts`
  * and each of `addresses` (the address keys of the round's guests, each
@@ -38,7 +39,7 @@ export function openRows(seats: number, addresses: number): number {
  */
 export function holdRound(
   db: D1Database,
-  o: { now: number; ref: string; accounts: string[]; addresses: string[]; budgets: { arenaRequests: number; arenaAwakeMs: number; arenaOpens: number; arenaOpensKey: number; d1Rows: number }; when: { sql: string; binds: (string | number)[] } },
+  o: { now: number; ref: string; accounts: string[]; addresses: string[]; budgets: { arenaRequests: number; arenaAwakeMs: number; arenaOpens: number; arenaOpensKey: number; arenaD1Rows: number }; when: { sql: string; binds: (string | number)[] } },
 ): { statements: D1PreparedStatement[]; full: D1PreparedStatement } {
   const { requests, awakeMs } = roundHold(o.accounts.length);
   const [day, window, rows] = [utcDayOf(o.now), shareWindow(o.now), openRows(o.accounts.length, o.addresses.length)];
@@ -51,12 +52,12 @@ export function holdRound(
   const fullBinds = [window, ...groups.flatMap((g) => [...g.keys, requests, g.requests, awakeMs, g.awakeMs, o.budgets.arenaOpensKey])];
   return {
     statements: [
-      db.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands, d1_rows) VALUES (?, 0, 0, 1)").bind(day),
+      db.prepare("INSERT OR IGNORE INTO table_writes (day, writes, hands, arena_rows) VALUES (?, 0, 0, 1)").bind(day),
       db
         .prepare(
-          `UPDATE table_writes SET arena_requests = arena_requests + ?, arena_ms = arena_ms + ?, arena_opens = arena_opens + 1, d1_rows = d1_rows + ? WHERE day = ? AND arena_requests + ? <= ? AND arena_ms + ? <= ? AND arena_opens < ? AND d1_rows + ? <= ? AND ? < ? AND NOT EXISTS (${full}) AND ${o.when.sql}`,
+          `UPDATE table_writes SET arena_requests = arena_requests + ?, arena_ms = arena_ms + ?, arena_opens = arena_opens + 1, arena_rows = arena_rows + ? WHERE day = ? AND arena_requests + ? <= ? AND arena_ms + ? <= ? AND arena_opens < ? AND arena_rows + ? <= ? AND ? < ? AND NOT EXISTS (${full}) AND ${o.when.sql}`,
         )
-        .bind(requests, awakeMs, rows, day, requests, o.budgets.arenaRequests, awakeMs, o.budgets.arenaAwakeMs, opens, rows, o.budgets.d1Rows, o.now + awakeMs, (day + 1) * DAY_MS, ...fullBinds, ...o.when.binds),
+        .bind(requests, awakeMs, rows, day, requests, o.budgets.arenaRequests, awakeMs, o.budgets.arenaAwakeMs, opens, rows, o.budgets.arenaD1Rows, o.now + awakeMs, (day + 1) * DAY_MS, ...fullBinds, ...o.when.binds),
       db.prepare("INSERT INTO arena_holds (ref, day, requests, awake_ms, seats, addresses) SELECT ?, ?, ?, ?, ?, ? WHERE changes() > 0").bind(o.ref, day, requests, awakeMs, o.accounts.length, JSON.stringify(o.addresses)),
       ...groups.flatMap((g) => g.keys).map((key) =>
         db
@@ -95,7 +96,8 @@ export async function heldAddresses(db: D1Database, ref: string): Promise<string
  * Every statement acts only while the hold is there, so it happens once:
  * each reads the hold's day from it, and the hold goes last.
  * `rows`: the D1 rows the statements write at most, for the caller's tally
- * (the day's row, each share, the hold).
+ * on the arena's own line (`arenaRows`: the day's row, each share, the
+ * hold).
  */
 export function giveBack(db: D1Database, o: { ref: string; accounts: string[]; addresses: string[]; used: number | null; ticks: number; elapsedMs: number }): { statements: D1PreparedStatement[]; rows: number } {
   const unused = "(SELECT requests - MIN(requests * ?5, MAX(seats * ?2 + ?3, COALESCE(CAST(?4 AS INTEGER) + (?4 > CAST(?4 AS INTEGER)), requests))) FROM arena_holds WHERE ref = ?1)";
@@ -111,6 +113,11 @@ export function giveBack(db: D1Database, o: { ref: string; accounts: string[]; a
     ],
     rows: shares.length + 2,
   };
+}
+
+/** Counts `rows` D1 rows on the bomb arena's own line of the UTC `day` (`table_writes.arena_rows`), only when the statement before it in the batch changed a row. */
+export function arenaRows(db: D1Database, day: number, rows: number): D1PreparedStatement {
+  return db.prepare("INSERT INTO table_writes (day, arena_rows) SELECT ?, ? WHERE changes() > 0 ON CONFLICT(day) DO UPDATE SET arena_rows = arena_rows + excluded.arena_rows").bind(day, rows);
 }
 
 /** The address key the bomb arena counts a guest by: the request's address hashed with a salt of the UTC day, the day its shares count by. The card tables' key turns at Vietnam's midnight, which would give an address two keys in one UTC day. */

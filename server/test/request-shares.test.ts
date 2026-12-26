@@ -70,7 +70,7 @@ async function pings(p: Player, n: number): Promise<void> {
 
 describe("the numbers", () => {
   it("are 2,000 for a guest, 5,000 linked to Google and 27,500 for a guest address before the arena is switched on (30,000 until the PoC's trial week); 7 a join, 10 a hand, 20 a take, 70 past a share for a comeback", () => {
-    expect([SHARES.guestShare, SHARES.signedInShare, SHARES.addressShare]).toEqual([2_000, 5_000, 27_500]);
+    expect([SHARES.guestShare, SHARES.signedInShare, SHARES.addressShare]).toEqual([2_000, 5_000, 7_500]);
     expect([TABLE_LIMITS.requestsPerJoin, TABLE_LIMITS.requestsPerHand, TABLE_LIMITS.requestsTakenEvery, TABLE_LIMITS.requestsComebackMargin, TABLE_LIMITS.requestsAddressComebackMargin]).toEqual([7, 10, 20, 70, 500]);
   });
 });

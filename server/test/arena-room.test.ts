@@ -5,7 +5,7 @@ import { ARENA_BOT_TAKES, ARENA_SEAT_MESSAGES, CLOSE_DAILY_HANDS, CLOSE_REPLACED
 import { arenaPoints } from "../src/runs/games";
 import { open as realOpen, result, revoked, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
-import { COUNTDOWN_TICKS, UNWATCHED_TICKS } from "../../services/arena/src/room";
+import { AFTER_CLOSE_MOST, COUNTDOWN_TICKS, UNWATCHED_TICKS, WAITING_MESSAGES } from "../../services/arena/src/room";
 import { type ArenaTick, readRoomMsg, readTick } from "../../services/arena/src/wire";
 import { admitted, newAccount, NOW } from "./helpers";
 
@@ -23,7 +23,7 @@ let made = 0;
 const unread: string[] = [];
 afterEach(() => expect(unread.splice(0), "what the room sent that neither proto's tick nor its room message reads").toEqual([]));
 const fresh = (prefix: string) => `${prefix}${String(++made).padStart(4, "0")}`.padEnd(22, "x");
-const env = { ...production, REQUEST_SPLIT: "at-switch-on" };
+const env = { ...production };
 const room = (code: string) => env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code));
 const control = (path: string, body?: unknown) => env.FAKE_PLATFORM.fetch(`https://fake${path}`, body === undefined ? undefined : { method: "POST", body: JSON.stringify(body) });
 const program = (call: string, scope: string, ...answers: unknown[]) => control("/program", { call, scope, answers });
@@ -226,6 +226,17 @@ describe("a bomb arena room asleep between rounds", () => {
     hello(b, 11);
     await until(async () => (await lastSeats(code)).closed === true, "the room closed");
     expect([a.closed, b.closed, (await calls("open", code)).length, (await calls("seats", code)).length]).toEqual([CLOSE_TOO_MANY, CLOSE_TOO_MANY, 2, 4]);
+  });
+
+  it("takes eight messages from a socket it closed and resets itself at the ninth, which ends every socket it holds; its room and code stay", async () => {
+    const { code, clients } = await table(3);
+    const [a, b, c] = clients;
+    for (let i = 0; i < WAITING_MESSAGES + 1 + AFTER_CLOSE_MOST; i++) b.ws.send('{"t":"hello"}');
+    await until(() => b.closed === CLOSE_TOO_MANY, "the closed socket");
+    expect([(await hook(code)).room?.code, a.closed, c.closed]).toEqual([code, null, null]);
+    for (let i = 0; i < WAITING_MESSAGES + 1 + AFTER_CLOSE_MOST + 1; i++) c.ws.send('{"t":"hello"}');
+    await until(() => a.closed !== null && c.closed !== null, "every socket ended by the reset");
+    expect([a.closed === CLOSE_TOO_MANY, (await hook(code)).room?.code, (await admit(code, fresh("acct"))).status]).toEqual([false, code, 200]);
   });
 
   it("sends a report nobody answered again 30 seconds later and twice as long each time, and not sooner after one refused for good; its next report is 20 minutes on, and closes a sitting that has waited that long with no round", async () => {
@@ -448,7 +459,7 @@ describe("inputs: stamped, paced, capped", () => {
     expect(new Set(clients[0].ticks.map((t) => t.codes[0]))).toEqual(new Set([0, 2]));
   });
 
-  it("closes a seat's socket on its message past the cap, plays its code 0 past the cap, never its last code, and counts what the closed socket still sends without acting on it", async () => {
+  it("closes a seat's socket on its message past the cap, plays its code 0 past the cap, never its last code, and counts the eight messages the closed socket may still send without acting on them", async () => {
     const { code, clients } = await table(2);
     start(clients[0], 0);
     await until(() => clients[0].ticks.length > 5, "the clock");
@@ -460,11 +471,11 @@ describe("inputs: stamped, paced, capped", () => {
     await until(() => clients[1].ticks.length > lastFour + 8 || clients.some(ended), "ticks after them");
     expect(clients[1].ticks.slice(first, lastFour + 1).map((t) => t.codes[0])).toEqual([4, 4, 4, 4]);
     expect([clients[0].closed, clients[1].ticks.slice(lastFour + 1, lastFour + 8).every((t) => t.codes[0] === 0)]).toEqual([null, true]);
-    for (let i = 0; i < 100; i++) clients[0].ws.send(HASH);
+    for (let i = 0; i < 1 + AFTER_CLOSE_MOST; i++) clients[0].ws.send(HASH);
     await until(() => clients[0].closed !== null, "the close");
     const used = (await resultOf(code)).body.used.requests;
     expect([clients[0].closed, clients[1].ticks.slice(lastFour + 1).every((t) => t.codes[0] === 0)]).toEqual([CLOSE_TOO_MANY, true]);
-    expect([used, (await calls("seats", code)).length]).toEqual([2 + 2 + 1 + ARENA_SEAT_MESSAGES + 100 + 1, 3]);
+    expect([used, (await calls("seats", code)).length]).toEqual([2 + 2 + 1 + ARENA_SEAT_MESSAGES + 1 + AFTER_CLOSE_MOST + 1, 3]);
   });
 
   it("holds a message's last code without its plant: a plant on a window's last tick is played once", async () => {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import config from "../wrangler.toml?raw";
 import arenaConfig from "../../services/arena/wrangler.toml?raw";
-import { REQUEST_SPLIT, REQUEST_SPLITS, TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
+import { REQUEST_SPLIT, TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
 
-const BUDGETS = ["TABLE_D1_ROWS_DAY", "TABLE_WRITES_DAY", "TABLE_WRITES_STOP_DAY", "TABLE_REQUESTS_DAY", "TABLE_REQUESTS_STOP_DAY", "TABLE_REQUESTS_GUEST_DAY", "TABLE_REQUESTS_SIGNED_IN_DAY", "TABLE_REQUESTS_ADDRESS_DAY", "ARENA_REQUESTS_DAY", "ARENA_AWAKE_MS_DAY", "ARENA_OUTSIDE_DAY", "ARENA_OPENS_DAY", "ARENA_OPENS_KEY_DAY"];
+const BUDGETS = ["TABLE_D1_ROWS_DAY", "TABLE_WRITES_DAY", "TABLE_WRITES_STOP_DAY", "TABLE_REQUESTS_DAY", "TABLE_REQUESTS_STOP_DAY", "TABLE_REQUESTS_GUEST_DAY", "TABLE_REQUESTS_SIGNED_IN_DAY", "TABLE_REQUESTS_ADDRESS_DAY", "ARENA_REQUESTS_DAY", "ARENA_AWAKE_MS_DAY", "ARENA_OUTSIDE_DAY", "ARENA_D1_ROWS_DAY", "ARENA_OPENS_DAY", "ARENA_OPENS_KEY_DAY"];
 
 const header = (line: string) => /^\[\[?\s*([\w.-]+)\s*\]\]?\s*(?:#.*)?$/.exec(line)?.[1];
 
@@ -58,49 +58,41 @@ describe("server/wrangler.toml: production and the PoC share one account's daily
       TABLE_REQUESTS_GUEST_DAY: "600",
       TABLE_REQUESTS_SIGNED_IN_DAY: "700",
       TABLE_REQUESTS_ADDRESS_DAY: "1200",
-      ARENA_REQUESTS_DAY: "15200",
+      ARENA_REQUESTS_DAY: "5600",
       ARENA_AWAKE_MS_DAY: "5200000",
       ARENA_OUTSIDE_DAY: "1000",
-      ARENA_OPENS_DAY: "80",
-      ARENA_OPENS_KEY_DAY: "80",
+      ARENA_D1_ROWS_DAY: "1000",
+      ARENA_OPENS_DAY: "48",
+      ARENA_OPENS_KEY_DAY: "48",
     });
     const budgets = tableBudgets(poc);
-    expect(budgets).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_800, requestsStop: 3_000, guestShare: 600, signedInShare: 700, addressShare: 1_200, arenaRequests: 15_200, arenaAwakeMs: 5_200_000, arenaOutside: 1_000, arenaOpens: 80, arenaOpensKey: 80 });
+    expect(budgets).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_800, requestsStop: 3_000, guestShare: 600, signedInShare: 700, addressShare: 1_200, arenaRequests: 5_600, arenaAwakeMs: 5_200_000, arenaOutside: 1_000, arenaD1Rows: 1_000, arenaOpens: 48, arenaOpensKey: 48 });
     for (const most of [2 * 2 * budgets.guestShare, 2 * budgets.addressShare, 2 * 2 * budgets.signedInShare]) expect(most).toBeLessThanOrEqual(budgets.requests);
   });
 
-  it("each split of the account's 100,000 Durable Object requests a day sums to it at most, exactly so before the switch-on with the PoC's arena rounds (at switch-on they would make 119,000: PR 11 sets the split anew), and one address of guests of 20 accounts, on two Vietnam days each overrun and past its comeback margin, stays under the tables' line", () => {
-    expect(REQUEST_SPLITS).toEqual({
-      beforeSwitchOn: { tablesLine: 65_000, tablesStop: 75_000, addressShare: 27_500, arenaRequests: 0, arenaAwakeMs: 0, keptBack: 3_000 },
-      atSwitchOn: { tablesLine: 30_000, tablesStop: 34_000, addressShare: 10_000, arenaRequests: 48_000, arenaAwakeMs: 21_875_000, keptBack: 3_000 },
-    });
-    expect(REQUEST_SPLIT).toBe(REQUEST_SPLITS.beforeSwitchOn);
+  it("the owner's split of the account's 100,000 Durable Object requests a day sums to it: the card tables' stop, the arena's share (its rounds' line over 0.8, which also holds its count outside rounds), the PoC's lines together, and what is kept back; and one address of guests of 20 and of 50 accounts, on two Vietnam days each overrun and past its comeback margin, stays under the tables' line and stop", () => {
+    expect(REQUEST_SPLIT).toEqual({ tablesLine: 30_000, tablesStop: 35_000, addressShare: 7_500, arenaRequests: 40_000, arenaAwakeMs: 21_875_000, pocAll: 10_000, keptBack: 5_000 });
+    const poc = tableBudgets(one("env.poc.vars"));
+    const arenaShare = REQUEST_SPLIT.arenaRequests / 0.8;
+    const pocArenaShare = poc.arenaRequests / 0.8;
+    expect([arenaShare, pocArenaShare, poc.requestsStop + pocArenaShare]).toEqual([50_000, 7_000, REQUEST_SPLIT.pocAll]);
+    expect(REQUEST_SPLIT.tablesStop + arenaShare + REQUEST_SPLIT.pocAll + REQUEST_SPLIT.keptBack).toBe(100_000);
+    expect([TABLE_LIMITS.arenaOutsideDay <= arenaShare - REQUEST_SPLIT.arenaRequests, poc.arenaOutside <= pocArenaShare - poc.arenaRequests]).toEqual([true, true]);
     const idleExtra = 23 - TABLE_LIMITS.requestsPerHand;
     const overrun = 40 * (TABLE_LIMITS.requestsTakenEvery + TABLE_LIMITS.requestsPerHand + idleExtra + TABLE_LIMITS.requestsBilledEvery);
-    const poc = tableBudgets(one("env.poc.vars"));
-    for (const [name, split] of Object.entries(REQUEST_SPLITS)) {
-      const pocArena = split === REQUEST_SPLIT ? poc.arenaRequests / 0.8 : 0;
-      expect(split.tablesStop + split.arenaRequests / 0.8 + poc.requestsStop + pocArena + split.keptBack, name).toBeLessThanOrEqual(100_000);
-      expect(2 * (split.addressShare + overrun + TABLE_LIMITS.requestsAddressComebackMargin), name).toBe(name === "atSwitchOn" ? 2 * (10_000 + 3_720 + 500) : 2 * (27_500 + 3_720 + 500));
-      expect(poc.arenaOutside, name).toBeLessThanOrEqual(split.keptBack);
-      expect(2 * (split.addressShare + overrun + TABLE_LIMITS.requestsAddressComebackMargin), name).toBeLessThan(split.tablesLine);
-      expect(tableBudgets(name === "atSwitchOn" ? { REQUEST_SPLIT: "at-switch-on" } : {}), name).toMatchObject({ requests: split.tablesLine, requestsStop: split.tablesStop, addressShare: split.addressShare, arenaRequests: split.arenaRequests, arenaAwakeMs: split.arenaAwakeMs });
-    }
+    const twenty = 2 * (REQUEST_SPLIT.addressShare + overrun + TABLE_LIMITS.requestsAddressComebackMargin);
+    const fifty = 2 * (REQUEST_SPLIT.addressShare + (100 * overrun) / 40 + TABLE_LIMITS.requestsAddressComebackMargin);
+    expect([twenty, twenty < REQUEST_SPLIT.tablesLine, fifty, fifty < REQUEST_SPLIT.tablesStop]).toEqual([2 * (7_500 + 3_720 + 500), true, 2 * (7_500 + 9_300 + 500), true]);
+    expect(tableBudgets({})).toMatchObject({ requests: REQUEST_SPLIT.tablesLine, requestsStop: REQUEST_SPLIT.tablesStop, addressShare: REQUEST_SPLIT.addressShare, arenaRequests: REQUEST_SPLIT.arenaRequests, arenaAwakeMs: REQUEST_SPLIT.arenaAwakeMs });
     expect(config).not.toContain("REQUEST_SPLIT");
-    const fiftyAccounts = 2 * (REQUEST_SPLIT.addressShare + (100 * overrun) / 40 + TABLE_LIMITS.requestsAddressComebackMargin);
-    expect([fiftyAccounts, fiftyAccounts < REQUEST_SPLIT.tablesStop]).toEqual([2 * (27_500 + 9_300 + 500), true]);
-    expect(REQUEST_SPLIT.tablesStop + poc.requestsStop + poc.arenaRequests / 0.8 + REQUEST_SPLIT.keptBack).toBe(100_000);
-    expect(REQUEST_SPLITS.atSwitchOn.tablesStop + REQUEST_SPLITS.atSwitchOn.arenaRequests / 0.8 + poc.requestsStop + poc.arenaRequests / 0.8 + REQUEST_SPLITS.atSwitchOn.keptBack).toBe(119_000);
     const gbs = (ms: number) => (ms / 1000) * 0.128;
     expect(gbs(2 * TABLE_LIMITS.quaysAwakeMsDay) + 2_000 + gbs(REQUEST_SPLIT.arenaAwakeMs + poc.arenaAwakeMs), "the free plan's 13,000 GB-s: Lantern Quays on both deployments, the card tables' 2,000, the arena").toBeLessThanOrEqual(13_000);
-    const bindsArena = bindings("").objects.some((o) => o.startsWith("ARENA_ROOMS="));
-    expect(!bindsArena || tableBudgets(one("vars")).arenaOutside <= REQUEST_SPLIT.keptBack, "production binds the arena with a line outside a round above what is kept back").toBe(true);
+    expect(TABLE_LIMITS.d1RowsAllTablesDay + TABLE_LIMITS.arenaD1RowsDay + poc.d1Rows + poc.arenaD1Rows, "the D1 rows the tables and the arena may write on both deployments, of D1's 100,000").toBe(37_500);
   });
 
-  it("both bind the same names, the PoC to its own database; and the PoC binds one more, the arena's rooms in the PoC's own game service, which production does not until the switch-on", () => {
-    expect(bindings("")).toEqual({ d1: ["DB"], objects: ["TABLES=CardTable", "LOBBY=TableLobby"] });
-    expect(bindings("env.poc.")).toEqual({ d1: ["DB"], objects: [...bindings("").objects, "ARENA_ROOMS=ArenaRoom@neon-arcade-arena-poc"] });
-    expect(config.split("[env.poc]")[0]).not.toMatch(/ARENA_ROOMS|script_name|neon-arcade-arena/);
+  it("both bind the same names, the PoC to its own database and its own arena's rooms, production to production's", () => {
+    expect(bindings("")).toEqual({ d1: ["DB"], objects: ["TABLES=CardTable", "LOBBY=TableLobby", "ARENA_ROOMS=ArenaRoom@neon-arcade-arena"] });
+    expect(bindings("env.poc.")).toEqual({ d1: ["DB"], objects: ["TABLES=CardTable", "LOBBY=TableLobby", "ARENA_ROOMS=ArenaRoom@neon-arcade-arena-poc"] });
     expect(one("env.poc.d1_databases").database_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(one("env.poc.d1_databases").database_id).not.toBe(one("d1_databases").database_id);
   });
@@ -132,6 +124,7 @@ describe("a game service's config (docs/adr/0013): no database, no address, no r
     expect([one("env.poc").name, one("").name]).toEqual(["neon-arcade-api-poc", "neon-arcade-api"]);
     expect([one("triggers").crons, one("env.poc.triggers").crons]).toEqual(['["17 20 * * *"]', '["17 20 * * *"]']);
     expect(toml.get("env.poc.durable_objects.bindings")!.at(-1)).toEqual({ name: "ARENA_ROOMS", class_name: "ArenaRoom", script_name: arena.get("env.poc")![0].name });
+    expect(toml.get("durable_objects.bindings")!.at(-1)).toEqual({ name: "ARENA_ROOMS", class_name: "ArenaRoom", script_name: arena.get("")![0].name });
   });
 
   it("only the platform's config declares d1_databases, and the reading misses no spelling of a section and passes over no line", () => {

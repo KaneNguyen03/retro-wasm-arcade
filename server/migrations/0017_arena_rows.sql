@@ -1,0 +1,1 @@
+ALTER TABLE table_writes ADD COLUMN arena_rows INTEGER NOT NULL DEFAULT 0;

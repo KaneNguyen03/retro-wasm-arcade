@@ -1,7 +1,7 @@
 import type { Env } from "../index";
 import { googleLinked, isRevoked } from "../auth/api";
 import { ARENA_ROUND_TICKS, ARENA_SEATS, ARENA_TICK_MS, DAY_MS } from "../gen/proto";
-import { admittedAddresses, giveBack, heldAddresses, holdRound, tableBudgets, tallyRows } from "../limits/api";
+import { admittedAddresses, arenaRows, giveBack, heldAddresses, holdRound, tableBudgets } from "../limits/api";
 import { arenaPoints, bank, CREDIT_LASTS_MS } from "../runs/api";
 import { newId } from "../shared/crypto";
 import { utcDayOf } from "../shared/time";
@@ -27,7 +27,7 @@ function accountsOf(x: unknown, seats: number): string[] | null {
   return x as string[];
 }
 
-/** What `open` answers: the round is open (now, or by an earlier `open` with this key, room and seats), the day has no room, or the seats to close first: those whose key is revoked or who, as a guest, were not admitted today (`revoked`: the seat must be admitted again), or whose account, or as a guest whose address, has no room in its share of the day. */
+/** What `open` answers: the round is open (now, or by an earlier `open` with this key, room and seats while that round is not settled), the day has no room, or the seats to close first: those whose key is revoked or who, as a guest, were not admitted today (`revoked`: the seat must be admitted again), or whose account, or as a guest whose address, has no room in its share of the day. */
 export type Opened = { answer: "ok" | "daily_limit" | "bad_request" } | { answer: "revoked" | "daily_hands"; seats: string[] };
 
 /**
@@ -71,12 +71,12 @@ export async function open(env: Env, game: string, body: Record<string, unknown>
   const results = await env.DB.batch<Record<string, string>>([
     ...meter.statements,
     env.DB.prepare("INSERT INTO service_rounds (game, round, room, seats, opened_at, hold) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM arena_holds WHERE ref = ?)").bind(game, body.round, body.room, list, now, ref, ref),
-    env.DB.prepare("SELECT room, seats FROM service_rounds WHERE game = ? AND round = ?").bind(game, body.round),
+    env.DB.prepare("SELECT room, seats, settled_at FROM service_rounds WHERE game = ? AND round = ?").bind(game, body.round),
     env.DB.prepare(`SELECT hash, account_id FROM device_keys WHERE hash IN (${keys.map(() => "?").join(", ")})`).bind(...keys),
     meter.full,
   ]);
   const [stored, live, full] = results.slice(-3).map((r) => r.results);
-  if (stored.length > 0) return { answer: stored[0].room === body.room && stored[0].seats === list ? "ok" : "bad_request" };
+  if (stored.length > 0) return { answer: stored[0].room === body.room && stored[0].seats === list && stored[0].settled_at === null ? "ok" : "bad_request" };
   const gone = accounts.filter((a, i) => stale.includes(a) || !live.some((k) => k.hash === keys[i] && k.account_id === a));
   if (gone.length > 0) return { answer: "revoked", seats: gone };
   const over = accounts.filter((a, i) => full.some((f) => f.key === `arena:${a}` || f.key === `arena:ip:${guests[i]}`));
@@ -155,7 +155,7 @@ export async function result(env: Env, game: string, body: Record<string, unknow
     await env.DB.batch([
       ...back.statements,
       env.DB.prepare("UPDATE service_rounds SET settled_at = ? WHERE game = ? AND round = ? AND settled_at IS NULL").bind(now, game, body.round),
-      tallyRows(env.DB, utcDayOf(now), back.rows + 3, true),
+      arenaRows(env.DB, utcDayOf(now), back.rows + 3),
     ]);
   } catch (e) {
     if (outcome.length === 0) throw e;

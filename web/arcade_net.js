@@ -16,8 +16,8 @@
 //   arcade_net_flags()                1 server set, 2 Google set, 4 signed in
 //                                     with Google, 8 an account is stored,
 //                                     16 its recovery code is known here,
-//                                     32 Bomb Factory rooms (a server that is
-//                                     not the live one: the PoC, a local one)
+//                                     32 Bomb Factory rooms (any server: the
+//                                     live one since the switch-on)
 //   arcade_net_account_changes()      goes up when the account on this device
 //                                     changes (recovery, Google, sign-out,
 //                                     another tab)
@@ -75,7 +75,7 @@
   } catch (e) {
     /* no override */
   }
-  var arena = Boolean(base) && base !== API_BASE;
+  var arena = Boolean(base);
 
   var requests = {};
   var nextHandle = 1;

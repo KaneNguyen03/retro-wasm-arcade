@@ -1,27 +1,16 @@
 /**
  * How the Cloudflare account's 100,000 Durable Object requests a day are
- * split, in two named settings. Before the bomb arena is switched on, the
- * card tables, the lobby and Lantern Quays have the whole account and the
- * arena none; at switch-on the arena takes 60,000 (its rounds hold at most
- * 80% of it). Which split runs when the arena is switched on is the owner's
- * choice, with real numbers (`docs/game-services.md`). In each, the tables'
- * stop, the arena's 60,000 or none, the PoC's 3,000 and what is kept back
- * sum to 100,000 at most; before the switch-on so do they with the PoC's
- * arena rounds (15,200 held, 19,000 used at most): for the PoC's trial
- * week the owner lowered the card tables' line to 65,000 and their stop to
- * 75,000 to free it. At switch-on that would be 119,000; PR 11 sets the
- * split anew and ends these trial numbers. And one address of guests of 20 accounts, drawing
- * on two Vietnam days' shares, each overrun and past its comeback margin,
- * stays under the tables' line (`wrangler-config.test.ts`; recomputed at the
- * switch-on, PR 11).
+ * split, as the owner set it on 2026-12-26 (`docs/game-services.md`, "The
+ * split at switch-on"): the card tables, the lobby and Lantern Quays
+ * 35,000 (their stop; their line 30,000), the bomb arena 50,000 (its rounds
+ * hold at most 80% of it, 40,000; the rest holds its count outside rounds,
+ * `TABLE_LIMITS.arenaOutsideDay`), the PoC 10,000 for all of its lines, and
+ * 5,000 kept back for what no line counts. They sum to 100,000
+ * (`wrangler-config.test.ts`). One address of guests of 20 accounts, and of
+ * 50, drawing on two Vietnam days' shares, each overrun and past its
+ * comeback margin, stays under the tables' line and stop.
  */
-export const REQUEST_SPLITS = {
-  beforeSwitchOn: { tablesLine: 65_000, tablesStop: 75_000, addressShare: 27_500, arenaRequests: 0, arenaAwakeMs: 0, keptBack: 3_000 },
-  atSwitchOn: { tablesLine: 30_000, tablesStop: 34_000, addressShare: 10_000, arenaRequests: 48_000, arenaAwakeMs: 21_875_000, keptBack: 3_000 },
-} as const;
-
-/** The split production runs (the arena is not switched on yet). */
-export const REQUEST_SPLIT = REQUEST_SPLITS.beforeSwitchOn;
+export const REQUEST_SPLIT = { tablesLine: 30_000, tablesStop: 35_000, addressShare: 7_500, arenaRequests: 40_000, arenaAwakeMs: 21_875_000, pocAll: 10_000, keptBack: 5_000 } as const;
 
 /**
  * Per table: actions other than moves (play again, start, remove, leave) per
@@ -108,8 +97,8 @@ export const TABLE_LIMITS = {
    *  that is not open or at a table that holds nothing
    *  (`table_writes.stray_messages`). Past it the Worker seats nobody new
    *  (`tables_full`); comebacks to a seat still held go on, and tables
-   *  already playing deal on. Production's, from `REQUEST_SPLIT`. The
-   *  busiest day of the first nine counted 1,876. */
+   *  already playing deal on. From `REQUEST_SPLIT`. The busiest day of the
+   *  first nine counted 1,876. */
   requestsAllTablesDay: REQUEST_SPLIT.tablesLine,
   /** The hard stop for requests: a table whose bill finds this many acts
    *  as at `writesStopDay`, and the Worker refuses comebacks. What is above
@@ -142,13 +131,14 @@ export const TABLE_LIMITS = {
    *  share of its address. */
   requestsPerSignedInDay: 5_000,
   /** The share of each address key (IPv4, or an IPv6 /56) for its guest
-   *  accounts together, from the split: 27,500 before the arena is switched
-   *  on (lowered from 30,000 for the PoC's trial week), so 30 guests on one school address have about 30 hands each alone
-   *  with bots (about 31 a hand) or 50 at tables of four (about 74 a
-   *  table's hand); accounts linked to Google take nothing from it. Two
-   *  Vietnam days touch a UTC day, so one address of guests counts at most
-   *  twice this, each day's overrun and its comeback margin, under the
-   *  tables' line for 20 accounts (`docs/online-tables.md`, "What one abuser can still do"). */
+   *  accounts together, from the split: 7,500 since the arena's switch-on
+   *  (27,500 before it), so 30 guests on one school address have about 8
+   *  hands each alone with bots (about 31 a hand) or 13 at tables of four
+   *  (about 74 a table's hand); accounts linked to Google take nothing from
+   *  it. Two Vietnam days touch a UTC day, so one address of guests counts
+   *  at most twice this, each day's overrun and its comeback margin: under
+   *  the tables' line for 20 accounts and under their stop for 50
+   *  (`docs/online-tables.md`, "What one abuser can still do"). */
   requestsPerAddressDay: REQUEST_SPLIT.addressShare,
   /** What a join or comeback takes from the shares, at least, when the table
    *  counted anything for it: about what an unused quick join costs (the
@@ -178,35 +168,32 @@ export const TABLE_LIMITS = {
    *  leaves untaken when it closes stays taken. */
   requestsTakenEvery: 20,
   /** The bomb arena: the Durable Object requests its rounds may hold and
-   *  use in a UTC day, from the split: none until it is switched on, then
-   *  80% of its 60,000. `open` holds a round's most (`roundHold`) and
+   *  use in a UTC day, from the split: 80% of its 50,000. `open` holds a round's most (`roundHold`) and
    *  refuses a round that would pass it; `result` gives back what the round
    *  did not use, or adds what it used above its hold
    *  (`arenaChargeMost`), so the count may end above this line. */
   arenaRequestsDay: REQUEST_SPLIT.arenaRequests,
   /** The bomb arena: each account's share of the requests held in a UTC
    *  day, the round's whole hold for each person's seat: a quarter of the
-   *  arena's line at switch-on, so four rounds of four at once. Not a
-   *  quarter of a deployment's own line: with the PoC's one round it would
-   *  open none. */
-  arenaRequestsPerAccountDay: 12_000,
+   *  arena's line, so four rounds of four at once. Not a quarter of a
+   *  deployment's own line: with the PoC's two rounds it would open none. */
+  arenaRequestsPerAccountDay: 10_000,
   /** The bomb arena: the guests at one address key share one account's
    *  share of the requests, whichever of them plays. Accounts linked to
    *  Google count only against their own (the owner's rule, item 76). An
    *  address with a guest in a round holds the round's whole hold once. */
-  arenaRequestsPerAddressDay: 12_000,
+  arenaRequestsPerAddressDay: 10_000,
   /** The bomb arena: the most `result` charges a round on the day's row,
    *  in holds. The room's count above the hold is its word, so the day
    *  shows a flood and no share pays for one. */
   arenaChargeMost: 2,
   /** The bomb arena: the milliseconds its rounds may keep rooms awake in a
-   *  UTC day, held and given back like its requests, from the split: none
-   *  until it is switched on, then 80% of its 3,500 GB-s of the free plan's
-   *  13,000, at 128 MB an object awake. */
+   *  UTC day, held and given back like its requests, from the split: 80% of
+   *  its 3,500 GB-s of the free plan's 13,000, at 128 MB an object awake. */
   arenaAwakeMsDay: REQUEST_SPLIT.arenaAwakeMs,
   /** The bomb arena: each account's share of the awake time held and
-   *  counted in a UTC day: a quarter of the arena's line at switch-on, as
-   *  its share of the requests is. */
+   *  counted in a UTC day: a quarter of the arena's line, as its share of
+   *  the requests is. */
   arenaAwakeMsPerAccountDay: 5_468_750,
   /** The bomb arena: the awake time the guests at one address key share:
    *  one account's. */
@@ -225,36 +212,48 @@ export const TABLE_LIMITS = {
    *  outside a round, counted at its admit: the lobby's check and the
    *  room's admit, the seat report when it sits, the eleven messages a room
    *  takes between two rounds (ten read, the eleventh closes the socket),
-   *  the close, the seat report when it leaves, and the alarm at which the
-   *  room closes it when it has sat 20 minutes with no round. The socket's
-   *  own request is counted when the upgrade is passed on. */
-  arenaSittingRequests: 17,
+   *  the eight a socket the room closed may still send before the room
+   *  resets itself (`AFTER_CLOSE_MOST` in `services/arena/src/room.ts`: the
+   *  edge keeps delivering them), the close, the seat report when it
+   *  leaves, and the alarm at which the room closes it when it has sat 20
+   *  minutes with no round. The socket's own request is counted when the
+   *  upgrade is passed on. */
+  arenaSittingRequests: 25,
   /** The bomb arena: the Durable Object requests it may cost outside its
    *  rounds in a UTC day (`rate_limits`, `arena:outside`), where no round's
    *  hold counts them, and one address key may take half of it. Past
    *  either the admit routes refuse (`daily_limit`) before any object is
-   *  touched, and so does the socket's route. Production
-   *  binds no arena before the switch-on, which sets this number again
-   *  with the split (PR 11); the PoC's variable sets 1,000. */
-  arenaOutsideDay: 20_000,
+   *  touched, and so does the socket's route. 8,000 of the 10,000 the
+   *  arena's share holds above its rounds' line (`REQUEST_SPLIT`): 307
+   *  sittings a day, 153 at one address key. The PoC's variable sets
+   *  1,000. */
+  arenaOutsideDay: 8_000,
+  /** The bomb arena: the D1 rows its rounds write in a UTC day, a line of
+   *  its own (`table_writes.arena_rows`), so a round can never fill the
+   *  rows the card tables share (`d1RowsAllTablesDay`): each `open` counts
+   *  the rows of its own batch (`openRows`) and needs room for them under
+   *  this, and each `result` counts its give-back's. The points a round
+   *  banks are written and counted by `bank()` on the tables' line, as a
+   *  run's are. 10,000 of D1's 100,000 a day; the PoC's variable sets
+   *  1,000. */
+  arenaD1RowsDay: 10_000,
   /** The bomb arena: the rounds `open` may hold in a UTC day, whatever
    *  became of them. A round that never began, or that nobody watched and
    *  ended at once, costs few requests and little awake time, so those
    *  lines no longer bound such starts; each still writes its D1 rows and
-   *  its room's storage writes. The smaller of what two lines allow,
-   *  rounded down to four shares of 160: the D1 rows the card tables share
-   *  (`d1RowsAllTablesDay`, at 38 rows a round at most: 657) and the
-   *  storage writes kept back for what nothing meters (about 7,000, less
-   *  about 3,530 the lobby may write for the arena's admits, at 4 a round:
-   *  867). No give-back takes one off. PR 11 sets it again with the split;
-   *  the PoC's variable sets 80. */
-  arenaOpensDay: 640,
+   *  its room's storage writes. The arena's row line at 38 rows a round at
+   *  most (four guests at four addresses, three earning: 263), rounded down
+   *  to five keys' shares of 48. Its rooms' storage writes are then 960 at
+   *  4 a round, beside the lobby's 960 for the admits
+   *  (`docs/game-services.md`, "The split at switch-on"). No give-back
+   *  takes one off. The PoC's variable sets 48. */
+  arenaOpensDay: 240,
   /** The bomb arena: each account's share of those opens, and the share of
-   *  the guests at one address key: a quarter of the day's, as its other
-   *  shares are of their lines, so four keys can fill the day. The PoC's
-   *  variable sets 80, its whole day: a quarter would leave two phones on
-   *  one address 20 rounds. */
-  arenaOpensPerKeyDay: 160,
+   *  the guests at one address key: 48, since the awake share already
+   *  stops an account at 42 rounds of full length and the request share a
+   *  guest address at 46 lone rounds. Five keys fill the day; the tables'
+   *  rows are not touched. */
+  arenaOpensPerKeyDay: 48,
   /** Lantern Quays: the milliseconds its games may keep table objects awake
    *  in a UTC day, as the tables estimate them: a game counts from its deal
    *  to its end, and a game in play as the longest a game may last. A deal
@@ -284,16 +283,12 @@ export function dealRows(keys: number): number {
 /**
  * One deployment's budgets at all tables, from its TABLE_WRITES_DAY,
  * TABLE_WRITES_STOP_DAY, TABLE_D1_ROWS_DAY, TABLE_REQUESTS_DAY,
- * TABLE_REQUESTS_STOP_DAY, ARENA_OUTSIDE_DAY, ARENA_OPENS_DAY,
- * ARENA_OPENS_KEY_DAY and the other vars below (the
- * PoC sets them small: its quota is the account's). A var left out gives
+ * TABLE_REQUESTS_STOP_DAY, ARENA_OUTSIDE_DAY, ARENA_D1_ROWS_DAY,
+ * ARENA_OPENS_DAY, ARENA_OPENS_KEY_DAY and the other vars below (the PoC
+ * sets them small: its quota is the account's). A var left out gives
  * production's limit; one set to anything but a positive whole number gives
  * 0, so a typo stops the tables rather than lift their budget; none goes
- * above production's limit; and a line never sits above its stop. The two
- * lines of the arena's rounds are the one exception: ARENA_REQUESTS_DAY and
- * ARENA_AWAKE_MS_DAY may lift them above the running split's, up to the
- * switch-on split's and no further, so the PoC can play rounds before the
- * switch-on. Production's config sets neither (`wrangler-config.test.ts`).
+ * above production's limit; and a line never sits above its stop.
  */
 export function tableBudgets(vars: {
   TABLE_WRITES_DAY?: string;
@@ -307,9 +302,9 @@ export function tableBudgets(vars: {
   ARENA_REQUESTS_DAY?: string;
   ARENA_AWAKE_MS_DAY?: string;
   ARENA_OUTSIDE_DAY?: string;
+  ARENA_D1_ROWS_DAY?: string;
   ARENA_OPENS_DAY?: string;
   ARENA_OPENS_KEY_DAY?: string;
-  REQUEST_SPLIT?: string;
 }): {
   writes: number;
   stop: number;
@@ -322,24 +317,25 @@ export function tableBudgets(vars: {
   arenaRequests: number;
   arenaAwakeMs: number;
   arenaOutside: number;
+  arenaD1Rows: number;
   arenaOpens: number;
   arenaOpensKey: number;
 } {
-  const split = vars.REQUEST_SPLIT === "at-switch-on" ? REQUEST_SPLITS.atSwitchOn : REQUEST_SPLIT;
   const stop = budget(vars.TABLE_WRITES_STOP_DAY, TABLE_LIMITS.writesStopDay);
-  const requestsStop = budget(vars.TABLE_REQUESTS_STOP_DAY, split.tablesStop);
+  const requestsStop = budget(vars.TABLE_REQUESTS_STOP_DAY, REQUEST_SPLIT.tablesStop);
   return {
     writes: Math.min(budget(vars.TABLE_WRITES_DAY, TABLE_LIMITS.writesAllTablesDay), stop),
     stop,
     d1Rows: budget(vars.TABLE_D1_ROWS_DAY, TABLE_LIMITS.d1RowsAllTablesDay),
-    requests: Math.min(budget(vars.TABLE_REQUESTS_DAY, split.tablesLine), requestsStop),
+    requests: Math.min(budget(vars.TABLE_REQUESTS_DAY, REQUEST_SPLIT.tablesLine), requestsStop),
     requestsStop,
     guestShare: budget(vars.TABLE_REQUESTS_GUEST_DAY, TABLE_LIMITS.requestsPerGuestDay),
     signedInShare: budget(vars.TABLE_REQUESTS_SIGNED_IN_DAY, TABLE_LIMITS.requestsPerSignedInDay),
-    addressShare: budget(vars.TABLE_REQUESTS_ADDRESS_DAY, split.addressShare),
-    arenaRequests: vars.ARENA_REQUESTS_DAY === undefined ? split.arenaRequests : budget(vars.ARENA_REQUESTS_DAY, REQUEST_SPLITS.atSwitchOn.arenaRequests),
-    arenaAwakeMs: vars.ARENA_AWAKE_MS_DAY === undefined ? split.arenaAwakeMs : budget(vars.ARENA_AWAKE_MS_DAY, REQUEST_SPLITS.atSwitchOn.arenaAwakeMs),
+    addressShare: budget(vars.TABLE_REQUESTS_ADDRESS_DAY, REQUEST_SPLIT.addressShare),
+    arenaRequests: budget(vars.ARENA_REQUESTS_DAY, REQUEST_SPLIT.arenaRequests),
+    arenaAwakeMs: budget(vars.ARENA_AWAKE_MS_DAY, REQUEST_SPLIT.arenaAwakeMs),
     arenaOutside: budget(vars.ARENA_OUTSIDE_DAY, TABLE_LIMITS.arenaOutsideDay),
+    arenaD1Rows: budget(vars.ARENA_D1_ROWS_DAY, TABLE_LIMITS.arenaD1RowsDay),
     arenaOpens: budget(vars.ARENA_OPENS_DAY, TABLE_LIMITS.arenaOpensDay),
     arenaOpensKey: budget(vars.ARENA_OPENS_KEY_DAY, TABLE_LIMITS.arenaOpensPerKeyDay),
   };

@@ -2,7 +2,7 @@ import type { Env } from "../index";
 import { requireAccount } from "../auth/api";
 import { ARENA_JOIN_PATH, ARENA_ROOMS_PATH, ARENA_SOCKET_END, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../gen/proto";
 import { arenaAddressKey, countOutside, dailyLimitOf, limitIp, overIpLimit, recordAddress, tableBudgets, TABLE_LIMITS } from "../limits/api";
-import { LIMITS } from "../shared/config";
+import { HOUR_MS, LIMITS } from "../shared/config";
 import { sha256 } from "../shared/crypto";
 import { dailyLimitReached, HttpError, json } from "../shared/http";
 
@@ -25,7 +25,9 @@ function newCode(): string {
  * Both answer `{room, ticket, socket}`: the room's code, a one-use ticket
  * and the path its socket opens on (docs/game-services.md, "The path of a
  * player"). `rooms` is the binding to the game service's rooms. In order:
- * the key, the address's hourly limits, a join's code, the day's count of
+ * the key, the address's hourly limits (by the IPv6 /56, the key its daily
+ * shares count by; wrong codes by the /64, as the card tables count
+ * them), a join's code, the day's count of
  * the arena's requests outside a round and its address's part
  * (`countOutside`), the lobby's cap of two tables and two hosted rooms, and
  * only then the room. The lobby holds the seat it passes
@@ -40,8 +42,8 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
   const create = path === ARENA_ROOMS_PATH;
   if (!create && path !== ARENA_JOIN_PATH) throw new HttpError(404, "not_found");
   const account = await requireAccount(env, key);
-  await limitIp(env, req, "arena-admit", LIMITS.arenaAdmitsPerIpHour, now);
-  if (create) await limitIp(env, req, "arena-room", LIMITS.arenaRoomsPerIpHour, now);
+  await limitIp(env, req, "arena-admit", LIMITS.arenaAdmitsPerIpHour, now, HOUR_MS, true);
+  if (create) await limitIp(env, req, "arena-room", LIMITS.arenaRoomsPerIpHour, now, HOUR_MS, true);
   const code = create ? newCode() : (typeof b.code === "string" ? b.code : "").replace(/[a-z]/g, (c) => c.toUpperCase());
   if (!create) {
     if (await overIpLimit(env, req, "guess", LIMITS.codeGuessesPerIpHour, now)) {
@@ -81,7 +83,7 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
  * to the room untouched (a 101 answer's headers cannot be changed), as a
  * card table's is. In order, before a room is touched: an upgrade and the
  * code's shape, the ticket's shape, the arena's presence, the address's
- * hourly limit, and the day's count of the arena's requests outside a
+ * hourly limit (by the IPv6 /56), and the day's count of the arena's requests outside a
  * round with its address's part. The room is asked for `/socket` with the
  * ticket alone, in a URL written here, and with one header, `upgrade`: no
  * part of the client's path, query or headers goes on, so the room never
@@ -95,7 +97,7 @@ export async function arenaSocket(req: Request, env: Env, code: string, now: num
     if (req.headers.get("upgrade")?.toLowerCase() !== "websocket" || code.length !== ROOM_CODE_LENGTH || ![...code].every((c) => ROOM_CODE_ALPHABET.includes(c))) throw new HttpError(400, "bad_request");
     if (!/^[A-Za-z0-9_-]{24}$/.test(ticket)) throw new HttpError(403, "bad_ticket");
     if (!env.ARENA_ROOMS) throw new HttpError(503, "arena_off", "the bomb arena is not switched on");
-    await limitIp(env, req, "arena-socket", LIMITS.arenaSocketsPerIpHour, now);
+    await limitIp(env, req, "arena-socket", LIMITS.arenaSocketsPerIpHour, now, HOUR_MS, true);
     if (!(await countOutside(env.DB, { cost: 1, line: tableBudgets(env).arenaOutside, address: await arenaAddressKey(env, req, now), now }))) throw dailyLimitReached();
     return await env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code)).fetch(new Request(`https://room/socket?ticket=${ticket}`, { headers: { upgrade: "websocket" } }));
   } catch (e) {
