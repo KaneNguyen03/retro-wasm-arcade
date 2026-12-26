@@ -211,3 +211,14 @@ built, and the room keeps no secret.**
   steps and sends nothing, not even a hash report: past the round each
   message would be one of the sitting's ten. The round's last tick gets
   no reply, so the end message is the one hash the room takes after it.
+
+Amended 2026-12-26 (PR 10, the PoC measurement; `docs/game-services.md`,
+"The PoC measurement of 2026-12-26"). The quiet stretches are not a CPU
+risk on the free plan: rounds people played cost 4.2 to 5.2 ms of CPU a
+second, their largest event 25.9 ms, and the rest of a round nobody
+watched ran in one event of 63.0 ms with two bots and 106.2 ms with four;
+no event was stopped. So the Decision's caution about a 10 ms limit does
+not bind an object, and the room's way of stepping the arena a tick at a
+time stays for its own sake. A round's room is awake from its `open` to
+its `result` and 0.1 s more; one nobody watched 2.6 to 2.9 s more, the
+countdown's timer.

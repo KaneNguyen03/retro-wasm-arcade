@@ -214,9 +214,13 @@ export const TABLE_LIMITS = {
   /** The bomb arena: the awake time a round is charged over the time from
    *  its `open` to its `result` by the platform's own clock, for what that
    *  clock does not see: the wake before `open` and after `result`, and
-   *  messages between rounds. An allowance, not a measurement; it equals
-   *  the hold less a round's 120 s. */
-  arenaAwakeUnseenMs: 10_000,
+   *  a sitting's wakes outside its rounds. Measured on the PoC
+   *  (docs/game-services.md, "The PoC measurement of 2026-12-26"): 0.07 to
+   *  0.10 s for a round people played, 2.6 to 2.9 s for one nobody watched (its
+   *  countdown's timer, at most 3 s), an admit 0.03 to 0.33 s and a
+   *  message between rounds 2 ms. So 3 s for the countdown and 1 s for a
+   *  sitting's wakes. */
+  arenaAwakeUnseenMs: 4_000,
   /** The bomb arena: the Durable Object requests one sitting may cost
    *  outside a round, counted at its admit: the lobby's check and the
    *  room's admit, the seat report when it sits, the eleven messages a room
