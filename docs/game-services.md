@@ -469,8 +469,8 @@ digits.
     stops it; the request floor did, at 1,580 opens a day: about 26,300 GB-s of real
     awake time, against the plan's 13,000. Before the give-back such a
     room stopped at 168 opens, 2,800 GB-s. Since PR 8d the cap on opens
-    stops it at 640 a day, about 10,650 GB-s ("The meter: contract v2",
-    below);
+    stopped it at 640 a day, about 10,650 GB-s, and since PR 11 at 240,
+    about 4,000 GB-s ("The meter: contract v2", below);
   - **requests:** `used.requests` is its word, between a floor the
     platform works out and twice the hold it stored. It can raise the
     arena's own day count by one hold a round, to 96,000 at most; never a
@@ -570,7 +570,8 @@ requests, "The registered round" below):
 
 The owner's decision of 2026-12-20: build the rooms now, count every
 socket message as one request, and give the arena **60,000 Durable Object
-requests a day**. `open` refuses at 80 %, 48,000. Registered in
+requests a day**. `open` refuses at 80 %, 48,000 (40,000 of 50,000 since
+the owner's split of 2026-12-26, "The split at switch-on"). Registered in
 `crates/proto` and generated into `server/src/gen/proto.ts`, where the
 phone trial can still move them:
 
@@ -1109,7 +1110,7 @@ local page with `?api=`. Before PR 11 the live site took none.
   again by itself once the round must be over (the count's start, the
   round's 120 s and 5 s more, in wall-clock time, so a hidden tab does not
   stop it), then once more 10 s later: with the page's own comeback, three
-  joins in all for one drop, each taking 17 from the day's count outside
+  joins in all for one drop, each taking 25 from the day's count outside
   rounds, then the ordinary failed screen. A drop seen after the known
   round's end goes to the failed screen at once. Every other refusal has its own line and only the
   buttons that can help (`refusal` in `src/games/bomb_factory/online.rs`).
@@ -1118,20 +1119,16 @@ local page with `?api=`. Before PR 11 the live site took none.
 
 - **The 20 to 1 count.** The owner chose not to ask Cloudflare; budgets
   count every message as one request.
-- **The card tables count every message as one request,** in two named
-  splits of the account's 100,000 (`REQUEST_SPLITS` in
-  `server/src/limits/budgets.ts`): before switch-on, which production
-  runs, the tables' line 65,000 and stop 75,000 for the PoC's trial week
-  (80,000 and 90,000 before it) and the arena 0 (requests and awake time),
-  with the PoC's arena rounds lifted by its own variables; at switch-on, the tables' 30,000 and 34,000 and the
-  arena 60,000 (its line 48,000). Each split's stops sum to 100,000 at
-  most (`server/test/wrangler-config.test.ts`). Daily shares for each
-  account and guest address keep one address of guests under the tables'
-  line in either (`docs/online-tables.md`, "What one abuser can still
-  do"). **Switching the arena on means choosing the split:** moving
-  `REQUEST_SPLIT` to `REQUEST_SPLITS.atSwitchOn`, which brings the guest
-  address share down to 10,000 with the line, or another split the owner
-  sets from real numbers, held to the same test.
+- **The card tables count every message as one request,** in the
+  owner's split of the account's 100,000 (`REQUEST_SPLIT` in
+  `server/src/limits/budgets.ts`, "The split at switch-on"): the tables'
+  line 30,000 and stop 35,000, the arena 50,000 (its line 40,000), the
+  PoC 10,000, 5,000 kept back (`server/test/wrangler-config.test.ts`).
+  Daily shares for each account and guest address keep one address of
+  guests under the tables' line (`docs/online-tables.md`, "What one
+  abuser can still do"). Before PR 11 two named splits stood side by
+  side, and production ran the trial week's (65,000 and 75,000, the
+  arena 0).
 - **A room's storage writes** are not registered, so `open` holds none.
   As PR 4 built the room they are: for an admit, the ticket and the
   alarm (and the room's record when it is made); for a socket, the
@@ -1144,7 +1141,7 @@ local page with `?api=`. Before PR 11 the live site took none.
   two alarm sets. A later PR registers them.
 - **What `seats` costs the lobby** is a request and a storage write a
   call. A sitting's two reports, on sitting and on leaving, are requests
-  inside the admit's 17 ("The day's count outside a round"). Nothing
+  inside the admit's 25 ("The day's count outside a round"). Nothing
   counts the reports every 20 minutes and their retries, the reports at
   a refused start, at a round nobody sits in and at a round's end, or
   any of the lobby's storage writes.
@@ -1155,15 +1152,14 @@ local page with `?api=`. Before PR 11 the live site took none.
 - **The sum of the lobby's unmetered writes for the arena.** One admit
   costs the lobby at most three storage writes: the promise, and then
   either its release or the two `live` writes of the sitting's two
-  reports. Two bounds stand in front of them: 60 admits an address an
-  hour, and the 17 an admit takes of the day's count outside a round. At
-  production's line of 20,000 that is up to 1,176 admits a day
-  (20,000 / 17), so up to about 3,530 writes. With the 4,350 that the
-  rooms' own writes may take that is about 7,900, above the about 7,000
-  kept back. Since PR 8d the cap on opens holds the rounds' part of the
-  rooms' writes to 2,560 a day, 6,090 with the lobby's ("A cap on the
-  rounds opened", above); a sitting's own writes are not in it. One more
-  `live` write comes with every report the 17 does not hold: every 20
+  reports. Two bounds stand in front of them: 150 admits an address an
+  hour, and the 25 an admit takes of the day's count outside a round. At
+  production's line of 8,000 that is up to 320 admits a day, so up to
+  960 writes; with the rounds' 960 and the sittings' own about 2,760,
+  about 4,700 of the about 7,000 kept back ("The split at switch-on").
+  Before PR 11, at a line of 20,000 and 640 opens, it was 6,090 without
+  the sittings' own writes. One more
+  `live` write comes with every report the 25 does not hold: every 20
   minutes of a sitting, at a refused start, at a round nobody sits in
   and at a round's end.
 - **The lobby reads a third storage key,** `promised`, at its first
@@ -1400,10 +1396,11 @@ local page with `?api=`. Before PR 11 the live site took none.
   - **a result refused for good, a real result's failed give-back, and
     late results;**
   - **starts that never begin, or end at once, are bound by the cap on
-    opens** since PR 8d ("A cap on the rounds opened", above): 160 a key
-    and 640 a day, so at most 8,320 of the 25,000 D1 rows at switch-on
-    and 1,040 of 1,500 on the PoC (80), and in the room a saved record,
-    its delete and two alarm sets a start, which nothing meters.
+    opens** since PR 8d ("A cap on the rounds opened", above): 48 a key
+    and 240 a day since PR 11, so at most 3,120 rows on the arena's own
+    line of 10,000, and 624 of the PoC's 1,000 (48), and in the room a
+    saved record, its delete and two alarm sets a start, which nothing
+    meters.
 - **Done in PR 8d: a round that no person watches any more ends at
   once.** A host who left right after `ok` left a round that played with
   bots to an empty room, up to 130 s awake a start, and a client could
@@ -1432,8 +1429,8 @@ local page with `?api=`. Before PR 11 the live site took none.
   clock does not see.
 - **An address's share bounds a key, not a person.** A key's guests
   hold a quarter of each line. Four linked accounts at one address can
-  still take 97.9% of the awake line and hold all 48,000 requests: the
-  owner's rule exempts them.
+  still take the whole awake line (four times 42 rounds of full length)
+  and all 40,000 requests: the owner's rule exempts them.
 - **A Durable Object's CPU limit on the Free plan**, above.
 - **A client that predicts its own robot** hides the delay: ADR 0011's
   fallback, for after the phone trial.
