@@ -245,8 +245,10 @@ takes less on the room's word and measures more itself
 v2"):
 
 - **awake time** is charged by the platform's own clock, from its `open`
-  to its `result`, and 10 s; nothing the room sends is read for it. A
-  room that reports and stays awake is still counted low;
+  to its `result`, and 10 s (4 s since 2026-12-26, measured on the PoC:
+  `docs/game-services.md`, "The PoC measurement of 2026-12-26"); nothing
+  the room sends is read for it. A room that reports and stays awake is
+  still counted low;
 - **requests** are the room's count between a floor the platform works
   out and twice the hold it stored. Above the hold the count is added to
   the day's row, so a flood shows there; it is still the room's word,

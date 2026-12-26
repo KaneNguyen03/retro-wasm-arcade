@@ -216,8 +216,8 @@ export const TABLE_LIMITS = {
    *  clock does not see: the wake before `open` and after `result`, and
    *  a sitting's wakes outside its rounds. Measured on the PoC
    *  (docs/game-services.md, "The PoC measurement of 2026-12-26"): 0.07 to
-   *  0.10 s for a round people played, 2.6 s for one nobody watched (its
-   *  countdown's timer, at most 3 s), an admit 0.06 to 0.34 s and a
+   *  0.10 s for a round people played, 2.6 to 2.9 s for one nobody watched (its
+   *  countdown's timer, at most 3 s), an admit 0.03 to 0.33 s and a
    *  message between rounds 2 ms. So 3 s for the countdown and 1 s for a
    *  sitting's wakes. */
   arenaAwakeUnseenMs: 4_000,

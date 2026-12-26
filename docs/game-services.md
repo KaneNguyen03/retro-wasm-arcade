@@ -456,8 +456,8 @@ digits.
     its own `result`, and 4 s (10 s before PR 10); no field of the body
     is read. A room that reports and then stays awake is counted low,
     never below that. One that reports straight after `open` and plays on
-    is charged 4 s a round and is awake 130 s. Awake time then no longer stops it; the
-    request floor did, at 1,580 opens a day: about 26,300 GB-s of real
+    is charged 4 s a round and is awake 130 s. Awake time then no longer
+    stops it; the request floor did, at 1,580 opens a day: about 26,300 GB-s of real
     awake time, against the plan's 13,000. Before the give-back such a
     room stopped at 168 opens, 2,800 GB-s. Since PR 8d the cap on opens
     stops it at 640 a day, about 10,650 GB-s ("The meter: contract v2",
@@ -512,7 +512,7 @@ own room and page (PR 10, "The PoC measurement of 2026-12-26", below).
 | Fact | State | So |
 | --- | --- | --- |
 | A socket opened on the platform can end in another Worker's object | **Settled: yes, by both routes.** Through a Durable Object binding with `script_name`, and through a service binding that passes the upgrade on. The game service had no address at all | The room lives in its own Worker, as decided. The route is the object binding ("The path of a player") |
-| A round's awake time | **Settled: 15.4 GB-s for 120 s.** The match's object showed 15.36 GB-s and 120.02 s active at 128 MB, for a clock that ran 120.00 s: nothing measurable after it. **With the game (PR 10):** a round's room is awake from its `open` to its `result` and 0.07 to 0.10 s more; one nobody watched, 2.6 s more; a room whose people sit on between rounds is awake 2 ms a message and nothing else | The plan's 15 GB-s a round holds. `arenaAwakeUnseenMs` is 4 s, from these numbers |
+| A round's awake time | **Settled: 15.4 GB-s for 120 s.** The match's object showed 15.36 GB-s and 120.02 s active at 128 MB, for a clock that ran 120.00 s: nothing measurable after it. **With the game (PR 10):** a round's room is awake from its `open` to its `result` and 0.07 to 0.10 s more; one nobody watched, 2.6 to 2.9 s more; a room whose people sit on between rounds is awake 2 ms a message and nothing else | The plan's 15 GB-s a round holds. `arenaAwakeUnseenMs` is 4 s, from these numbers |
 | What the platform's calls to a room cost, through the object binding | **Settled in the analytics:** 200 calls showed as 200 Durable Object requests and no invocation of the game service's Worker; not read against the daily limit | The platform's calls to a room should cost no Worker request |
 | Whether the free plan's daily count takes 20 incoming socket messages as one Durable Object request | **Open.** The analytics showed every message, as Cloudflare's [pricing page](https://developers.cloudflare.com/durable-objects/platform/pricing/) says they do, so they cannot tell ("What settles the count", below). PR 10 found no number against the daily limit that the deploy token can read: the analytics datasets have no billed count, and the pricing page, read again on 2026-12-26, names the ratio only for billing | Budgets are set from the 1 to 1 count |
 | Whether a room's call to the platform, through a service binding, counts toward the 100,000 Worker requests a day | **Open, and small.** Each call showed as an invocation of the Worker called, in both directions. The [Workers pricing page](https://developers.cloudflare.com/workers/platform/pricing/#service-bindings) says such calls "do not incur additional request fees", and a box after it reads "Only available on Workers Standard pricing" | Budgeted as counted: about 10 a round (an `open`, a `result`, about four seat reports and a `revoked` for each of four sockets) |
@@ -662,9 +662,10 @@ measured their CPU. So:
 
 - **the PoC trial measured it** (PR 10, "The PoC measurement of
   2026-12-26", below): no event of the arena's rooms was stopped
-  (`exceededCpuErrors` 0 in every minute), and one event used 63.0 ms of
-  CPU: the close after which a round nobody watched was played to its
-  end at once by two bots, from its first tick. Rounds people played cost
+  (`exceededCpuErrors` 0 in every minute), and the largest event used
+  106.2 ms of CPU: the close after which a round nobody watched was
+  played to its end at once by four bots, from its first tick (63.0 ms
+  with two). Rounds people played cost
   4.2 to 5.2 ms of CPU a second, and their largest event 25.9 ms. So an
   object on the Free plan is not held to Workers Free's 10 ms an
   invocation; whether its limit is the 30 s the Durable Objects page
@@ -862,8 +863,8 @@ what it did not use, as Lantern Quays' meter does
   (356 and 1,450 with the 10 s before PR 10). The rounds of 7.5 s above,
   306 and 1,243, are an example. A room that reports at once is charged
   4,000 ms, and the request floor of 30 a round then binds first: 380
-  opens an account (30 k + 630 <= 12,000) and 1,580 a day. Since PR 8d the cap on opens binds before both: 160
-  a key and 640 a day (below).
+  opens an account (30 k + 630 <= 12,000) and 1,580 a day. Since PR 8d
+  the cap on opens binds before both: 160 a key and 640 a day (below).
 - **A cap on the rounds opened in a UTC day** (PR 8d). A round that
   never began, or that nobody watched and ended at once, gives back
   nearly all of its requests and awake time, so those lines no longer
@@ -1224,7 +1225,10 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
 - **Done in PR 10: a mostly idle round's CPU.** Rounds people played
   cost 4.2 to 5.2 ms of CPU a second, the largest event 25.9 ms, and no
   event was stopped; the rest of a round nobody watched ran in one event
-  of 63.0 ms ("The PoC measurement of 2026-12-26"). Not measured: whether
+  of 63.0 ms with two bots and 106.2 ms with four ("The PoC measurement
+  of 2026-12-26"). Not measured: a round of four bots known to last its
+  whole 2,400 ticks (the room tells nobody how many ticks it played);
+  whether
   a timer's callback gets an allowance of its own (the play ran on the
   close's), what a lost arena's catch-up costs (no way to cause a trap
   on the PoC) and the first tick in a cold isolate apart from the round
@@ -1332,9 +1336,14 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   sizes it (`docs/online-tables.md`, "What one abuser can still do").
 - **Done in PR 10: the wake a round leaves outside open-to-result**, a
   waiting message's included: 0.07 to 0.10 s for a round people played,
-  2.6 s for one nobody watched (the countdown's timer), 2 ms a message
-  between rounds. `arenaAwakeUnseenMs` is 4 s from it, so the charge
-  covers the wake, and the arena's 20% kept back is not drawn on for it.
+  2.6 to 2.9 s for one nobody watched (the countdown's timer), 2 ms a message
+  between rounds. `arenaAwakeUnseenMs` is 4 s from it, which covers
+  what was measured. It does not cover everything: the platform's own work
+  after it stamps a `result` (the room's call waits for it, up to its
+  10 s cut, `CALL_MS`), the results the room sends again on alarms, and a
+  sitting's admits past the 1 s fall on the arena's 20% kept back (700
+  GB-s, 5,468.75 s a day). The cap on opens bounds that: at 640 rounds a
+  day the 20% is about 8.5 s a round.
 - **Done in PR 8d, its numbers set again in PR 11 with the split: a cap
   on the arena's opens in a UTC day,** 640, and 160 an account or address
   key ("A cap on the rounds opened", above). It bounds three things that
@@ -1416,9 +1425,10 @@ server is not the live one (`arcadeNet.arena`, and bit 32 of
   the same CPU, on timers, with no event between. If the allowance runs
   out the object is reset: the round is void, no result is sent and its
   hold stays, which errs high. PR 10 measured it: the rest of such a
-  round ran in one event of 63.0 ms and was not stopped. What is left:
+  round ran in one event, 63.0 ms with two bots and 106.2 ms with four,
+  and was not stopped. What is left:
   the countdown's timer can stay pending up to 3 s after the result
-  (2.6 s measured), inside the 4 s the platform charges for what its
+  (2.6 to 2.9 s measured), inside the 4 s the platform charges for what its
   clock does not see.
 - **An address's share bounds a key, not a person.** A key's guests
   hold a quarter of each line. Four linked accounts at one address can
@@ -1447,9 +1457,14 @@ above:
   again with the split, sized for a class of 30 on one address (PR 11);
 - done in PR 10: the wake outside open-to-result measured and
   `arenaAwakeUnseenMs` set from it, 4 s;
-- done in PR 10: the whole rest of a round nobody watches ran on one
-  event, 63.0 ms of CPU, and was not stopped. The lever of leaving after
-  `ok` is closed since PR 8d: such a round ends at once;
+- measured in PR 10: the whole rest of a round nobody watches ran on one
+  event, 63.0 ms of CPU with two bots and 106.2 ms with four, and was not
+  stopped. A round of four bots that is known to run its whole 2,400
+  ticks was not seen: the room does not report the ticks of a round
+  nobody watches. Locally the judge steps such a round in about 46 ms
+  (64 ms in a cold module), so the edge's 106.2 ms is of that order. The
+  lever of leaving after `ok` is closed since PR 8d: such a round ends at
+  once;
 - **a capped seat whose person has left** (so before PR 8d too): a seat
   that sent all 600 messages is never given to a bot, so it keeps `own`
   whether or not its person is still there, and stands still. Since
@@ -1494,7 +1509,7 @@ above:
   the lobby counted;
 - the room's messages defined in proto and read by the client (PR 7);
 - done in PR 10: a Durable Object's CPU limit on the Free plan is above
-  the 63.0 ms one event used; no event was stopped.
+  the 106.2 ms one event used; no event was stopped.
 
 ### What settles the count
 
@@ -1577,13 +1592,13 @@ platform was put back and that Worker deleted.
 
 ### The PoC measurement of 2026-12-26
 
-PR 10, 16:47 to 17:27 UTC, against the PoC as the owner deployed it on
+PR 10, 16:47 to 17:42 UTC, against the PoC as the owner deployed it on
 2026-12-23 (the platform and the arena's room of `main` after PR 8d) and
 its page. Nothing was deployed or changed. Headless Chromium pages played
 Bomb Factory on the PoC page as guests from one address (Playwright, on
 the shared 2-core build machine; `?seed=` only, for the hub's tap
-targets), and a WebSocket client written for the purpose took one step
-by itself. Read back:
+targets), and a WebSocket client written for the purpose took two steps
+by itself (the socket the room closed, and the round of four bots). Read back:
 
 - the PoC's own records, with `SELECT` only: the day's row of
   `table_writes` (`arena_requests`, `arena_ms`), `service_rounds`
@@ -1598,8 +1613,10 @@ by itself. Read back:
 
 The pages were not people: each pressed a random arrow key every 0.1 to
 0.4 s, and in the short rounds also planted, which ended them early. Each
-step had a room of its own, and the pages sat idle for 70 s before a
-start and 150 s after a result, so each part fell in minutes of its own.
+row below is one round, played once, on a PoC nobody else used that UTC
+day. Each step had a room of its own, and the pages sat idle for 70 s
+before a start and 150 s after a result, so each part fell in minutes of
+its own.
 
 | Round | People | `open` to `result` | Room awake (analytics) | Awake outside it | Messages the pages sent in the round | The room's requests in the round (analytics) | Charged to the day | CPU in the round | Largest event's CPU |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1607,31 +1624,41 @@ start and 150 s after a result, so each part fell in minutes of its own.
 | Short | 4 | 14.795 s | 14.890 s | 0.095 s | 29 | 29 | 38 (the floor) | 63.8 ms | 11.1 ms |
 | Long | 2 | 100.039 s | 100.129 s | 0.090 s | 264 | 264 | 268 | 483.7 ms | 12.3 ms |
 | Long | 4 | 105.043 s | 105.144 s | 0.101 s | 133 | 133 | 140 | 543.3 ms | 25.9 ms |
-| Nobody watched it | 2 | 0.437 s | 3.057 s | 2.620 s | 1 (the start) | 3 (the start, two closes) | 30 (the floor) | 67.8 ms | 63.0 ms |
+| Nobody watched it, two bots | 2 | 0.437 s | 3.057 s | 2.620 s | 1 (the start) | 3 (the start, two closes) | 30 (the floor) | 67.8 ms | 63.0 ms |
+| Nobody watched it, four bots | 1 | 0.160 s | 3.041 s | 2.881 s | 1 (the start) | 2 (the start, the close) | 30 (the floor) | 110.1 ms | 106.2 ms |
 
 What it settles:
 
 - **The wake outside `open` to `result`** (`arenaAwakeUnseenMs`): 0.07 to
-  0.10 s for a round people played. A round nobody watched: 2.6 s, the
-  countdown's timer, which the room leaves pending up to 3 s after the
-  start while the round is played out at once. After a result the room
+  0.10 s for a round people played. A round nobody watched: 2.6 to 2.9
+  s, the countdown's timer, which the room leaves pending up to 3 s after
+  the start while the round is played out at once. After a result the room
   was awake for nothing more while its people sat on, to the next event:
   the pricing page says "Idle objects that qualify for hibernation are
   not charged for duration, even before the runtime has hibernated
   them". Outside rounds, an admit kept the room awake 0.03 to 0.33 s
   (with its socket and seat report), a message between rounds 2 ms, four
-  people leaving 0.08 to 0.10 s. So `arenaAwakeUnseenMs` is 4 s: 3 s for the countdown and 1 s
-  for a sitting's wakes. Every awake second was billed at 128 MB.
+  people leaving 0.08 to 0.10 s. So `arenaAwakeUnseenMs` is 4 s: 3 s for
+  the countdown and 1 s for a sitting's wakes. Every awake second was
+  billed at 128 MB.
 - **What a round's requests are:** one Durable Object request for each
-  message a page sent, exactly; the room's count, charged to the day,
-  is those and each seat's admit and upgrade (268 = 264 + 4 for two
-  people). The holds were 1,230 and 2,430: a long round used 22% and 6%
-  of them.
+  message a page sent, exactly. The room's count, charged to the day, is
+  the round's messages and what each seat's wait cost (its admit, its
+  upgrade, and the host's start): 268 = 263 + 3 + 2 for two people. For
+  four it would be 141 = 132 + 3 + 3 x 2, and the day was charged 140:
+  the room sends its count with the result, and a message that arrives
+  after that, most likely the end message of a page that was short of
+  CPU and answered after the room's 2 s wait, is not in it. The holds
+  were 1,230 and 2,430: a long round used 22% and 6% of them.
 - **The CPU limit:** above, "A Durable Object's CPU limit on the Free
   plan". `exceededCpuErrors` was 0 in every minute.
-- **A round nobody watches lives on one event:** its rest, two bots from
-  its first tick to its end, ran in the close event that left it empty,
-  63.0 ms of CPU, and its result came 0.437 s after its `open`.
+- **A round nobody watches lives on one event:** its rest, from its
+  first tick to its end, ran in the close event that left it empty: 63.0
+  ms of CPU with two bots, its result 0.437 s after its `open`, and
+  106.2 ms with four (one person who started a round with three bots and
+  dropped at the count; places 1, 1, 3, 4), its result after 0.160 s. How
+  many ticks each played is not reported, so a four-bot round known to
+  run its whole 2,400 ticks stays unmeasured.
 - **The edge keeps delivering from a socket the room closed.** The client
   was admitted to a room of its own, sent 11 messages, was closed by the
   room at the 11th (4008), never answered the Close and went on sending:
@@ -1643,8 +1670,8 @@ What it settles:
   such messages and drops them; outside a round nobody adds them to any
   line. Each cost about 0.15 ms awake and 0.08 ms of CPU.
 - **The room's count holds for the outside line too:** each sitting took
-  18 from `arena:outside` (17 at the admit, 1 at the socket), 252 for the
-  14 sittings.
+  18 from `arena:outside` (17 at the admit, 1 at the socket), 270 for the
+  15 sittings.
 
 Not measured, and why:
 
