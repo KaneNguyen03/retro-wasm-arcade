@@ -258,7 +258,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   };
   watch(page);
 
-  const upright = viewport.touch && viewport.height > viewport.width;
+  const upright = viewport.touch && viewport.height > viewport.width && viewport.width < 480;
   const awake = async () => {
     if (!(await d.state()).targets.turn) await d.wake();
   };

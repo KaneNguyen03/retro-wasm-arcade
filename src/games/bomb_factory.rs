@@ -541,6 +541,8 @@ impl BombFactory {
         self.axis = (input.dx, input.dy);
         if tapped == Some(5) || input.action_pressed {
             (self.phase, self.wait) = (Phase::Count, 0.0);
+        }
+        if tapped == Some(5) {
             crate::device::turn(true);
         }
     }

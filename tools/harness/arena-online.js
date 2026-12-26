@@ -133,9 +133,12 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     await shot(a, "waiting-alone", "desktop", true);
 
     await b.d.open(site.url, { ...query, game: "bomb_factory" }, 180_000);
+    await until(b, "turn", "the turn card over Bomb Factory's chooser");
+    const chooser = (await b.d.state()).targets;
+    check("phone-portrait: Bomb Factory's chooser waits under the turn card (no friends or start targets)", !chooser.friends && !chooser.start, Object.keys(chooser).join(", "));
+    await turn(b, LANDSCAPE);
     await until(b, "friends", "Bomb Factory's chooser");
     await b.d.press("friends");
-    await turn(b, LANDSCAPE);
     await until(b, "code", "the friends screen");
     await shot(b, "friends", LANDSCAPE.name, true);
     const wrong = [...code].map((c) => alphabet[(alphabet.indexOf(c) + 1) % alphabet.length]).join("");
