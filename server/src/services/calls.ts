@@ -1,7 +1,7 @@
 import type { Env } from "../index";
 import { googleLinked, isRevoked } from "../auth/api";
 import { ARENA_ROUND_TICKS, ARENA_SEATS, ARENA_TICK_MS, DAY_MS } from "../gen/proto";
-import { admittedAddresses, arenaRows, giveBack, heldAddresses, holdRound, tableBudgets } from "../limits/api";
+import { admittedAddresses, giveBack, heldAddresses, holdRound, tableBudgets, tallyRows } from "../limits/api";
 import { arenaPoints, bank, CREDIT_LASTS_MS } from "../runs/api";
 import { newId } from "../shared/crypto";
 import { utcDayOf } from "../shared/time";
@@ -155,7 +155,7 @@ export async function result(env: Env, game: string, body: Record<string, unknow
     await env.DB.batch([
       ...back.statements,
       env.DB.prepare("UPDATE service_rounds SET settled_at = ? WHERE game = ? AND round = ? AND settled_at IS NULL").bind(now, game, body.round),
-      arenaRows(env.DB, utcDayOf(now), back.rows + 3),
+      tallyRows(env.DB, utcDayOf(now), back.rows + 3, true, "arena_rows"),
     ]);
   } catch (e) {
     if (outcome.length === 0) throw e;

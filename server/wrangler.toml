@@ -57,10 +57,7 @@ class_name = "CardTable"
 name = "LOBBY"
 class_name = "TableLobby"
 
-# The bomb arena's rooms (Bomb Factory online): a Durable Object class of
-# the arena's own Worker (services/arena), deployed before this one
-# (scripts/deploy-arena.sh --production; docs/game-services.md, "Deploying
-# the switch-on").
+# script_name: the arena's Worker must exist before this deploys (https://developers.cloudflare.com/workers/wrangler/configuration/#durable-objects).
 [[durable_objects.bindings]]
 name = "ARENA_ROOMS"
 class_name = "ArenaRoom"
@@ -101,7 +98,7 @@ TABLE_REQUESTS_SIGNED_IN_DAY = "700"
 TABLE_REQUESTS_ADDRESS_DAY = "1200"
 ARENA_REQUESTS_DAY = "5600"
 ARENA_AWAKE_MS_DAY = "5200000"
-ARENA_OUTSIDE_DAY = "1000"
+ARENA_OUTSIDE_DAY = "1400"
 ARENA_D1_ROWS_DAY = "1000"
 ARENA_OPENS_DAY = "48"
 ARENA_OPENS_KEY_DAY = "48"

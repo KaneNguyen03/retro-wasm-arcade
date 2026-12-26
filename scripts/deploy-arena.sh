@@ -72,5 +72,5 @@ scripts/build-rules-wasm.sh
 
 cd services/arena
 echo "deploy-arena: publishing the $label $twin"
-"${WRANGLER_CMD[@]}" deploy "${envargs[@]}" --config wrangler.toml
+"${WRANGLER_CMD[@]}" deploy ${envargs[@]+"${envargs[@]}"} --config wrangler.toml
 echo "deploy-arena: done"

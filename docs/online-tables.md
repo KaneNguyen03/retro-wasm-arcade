@@ -2065,11 +2065,11 @@ Object requests (`TABLE_REQUESTS_DAY`) and their hard stop is at 3,000
 (`TABLE_REQUESTS_ADDRESS_DAY`), so two guests or one address count at most
 2,400 in a UTC day, under the line. The bomb arena's rounds may hold
 5,600 requests and 5,200,000 ms awake there (`ARENA_REQUESTS_DAY`,
-`ARENA_AWAKE_MS_DAY`), its sittings outside a round may cost 1,000
+`ARENA_AWAKE_MS_DAY`), its sittings outside a round may cost 1,400
 requests a day (`ARENA_OUTSIDE_DAY`), its rounds may write 1,000 D1 rows
 (`ARENA_D1_ROWS_DAY`), and it opens 48 rounds a day, 48 a key
 (`ARENA_OPENS_DAY`, `ARENA_OPENS_KEY_DAY`): the tables' 3,000 and the
-arena's 5,600 / 0.8 = 7,000, which holds the 1,000 outside rounds, are
+arena's 5,600 / 0.8 = 7,000, which holds the 1,400 outside rounds, are
 the PoC's 10,000 (`docs/game-services.md`, "The split at switch-on"). A var set to anything but a positive
 whole number stops the PoC's tables instead of lifting their budget, no
 var goes above production's line, and no line sits above its stop. A var

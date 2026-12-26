@@ -60,13 +60,13 @@ describe("server/wrangler.toml: production and the PoC share one account's daily
       TABLE_REQUESTS_ADDRESS_DAY: "1200",
       ARENA_REQUESTS_DAY: "5600",
       ARENA_AWAKE_MS_DAY: "5200000",
-      ARENA_OUTSIDE_DAY: "1000",
+      ARENA_OUTSIDE_DAY: "1400",
       ARENA_D1_ROWS_DAY: "1000",
       ARENA_OPENS_DAY: "48",
       ARENA_OPENS_KEY_DAY: "48",
     });
     const budgets = tableBudgets(poc);
-    expect(budgets).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_800, requestsStop: 3_000, guestShare: 600, signedInShare: 700, addressShare: 1_200, arenaRequests: 5_600, arenaAwakeMs: 5_200_000, arenaOutside: 1_000, arenaD1Rows: 1_000, arenaOpens: 48, arenaOpensKey: 48 });
+    expect(budgets).toEqual({ writes: 2_500, stop: 3_000, d1Rows: 1_500, requests: 2_800, requestsStop: 3_000, guestShare: 600, signedInShare: 700, addressShare: 1_200, arenaRequests: 5_600, arenaAwakeMs: 5_200_000, arenaOutside: 1_400, arenaD1Rows: 1_000, arenaOpens: 48, arenaOpensKey: 48 });
     for (const most of [2 * 2 * budgets.guestShare, 2 * budgets.addressShare, 2 * 2 * budgets.signedInShare]) expect(most).toBeLessThanOrEqual(budgets.requests);
   });
 

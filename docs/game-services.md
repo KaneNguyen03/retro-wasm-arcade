@@ -807,7 +807,7 @@ what it did not use, as Lantern Quays' meter does
   `ARENA_REQUESTS_DAY` 5,600 and `ARENA_AWAKE_MS_DAY` 5,200,000 lower
   production's lines, as every variable does (a typo gives 0). Its
   tables' stop of 3,000 and its arena's 5,600 / 0.8 = 7,000, which holds
-  its 1,000 outside rounds, are its 10,000 of the owner's split. In its
+  its 1,400 outside rounds, are its 10,000 of the owner's split. In its
   trial week it had 15,200, beside the card tables' 65,000 and 75,000.
   Rounds in a UTC day, one after another, are floor((5,600 - hold) / use)
   + 1:
@@ -893,7 +893,10 @@ production's two lines were 0: every `open` answered `daily_limit`.
   - **The day's 240:** the arena's own row line, 10,000, at 38 rows a
     round at most (four guests at four addresses, three earning: 25 on
     the arena's line and 13 credit rows on the tables'), is 263, rounded
-    down to five keys' shares of 48.
+    down to five keys' shares of 48. It is lower than the row line alone
+    needs on purpose: it also caps the credit rows `bank()` writes on the
+    card tables' line, 3,120 a day at most, which no line of the arena's
+    own can hold.
   - **A key's 48:** the awake share already stops an account at 42
     rounds of full length a day, and the request share a guest address
     at 46 lone rounds (10,000 - 630 over 207, and 1); 48 rounds of 30 s
@@ -939,7 +942,8 @@ production's two lines were 0: every `open` answered `daily_limit`.
 
 A round's hold counts what a round costs. What a sitting costs outside
 any round was counted nowhere. PR 6a counts it at the admit; PR 6b at the
-socket too, and gives each address key half of it.
+socket too, and gives each address key half of it; PR 11 a fifth, and
+moves most of a sitting's count from the admit to its socket.
 
 **What one sitting can cost outside a round**, in Durable Object requests
 as the room counts them (each fetch, incoming message, close and alarm is
@@ -960,46 +964,59 @@ count"):
 | **Together** | **26** |
 
 A join the room answers 404 costs the lobby a second request, the
-release of its promise, and the room one: three, inside the 25.
+release of its promise, and the room one: three.
 
-- **Each admit counts 25** (`TABLE_LIMITS.arenaSittingRequests`, 17
-  before PR 11): everything but the socket, which is counted as 1 when
-  the upgrade is passed on. A test holds the 25 to the room's own caps
-  on messages (`WAITING_MESSAGES`, `AFTER_CLOSE_MOST`).
+- **Each admit counts 8** (`TABLE_LIMITS.arenaAdmitRequests`), whatever
+  the room answers: its requests (the lobby's check, the room's admit and
+  the release a 404 costs: 3), and enough more that the storage writes an
+  admit may cost, 4 at most for a new room (the lobby's promise, the
+  room's record, ticket and alarm), are half a write a unit of the line.
+  **Each socket counts 18** (`arenaSocketRequests`): the rest of the 26,
+  counted before the room is asked; when the room
+  does not take the socket (a bad ticket, a full room, a round in play),
+  all but 1 go back (`uncountOutside`). Before PR 11 an admit counted the
+  whole sitting (17, then 25) and a socket 1, so every admit, a
+  well-formed wrong code's too, took a sitting's count. A test holds the
+  26 to the room's own caps on messages (`WAITING_MESSAGES`,
+  `AFTER_CLOSE_MOST`).
 - **Where:** one row of `rate_limits`, `arena:outside`, its window the
   UTC day, and one row for each address key, `arena:outside:` and the
-  key, which may take half the line. The half binds every account at
-  that address, linked ones included: it is a guard on the whole arena
-  against one source, not a share of the owner's rule (which exempts
-  linked accounts from the address's share). While both have room an
-  admit adds its 25 to each, and a socket its 1. Past either, the admit and the
-  socket answer 503 `daily_limit` before the lobby or a room is touched.
-  They write only the address's hourly rows (one for a join, two for a
-  new room, one for a socket) and, once a UTC day, the salt of the day's
-  address key. Half, not a quarter: a class of 30 on one Wi-Fi address
-  has 153 sittings a day together (4,000 / 26), and on the PoC the
-  owner's two phones share one home Wi-Fi: 19 sittings (500 / 26).
-- **No give-back.** An admit the lobby or the room then refuses stays
-  counted, and so does a sitting that cost less.
+  key, which may take a fifth of the line. The fifth binds every account
+  at that address, linked ones included, as the hourly limits do: it is a
+  guard on the whole arena against one source, not a share of the
+  owner's rule (which exempts linked accounts from the address's share).
+  While both have room an admit adds its 8 to each, and a socket its 18.
+  Past either, the admit and the socket answer 503 `daily_limit` before
+  the lobby or a room is touched. They write only the address's hourly
+  rows (one for a join, two for a new room, one for a socket) and, once a
+  UTC day, the salt of the day's address key. A fifth, not a half: one
+  key on two networks could close the line in about an hour with a half
+  (the review of PR 11); now five keys are needed. A class of 30 on one
+  Wi-Fi address has 61 sittings a day together (1,600 / 26), two each,
+  and on the PoC the owner's two phones on one home Wi-Fi have 10
+  (280 / 26).
+- **No give-back but a refused socket's.** An admit stays counted
+  whatever the room answers: its requests were spent, and its storage
+  writes may have been. A sitting that cost less than 26 stays counted
+  at 26.
 - **The line** is 8,000 in production's numbers
   (`TABLE_LIMITS.arenaOutsideDay`; 20,000 before PR 11, when production
-  bound no arena): 320 admits a day, 307 sittings with the socket's 1.
-  The line itself is reached: an admit that fills it exactly is taken,
-  the next refused. The PoC's variable `ARENA_OUTSIDE_DAY` sets 1,000:
-  40 admits a day (1,000 / 25), 38 sittings (1,000 / 26). A variable can
-  only lower production's number; 0, a typo or a number below 50 admits
-  nobody, and 50 or 51 admits but seats nobody (an address's half, 25,
-  is spent by the admit, so the socket's 1 is refused): the smallest line
-  that seats anyone is 52. `scripts/deploy-api-poc.sh` refuses a config
-  without it.
+  bound no arena): 307 sittings a day. The line itself is reached: an
+  admit that fills it exactly is taken, the next refused. The PoC's
+  variable `ARENA_OUTSIDE_DAY` sets 1,400: 53 sittings a day. A variable
+  can only lower production's number; 0, a typo or a number below 40
+  admits nobody (an address's fifth is below an admit's 8), and 40 to
+  129 admit but seat nobody (the fifth has no room for a socket's 18
+  after the admit): the smallest line that seats anyone is 130.
+  `scripts/deploy-api-poc.sh` refuses a config without it.
 - **Where the lines come from:** the arena's share of the split holds
   them, above its rounds' line: production's 8,000 of the 10,000 above
-  the 40,000, the PoC's 1,000 of the 1,400 above its 5,600. A test holds
+  the 40,000, the PoC's 1,400 of the 1,400 above its 5,600. A test holds
   both ("The split at switch-on").
 
 **Why a count of the day, and not only limits per address.** At 150
-admits an hour one address could make 150 x 24 = 3,600 sittings a day,
-26 each: 93,600 requests, nearly the account's 100,000. The PoC spends
+admits and 300 upgrades an hour one address could make 150 x 24 = 3,600
+sittings a day, 26 each: 93,600 requests, nearly the account's 100,000. The PoC spends
 the same quota as production, so this had to hold before the PoC bound
 an arena.
 
@@ -1053,7 +1070,7 @@ the room reads as no answer.
 | `used` | Every request the room receives, counted before anything is refused: each message, each socket upgrade and close, each admit and each alarm. From the start on they are counted in memory. What a sitting cost while it waited (its admit, its upgrade and each message) is kept on its socket, which outlives the room's sleep, and is added at the next start for every seat then seated. Not counted: a sitting that left before the start, and the admits, alarms and closes that came while the room waited |
 | Seat reports | On every seat taken or left, when the room empties (`closed`), and again 20 minutes after the last report while anyone sits, on an alarm, which first closes (4002) each sitting that has played no round for 20 minutes; one after the other, each with the seats as they then are. `host` is null when nobody sits. A report nobody answered is sent again 30 s later, then twice as long after each failure, 20 minutes at most. One refused for good (`bad_request`) is logged and not sent again: the next report is the next one due. A closing report nobody answered is not sent again, and the lobby forgets a room 30 minutes after its last report |
 | A socket the page closes | The room answers the close at once, in `webSocketClose`, before it settles the seat: with the page's own code and reason when the code is one that may be sent (1000 to 4999 but 1004, 1005, 1006 and 1015), with no code otherwise or when that reply is refused. A hibernating socket's close is not answered by the runtime: without the answer the page waited about 10 s and saw 1006 (the PoC's QA, before PR 8a). A socket the room closed itself and marked gone (4002, 4003, 4005, 4008, 4009) is not answered again; one it replaced (4001) gets a second call, which the runtime ignores. Either way the room's code reaches the page unchanged |
-| A socket the room closed | Settled at once, not when its close comes back: the host passes on, the seats are reported, and mid-round a bot takes the seat (not after the cap: a capped seat plays code 0). What the socket still sends is counted and dropped: the edge keeps delivering it while the peer never answers the Close ("The PoC measurement of 2026-12-26"), so past 8 such messages (`AFTER_CLOSE_MOST`) the room resets itself (`ctx.abort`), which ends every socket it holds and voids a round in play, and keeps its record and code (PR 11) |
+| A socket the room closed | Settled at once, not when its close comes back: the host passes on, the seats are reported, and mid-round a bot takes the seat (not after the cap: a capped seat plays code 0). What the socket still sends is counted and dropped: the edge keeps delivering it while the peer never answers the Close ("The PoC measurement of 2026-12-26"), so at the ninth such message (`AFTER_CLOSE_MOST` and one) the room resets itself (`ctx.abort`), once for that socket: it first saves a round in play as void, with its count, so the next alarm reports it and its holds go back, then resets, which ends every socket it holds and keeps its record and code (PR 11). The count is kept on the socket before the reset, so a socket that still sends after it resets nothing again |
 | Alarms | One function says what the room must wake for: each unsent result at its time, the next seat report while anyone sits, and the closing of a room nobody sits in, at its last ticket's end. A room that plays or opens with nobody seated wakes for no ticket: its one alarm is set for 130 s after its `open`, when the round is over or lost, so a room evicted mid-round with nobody seated is still closed. No alarm is set sooner than 10 s from now, whatever is due, so an alarm that set itself again could not run away |
 | Test-only state | The test clock, the hold on the two waits and the counter of arenas made again live in one object that exists only under the tests' `TEST_HOOKS` binding, as `/test` answers only under it; `TICK_MS` is read only with it. The service's config can set neither: the config test refuses any vars, and the guardrail names both |
 
@@ -1141,7 +1158,7 @@ local page with `?api=`. Before PR 11 the live site took none.
   two alarm sets. A later PR registers them.
 - **What `seats` costs the lobby** is a request and a storage write a
   call. A sitting's two reports, on sitting and on leaving, are requests
-  inside the admit's 25 ("The day's count outside a round"). Nothing
+  inside a sitting's 26 ("The day's count outside a round"). Nothing
   counts the reports every 20 minutes and their retries, the reports at
   a refused start, at a round nobody sits in and at a round's end, or
   any of the lobby's storage writes.
@@ -1153,13 +1170,13 @@ local page with `?api=`. Before PR 11 the live site took none.
   costs the lobby at most three storage writes: the promise, and then
   either its release or the two `live` writes of the sitting's two
   reports. Two bounds stand in front of them: 150 admits an address an
-  hour, and the 25 an admit takes of the day's count outside a round. At
-  production's line of 8,000 that is up to 320 admits a day, so up to
-  960 writes; with the rounds' 960 and the sittings' own about 2,760,
-  about 4,700 of the about 7,000 kept back ("The split at switch-on").
+  hour, and the 8 an admit takes of the day's count outside a round. At
+  production's line of 8,000 that is up to 1,000 admits a day, and the
+  arena's unmetered storage writes are at most 4,960 of the about 7,000
+  kept back ("The split at switch-on").
   Before PR 11, at a line of 20,000 and 640 opens, it was 6,090 without
   the sittings' own writes. One more
-  `live` write comes with every report the 25 does not hold: every 20
+  `live` write comes with every report the 26 does not hold: every 20
   minutes of a sitting, at a refused start, at a round nobody sits in
   and at a round's end.
 - **The lobby reads a third storage key,** `promised`, at its first
@@ -1451,7 +1468,8 @@ it, with what became of it:
   switch-on", below). It ends the PoC's trial-week numbers;
 - **the admit's hourly numbers and the day's count outside a round,**
   sized for a class of 30 on one address: 150 admits, 20 new rooms and
-  300 upgrades an hour; 8,000 a day outside rounds, 4,000 an address key;
+  300 upgrades an hour; 8,000 a day outside rounds, 1,600 an address key
+  (a fifth), counted 8 at the admit and 18 at the socket;
 - done in PR 10: the wake outside open-to-result measured and
   `arenaAwakeUnseenMs` set from it, 4 s;
 - measured in PR 10: the whole rest of a round nobody watches ran on one
@@ -1473,17 +1491,20 @@ it, with what became of it:
   UTC day, which errs high;
 - **messages from a socket the room has closed:** PR 10 measured that the
   edge keeps delivering them, each a Durable Object request. Closed in
-  the room: past 8 (`AFTER_CLOSE_MOST`) it resets itself, which ends the
-  connection, and the 8 are in each admit's count outside rounds (25). A
-  round in play in that room is void, its hold kept; the attacker had to
-  sit in it. In a round, a seat's 600 messages and its 8 after the close
-  are its whole share;
+  the room: at the ninth (`AFTER_CLOSE_MOST` and one) it resets itself,
+  once a socket, which ended the connection on `wrangler dev`; the 8 are
+  in a sitting's count outside rounds (26). A round in play in that room
+  is saved first as void with its count, so its holds go back at the
+  next alarm instead of staying to the end of the day; the attacker had
+  to sit in it. In a round, a seat's 600 messages and its 8 after the
+  close are its whole share. That the edge ends the connection too is
+  checked on the PoC before production ("Deploying the switch-on");
 - **the countdown's timer after a round nobody watched:** cancelled once
   the round is played out (PR 10 measured it keeping the room awake 2.6
   to 2.9 s past the result). `arenaAwakeUnseenMs` stays 4 s, so it errs
   high by that;
 - **the lobby's storage writes against what is kept back:** summed with
-  the switch-on numbers ("The split at switch-on"): about 4,700 of the
+  the switch-on numbers ("The split at switch-on"): at most 4,960 of the
   about 7,000. Registering a room's writes is not built.
 
 Left, with what each risks:
@@ -1528,7 +1549,7 @@ holds the sum).
 | --- | --- | --- |
 | Card tables: line, stop | 30,000, 35,000 | 2,800, 3,000 |
 | Bomb arena: rounds' line (of its share) | 40,000 (50,000) | 5,600 (7,000) |
-| Bomb arena: outside rounds, in the share above the line | 8,000 | 1,000 |
+| Bomb arena: outside rounds, in the share above the line | 8,000 | 1,400 |
 | Together | 85,000 | 10,000 |
 | Kept back | 5,000 | |
 
@@ -1539,7 +1560,7 @@ holds the sum).
 | The arena: awake line | 21,875,000 ms (2,800 GB-s) | 5,200,000 ms |
 | The arena: D1 rows, a line of its own | 10,000 | 1,000 |
 | The arena: rounds opened, a day and a key | 240 and 48 | 48 and 48 |
-| The arena: an admit's count outside rounds, and a socket's | 25 and 1; an address key half the line | the same |
+| The arena: an admit's count outside rounds, and a socket's | 8 and 18 (1 when the room refuses the socket); an address key a fifth of the line | the same, of 1,400 |
 | The arena: an address's hourly admits, new rooms, upgrades, wrong codes | 150, 20, 300, 20 (by IPv4, or IPv6 /56; wrong codes by /64) | the same |
 
 - **The account's other daily limits.** Awake: Lantern Quays on both
@@ -1548,22 +1569,25 @@ holds the sum).
   25,000, the arena's 10,000 and the PoC's 1,500 and 1,000, 37,500 of
   100,000, before runs and accounts. Storage writes: the card tables'
   stop 90,000 and the PoC's 3,000 leave about 7,000 for what nothing
-  meters. Of those the arena may write, unmetered, about 4,700 a day at
-  its caps: its lobby's 960 (three a admit, 320 admits), its rooms'
-  rounds 960 (four a round, 240 rounds) and its sittings' own writes
-  about 2,760 (a ticket and an alarm at the admit, the ticket spent, two
-  seat reports of two writes each, the records at the close: about 9 a
-  sitting, 307 sittings). Not in it: a seat report every 20 minutes of a
-  long sitting, and the card lobbies' own.
+  meters. Of those the arena may write, unmetered, at most 4,960 a day
+  at its caps: half a write a unit of its count outside rounds, 4,000
+  (an admit writes 4 at most for its 8, a seated sitting about 12 for
+  its 26: the lobby's promise and two seat reports, the room's ticket
+  and alarm, the ticket spent, two seat reports of two writes each, the
+  records at the close), and its rooms' rounds 960 (four a round, 240
+  rounds; a reset adds its round's void record). Not in it: a seat
+  report every 20 minutes of a long sitting, and the card lobbies' own.
 - **What a class of 30 guests on one Wi-Fi address gets:** at the card
   tables about 8 hands each alone with bots or 13 at tables of four; in
-  the arena 153 sittings, 4 rounds of four at once and about 10 a day
+  the arena 61 sittings, 4 rounds of four at once and about 10 a day
   together, 48 rounds opened. Signed in with Google, each player has an
-  account's own shares instead.
-- **What one source can do:** spend an address key's half of the
-  arena's line outside rounds (4,000), its share of rounds, and its 48
-  opens; five keys close the arena for the day, two its count outside
-  rounds. None of it reaches the card tables' lines.
+  account's own shares of rounds instead, but still the address key's
+  fifth of the count outside rounds and its hourly admits, which guard
+  the whole arena against one source.
+- **What one source can do:** spend an address key's fifth of the
+  arena's line outside rounds (1,600), its share of rounds, and its 48
+  opens; five keys close the arena's day, either by its opens or by its
+  count outside rounds. None of it reaches the card tables' lines.
 
 ### Deploying the switch-on
 
@@ -1575,7 +1599,13 @@ page opens rooms as soon as it is live:
    arena line goes up: `D1_DATABASE_ID_POC=<id> scripts/deploy-api-poc.sh`
    (migration `0017` on the PoC's database, then its Worker with lines of
    10,000 together), then `scripts/deploy-arena.sh --poc` (the room that
-   resets past 8 messages after a close). Either order between the two.
+   resets at the ninth message after a close). Either order between the
+   two.
+   1b. **On the PoC:** `node tools/harness/arena-closed-socket.js` opens a
+   room as a new guest, gets the room's 4008, never answers it, sends 9
+   more messages and says whether the connection ended (exit 0) or stayed
+   open (exit 1). Production goes on only on exit 0: otherwise the reset
+   does not end the edge's delivery, and the closed-socket risk stands.
 2. **Production's arena Worker,** from this PR's head, before it is
    merged: `scripts/deploy-arena.sh --production`. It creates the
    `ArenaRoom` class (migration tag `arena-v1`) under `neon-arcade-arena`,
@@ -1597,8 +1627,10 @@ A platform deployed with the binding before step 2 fails to deploy: its
 class's Worker does not exist yet. A site deployed before step 3 shows
 rooms that answer `arena_off`, which the page tells as such. **To switch
 the arena off:** take the `ARENA_ROOMS` binding out of
-`server/wrangler.toml` and deploy the platform; every arena path answers
-`arena_off`, and the rooms' Worker can stay.
+`server/wrangler.toml` and set `arena` back to `Boolean(base) && base !==
+API_BASE` in `web/arcade_net.js`, merge, and deploy the platform; every
+arena path answers `arena_off`, the live page offers no rooms, and the
+rooms' Worker can stay.
 
 ### What settles the count
 

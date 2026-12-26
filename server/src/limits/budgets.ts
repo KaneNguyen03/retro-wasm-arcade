@@ -209,25 +209,32 @@ export const TABLE_LIMITS = {
    *  sitting's wakes; the room cancels that timer since the switch-on, so
    *  this errs high. */
   arenaAwakeUnseenMs: 4_000,
-  /** The bomb arena: the Durable Object requests one sitting may cost
-   *  outside a round, counted at its admit: the lobby's check and the
-   *  room's admit, the seat report when it sits, the eleven messages a room
-   *  takes between two rounds (ten read, the eleventh closes the socket),
-   *  the eight a socket the room closed may still send before the room
-   *  resets itself (`AFTER_CLOSE_MOST` in `services/arena/src/room.ts`: the
-   *  edge keeps delivering them), the close, the seat report when it
-   *  leaves, and the alarm at which the room closes it when it has sat 20
-   *  minutes with no round. The socket's own request is counted when the
-   *  upgrade is passed on. */
-  arenaSittingRequests: 25,
+  /** The bomb arena: what an admit is counted outside a round before any
+   *  object is touched, whatever the room then answers: its requests (the
+   *  lobby's check, the room's admit, and the lobby's release when the
+   *  room has no such code: 3) and enough more that the storage writes an
+   *  admit may cost (at most 4 for a new room: the lobby's promise, the
+   *  room's record, ticket and alarm) are half a write for each unit of
+   *  the day's line, which keeps them inside what is kept back. */
+  arenaAdmitRequests: 8,
+  /** The bomb arena: what a socket is counted outside a round, before the
+   *  room is asked: the rest of a sitting's 26 Durable Object requests (the
+   *  upgrade, the seat report when it sits, the eleven messages a room
+   *  takes between two rounds, ten read and the eleventh closing the
+   *  socket, the eight a socket the room closed may still send before the
+   *  room resets itself, `AFTER_CLOSE_MOST` in `services/arena/src/room.ts`,
+   *  the close, the seat report when it leaves and the alarm at which the
+   *  room closes a sitting idle 20 minutes). All but 1 go back when the
+   *  room does not take the socket. */
+  arenaSocketRequests: 18,
   /** The bomb arena: the Durable Object requests it may cost outside its
    *  rounds in a UTC day (`rate_limits`, `arena:outside`), where no round's
-   *  hold counts them, and one address key may take half of it. Past
+   *  hold counts them, and one address key may take a fifth of it. Past
    *  either the admit routes refuse (`daily_limit`) before any object is
    *  touched, and so does the socket's route. 8,000 of the 10,000 the
    *  arena's share holds above its rounds' line (`REQUEST_SPLIT`): 307
-   *  sittings a day, 153 at one address key. The PoC's variable sets
-   *  1,000. */
+   *  sittings a day, 61 at one address key. The PoC's variable sets
+   *  1,400. */
   arenaOutsideDay: 8_000,
   /** The bomb arena: the D1 rows its rounds write in a UTC day, a line of
    *  its own (`table_writes.arena_rows`), so a round can never fill the
@@ -244,8 +251,10 @@ export const TABLE_LIMITS = {
    *  lines no longer bound such starts; each still writes its D1 rows and
    *  its room's storage writes. The arena's row line at 38 rows a round at
    *  most (four guests at four addresses, three earning: 263), rounded down
-   *  to five keys' shares of 48. Its rooms' storage writes are then 960 at
-   *  4 a round, beside the lobby's 960 for the admits
+   *  to five keys' shares of 48, on purpose: it also caps the credit rows
+   *  `bank()` writes on the card tables' line (3,120 a day at most). Its
+   *  rooms' storage writes are then 960 at 4 a round, beside the 4,000 its
+   *  admits and sittings may write
    *  (`docs/game-services.md`, "The split at switch-on"). No give-back
    *  takes one off. The PoC's variable sets 48. */
   arenaOpensDay: 240,

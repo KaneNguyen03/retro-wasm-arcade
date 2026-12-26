@@ -40,7 +40,8 @@ Read this first.
   a determined person with many accounts and addresses.
 - **Rate limits by address** use the address Cloudflare reports
   (`CF-Connecting-IP`; `X-Forwarded-For` is ignored), and for IPv6 its /64,
-  since one connection usually holds a whole /64. Someone with many IPv4
+  since one connection usually holds a whole /64; the bomb arena's hourly
+  limits use its /56, the key of its daily shares (PR 11). Someone with many IPv4
   addresses or many /64s still gets that many times the limits. Shared addresses (a school, a mobile carrier) share
   the limits; the per-address limits are set high for that reason.
 - **Reads** (`/v1/me`, `/v1/leaderboard`) are limited per address in the
@@ -282,7 +283,7 @@ third-party there. Bodies are never logged.
 | `POST /v1/coins` | yes | `{"coins", "floor", "dailyClaimed", "lostToday", "maxLossPerDay", "playToday", "playPerDay", "history": [last 20 ledger rows]}` |
 | `POST /v1/coins/daily` | yes | the daily bonus and top-up: `{"bonus", "topup", "coins"}`; 409 `already_claimed` |
 | `POST /v1/leaderboard` | optional | `{"week", "startsAt", "endsAt", "top": [{"rank", "nickname", "points", "total", "me"}], "me": {"rank", "points", "fresh"} | null}`: `fresh` is present, and false, only when the rank is the last one told this week rather than a fresh count, and `rank` is then absent when none was told (see "The budget for fresh rank counts") |
-| `POST /v1/arena/rooms`, `POST /v1/arena/join` | yes | The bomb arena's admit: `{"key"}`, or `{"key", "code"}` → `{"room", "ticket", "socket"}`. Every path under `/v1/arena/` answers 503 `arena_off` on a deployment that binds no arena (production, until the switch-on; the PoC binds one), **before the body is read**; the socket route checks its upgrade, the code's and the ticket's shape first (400, 403) (the one exception to "the body is read first", above). Its checks, limits and refusals: `docs/game-services.md`, "The bomb arena's routes" |
+| `POST /v1/arena/rooms`, `POST /v1/arena/join` | yes | The bomb arena's admit: `{"key"}`, or `{"key", "code"}` → `{"room", "ticket", "socket"}`. Every path under `/v1/arena/` answers 503 `arena_off` on a deployment that binds no arena (production binds one since the switch-on, as the PoC does), **before the body is read**; the socket route checks its upgrade, the code's and the ticket's shape first (400, 403) (the one exception to "the body is read first", above). Its checks, limits and refusals: `docs/game-services.md`, "The bomb arena's routes" |
 | `GET /v1/arena/rooms/<code>/socket?ticket=…` | the ticket | The bomb arena room's socket, passed on untouched to the room with the ticket alone: 400, 403 `bad_ticket`, 503 `arena_off`, 429, 503 `daily_limit` before a room is touched (`docs/game-services.md`, "The bomb arena's routes") |
 
 Rate-limited calls answer 429 `rate_limited`. Past one of the free plan's

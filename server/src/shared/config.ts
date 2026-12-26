@@ -59,7 +59,7 @@ export const LIMITS = {
   roomsPerIpHour: 10,
   /** Wrong private room codes per address and hour (code guessing). */
   codeGuessesPerIpHour: 20,
-  /** Bomb arena admits (a new room, or a room by its code) per address (an IPv4 address or an IPv6 /56) and hour: each may cost a sitting's requests (`TABLE_LIMITS.arenaSittingRequests`). Sized for a class of 30 on one Wi-Fi address: five each; the address's part of the day's count outside rounds stops it at 153 a day. */
+  /** Bomb arena admits (a new room, or a room by its code) per address (an IPv4 address or an IPv6 /56) and hour: each counts `TABLE_LIMITS.arenaAdmitRequests` outside rounds, and its socket `arenaSocketRequests`. Sized for a class of 30 on one Wi-Fi address: five each; the address's part of the day's count outside rounds stops it at 61 sittings a day. */
   arenaAdmitsPerIpHour: 150,
   /** Bomb arena rooms opened per address (IPv4, or IPv6 /56) and hour: a class of 30 plays in eight rooms of four at once and opens them again. */
   arenaRoomsPerIpHour: 20,

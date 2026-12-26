@@ -1,7 +1,7 @@
 import type { Env } from "../index";
 import { requireAccount } from "../auth/api";
 import { ARENA_JOIN_PATH, ARENA_ROOMS_PATH, ARENA_SOCKET_END, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../gen/proto";
-import { arenaAddressKey, countOutside, dailyLimitOf, limitIp, overIpLimit, recordAddress, tableBudgets, TABLE_LIMITS } from "../limits/api";
+import { arenaAddressKey, countOutside, dailyLimitOf, limitIp, overIpLimit, recordAddress, tableBudgets, TABLE_LIMITS, uncountOutside } from "../limits/api";
 import { HOUR_MS, LIMITS } from "../shared/config";
 import { sha256 } from "../shared/crypto";
 import { dailyLimitReached, HttpError, json } from "../shared/http";
@@ -42,8 +42,8 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
   const create = path === ARENA_ROOMS_PATH;
   if (!create && path !== ARENA_JOIN_PATH) throw new HttpError(404, "not_found");
   const account = await requireAccount(env, key);
-  await limitIp(env, req, "arena-admit", LIMITS.arenaAdmitsPerIpHour, now, HOUR_MS, true);
-  if (create) await limitIp(env, req, "arena-room", LIMITS.arenaRoomsPerIpHour, now, HOUR_MS, true);
+  await limitIp(env, req, "arena-admit", LIMITS.arenaAdmitsPerIpHour, now, HOUR_MS, "network");
+  if (create) await limitIp(env, req, "arena-room", LIMITS.arenaRoomsPerIpHour, now, HOUR_MS, "network");
   const code = create ? newCode() : (typeof b.code === "string" ? b.code : "").replace(/[a-z]/g, (c) => c.toUpperCase());
   if (!create) {
     if (await overIpLimit(env, req, "guess", LIMITS.codeGuessesPerIpHour, now)) {
@@ -56,7 +56,7 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
   }
   const ipKey = await arenaAddressKey(env, req, now);
   const guest = account.google_sub === null;
-  if (!(await countOutside(env.DB, { cost: TABLE_LIMITS.arenaSittingRequests, line: tableBudgets(env).arenaOutside, address: ipKey, now }))) {
+  if (!(await countOutside(env.DB, { cost: TABLE_LIMITS.arenaAdmitRequests, line: tableBudgets(env).arenaOutside, address: ipKey, now }))) {
     throw dailyLimitReached();
   }
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
@@ -84,7 +84,8 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
  * card table's is. In order, before a room is touched: an upgrade and the
  * code's shape, the ticket's shape, the arena's presence, the address's
  * hourly limit (by the IPv6 /56), and the day's count of the arena's requests outside a
- * round with its address's part. The room is asked for `/socket` with the
+ * round with its address's part, which a socket the room refuses gets back
+ * but for 1. The room is asked for `/socket` with the
  * ticket alone, in a URL written here, and with one header, `upgrade`: no
  * part of the client's path, query or headers goes on, so the room never
  * sees an address. The room's answer comes back as it is. A browser sees no
@@ -97,9 +98,12 @@ export async function arenaSocket(req: Request, env: Env, code: string, now: num
     if (req.headers.get("upgrade")?.toLowerCase() !== "websocket" || code.length !== ROOM_CODE_LENGTH || ![...code].every((c) => ROOM_CODE_ALPHABET.includes(c))) throw new HttpError(400, "bad_request");
     if (!/^[A-Za-z0-9_-]{24}$/.test(ticket)) throw new HttpError(403, "bad_ticket");
     if (!env.ARENA_ROOMS) throw new HttpError(503, "arena_off", "the bomb arena is not switched on");
-    await limitIp(env, req, "arena-socket", LIMITS.arenaSocketsPerIpHour, now, HOUR_MS, true);
-    if (!(await countOutside(env.DB, { cost: 1, line: tableBudgets(env).arenaOutside, address: await arenaAddressKey(env, req, now), now }))) throw dailyLimitReached();
-    return await env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code)).fetch(new Request(`https://room/socket?ticket=${ticket}`, { headers: { upgrade: "websocket" } }));
+    await limitIp(env, req, "arena-socket", LIMITS.arenaSocketsPerIpHour, now, HOUR_MS, "network");
+    const address = await arenaAddressKey(env, req, now);
+    if (!(await countOutside(env.DB, { cost: TABLE_LIMITS.arenaSocketRequests, line: tableBudgets(env).arenaOutside, address, now }))) throw dailyLimitReached();
+    const res = await env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code)).fetch(new Request(`https://room/socket?ticket=${ticket}`, { headers: { upgrade: "websocket" } }));
+    if (res.status !== 101) await uncountOutside(env.DB, { cost: TABLE_LIMITS.arenaSocketRequests - 1, address, now });
+    return res;
   } catch (e) {
     const known = e instanceof HttpError ? e : dailyLimitOf(e) ? dailyLimitReached() : null;
     if (!known) console.error("internal error", e instanceof Error ? e.message : String(e));

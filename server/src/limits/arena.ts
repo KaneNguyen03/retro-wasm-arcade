@@ -96,8 +96,8 @@ export async function heldAddresses(db: D1Database, ref: string): Promise<string
  * Every statement acts only while the hold is there, so it happens once:
  * each reads the hold's day from it, and the hold goes last.
  * `rows`: the D1 rows the statements write at most, for the caller's tally
- * on the arena's own line (`arenaRows`: the day's row, each share, the
- * hold).
+ * on the arena's own line (`tallyRows` with `arena_rows`: the day's row,
+ * each share, the hold).
  */
 export function giveBack(db: D1Database, o: { ref: string; accounts: string[]; addresses: string[]; used: number | null; ticks: number; elapsedMs: number }): { statements: D1PreparedStatement[]; rows: number } {
   const unused = "(SELECT requests - MIN(requests * ?5, MAX(seats * ?2 + ?3, COALESCE(CAST(?4 AS INTEGER) + (?4 > CAST(?4 AS INTEGER)), requests))) FROM arena_holds WHERE ref = ?1)";
@@ -115,11 +115,6 @@ export function giveBack(db: D1Database, o: { ref: string; accounts: string[]; a
   };
 }
 
-/** Counts `rows` D1 rows on the bomb arena's own line of the UTC `day` (`table_writes.arena_rows`), only when the statement before it in the batch changed a row. */
-export function arenaRows(db: D1Database, day: number, rows: number): D1PreparedStatement {
-  return db.prepare("INSERT INTO table_writes (day, arena_rows) SELECT ?, ? WHERE changes() > 0 ON CONFLICT(day) DO UPDATE SET arena_rows = arena_rows + excluded.arena_rows").bind(day, rows);
-}
-
 /** The address key the bomb arena counts a guest by: the request's address hashed with a salt of the UTC day, the day its shares count by. The card tables' key turns at Vietnam's midnight, which would give an address two keys in one UTC day. */
 export function arenaAddressKey(env: Env, req: Request, now: number): Promise<string> {
   return addressKey(env, req, `arena_salt:${utcDayOf(now)}`);
@@ -129,10 +124,10 @@ export function arenaAddressKey(env: Env, req: Request, now: number): Promise<st
  * A count of the arena's requests outside a round, in one batch: the UTC
  * day's row (`arena:outside`) takes `cost` only while it has room under
  * `line`, and the row of the request's address key (`arena:outside:` and
- * the key) has room under half of it; then that row takes it too. An admit
- * counts a sitting's most (`TABLE_LIMITS.arenaSittingRequests`) and a
- * socket passed on to a room counts 1. Says whether both had room; when
- * either had none, nothing is written.
+ * the key) has room under a fifth of it; then that row takes it too. An
+ * admit counts `TABLE_LIMITS.arenaAdmitRequests` and a socket passed on to
+ * a room `arenaSocketRequests`. Says whether both had room; when either
+ * had none, nothing is written.
  */
 export async function countOutside(db: D1Database, o: { cost: number; line: number; address: string; now: number }): Promise<boolean> {
   const room = "?2 <= ?5 AND NOT EXISTS (SELECT 1 FROM rate_limits WHERE key = ?4 AND window_start = ?1 AND count + ?2 > ?5)";
@@ -141,7 +136,7 @@ export async function countOutside(db: D1Database, o: { cost: number; line: numb
       .prepare(
         `INSERT INTO rate_limits (key, window_start, count) SELECT 'arena:outside', ?1, ?2 WHERE ?2 <= ?3 AND ${room} ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = excluded.window_start THEN count + excluded.count ELSE excluded.count END, window_start = excluded.window_start WHERE (window_start < excluded.window_start OR (window_start = excluded.window_start AND count + excluded.count <= ?3)) AND ${room} RETURNING count`,
       )
-      .bind(shareWindow(o.now), o.cost, o.line, `arena:outside:${o.address}`, Math.floor(o.line / 2)),
+      .bind(shareWindow(o.now), o.cost, o.line, `arena:outside:${o.address}`, Math.floor(o.line / 5)),
     db
       .prepare(
         "INSERT INTO rate_limits (key, window_start, count) SELECT ?, ?, ? WHERE changes() > 0 ON CONFLICT(key) DO UPDATE SET count = count + excluded.count",
@@ -149,6 +144,11 @@ export async function countOutside(db: D1Database, o: { cost: number; line: numb
       .bind(`arena:outside:${o.address}`, shareWindow(o.now), o.cost),
   ]);
   return counted.results.length > 0;
+}
+
+/** Gives `cost` back to the UTC day's count outside a round and to the address key's part, after `countOutside` took it for a socket the room then refused. Never below 0; a count of another day is left as it is. */
+export async function uncountOutside(db: D1Database, o: { cost: number; address: string; now: number }): Promise<void> {
+  await db.prepare("UPDATE rate_limits SET count = MAX(0, count - ?) WHERE key IN ('arena:outside', ?) AND window_start = ?").bind(o.cost, `arena:outside:${o.address}`, shareWindow(o.now)).run();
 }
 
 /** The platform's own record of the address key a guest was admitted from on the UTC day of `now`, which `open` reads: one row an account, replaced by each admit the room took. */

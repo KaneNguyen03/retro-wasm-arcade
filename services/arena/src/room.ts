@@ -48,7 +48,7 @@ export const ALARM_LEAST_MS = 10_000;
 export const UNSENT_MOST = 2;
 /** The most messages a sitting may send between two rounds: only a start means anything there. */
 export const WAITING_MESSAGES = 10;
-/** The most messages a socket the room closed may still send: the next resets the room, which alone ends that connection. */
+/** The most messages a socket the room closed may still send: the next resets the room, once, which alone ends that connection. */
 export const AFTER_CLOSE_MOST = 8;
 const PERMANENT = ["unknown_round", "too_old", "bad_result", "bad_request"];
 const CALL_MS = 10_000;
@@ -343,11 +343,21 @@ export class ArenaRoom extends DurableObject<Env> {
     if (!p && !this.opening) return this.command(meta, raw);
   }
 
-  private afterClose(ws: WebSocket, meta: Meta): void {
+  private async afterClose(ws: WebSocket, meta: Meta): Promise<void> {
     const after = (meta.after ?? 0) + 1;
-    // The edge keeps delivering from a socket the room closed while its peer never answers the Close (docs/game-services.md, "The PoC measurement of 2026-12-26"); a reset ends every connection: https://developers.cloudflare.com/durable-objects/api/state/#abort
-    if (after > AFTER_CLOSE_MOST) this.ctx.abort("a socket the room closed kept sending");
     ws.serializeAttachment({ ...meta, after } satisfies Meta);
+    if (after === AFTER_CLOSE_MOST + 1) await this.reset();
+  }
+
+  private async reset(): Promise<void> {
+    const [p, room] = [this.play, await this.ctx.storage.get<Room>("room")];
+    if (p && room && !(await this.ctx.storage.get(`result:${p.key}`))) {
+      await this.ctx.storage.put(`result:${p.key}`, { body: { room: room.code, round: p.key, ranks: [], used: { requests: this.used } }, openedAt: p.openedAt, tries: 0, next: this.now() } satisfies Saved);
+      await this.schedule();
+    }
+    await this.ctx.storage.sync();
+    // The edge keeps delivering from a socket the room closed while its peer never answers the Close (docs/game-services.md, "The PoC measurement of 2026-12-26"); a reset ends every connection: https://developers.cloudflare.com/durable-objects/api/state/#abort
+    this.ctx.abort("a socket the room closed kept sending");
   }
 
   private close(ws: WebSocket, code: number, reason: string): void {
@@ -464,9 +474,9 @@ export class ArenaRoom extends DurableObject<Env> {
   }
 
   private tick(p: Play): void {
+    if (this.play !== p || p.over) return;
     if (this.countdown !== null) clearTimeout(this.countdown);
     this.countdown = null;
-    if (this.play !== p || p.over) return;
     const watched = this.watched(p);
     if (!watched) for (const seat of p.seats) this.take(p, seat);
     p.start ||= Date.now();

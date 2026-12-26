@@ -239,6 +239,20 @@ describe("a bomb arena room asleep between rounds", () => {
     expect([a.closed === CLOSE_TOO_MANY, (await hook(code)).room?.code, (await admit(code, fresh("acct"))).status]).toEqual([false, code, 200]);
   });
 
+  it("reset in a round by a capped seat's ninth message after its close, saves that round first as void with its count, which the next alarm reports, so the round's holds go back", async () => {
+    const { code, clients } = await table(2);
+    const [a, b] = clients;
+    start(a, 0);
+    await until(() => a.ticks.length > 5, "the clock");
+    const round = (await calls("open", code))[0].body.round;
+    for (let i = 0; i < ARENA_SEAT_MESSAGES + 1 + AFTER_CLOSE_MOST + 1; i++) b.ws.send(HASH);
+    await until(() => a.closed !== null && b.closed !== null, "every socket ended by the reset");
+    expect([a.closed === CLOSE_TOO_MANY, (await calls("result", code)).length]).toEqual([false, 0]);
+    await hook(code, "alarm");
+    const sent = await resultOf(code);
+    expect([sent.body.round, sent.body.ranks, (sent.body.used as { requests: number }).requests >= ARENA_SEAT_MESSAGES + 1 + AFTER_CLOSE_MOST]).toEqual([round, [], true]);
+  });
+
   it("sends a report nobody answered again 30 seconds later and twice as long each time, and not sooner after one refused for good; its next report is 20 minutes on, and closes a sitting that has waited that long with no round", async () => {
     const code = fresh("room").slice(0, 10);
     await program("seats", code, "fail", "fail", { answer: "bad_request" });
