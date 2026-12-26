@@ -386,7 +386,7 @@ strings! {
     BombCanister => "Water balloon", "Bóng nước";
     BombLevel => "Level", "Mức";
     BombSession => "Wins this session", "Thắng trong phiên";
-    BombRotate => "Turn the phone sideways for a bigger beach", "Xoay ngang điện thoại để bãi biển rộng hơn";
+    BombRotate => "Turn the screen sideways for a bigger beach", "Xoay ngang màn hình để bãi biển rộng hơn";
     TurnSideways => "Turn your phone sideways to play", "Xoay ngang điện thoại để chơi";
     FullScreen => "Full screen", "Toàn màn hình";
     BombShared => "Shared 1st place", "Đồng hạng nhất";

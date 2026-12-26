@@ -273,9 +273,6 @@ impl Hub {
         }
         let pos = ui.to_world(mouse_position().into());
         let down = is_mouse_button_down(MouseButton::Left);
-        if down {
-            self.contacts.push(pos);
-        }
         // Pixels from the browser, or lines (about 40 px each).
         let wy = -mouse_wheel().1;
         let wheel = if wy.abs() < 10.0 { wy * 40.0 } else { wy } / ui.scale;
@@ -423,7 +420,8 @@ impl Hub {
         let accent = game.accent();
         let reduced = lobby::reduced_motion();
         let table = game.chrome() == Chrome::Table;
-        let phone = self.touch_seen && hud::phone(w, h);
+        let [sw, sh] = device::screen();
+        let phone = self.touch_seen && hud::phone(w, h) && hud::phone(sw, sh);
         device::set_phone(phone);
         let upright = phone && h > w && game.sideways();
 

@@ -108,7 +108,8 @@ pub trait ArcadeGame {
     /// shows on a desktop's wide featured card.
     fn controls_hint(&self) -> [&'static str; 2];
     fn touch_controls(&self) -> TouchControls;
-    /// Played on its side on a phone (`hud::phone`, with a finger): while the
+    /// Played on its side on a phone (`hud::phone` for the window and for the
+    /// screen, with a finger, so a narrow pane on a tablet is none): while the
     /// phone is upright the hub shows a card asking to turn it in place of
     /// the field and the pad, and the game does not run (`update` goes on
     /// with no input if it is `live_while_paused`). A tap that starts a round

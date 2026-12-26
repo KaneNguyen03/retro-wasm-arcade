@@ -27,6 +27,8 @@
 //   arcade_device_vibrate(on, gap, again)
 //                                   vibrates `on` ms, then after `gap` ms
 //                                   `again` ms (0: once)
+//   arcade_device_screen(side)      the screen's width (0) or height (1) in CSS
+//                                   px, whatever the window's size
 //   arcade_device_can_turn()        1 when the page can go full screen and
 //                                   lock the screen on its side
 //   arcade_device_turn(on)          1 (from a tap): full screen, locked on its
@@ -200,28 +202,39 @@
         /* not allowed yet (no tap so far) or not supported: no buzz */
       }
     };
+    importObject.env.arcade_device_screen = function (side) {
+      try {
+        return Number(side ? window.screen.height : window.screen.width) || 0;
+      } catch (e) {
+        return 0;
+      }
+    };
     importObject.env.arcade_device_can_turn = function () {
       return canTurn() ? 1 : 0;
     };
     importObject.env.arcade_device_turn = function (on) {
-      if (on && canTurn()) {
-        var lock = function () {
-          locked = true;
-          return window.screen.orientation.lock("landscape");
-        };
-        if (document.fullscreenElement) {
-          lock().catch(function () {});
-        } else {
-          entered = true;
-          document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(lock).catch(function () {});
+      try {
+        if (on && canTurn()) {
+          var lock = function () {
+            locked = true;
+            return window.screen.orientation.lock("landscape");
+          };
+          if (document.fullscreenElement) {
+            lock().catch(function () {});
+          } else {
+            entered = true;
+            document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(lock).catch(function () {});
+          }
+        } else if (!on) {
+          if (locked) {
+            window.screen.orientation.unlock();
+          }
+          if (entered && document.fullscreenElement) {
+            document.exitFullscreen().catch(function () {});
+          }
+          locked = entered = false;
         }
-      } else if (!on) {
-        if (locked) {
-          window.screen.orientation.unlock();
-        }
-        if (entered && document.fullscreenElement) {
-          document.exitFullscreen().catch(function () {});
-        }
+      } catch (e) {
         locked = entered = false;
       }
     };
@@ -323,5 +336,5 @@
 
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_device_crate_version` (src/device.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 5 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 6 });
 })();

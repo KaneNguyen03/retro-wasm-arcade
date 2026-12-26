@@ -258,8 +258,6 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   };
   watch(page);
 
-  // Runs `body` as one record (one cell of the contact sheet). An exception
-  // is a failed check, and the next record starts from a fresh page load.
   const upright = viewport.touch && viewport.height > viewport.width;
   const awake = async () => {
     if (!(await d.state()).targets.turn) await d.wake();
@@ -279,6 +277,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.frames(2);
   };
 
+  // Runs `body` as one record (one cell of the contact sheet). An exception
+  // is a failed check, and the next record starts from a fresh page load.
   const record = async (screen, body) => {
     if (viewport.only && !viewport.only.includes(screen)) {
       return { skipped: true };
