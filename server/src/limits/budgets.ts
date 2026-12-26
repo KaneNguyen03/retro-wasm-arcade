@@ -206,7 +206,8 @@ export const TABLE_LIMITS = {
    *  0.10 s for a round people played, 2.6 to 2.9 s for one nobody watched (its
    *  countdown's timer, at most 3 s), an admit 0.03 to 0.33 s and a
    *  message between rounds 2 ms. So 3 s for the countdown and 1 s for a
-   *  sitting's wakes. */
+   *  sitting's wakes; the room cancels that timer since the switch-on, so
+   *  this errs high. */
   arenaAwakeUnseenMs: 4_000,
   /** The bomb arena: the Durable Object requests one sitting may cost
    *  outside a round, counted at its admit: the lobby's check and the

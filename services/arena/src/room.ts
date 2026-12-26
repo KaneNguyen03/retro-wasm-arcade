@@ -151,6 +151,7 @@ export class ArenaRoom extends DurableObject<Env> {
   play: Play | null = null;
   opening = false;
   used = 0;
+  countdown: ReturnType<typeof setTimeout> | null = null;
   reports: Promise<void> = Promise.resolve();
   private test: Test | null = this.env.TEST_HOOKS === "1" ? { skew: 0, made: 0, hold: false, tick: 0 } : null;
 
@@ -164,8 +165,8 @@ export class ArenaRoom extends DurableObject<Env> {
     return Date.now() + (this.test?.skew ?? 0);
   }
 
-  private after(ms: number, run: () => void): void {
-    setTimeout(() => (this.test?.hold ? this.after(20, run) : run()), ms);
+  private after(ms: number, run: () => void): ReturnType<typeof setTimeout> {
+    return setTimeout(() => (this.test?.hold ? this.after(20, run) : run()), ms);
   }
 
   private metas(): { ws: WebSocket; meta: Meta }[] {
@@ -280,7 +281,7 @@ export class ArenaRoom extends DurableObject<Env> {
     if (q.has("alarm")) await this.alarm();
     const alarm = await this.ctx.storage.getAlarm();
     const saved = [...(await this.ctx.storage.list<Saved>({ prefix: "result:" })).values()];
-    return Response.json({ lost, made: this.play ? test.made : null, room: (await this.ctx.storage.get<Room>("room")) ?? null, saved, alarm: alarm === null ? null : alarm + test.skew, now: this.now() });
+    return Response.json({ lost, made: this.play ? test.made : null, room: (await this.ctx.storage.get<Room>("room")) ?? null, saved, alarm: alarm === null ? null : alarm + test.skew, now: this.now(), countdown: this.countdown !== null });
   }
 
   private async admit(a: Record<string, unknown> | null): Promise<Response> {
@@ -441,7 +442,7 @@ export class ArenaRoom extends DurableObject<Env> {
     this.play = p;
     if (this.test) this.test.made = 1;
     for (const { ws, meta } of here) this.say({ t: "count", ms: COUNTDOWN_TICKS * this.tickMs(), players: layout.length, index: layout.indexOf(meta.account) }, [ws]);
-    this.after(COUNTDOWN_TICKS * this.tickMs(), () => this.tick(p));
+    this.countdown = this.after(COUNTDOWN_TICKS * this.tickMs(), () => this.tick(p));
   }
 
   private watched(p: Play): boolean {
@@ -463,6 +464,8 @@ export class ArenaRoom extends DurableObject<Env> {
   }
 
   private tick(p: Play): void {
+    if (this.countdown !== null) clearTimeout(this.countdown);
+    this.countdown = null;
     if (this.play !== p || p.over) return;
     const watched = this.watched(p);
     if (!watched) for (const seat of p.seats) this.take(p, seat);
@@ -485,7 +488,8 @@ export class ArenaRoom extends DurableObject<Env> {
       if (state?.over || p.broken || p.ticks >= ARENA_ROUND_TICKS) {
         p.over = true;
         if (state?.over) this.say({ t: "over", n: p.ticks });
-        return this.after(watched ? END_WAIT_TICKS * this.tickMs() : 0, () => void this.finish(p));
+        this.after(watched ? END_WAIT_TICKS * this.tickMs() : 0, () => void this.finish(p));
+        return;
       }
       if (!state || state.tick < p.ticks) break;
     }

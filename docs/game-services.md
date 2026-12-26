@@ -1423,10 +1423,10 @@ local page with `?api=`. Before PR 11 the live site took none.
   out the object is reset: the round is void, no result is sent and its
   hold stays, which errs high. PR 10 measured it: the rest of such a
   round ran in one event, 63.0 ms with two bots and 106.2 ms with four,
-  and was not stopped. What is left:
-  the countdown's timer can stay pending up to 3 s after the result
-  (2.6 to 2.9 s measured), inside the 4 s the platform charges for what its
-  clock does not see.
+  and was not stopped. The countdown's timer, which stayed pending up to
+  3 s after the result (2.6 to 2.9 s measured), is cancelled since PR 11
+  once the round is played out; the 4 s the platform charges, set before
+  that, now errs high.
 - **An address's share bounds a key, not a person.** A key's guests
   hold a quarter of each line. Four linked accounts at one address can
   still take the whole awake line (four times 42 rounds of full length)
@@ -1478,6 +1478,10 @@ it, with what became of it:
   round in play in that room is void, its hold kept; the attacker had to
   sit in it. In a round, a seat's 600 messages and its 8 after the close
   are its whole share;
+- **the countdown's timer after a round nobody watched:** cancelled once
+  the round is played out (PR 10 measured it keeping the room awake 2.6
+  to 2.9 s past the result). `arenaAwakeUnseenMs` stays 4 s, so it errs
+  high by that;
 - **the lobby's storage writes against what is kept back:** summed with
   the switch-on numbers ("The split at switch-on"): about 4,700 of the
   about 7,000. Registering a room's writes is not built.

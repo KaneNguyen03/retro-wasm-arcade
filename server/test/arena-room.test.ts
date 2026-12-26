@@ -11,7 +11,7 @@ import { admitted, newAccount, NOW } from "./helpers";
 
 type Call = { call: string; body: Record<string, any>; at: number };
 type Client = { account: string; ws: WebSocket; inbox: any[]; ticks: ArenaTick[]; closed: number | null };
-type Hook = { lost: boolean | null; made: number | null; room: { code: string; host: string } | null; saved: { tries: number; next: number; body: { round: string; ranks: unknown[] } }[]; alarm: number | null; now: number };
+type Hook = { lost: boolean | null; made: number | null; room: { code: string; host: string } | null; saved: { tries: number; next: number; body: { round: string; ranks: unknown[] } }[]; alarm: number | null; now: number; countdown: boolean };
 
 const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
 const open: typeof realOpen = async (e, game, b, now, mint) => {
@@ -328,7 +328,7 @@ describe("a round nobody of its layout watches any more is played to its end at 
   const emptied = async (code: string) => (await calls("seats", code)).find((c) => c.body.accounts.length === 0)!.at;
   const atOnce = async (code: string) => (await resultOf(code)).at - (await emptied(code)) < 20 * SLOW;
 
-  it("a host who leaves right after ok, with one bot: the result comes at once, with the host's place and own false; the platform charges the time from open to result, less than the countdown alone lasts; the room closes and no alarm is left", async () => {
+  it("a host who leaves right after ok, with one bot: the result comes at once, with the host's place and own false; the platform charges the time from open to result, less than the countdown alone lasts; the room closes, and neither an alarm nor the countdown's timer is left", async () => {
     const [[person], code] = [await realPeople(1), fresh("room").slice(0, 10)];
     const host = await join(code, true, person.account, person.key);
     await hook(code, `tick=${SLOW}`);
@@ -343,7 +343,7 @@ describe("a round nobody of its layout watches any more is played to its end at 
     const charged = await env.DB.prepare("SELECT awake_ms FROM rate_limits WHERE key = ?").bind(`arena:${person.account}`).first<{ awake_ms: number }>();
     expect([charged!.awake_ms, lasted < COUNTDOWN_TICKS * SLOW]).toEqual([lasted + 4_000, true]);
     await until(async () => (await lastSeats(code)).closed === true, "the room closed");
-    expect((await hook(code)).alarm).toBeNull();
+    expect([(await hook(code)).alarm, (await hook(code)).countdown]).toEqual([null, false]);
   });
 
   it("two people who both leave: the result comes at once, and each seat's own is false", async () => {
