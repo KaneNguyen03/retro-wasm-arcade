@@ -13,10 +13,11 @@ impl Market {
     fn view(&self) -> String {
         let g = &self.game;
         let mut out = format!(
-            r#"{{"turn":{},"over":{},"winners":{},"rolls":"#,
+            r#"{{"turn":{},"over":{},"winners":{},"leaders":{},"rolls":"#,
             g.turn(),
             g.over(),
-            g.winners()
+            g.winners(),
+            g.leaders()
         );
         list(&mut out, self.rolls.iter());
         out.push('}');
@@ -40,7 +41,7 @@ fn with<R>(h: u32, f: impl FnOnce(&mut Market) -> R) -> Option<R> {
 #[no_mangle]
 pub extern "C" fn lq_new(hi: u32, lo: u32, mask: u32) -> i32 {
     let rng = Rng::new(seed_of(hi, lo));
-    let Some(game) = u8::try_from(mask).ok().and_then(Game::new) else {
+    let Some(game) = u8::try_from(mask).ok().and_then(Game::room) else {
         return BAD_INPUT;
     };
     let rolls = Vec::new();

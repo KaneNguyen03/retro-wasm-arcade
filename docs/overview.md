@@ -9,8 +9,10 @@ One page holds a lobby and nine games. You switch between them without a page re
 The README's table lists the games.
 
 - **Lantern Quays.** Two to four seats (people or bots) play on one device, or friends
-  join a private room by link or room code, and compete for the most wealth over 12 rounds.
-  The first seat earns a local run score. Private rooms are practice
+  join a private room by link or room code. Own all four beaches, or own a beach
+  and build in every city along its shore. Local play has no round limit.
+  A room still open at 20 minutes settles by wealth. The first seat earns a
+  local run score. Private rooms are practice
   ([lantern-quays.md](lantern-quays.md)).
 - **Online card tables.** You can take a seat at a public table, or open a private
   room and share its link. The host picks the bots, their level, the practice amounts
@@ -29,9 +31,10 @@ The README's table lists the games.
 - **Keyboard shortcuts:** in a game, Esc goes back to the lobby and P pauses (play
   again is on the pause sheet); in the lobby, 1-9 start a game; anywhere, M cycles the sound.
 
-The games are original designs that use familiar mechanics, with one exception: Lantern
-Quays is being reworked after a review found its design too close to existing commercial
-board games.
+The games use familiar mechanics. After the [review of Lantern Quays](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/175#pullrequestreview-6410019903)
+flagged similarities to commercial boards, the rework moved play to a night harbour.
+The four shores connect the beach and building goals. A festival crew can finish a
+house on a shore where the player owns the beach.
 
 ## The problem
 

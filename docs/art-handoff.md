@@ -45,6 +45,12 @@ source. What is missing is verification and review, not code.
   body, then a lighter highlight up and to the left, then eyes or details.
   Each game has its own `OUTLINE`/`INK` constant and its own palette of
   `hex(0x...)` constants at the top of the file. `common::pal` is for the hub.
+- **Outlined solids** (`src/games/lantern_quays/solid.rs`) are Lantern Quays'
+  own: a model is built once from boxes, lathes and tubes, projected on the
+  CPU, shaded in three hard steps and inked along its silhouette. `Paint` turns
+  the depth test on (`art::depth`) and off again when it is dropped, so draw
+  text and flat shapes after the drop. `Build::pen` thins the ink of a model
+  that is seen small.
 - **Glow** is `art::glow` (colour at the centre, transparent rim). Large glows
   are the main cost on software GL; keep them few.
 - **Scenery that must stay put** uses `art::hash` / `hash2` on an index, never

@@ -96,7 +96,10 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
   const guest = account.google_sub === null;
   const share = await requestsSpent(env, account.id, guest, ipKey, now, resume !== null || room !== null);
   if (share === "refused") throw sharesSpent(env, guest);
-  const capped = (resume !== null ? null : joinsSpent ? new HttpError(429, "rate_limited", "too many table requests from this address; try again later") : await dailyCap(env, account.id, guest, ipKey, now)) ?? (share === "over" && room !== null ? sharesSpent(env, guest) : null);
+  const capacity = resume === null && !joinsSpent ? await dailyCap(env, account.id, guest, ipKey, now) : null;
+  const capped = (resume !== null ? null : joinsSpent ? new HttpError(429, "rate_limited", "too many table requests from this address; try again later") : capacity?.error)
+    ?? (capacity?.quaysFull && game === "lantern_quays" ? tablesFull() : null)
+    ?? (share === "over" && room !== null ? sharesSpent(env, guest) : null);
   if (capped && room === null) throw capped;
   if ((resume !== null || capped) && (await tablesStopped(env, now))) throw tablesFull();
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
@@ -161,7 +164,7 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
       throw capped;
     }
     // The room's tier is the host's choice; the table keeps it, so any value does here.
-    const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey, ipDay, guest, lobby: 1 });
+    const r = await admit(env, { account: account.id, name, kind: "private", game: b.game === undefined ? undefined : game, room: "standard", table: `r-${code}`, code, keyHash, ipKey, ipDay, guest, quaysFull: capacity?.quaysFull, lobby: 1 });
     if (r.status === 200) return joined(env, r.data);
     if (r.status === 429) throw r.data.error === "daily_hands" || r.data.error === "guest_share" ? new HttpError(429, String(r.data.error), "that is all the hands for today") : tablesFull();
     if (r.status === 503) throw tableBusy();

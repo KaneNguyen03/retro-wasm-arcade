@@ -17,6 +17,9 @@ fn the_wasm_never_sends_the_seed_or_unplayed_rolls_and_reuses_a_freed_slot() {
             assert_eq!(Some(v.clone()), with(b, |m| m.view()));
             assert!(!v.contains("seed"));
             assert!(!v.contains("account"));
+            let leaders = with(a, |m| m.game.leaders()).unwrap();
+            assert!(leaders != 0 && u32::from(leaders) & !mask == 0);
+            assert!(v.contains(&format!(r#""winners":0,"leaders":{leaders},"#)), "{v}");
             let mv = lq_bot(a);
             assert!((0..256).contains(&mv));
             choices.push(mv as u8);
@@ -32,6 +35,8 @@ fn the_wasm_never_sends_the_seed_or_unplayed_rolls_and_reuses_a_freed_slot() {
             })
             .unwrap();
         }
+        let (v, winners) = with(a, |m| (m.view(), m.game.winners())).unwrap();
+        assert!(v.contains(&format!(r#""winners":{winners},"leaders":{winners},"#)), "{v}");
         assert_eq!(lq_apply(a, 0, 0), -1);
         assert_eq!(lq_bot(a), -1);
         lq_free(a);

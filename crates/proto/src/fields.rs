@@ -21,6 +21,17 @@ impl<'a> Fields<'a> {
         self.lines.iter().rev().find(|&&(k, _)| k == key).map(|&(_, v)| v)
     }
 
+    #[inline]
+    pub(crate) fn indexed_bytes(&self, prefix: &str, count: usize) -> Option<Vec<u8>> {
+        let mut bytes = alloc::vec![None; count];
+        for &(key, value) in &self.lines {
+            if let Some(index) = key.strip_prefix(prefix) {
+                *bytes.get_mut(index.parse::<usize>().ok()?)? = value.parse().ok();
+            }
+        }
+        bytes.into_iter().collect()
+    }
+
     /// How many lines the message has, a key given twice counted twice.
     #[inline]
     pub fn count(&self) -> usize {

@@ -1,4 +1,4 @@
-use crate::{view::key, Fields, Phase, TableView, QUAYS_ROUNDS, QUAYS_SEATS};
+use crate::{Fields, Phase, TableView, QUAYS_MAX_PLIES, QUAYS_SEATS, QUAYS_VERSION};
 use alloc::vec::Vec;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,8 +29,9 @@ impl QuaysView {
                 let n = f.str("hand.n")?.parse::<u32>().ok()?;
                 let seated = f.str("hand.seated")?.parse::<u8>().ok()?;
                 let ply = f.str("hand.ply")?.parse::<usize>().ok()?;
-                let limit = 2 * seated.count_ones() as usize * QUAYS_ROUNDS as usize;
-                if n == 0
+                let limit = QUAYS_MAX_PLIES as usize;
+                if f.str("hand.v")?.parse::<u8>().ok()? != QUAYS_VERSION
+                    || n == 0
                     || seated >> QUAYS_SEATS != 0
                     || seated.count_ones() < 2
                     || ply > limit
@@ -38,11 +39,6 @@ impl QuaysView {
                 {
                     return None;
                 }
-                let items = |prefix, count| {
-                    (0..count)
-                        .map(|i| f.str(&key(prefix, i, ""))?.parse().ok())
-                        .collect::<Option<Vec<u8>>>()
-                };
                 Some(QuaysHand {
                     n,
                     seated,
@@ -53,8 +49,8 @@ impl QuaysView {
                         .unwrap_or_default()
                         .clamp(0.0, 60_000.0) as f32
                         / 1000.0,
-                    rolls: items("hand.rolls.", ply.div_ceil(2))?,
-                    choices: items("hand.choices.", ply)?,
+                    rolls: f.indexed_bytes("hand.rolls.", ply.div_ceil(2))?,
+                    choices: f.indexed_bytes("hand.choices.", ply)?,
                 })
             }
             Phase::Playing => return None,

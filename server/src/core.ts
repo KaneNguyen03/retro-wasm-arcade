@@ -2,7 +2,7 @@ import coreWasm from "./core.wasm";
 import { ARENA_LOG_MAX } from "./gen/proto";
 
 /** The interface version this file speaks; crates/core-wasm ABI_VERSION. */
-export const ABI = 16;
+export const ABI = 17;
 
 /** What the server's one WebAssembly module (crates/core-wasm) exports. */
 export interface Exports {

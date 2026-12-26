@@ -7,7 +7,7 @@ import { dayOf, utcDayOf } from "../src/shared/time";
 import { ACCOUNT_LIMITS, CLOCK } from "../src/tables/config";
 import { call, NOW } from "./helpers";
 import { clock, internals, rekeyed, snapshot, vars } from "./seams";
-import { deal, plainDeals, Player, skew, until } from "./tables-helpers";
+import { deal, Player, playQuays, shortQuays, skew, until } from "./tables-helpers";
 
 const GAME = CLOCK.handMax;
 const SHARE = TABLE_LIMITS.quaysAwakeMsPerAccountDay;
@@ -25,7 +25,7 @@ const TIMES: [string, number | undefined][] = [
 async function room(people: number): Promise<Player[]> {
   const host = await Player.make({ aged: true });
   expect((await host.join(ROOMS, { ...QUAYS, room: "standard" })).status).toBe(200);
-  await plainDeals(host.table);
+  await shortQuays(host.table);
   const code = (await host.latest()).code;
   const all = [host];
   for (let i = 1; i < people; i++) {
@@ -101,19 +101,6 @@ async function batchesOf(table: string, lose?: { answers: number }): Promise<[st
     return { DB: new Proxy(db, { get }) };
   });
   return out;
-}
-
-async function playOut(players: Player[], pace: number): Promise<void> {
-  const [first] = players;
-  for (let ply = 0; ply < 200; ply++) {
-    await until(() => first.state.phase === "results" || first.state.hand?.ply === ply, `ply ${ply} or the results`);
-    if (first.state.phase === "results") return;
-    const mover = players.find((p) => p.state.you === first.state.hand.turn)!;
-    await until(() => mover.state.hand?.ply === ply, "the mover sees the turn");
-    await skew(first.table, pace);
-    mover.send({ t: "quays", hand: first.state.hand.n, ply, choice: ply % 2 });
-  }
-  throw new Error("the game did not end");
 }
 
 function statements(build: (db: D1Database) => unknown): [string, unknown[]][] {
@@ -198,7 +185,7 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     await deal(a, START);
     expect([(await share(a.id))!.count, (await share(b.id))!.count]).toEqual([GAME, GAME]);
     const batches = await batchesOf(a.table);
-    await playOut(players, 5_000);
+    await playQuays(players, 5_000);
     expect(utcDayOf(await snapshot(a.table, (v) => v.now)) - utcDayOf(at)).toBe(beforeMidnight === undefined ? 0 : 1);
     const used = await recorded();
     expect(used).toBeGreaterThan(0);
@@ -223,7 +210,7 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     await deal(a, START);
     const lose = { answers: 1 };
     const batches = await batchesOf(a.table, lose);
-    await playOut(players, 5_000);
+    await playQuays(players, 5_000);
     expect(lose.answers).toBe(0);
     await bill(a.table);
     expect(batches.filter((batch) => batch.some(([sql]) => sql === GIVE_BACK))).toHaveLength(2);
@@ -242,7 +229,7 @@ describe("Lantern Quays: each account's share of the day's awake time", () => {
     expect([a.closedWith, b.closedWith, c.closedWith]).toEqual([null, CLOSE_DAILY_HANDS, null]);
     expect(await snapshot(a.table, (v) => [v.state!.phase, v.state!.hand!.seated])).toEqual(["playing", 0b101]);
     expect([(await share(a.id))!.count, (await share(b.id))!.count, (await share(c.id))!.count]).toEqual([GAME, 500_000, GAME]);
-    await playOut([a, c], 5_000);
+    await playQuays([a, c], 5_000);
     const used = await recorded();
     expect([(await share(a.id))!.count, (await share(b.id))!.count, (await share(c.id))!.count]).toEqual([used, 500_000, used]);
   });

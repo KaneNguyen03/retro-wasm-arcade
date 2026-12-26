@@ -904,7 +904,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   // Runs one phase of a play script: calls `phase.step` until `done(state)`
   // or until the phase has used its frames. Returns the last state and the
   // frames used.
-  const runPhase = async (phase, done) => {
+  const runPhase = async (phase, done, shot) => {
     const from = (await d.state()).frame;
     let st;
     for (let i = 0; ; i++) {
@@ -912,7 +912,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       if (done(st) || st.frame - from >= phase.frames) {
         break;
       }
-      await phase.step(d, i, st);
+      await phase.step(d, i, st, shot);
     }
     await d.speed(1);
     return { st, used: st.frame - from };
@@ -1096,7 +1096,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const inPlay = (await d.state()).targets;
           check("the touch pad is shown before the end", Boolean(inPlay.stick && inPlay.action), Object.keys(inPlay).join(", "));
         }
-        const run = await runPhase(ending, (a) => a.status !== "running");
+        const run = await runPhase(ending, (a) => a.status !== "running", shot);
         const ok = run.st.status === ending.expect;
         check(`plays to "${ending.expect}"`, ok, `status ${run.st.status} after ${run.used} frames`);
         timing.push(`${run.used} to ${ending.expect}`);

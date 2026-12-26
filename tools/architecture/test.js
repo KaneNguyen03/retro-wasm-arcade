@@ -330,6 +330,9 @@ try {
   run("fail", "a value import of index.ts through \"../\"", ({ edit }) => edit("server/src/tables/lobby.ts", (t) => t.replace('import type { Env } from "../index";', 'import { Env } from "../";')));
   run("fail", "a top-level module imports a value from index.ts", ({ write }) => write("server/src/extra.ts", 'import { Env } from "./index";\nexport const e: Env | null = null;\n'));
   run("fail", "a second module loads the wasm", ({ edit }) => edit("server/src/coins/escrow.ts", prepend('import w from "../core.wasm";')));
+  for (const access of [".lq_view", '["lq_apply"]']) {
+    run("fail", "a table bypasses the Lantern Quays adapter via " + access, ({ edit }) => edit("server/src/tables/table.ts", prepend(`import { core } from "../core";\nconst get = core()${access};`)), false, null, "through tables/rules.ts");
+  }
   run("fail", "a second loader with ?module", ({ edit }) => edit("server/src/coins/escrow.ts", prepend('import w from "../core.wasm?module";')));
   run("fail", "server code swaps the wasm module", ({ write }) => write("server/src/extra.ts", 'import { useModule } from "./core";\nexport const swap = useModule;\n'));
   run("fail", "server code takes the loader as a namespace", ({ write }) => write("server/src/extra.ts", 'import * as loader from "./core";\nexport const swap = loader["useModule"];\n'));

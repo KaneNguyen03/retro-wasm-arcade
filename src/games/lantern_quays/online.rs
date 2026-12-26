@@ -125,6 +125,8 @@ impl LanternQuays {
             return self.leave();
         }
         if n.conn.status() == Link::Failed {
+            self.guide = false;
+            self.assets = false;
             n.error = Some(n.conn.error());
             self.changed();
             return;
@@ -140,6 +142,8 @@ impl LanternQuays {
             match f.str("t") {
                 Some("state") => {
                     let Some(view) = QuaysView::from_fields(&f) else {
+                        self.guide = false;
+                        self.assets = false;
                         n.error = Some("bad_state".into());
                         self.changed();
                         return;
@@ -168,8 +172,11 @@ impl LanternQuays {
             t.phase != view.table.phase
                 || t.host != view.table.host
                 || t.you != view.table.you
-                || t.seats != view.table.seats
+                || (t.phase != Phase::Playing && t.seats != view.table.seats)
         });
+        if view.table.phase == Phase::Results {
+            self.guide = false;
+        }
         n.table = Some(view.table);
         let Some(hand) = view.hand else {
             n.hand = 0;
@@ -184,11 +191,20 @@ impl LanternQuays {
             }
             return;
         };
-        let Some((b, last)) = Game::replay(hand.seated, &hand.rolls, &hand.choices) else {
+        let timed_out = n
+            .table
+            .as_ref()
+            .is_some_and(|t| t.phase == Phase::Results);
+        let Some((mut b, last)) = Game::replay(hand.seated, &hand.rolls, &hand.choices) else {
+            self.guide = false;
+            self.assets = false;
             n.error = Some("bad_state".into());
             self.changed();
             return;
         };
+        if timed_out && !b.over() {
+            b.close();
+        }
         n.left = hand.turn_left;
         self.remaining = hand.match_left;
         if n.hand == hand.n && self.board.as_ref() == Some(&b) {
@@ -202,20 +218,27 @@ impl LanternQuays {
                 .board
                 .as_ref()
                 .is_some_and(|old| old.plies() + 1 == b.plies());
+        let ended = b.over()
+            && n.hand == hand.n
+            && self.board.as_ref().is_some_and(|old| !old.over());
         n.hand = hand.n;
         n.waiting = 0.0;
         n.notice = None;
         self.board = Some(b);
         self.pick = 0;
+        self.map = false;
         self.assets = false;
-        self.guide = false;
         self.changed();
+        self.stage = 0.0;
         if let Some(r) = last.filter(|_| advance) {
             self.moved(r);
         } else {
             self.moving = 0.0;
             self.last = last;
             self.fx.clear();
+            if ended {
+                self.celebrate();
+            }
         }
     }
 }

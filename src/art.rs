@@ -88,6 +88,13 @@ pub fn mesh(vertices: &[Vertex], indices: &[u16]) {
     emit(vertices, indices);
 }
 
+/// Turns hidden-surface removal on or off for what is drawn next: `z` from
+/// -1 (nearest) to 1.
+pub fn depth(on: bool) {
+    // SAFETY: as in `emit`.
+    unsafe { get_internal_gl() }.quad_gl.depth_test(on);
+}
+
 fn vert(p: Vec2, c: Color) -> Vertex {
     Vertex::new(p.x, p.y, 0.0, 0.0, 0.0, c)
 }
@@ -399,6 +406,26 @@ impl Frame {
         }
         vs[n + 1] = vs[1];
         emit(&vs[..n + 2], &FAN[..n * 3]);
+    }
+
+    /// A closed outline through `pts` with mitred corners, centred on the edge.
+    pub fn trace(&self, pts: &[(f32, f32)], thickness: f32, c: Color) {
+        let n = pts.len().min(SEG_PLAIN + 1);
+        if n < 3 {
+            return;
+        }
+        let half = thickness * self.scale() / 2.0;
+        let at = |i: usize| self.p(pts[i % n].0, pts[i % n].1);
+        let mut vs = [vert(self.o, c); (SEG_PLAIN + 2) * 2];
+        for i in 0..=n {
+            let p = at(i);
+            let a = (p - at(i + n - 1)).normalize_or_zero().perp();
+            let b = (at(i + 1) - p).normalize_or_zero().perp();
+            let out = (a + b) / (1.0 + a.dot(b)).max(0.5) * half;
+            vs[i * 2] = vert(p + out, c);
+            vs[i * 2 + 1] = vert(p - out, c);
+        }
+        emit(&vs[..(n + 1) * 2], &STRIP[..n * 6]);
     }
 
     /// A star with `points` tips (at most 12); `rot` in radians.

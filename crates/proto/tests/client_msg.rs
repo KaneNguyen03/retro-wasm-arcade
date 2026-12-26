@@ -27,7 +27,7 @@ fn old(msg: &ClientMsg) -> String {
         ClientMsg::Leave => "{\"t\":\"leave\"}".to_string(),
         ClientMsg::Play { cards, ply } => format!("{{\"t\":\"play\",\"cards\":{},\"ply\":{ply}}}", cards),
         ClientMsg::Pass { ply } => format!("{{\"t\":\"pass\",\"ply\":{ply}}}"),
-        ClientMsg::Quays { hand, ply, choice } => format!(r#"{{"t":"quays","hand":{hand},"ply":{ply},"choice":{choice}}}"#),
+        ClientMsg::Quays { hand, ply, choice } => format!(r#"{{"t":"quays","v":{},"hand":{hand},"ply":{ply},"choice":{choice}}}"#, proto::QUAYS_VERSION),
         ClientMsg::Act { mv: m, ply } => format!("{{\"t\":\"act\",\"move\":{m},\"ply\":{}}}", ply),
         ClientMsg::Seat { seat, bot: level } => format!("{{\"t\":\"seat\",\"seat\":{seat},\"bot\":{}}}", level.map_or(-1, i32::from)),
         ClientMsg::PracticePoints { points } => format!("{{\"t\":\"practice\",\"points\":{points}}}"),
@@ -100,7 +100,7 @@ fn the_writer_writes_what_the_old_builders_wrote() {
         msgs.extend([ClientMsg::Pass { ply: a }, ClientMsg::PracticePoints { points: a }, ClientMsg::Rules { rules: a }]);
         msgs.extend(u32s.map(|b| ClientMsg::PracticeChips { chips: a, blind: b }));
         msgs.extend(u64s.map(|cards| ClientMsg::Play { cards, ply: a }));
-        msgs.extend(u8s.map(|choice| ClientMsg::Quays { hand: a, ply: choice, choice }));
+        msgs.extend(u8s.map(|choice| ClientMsg::Quays { hand: a, ply: a, choice }));
         msgs.extend(i32s.map(|mv| ClientMsg::Act { mv, ply: a }));
     }
     msgs.extend(texts.iter().map(|text| ClientMsg::Chat { text }));
@@ -212,7 +212,7 @@ fn message(fields: &[(String, Value)]) -> Option<ClientMsg<'_>> {
         ("play", ["t", "cards", "ply"]) => ClientMsg::Play { cards: int(1).and_then(|n| u64::try_from(n).ok())?, ply: num(2)? },
         ("pass", ["t", "ply"]) => ClientMsg::Pass { ply: num(1)? },
         ("act", ["t", "move", "ply"]) => ClientMsg::Act { mv: int(1).and_then(|n| i32::try_from(n).ok())?, ply: num(2)? },
-        ("quays", ["t", "hand", "ply", "choice"]) => ClientMsg::Quays { hand: num(1)?, ply: small(2)?, choice: small(3)? },
+        ("quays", ["t", "v", "hand", "ply", "choice"]) if small(1)? == proto::QUAYS_VERSION => ClientMsg::Quays { hand: num(2)?, ply: num(3)?, choice: small(4)? },
         ("seat", ["t", "seat", "bot"]) => ClientMsg::Seat { seat: small(1)?, bot: if int(2)? == -1 { None } else { Some(small(2)?) } },
         ("practice", ["t", "points"]) => ClientMsg::PracticePoints { points: num(1)? },
         ("practice", ["t", "chips", "blind"]) => ClientMsg::PracticeChips { chips: num(1)?, blind: num(2)? },

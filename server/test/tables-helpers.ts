@@ -3,7 +3,7 @@
 // sends. The table's clock is moved with `advance` (its `clockSkew`), and its
 // alarm is run by hand.
 import { env, runDurableObjectAlarm } from "cloudflare:test";
-import { TABLE_JOIN_PATH } from "../src/gen/proto";
+import { QUAYS_MAX_PLIES, QUAYS_VERSION, TABLE_JOIN_PATH } from "../src/gen/proto";
 import { handle } from "../src/index";
 import { Hand } from "../src/tables/rules";
 import { call, freshIp, newAccount, NOW } from "./helpers";
@@ -191,6 +191,24 @@ export async function advance(table: string, ms: number): Promise<void> {
   });
   await runDurableObjectAlarm(stubOf(table));
   await settle();
+}
+
+export async function shortQuays(table: string): Promise<void> {
+  await plainDeals(table);
+  await seeds(table, () => 300n);
+}
+
+export async function playQuays(players: Player[], pace: number): Promise<number> {
+  const [first] = players;
+  for (let ply = 0; ply <= QUAYS_MAX_PLIES; ply++) {
+    await until(() => first.state.phase === "results" || first.state.hand?.ply === ply, `ply ${ply} or the results`);
+    if (first.state.phase === "results") return ply;
+    const mover = players.find((p) => p.state.you === first.state.hand.turn)!;
+    await until(() => mover.state.hand?.ply === ply, "the mover sees the turn");
+    await skew(first.table, pace);
+    mover.send({ t: "quays", v: QUAYS_VERSION, hand: first.state.hand.n, ply, choice: ply % 2 });
+  }
+  throw new Error("the game did not end");
 }
 
 /** Plays the hand to its end: players move when it is their turn, bots when the clock says. */

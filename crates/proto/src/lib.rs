@@ -134,11 +134,12 @@ pub const XI_DACH_LAST_HAND: u32 = 500 + 10;
 pub const XI_DACH_MIN_WIN_SECONDS: u32 = 4;
 
 pub const QUAYS_SEATS: usize = 4;
-pub const QUAYS_ROUNDS: u8 = 12;
+pub const QUAYS_MAX_PLIES: u32 = 720;
+pub const QUAYS_VERSION: u8 = 3;
 pub const QUAYS_BUILD_SCORE: u32 = 40;
 pub const QUAYS_RENT_SCORE: u32 = 20;
 pub const QUAYS_WIN_SCORE: u32 = 120;
-pub const QUAYS_MAX_SCORE: u32 = QUAYS_ROUNDS as u32 * (QUAYS_BUILD_SCORE + (QUAYS_SEATS as u32 - 1) * QUAYS_RENT_SCORE) + QUAYS_WIN_SCORE;
+pub const QUAYS_MAX_SCORE: u32 = 1_200 + QUAYS_WIN_SCORE;
 
 /// The shortest a run that scored may last on the server's clock, counted
 /// from its ticket (every game's `min_seconds` in `arcade_core::GAME_RULES`).
