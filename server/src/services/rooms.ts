@@ -102,7 +102,7 @@ export async function arenaSocket(req: Request, env: Env, code: string, now: num
     const address = await arenaAddressKey(env, req, now);
     if (!(await countOutside(env.DB, { cost: TABLE_LIMITS.arenaSocketRequests, line: tableBudgets(env).arenaOutside, address, now }))) throw dailyLimitReached();
     const res = await env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code)).fetch(new Request(`https://room/socket?ticket=${ticket}`, { headers: { upgrade: "websocket" } }));
-    if (res.status !== 101) await uncountOutside(env.DB, { cost: TABLE_LIMITS.arenaSocketRequests - 1, address, now });
+    if (res.status !== 101) await uncountOutside(env.DB, { cost: TABLE_LIMITS.arenaSocketRequests - 1, address, now }).catch(() => undefined);
     return res;
   } catch (e) {
     const known = e instanceof HttpError ? e : dailyLimitOf(e) ? dailyLimitReached() : null;

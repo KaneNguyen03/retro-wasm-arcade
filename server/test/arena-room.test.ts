@@ -253,6 +253,34 @@ describe("a bomb arena room asleep between rounds", () => {
     expect([sent.body.round, sent.body.ranks, (sent.body.used as { requests: number }).requests >= ARENA_SEAT_MESSAGES + 1 + AFTER_CLOSE_MOST]).toEqual([round, [], true]);
   });
 
+  it("reset after a round's last tick, before its places are reported, saves the round's real places, which the next alarm reports", async () => {
+    const { code, clients } = await table(2);
+    const [a, b] = clients;
+    start(a, 0);
+    await until(() => a.ticks.length > 5, "the clock");
+    await hook(code, "hold=1");
+    a.ws.send('{"t":"in","i":"25252525"}');
+    await until(() => said(b, "over").length > 0, "the round's last tick", 30_000);
+    for (let i = 0; i < ARENA_SEAT_MESSAGES + 1 + AFTER_CLOSE_MOST + 1; i++) b.ws.send(HASH);
+    await until(() => a.closed !== null && b.closed !== null, "every socket ended by the reset");
+    await hook(code, "alarm");
+    const ranks = (await resultOf(code)).body.ranks as { account?: string; place: number }[];
+    expect([ranks.length, ranks.map((r) => r.account), ranks.every((r) => r.place >= 1)]).toEqual([2, [a.account, b.account], true]);
+  });
+
+  it("reset while its open is in flight, saves that round as void, so a hold the platform placed goes back", async () => {
+    const { code, clients } = await table(2);
+    const [a, b] = clients;
+    await program("open", code, { wait: 3_000 });
+    start(a, 0);
+    await until(async () => (await calls("open", code)).length === 1, "the open in flight");
+    for (let i = 0; i < WAITING_MESSAGES + 1 + AFTER_CLOSE_MOST + 1; i++) b.ws.send('{"t":"hello"}');
+    await until(() => a.closed !== null && b.closed !== null, "every socket ended by the reset");
+    await hook(code, "alarm");
+    const sent = await resultOf(code);
+    expect([sent.body.round, sent.body.ranks]).toEqual([(await calls("open", code))[0].body.round, []]);
+  });
+
   it("sends a report nobody answered again 30 seconds later and twice as long each time, and not sooner after one refused for good; its next report is 20 minutes on, and closes a sitting that has waited that long with no round", async () => {
     const code = fresh("room").slice(0, 10);
     await program("seats", code, "fail", "fail", { answer: "bad_request" });

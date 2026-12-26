@@ -970,7 +970,8 @@ release of its promise, and the room one: three.
   the room answers: its requests (the lobby's check, the room's admit and
   the release a 404 costs: 3), and enough more that the storage writes an
   admit may cost, 4 at most for a new room (the lobby's promise, the
-  room's record, ticket and alarm), are half a write a unit of the line.
+  room's record, ticket and alarm), are half a write a unit of the line
+  (5 for 9 with a refused socket's spent ticket).
   **Each socket counts 18** (`arenaSocketRequests`): the rest of the 26,
   counted before the room is asked; when the room
   does not take the socket (a bad ticket, a full room, a round in play),
@@ -1070,7 +1071,7 @@ the room reads as no answer.
 | `used` | Every request the room receives, counted before anything is refused: each message, each socket upgrade and close, each admit and each alarm. From the start on they are counted in memory. What a sitting cost while it waited (its admit, its upgrade and each message) is kept on its socket, which outlives the room's sleep, and is added at the next start for every seat then seated. Not counted: a sitting that left before the start, and the admits, alarms and closes that came while the room waited |
 | Seat reports | On every seat taken or left, when the room empties (`closed`), and again 20 minutes after the last report while anyone sits, on an alarm, which first closes (4002) each sitting that has played no round for 20 minutes; one after the other, each with the seats as they then are. `host` is null when nobody sits. A report nobody answered is sent again 30 s later, then twice as long after each failure, 20 minutes at most. One refused for good (`bad_request`) is logged and not sent again: the next report is the next one due. A closing report nobody answered is not sent again, and the lobby forgets a room 30 minutes after its last report |
 | A socket the page closes | The room answers the close at once, in `webSocketClose`, before it settles the seat: with the page's own code and reason when the code is one that may be sent (1000 to 4999 but 1004, 1005, 1006 and 1015), with no code otherwise or when that reply is refused. A hibernating socket's close is not answered by the runtime: without the answer the page waited about 10 s and saw 1006 (the PoC's QA, before PR 8a). A socket the room closed itself and marked gone (4002, 4003, 4005, 4008, 4009) is not answered again; one it replaced (4001) gets a second call, which the runtime ignores. Either way the room's code reaches the page unchanged |
-| A socket the room closed | Settled at once, not when its close comes back: the host passes on, the seats are reported, and mid-round a bot takes the seat (not after the cap: a capped seat plays code 0). What the socket still sends is counted and dropped: the edge keeps delivering it while the peer never answers the Close ("The PoC measurement of 2026-12-26"), so at the ninth such message (`AFTER_CLOSE_MOST` and one) the room resets itself (`ctx.abort`), once for that socket: it first saves a round in play as void, with its count, so the next alarm reports it and its holds go back, then resets, which ends every socket it holds and keeps its record and code (PR 11). The count is kept on the socket before the reset, so a socket that still sends after it resets nothing again |
+| A socket the room closed | Settled at once, not when its close comes back: the host passes on, the seats are reported, and mid-round a bot takes the seat (not after the cap: a capped seat plays code 0). What the socket still sends is counted and dropped: the edge keeps delivering it while the peer never answers the Close ("The PoC measurement of 2026-12-26"), so at the ninth such message (`AFTER_CLOSE_MOST` and one) the room resets itself (`ctx.abort`), once for that socket: it first saves the round it holds, with its count (its real places once its last tick is played, else void: a round in play, or one whose `open` is in flight), syncs storage, and then resets even if that save failed, so the next alarm reports the round and its holds go back. The reset ends every socket the room holds and keeps its record and code (PR 11). The count is kept on the socket before the reset, so a socket that still sends after it resets nothing again |
 | Alarms | One function says what the room must wake for: each unsent result at its time, the next seat report while anyone sits, and the closing of a room nobody sits in, at its last ticket's end. A room that plays or opens with nobody seated wakes for no ticket: its one alarm is set for 130 s after its `open`, when the round is over or lost, so a room evicted mid-round with nobody seated is still closed. No alarm is set sooner than 10 s from now, whatever is due, so an alarm that set itself again could not run away |
 | Test-only state | The test clock, the hold on the two waits and the counter of arenas made again live in one object that exists only under the tests' `TEST_HOOKS` binding, as `/test` answers only under it; `TICK_MS` is read only with it. The service's config can set neither: the config test refuses any vars, and the guardrail names both |
 
@@ -1172,7 +1173,7 @@ local page with `?api=`. Before PR 11 the live site took none.
   reports. Two bounds stand in front of them: 150 admits an address an
   hour, and the 8 an admit takes of the day's count outside a round. At
   production's line of 8,000 that is up to 1,000 admits a day, and the
-  arena's unmetered storage writes are at most 4,960 of the about 7,000
+  arena's unmetered storage writes are at most about 5,400 of the about 7,000
   kept back ("The split at switch-on").
   Before PR 11, at a line of 20,000 and 640 opens, it was 6,090 without
   the sittings' own writes. One more
@@ -1493,10 +1494,12 @@ it, with what became of it:
   edge keeps delivering them, each a Durable Object request. Closed in
   the room: at the ninth (`AFTER_CLOSE_MOST` and one) it resets itself,
   once a socket, which ended the connection on `wrangler dev`; the 8 are
-  in a sitting's count outside rounds (26). A round in play in that room
-  is saved first as void with its count, so its holds go back at the
-  next alarm instead of staying to the end of the day; the attacker had
-  to sit in it. In a round, a seat's 600 messages and its 8 after the
+  in a sitting's count outside rounds (26). The round the room holds is
+  saved first with its count, with its real places once its last tick is
+  played (so a capped seat cannot void a decided round) and as void
+  before that or while its `open` is in flight, so its holds go back at
+  the next alarm instead of staying to the end of the day; the attacker
+  had to sit in it. In a round, a seat's 600 messages and its 8 after the
   close are its whole share. That the edge ends the connection too is
   checked on the PoC before production ("Deploying the switch-on");
 - **the countdown's timer after a round nobody watched:** cancelled once
@@ -1504,7 +1507,7 @@ it, with what became of it:
   to 2.9 s past the result). `arenaAwakeUnseenMs` stays 4 s, so it errs
   high by that;
 - **the lobby's storage writes against what is kept back:** summed with
-  the switch-on numbers ("The split at switch-on"): at most 4,960 of the
+  the switch-on numbers ("The split at switch-on"): at most about 5,400 of the
   about 7,000. Registering a room's writes is not built.
 
 Left, with what each risks:
@@ -1526,6 +1529,9 @@ Left, with what each risks:
   found only by the 20-minute report or the next start, and in a round by
   the page's own 2 s with no tick. A ping would cost a message each time,
   out of the sitting's ten between rounds; not built;
+- **many IPv6 addresses:** a free /48 holds 256 /56s, so five /56s can
+  close the arena's day (its opens or its count outside rounds) in about
+  25 minutes. Not new, the arena only, and nothing is minted;
 - **the 20 to 1 count** is still open ("What settles the count"): budgets
   count every message as one request, so they err high;
 - **coming back into a live round:** not built; the page joins again
@@ -1569,14 +1575,14 @@ holds the sum).
   25,000, the arena's 10,000 and the PoC's 1,500 and 1,000, 37,500 of
   100,000, before runs and accounts. Storage writes: the card tables'
   stop 90,000 and the PoC's 3,000 leave about 7,000 for what nothing
-  meters. Of those the arena may write, unmetered, at most 4,960 a day
-  at its caps: half a write a unit of its count outside rounds, 4,000
-  (an admit writes 4 at most for its 8, a seated sitting about 12 for
-  its 26: the lobby's promise and two seat reports, the room's ticket
-  and alarm, the ticket spent, two seat reports of two writes each, the
-  records at the close), and its rooms' rounds 960 (four a round, 240
-  rounds; a reset adds its round's void record). Not in it: a seat
-  report every 20 minutes of a long sitting, and the card lobbies' own.
+  meters. Of those the arena may write, unmetered, at most about 5,400
+  a day at its caps: 5 writes for each 9 units of its count outside
+  rounds, 4,444, the most an admit and a socket the room refuses can
+  write (the lobby's promise, the room's record, ticket and alarm, and
+  the ticket spent; a seated sitting writes about 12 for its 26), and its
+  rooms' rounds 960 (four a round, 240 rounds; a reset adds its round's
+  record). Not in it: a seat report every 20 minutes of a long sitting,
+  and the card lobbies' own.
 - **What a class of 30 guests on one Wi-Fi address gets:** at the card
   tables about 8 hands each alone with bots or 13 at tables of four; in
   the arena 61 sittings, 4 rounds of four at once and about 10 a day

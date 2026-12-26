@@ -381,10 +381,11 @@ describe("one address key's part of the day's count", () => {
 });
 
 describe("the day's count of the arena's requests outside a round", () => {
-  it("is 8,000 in production's numbers, lowered by a deployment's variable and never raised; an admit counts 8 and its socket 18, a sitting's 26, within the 10,000 the arena's share holds above its rounds' line, and an admit's storage writes stay at half a unit", () => {
+  it("is 8,000 in production's numbers, lowered by a deployment's variable and never raised; an admit counts 8 and its socket 18, a sitting's 26, within the 10,000 the arena's share holds above its rounds' line, and the storage writes it allows stay at 5 for each 9 units", () => {
     expect([TABLE_LIMITS.arenaOutsideDay, COST, SOCKET]).toEqual([8_000, 8, 18]);
     expect(COST + SOCKET).toBe(1 + 1 + 1 + 1 + (WAITING_MESSAGES + 1) + AFTER_CLOSE_MOST + 1 + 1 + 1);
-    expect([COST >= 1 + 1 + 1, 4 / COST <= 0.5, (TABLE_LIMITS.arenaOutsideDay * 4) / COST + 4 * TABLE_LIMITS.arenaOpensDay]).toEqual([true, true, 4_960]);
+    const perUnit = Math.max(4 / COST, (4 + 1) / (COST + 1), 12 / (COST + SOCKET));
+    expect([COST >= 1 + 1 + 1, perUnit, Math.floor(TABLE_LIMITS.arenaOutsideDay * perUnit) + 4 * TABLE_LIMITS.arenaOpensDay]).toEqual([true, 5 / 9, 5_404]);
     expect(["1000", "30000", "0", "1e3", "-5", ""].map((v) => tableBudgets({ ARENA_OUTSIDE_DAY: v }).arenaOutside)).toEqual([1_000, 8_000, 0, 0, 0, 0]);
     expect(tableBudgets({}).arenaOutside).toBe(8_000);
     expect(TABLE_LIMITS.arenaOutsideDay).toBeLessThanOrEqual(REQUEST_SPLIT.arenaRequests / 0.8 - REQUEST_SPLIT.arenaRequests);
@@ -427,6 +428,20 @@ describe("the day's count of the arena's requests outside a round", () => {
     expect([...(await refusal(await upgrade(made.data.room, TICKET, { ip, env: tight.env }))), tight.seen.filter((x) => /room|lobby/.test(x))]).toEqual([503, "daily_limit", []]);
     expect((await outside())!.count).toBe(COST + SOCKET + 1);
     seated.ws.close();
+  });
+
+  it("a give-back that fails leaves the room's refusal as it was, and the socket's count stays taken", async () => {
+    const [host, ip] = [await newAccount(), freshIp()];
+    const made = await create(host, { ip });
+    const failing = new Proxy(env.DB, {
+      get(target, key) {
+        const value = Reflect.get(target, key);
+        if (key === "prepare") return (q: string) => (q.includes("MAX(0, count - ?)") ? { bind: () => ({ run: () => Promise.reject(new Error("D1 down")) }) } : target.prepare(q));
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    expect(await refusal(await upgrade(made.data.room, TICKET, { ip, env: { DB: failing } }))).toEqual([403, "bad_ticket"]);
+    expect([(await outside())!.count, await part(ip)]).toEqual([COST + SOCKET, COST + SOCKET]);
   });
 
   it("a line that is 0, a typo or below five admits (an address may take a fifth) admits nobody and writes no count and no record", async () => {

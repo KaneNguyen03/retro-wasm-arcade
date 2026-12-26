@@ -215,7 +215,8 @@ export const TABLE_LIMITS = {
    *  room has no such code: 3) and enough more that the storage writes an
    *  admit may cost (at most 4 for a new room: the lobby's promise, the
    *  room's record, ticket and alarm) are half a write for each unit of
-   *  the day's line, which keeps them inside what is kept back. */
+   *  the day's line; with a refused socket's ticket spent, 5 for 9 units,
+   *  which keeps them inside what is kept back. */
   arenaAdmitRequests: 8,
   /** The bomb arena: what a socket is counted outside a round, before the
    *  room is asked: the rest of a sitting's 26 Durable Object requests (the
@@ -253,8 +254,8 @@ export const TABLE_LIMITS = {
    *  most (four guests at four addresses, three earning: 263), rounded down
    *  to five keys' shares of 48, on purpose: it also caps the credit rows
    *  `bank()` writes on the card tables' line (3,120 a day at most). Its
-   *  rooms' storage writes are then 960 at 4 a round, beside the 4,000 its
-   *  admits and sittings may write
+   *  rooms' storage writes are then 960 at 4 a round, beside the 4,444 its
+   *  admits and sockets may write
    *  (`docs/game-services.md`, "The split at switch-on"). No give-back
    *  takes one off. The PoC's variable sets 48. */
   arenaOpensDay: 240,

@@ -150,6 +150,7 @@ const randomKey = (bytes: number) => btoa(String.fromCharCode(...crypto.getRando
 export class ArenaRoom extends DurableObject<Env> {
   play: Play | null = null;
   opening = false;
+  openingRound: { key: string; openedAt: number } | null = null;
   used = 0;
   countdown: ReturnType<typeof setTimeout> | null = null;
   reports: Promise<void> = Promise.resolve();
@@ -350,14 +351,21 @@ export class ArenaRoom extends DurableObject<Env> {
   }
 
   private async reset(): Promise<void> {
-    const [p, room] = [this.play, await this.ctx.storage.get<Room>("room")];
-    if (p && room && !(await this.ctx.storage.get(`result:${p.key}`))) {
-      await this.ctx.storage.put(`result:${p.key}`, { body: { room: room.code, round: p.key, ranks: [], used: { requests: this.used } }, openedAt: p.openedAt, tries: 0, next: this.now() } satisfies Saved);
-      await this.schedule();
+    try {
+      const p = this.play;
+      const round = p ? { key: p.key, openedAt: p.openedAt } : this.openingRound;
+      const room = await this.ctx.storage.get<Room>("room");
+      if (round && room && !(await this.ctx.storage.get(`result:${round.key}`))) {
+        const state = p?.over ? this.stepArena(p) : null;
+        const ranks = p && state?.over ? this.ranksOf(p, state) : [];
+        await this.ctx.storage.put(`result:${round.key}`, { body: { room: room.code, round: round.key, ranks, used: { requests: this.used } }, openedAt: round.openedAt, tries: 0, next: this.now() } satisfies Saved);
+        await this.schedule();
+      }
+      await this.ctx.storage.sync();
+    } finally {
+      // The edge keeps delivering from a socket the room closed while its peer never answers the Close (docs/game-services.md, "The PoC measurement of 2026-12-26"); a reset ends every connection: https://developers.cloudflare.com/durable-objects/api/state/#abort
+      this.ctx.abort("a socket the room closed kept sending");
     }
-    await this.ctx.storage.sync();
-    // The edge keeps delivering from a socket the room closed while its peer never answers the Close (docs/game-services.md, "The PoC measurement of 2026-12-26"); a reset ends every connection: https://developers.cloudflare.com/durable-objects/api/state/#abort
-    this.ctx.abort("a socket the room closed kept sending");
   }
 
   private close(ws: WebSocket, code: number, reason: string): void {
@@ -429,11 +437,13 @@ export class ArenaRoom extends DurableObject<Env> {
     const day = Math.floor(at / DAY_MS);
     const key = pending?.seats === wire && pending.day === day && at % DAY_MS < DAY_MS - ARENA_ROUND_AWAKE_MS ? pending.key : randomKey(16);
     this.opening = true;
+    this.openingRound = { key, openedAt: at };
     this.used = people.reduce((n, x) => n + x.meta.cost, 0);
     const answer = await this.call("open", { room: room.code, round: key, seats: sent }, OPEN_MS);
     if (!answer) await this.ctx.storage.put("pending", { key, seats: wire, day } satisfies Pending);
     else if (pending) await this.ctx.storage.delete("pending");
     this.opening = false;
+    this.openingRound = null;
     if (answer?.answer === "ok") return this.begin(room.code, key, layout, at);
     const close = answer?.answer === "revoked" ? CLOSE_SIGNED_OUT : answer?.answer === "daily_hands" ? CLOSE_DAILY_HANDS : 0;
     const named = Array.isArray(answer?.seats) ? (answer.seats as string[]) : [];
@@ -539,12 +549,15 @@ export class ArenaRoom extends DurableObject<Env> {
     const room = await this.ctx.storage.get<Room>("room");
     if (!state?.over || !room) this.say({ t: "void" });
     else {
-      const ranks = p.layout.map((account, s) => (account === null ? { place: state.ranks[s] } : { account, place: state.ranks[s], own: ((state.bots >> s) & 1) === 0 }));
       this.say({ t: "end", ranks: state.ranks.slice(0, p.layout.length) });
-      await this.tell(room.code, p.key, ranks, p.openedAt);
+      await this.tell(room.code, p.key, this.ranksOf(p, state), p.openedAt);
     }
     if (room && this.metas().length > 0) this.state(room);
     else await this.settle();
+  }
+
+  private ranksOf(p: Play, state: { ranks: number[]; bots: number }): unknown[] {
+    return p.layout.map((account, s) => (account === null ? { place: state.ranks[s] } : { account, place: state.ranks[s], own: ((state.bots >> s) & 1) === 0 }));
   }
 
   private async tell(code: string, key: string, ranks: unknown[], openedAt: number): Promise<void> {
