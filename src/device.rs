@@ -1,6 +1,6 @@
 //! The browser and the player as the lobby sees them: preferred language,
 //! reduced motion, safe-area insets, the nickname, the Back button and
-//! vibration ("Rung"), through the miniquad
+//! vibration ("Rung"), full screen on its side, through the miniquad
 //! plugin `web/arcade_device.js`. Native builds (`cargo test`) get English,
 //! full motion, no insets and no nickname.
 
@@ -10,7 +10,7 @@ mod js {
     /// `web/arcade_device.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_device_crate_version() -> u32 {
-        4
+        6
     }
 
     #[link(wasm_import_module = "env")]
@@ -29,10 +29,59 @@ mod js {
         pub fn arcade_device_guard_back(depth: u32);
         pub fn arcade_device_can_vibrate() -> u32;
         pub fn arcade_device_vibrate(on: u32, gap: u32, again: u32);
+        pub fn arcade_device_screen(side: u32) -> f32;
+        pub fn arcade_device_can_turn() -> u32;
+        pub fn arcade_device_turn(on: u32);
     }
 }
 
 const VIBRATE_KEY: &str = "ui.vibrate";
+
+thread_local! {
+    static PHONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The hub says each frame whether the arcade is played on a phone
+/// (`hud::phone` for the window and for [`screen`], with a finger), for
+/// [`turn`].
+pub fn set_phone(on: bool) {
+    PHONE.with(|p| p.set(on));
+}
+
+/// The device's screen in CSS pixels, width and height, whatever the
+/// window's size (a pane of a split screen is narrower); 0 when unknown.
+pub fn screen() -> [f32; 2] {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: plain numbers only.
+    return [0, 1].map(|side| unsafe { js::arcade_device_screen(side) });
+    #[cfg(not(target_arch = "wasm32"))]
+    [0.0; 2]
+}
+
+/// Whether the page can go full screen and lock the screen on its side
+/// (Android's browsers; not iOS Safari on a phone).
+pub fn can_turn() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments; the JS side returns a number.
+    return unsafe { js::arcade_device_can_turn() } == 1;
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// From a tap, on a phone only: asks the page for full screen with the
+/// screen locked on its side (`true`), or gives back what it got (`false`).
+/// A refusal is ignored: where there is no lock, a game played on its side
+/// shows the hub's turn card while the phone is upright.
+pub fn turn(on: bool) {
+    let asked = !on || PHONE.with(std::cell::Cell::get);
+    #[cfg(target_arch = "wasm32")]
+    if asked {
+        // SAFETY: a plain number.
+        unsafe { js::arcade_device_turn(u32::from(on)) }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = asked;
+}
 
 #[cfg(test)]
 thread_local! {

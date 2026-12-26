@@ -80,6 +80,7 @@ pub struct BombFactory {
     stepped: u32,
     axis: (i32, i32),
     dir: u8,
+    carry: u8,
     plant: bool,
     score: u32,
     status: Status,
@@ -367,6 +368,7 @@ impl BombFactory {
             stepped: 0,
             axis: (0, 0),
             dir: 0,
+            carry: 0,
             plant: false,
             score: 0,
             status: Status::Running,
@@ -403,7 +405,7 @@ impl BombFactory {
         let turned_y = axis.1 != 0 && axis.1 != self.axis.1;
         let across = if axis.0 < 0 { LEFT } else { RIGHT };
         let along = if axis.1 < 0 { UP } else { DOWN };
-        self.dir = match axis {
+        let dir = match axis {
             (0, 0) => 0,
             (_, 0) => across,
             (0, _) => along,
@@ -412,14 +414,22 @@ impl BombFactory {
             _ if self.dir == across || self.dir == along => self.dir,
             _ => across,
         };
-        self.axis = axis;
+        let alone = |(x, y): (i32, i32)| (x == 0) != (y == 0);
+        let horizontal = |d: u8| matches!(d, LEFT | RIGHT);
+        let facing = self.arena.seats.get(usize::from(self.me)).map_or(0, |p| p.facing);
+        self.carry = match self.carry {
+            _ if alone(axis) && alone(self.axis) && horizontal(self.dir) != horizontal(dir) => self.dir,
+            _ if dir == 0 || facing == dir || horizontal(self.carry) == horizontal(dir) => 0,
+            carry => carry,
+        };
+        (self.dir, self.axis) = (dir, axis);
         self.plant |= input.action_pressed;
     }
 
     fn held(&self) -> u8 {
         let (x, y) = self.axis;
         match self.dir {
-            _ if x == 0 || y == 0 => 0,
+            _ if x == 0 || y == 0 => self.carry,
             LEFT | RIGHT if y < 0 => UP,
             LEFT | RIGHT => DOWN,
             _ if x < 0 => LEFT,
@@ -444,7 +454,7 @@ impl BombFactory {
         self.arena = Arena::new(&ASSEMBLY_HALL, 1 + self.rivals);
         self.bots = vec![Bot::new(LEVELS[self.level]); usize::from(self.rivals)];
         (self.clock, self.stepped) = (0.0, 0);
-        (self.axis, self.dir, self.plant) = ((0, 0), 0, false);
+        (self.axis, self.dir, self.carry, self.plant) = ((0, 0), 0, 0, false);
         (self.score, self.status) = (0, Status::Running);
         self.events.clear();
         self.fuses.clear();
@@ -455,7 +465,7 @@ impl BombFactory {
 
     fn begin(&mut self) {
         (self.phase, self.clock, self.stepped) = (Phase::Play, 0.0, 0);
-        (self.axis, self.dir, self.plant) = ((0, 0), 0, false);
+        (self.axis, self.dir, self.carry, self.plant) = ((0, 0), 0, 0, false);
         self.banner = (1.5, S::LineBombFactory, LEVEL_NAMES[self.level]);
     }
 
@@ -531,6 +541,9 @@ impl BombFactory {
         self.axis = (input.dx, input.dy);
         if tapped == Some(5) || input.action_pressed {
             (self.phase, self.wait) = (Phase::Count, 0.0);
+        }
+        if tapped == Some(5) {
+            crate::device::turn(true);
         }
     }
 
@@ -726,6 +739,10 @@ impl ArcadeGame for BombFactory {
 
     fn touch_controls(&self) -> TouchControls {
         TouchControls::Pad
+    }
+
+    fn sideways(&self) -> bool {
+        true
     }
 
     fn action_label(&self) -> &'static str {
@@ -1789,5 +1806,37 @@ mod tests {
         println!("60 rounds with the shipped bots: the earliest bot out at tick {}, the earliest of {wins} wins at tick {} (tick, rivals, level, seed: {first_out:?} and {first_win:?})", first_out.0, first_win.0);
         assert!(wins >= 5, "{wins} wins in 60 rounds: too few to say when the earliest comes");
         assert!(first_out.0 > limit && first_win.0 > limit, "a bot out at {first_out:?}, a win at {first_win:?} (tick, rivals, level, seed): not after the server's {limit} ticks");
+    }
+
+    #[test]
+    fn a_turn_slid_to_on_the_pad_before_its_corner_goes_on_and_takes_it() {
+        let mut game = game(1, 0);
+        game.bots.clear();
+        for (i, t) in game.arena.tiles.iter_mut().enumerate() {
+            *t = if i as i32 / COLS == 3 && i as i32 % COLS != 6 { Tile::Pillar } else { Tile::Floor };
+        }
+        (game.arena.seats[0].x, game.arena.seats[0].y) = (TILE / 2, 4 * TILE + TILE / 2);
+        (game.arena.seats[1].x, game.arena.seats[1].y) = (12 * TILE + TILE / 2, 8 * TILE + TILE / 2);
+        let hold = |dx, dy| Input { dx, dy, ..Input::default() };
+        step(&mut game, hold(1, 0));
+        step(&mut game, hold(0, -1));
+        assert_eq!((game.dir, game.held()), (UP, RIGHT), "up, five tiles early, is blocked: the robot goes on right");
+        step(&mut game, Input::default());
+        step(&mut game, hold(0, -1));
+        assert_eq!(game.held(), 0, "a thumb lifted and put down again is up alone");
+        let x = game.arena.seats[0].x;
+        step(&mut game, hold(0, -1));
+        assert_eq!(game.arena.seats[0].x, x, "and up alone stands at the rocks");
+        step(&mut game, hold(1, 0));
+        for _ in 0..40 {
+            step(&mut game, hold(0, -1));
+        }
+        let p = game.arena.seats[0];
+        assert!(p.x == 6 * TILE + TILE / 2 && p.y < 3 * TILE, "it turned up through the gap: {:?}", (p.x, p.y));
+        for _ in 0..40 {
+            step(&mut game, hold(0, -1));
+        }
+        let p = game.arena.seats[0];
+        assert_eq!((p.x, p.y, game.held()), (6 * TILE + TILE / 2, TILE / 2, 0), "the corner taken, it stops at the top and never turns right again");
     }
 }

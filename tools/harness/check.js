@@ -79,7 +79,7 @@ const VIEWPORTS = [
 const IGNORED_CONSOLE = [];
 
 // Targets that are not buttons: no minimum size.
-const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "combo", "reason"]);
+const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "combo", "reason", "turn"]);
 // Smallest side of a touch target, in CSS pixels.
 const MIN_TARGET = 44;
 // The nickname the check types into the page's nickname sheet: Vietnamese,
@@ -257,6 +257,25 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     });
   };
   watch(page);
+
+  const upright = viewport.touch && viewport.height > viewport.width && viewport.width < 480;
+  const awake = async () => {
+    if (!(await d.state()).targets.turn) await d.wake();
+  };
+  const sideways = (on) => page.setViewportSize(on ? { width: viewport.height, height: viewport.width } : { width: viewport.width, height: viewport.height });
+  const turnCard = async (check, shot, what) => {
+    const t = (await d.state()).targets;
+    check(`${what}: on an upright phone the turn card stands in for the field, the pad and the status`, t.turn && !t.field && !t.stick && !t.action && !t.status, Object.keys(t).join(", "));
+    const bad = targetProblems(t, viewport);
+    check(`${what}: the card's buttons are at least 44 px and inside the window`, bad.length === 0, bad.join(", "));
+    await shot("", `${what}: the turn card on an upright phone`);
+    await sideways(true);
+    await d.frames(3);
+    const on = (await d.state()).targets;
+    check(`${what}: turned on its side the card goes, and the field and the pad are back`, !on.turn && on.field && on.stick && on.action, Object.keys(on).join(", "));
+    await sideways(false);
+    await d.frames(2);
+  };
 
   // Runs `body` as one record (one cell of the contact sheet). An exception
   // is a failed check, and the next record starts from a fresh page load.
@@ -931,8 +950,13 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const drawn = await d.idleFrames(HELD_TICKS);
         check("in lockstep, draws only the frames it is granted", st.hold === 0 && drawn === 0, `hold ${st.hold}; ${drawn} frames drawn over ${HELD_TICKS} browser frames`);
       }
-      await d.wake();
+      await awake();
       await d.frames(6);
+      if (upright && (await d.state()).targets.turn) {
+        await turnCard(check, shot, game.id);
+        rec.info = "the turn card on an upright phone; played at phone-landscape";
+        return;
+      }
       if (game.id === "bomb_factory") {
         const done = () => window.arcadePics && window.arcadePics.asked > 0 && window.arcadePics.ready + window.arcadePics.failed === window.arcadePics.asked;
         await d.page.waitForFunction(done, null, { timeout: 30000 }).catch(() => {});
@@ -1165,6 +1189,30 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("without ?seed= the link opens it", st.screen === "game" && st.game === BOMB && st.status === "running", `seed ${seed} left out: screen ${st.screen}, game ${st.game}, ${st.status}`);
       const round = (s) => (s.probe ? JSON.parse(s.probe) : { tick: 0, me: false, apart: 0, broke: 9999 });
+      if (upright) {
+        await d.open(baseUrl, query({ game: BOMB, auto: AUTO_ROUNDS.first }));
+        await awake();
+        await d.speed(8);
+        await d.frames(20);
+        await d.speed(1);
+        st = await d.state();
+        check("an upright phone: a round in play waits under the turn card (probe tick 0, no field)", st.targets.turn && !st.targets.field && round(st).tick === 0, `${Object.keys(st.targets).join(", ")}; ${st.probe}`);
+        await shot("turn", "a round on an upright phone: the turn card, and the round waits");
+        await sideways(true);
+        await d.frames(4);
+        const from = round(await d.state()).tick;
+        await d.frames(30);
+        st = await d.state();
+        check("turned on its side, the round runs at once with the pad (probe tick goes on)", !st.targets.turn && st.targets.field && st.targets.stick && round(st).tick > from, `${Object.keys(st.targets).join(", ")}; tick ${from} then ${round(st).tick}`);
+        await shot("sideways", "turned on its side: the round under way, the pad either side");
+        await sideways(false);
+        await d.frames(3);
+        const paused = round(await d.state()).tick;
+        await d.frames(20);
+        st = await d.state();
+        check("upright again, the round waits under the card (probe tick holds)", st.targets.turn && round(st).tick === paused, `tick ${paused} then ${round(st).tick}`);
+        return;
+      }
       const reach = async (tick) => {
         for (const [speed, short] of [[64, 64], [4, 8], [1, 0]]) {
           await d.speed(speed);

@@ -285,6 +285,9 @@ impl BombFactory {
                 ArenaStart { bots: n.bots }.write_json(&mut json);
                 n.conn.send_raw(&json);
                 (n.start_wait, n.line, n.between) = (START_WAIT, None, n.between + 1);
+                if tapped == Some("start") {
+                    crate::device::turn(true);
+                }
             }
         }
     }
