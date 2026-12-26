@@ -453,8 +453,9 @@ are needed even with `--quick`. This check also runs with `--table-only`.
 
 The Bomb Factory room check (`--arena-only` runs it alone, without the
 seeding and the `no-preflight` record) plays a real room: a second
-`wrangler dev --local` session runs the PoC environment from both configs,
-the platform's and the arena's (`services/arena`), so the room's object
+`wrangler dev --local` session runs production's config from both files,
+the platform's and the arena's (`services/arena`; production binds the
+arena since the switch-on), so the room's object
 binding and the arena's door to the platform are wired in one local session;
 its D1 and the room's storage are in its own temporary folder, with no test
 hooks and the room's real 50 ms tick. A desktop host opens a room and a
