@@ -1515,7 +1515,8 @@ The owner's decision of 2026-12-26 (item 76): Bomb Factory is played
 online in production, and the account's 100,000 Durable Object requests a
 day are split **card tables 35,000, the bomb arena 50,000, the PoC
 10,000**. Each line keeps the pattern it had: the card tables stop at
-their share and stop seating new players a sixth below it; the arena's
+their share and stop seating new players below it at the trial week's
+ratio (65,000 of 75,000), rounded down to 30,000; the arena's
 rounds hold at most 80% of its share, and the 20% above holds its count
 outside rounds; the PoC's lines together fit its 10,000. What is left,
 5,000, is kept back for what no line counts (`REQUEST_SPLIT` in
