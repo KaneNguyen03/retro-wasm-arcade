@@ -32,6 +32,7 @@ For each viewport, in a fresh browser profile:
 | `phone-landscape-notch` | 844x390 | 1 | touch, safe-area insets 47 left and right, 21 bottom (`?inset_l=` …); only Hook Miner and `pickers` |
 | `phone-landscape-small` | 667x375 | 1 | touch; only Hook Miner and `pickers` (iPhone SE on its side) |
 | `phone-small` | 320x568 | 2 | touch; only `pickers`: the card games' entry screens on the smallest phone |
+| `phone-360`, `phone-430` | 360x780, 430x932 | 1 | touch; only Bomb Factory: its turn card upright, then a round turned to 780x360 and 932x430 |
 
 Software rendering time grows with the pixel count (the menu at 390x844 draws
 about 6 times slower at pixel ratio 2 than at 1), so only the phone in
@@ -168,7 +169,9 @@ golden round of bots (`arena::bot::golden_round`) in the browser build, and
 its state hash must equal the one the native tests pin. Last, a round is
 played through the controls: the rival chooser (one Easy rival, tapped or
 clicked; `-chooser`), the countdown, a few steps with the stick or the keys
-(`-controls`), a canister planted and stood on until the round ends on the
+(`-controls`, on a touch screen taken with the thumb still on the stick:
+`Driver.thumb` puts it down in the middle of the stick's zone and slides
+it, since the stick floats to wherever a thumb comes down), a canister planted and stood on until the round ends on the
 results card (`-ended`), and PLAY AGAIN, which must lead back to the
 chooser, now with the session's wins (`-rematch`); then three rivals are
 chosen, four robots on the session board (`-rematch3`). That a round the bot
@@ -478,10 +481,11 @@ count, the result line between `over` and `end`, and the reconnecting line,
 are held open by the shared socket hook (`lib/sockets.js`: `__gate` holds
 messages back and `__release()` hands them on in order) or by the held join,
 never by racing the clock; the held join is let go within 9 s, since the
-page gives a join up after 10 s and joins again. Records: `online-arena` (16 stills: friends,
+page gives a join up after 10 s and joins again. Records: `online-arena` (20 stills: friends,
 failed, code, waiting-alone, waiting, count, round, result, end) and
 `online-arena-drop` (5: bot, reconnecting, dropped, end, back), the phone's
-at 390x844 and turned to 844x390. The 44 px check does
+at 390x844 and turned to 844x390, its waiting room and round also at
+780x360 and 932x430. The 44 px check does
 not count on `count`, `round`, `result` and `reconnecting` (a round has no
 room buttons) or `code` (its buttons are the page's). The wrong code's 404
 and the refused comeback's 409 are the only browser errors allowed. Its own

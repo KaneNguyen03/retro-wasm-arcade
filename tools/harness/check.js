@@ -73,6 +73,10 @@ const VIEWPORTS = [
   { name: "phone-landscape-notch", width: 844, height: 390, dpr: 1, touch: true, query: { inset_l: 47, inset_r: 47, inset_b: 21 }, only: ["hook_miner", "pickers"] },
   { name: "phone-landscape-small", width: 667, height: 375, dpr: 1, touch: true, only: ["hook_miner", "pickers"] },
   { name: "phone-small", width: 320, height: 568, dpr: 2, touch: true, only: ["pickers"] },
+  // Two more phones for Bomb Factory, which is played on its side: its turn
+  // card upright, then a round turned at 780x360 and 932x430.
+  { name: "phone-360", width: 360, height: 780, dpr: 1, touch: true, only: [BOMB] },
+  { name: "phone-430", width: 430, height: 932, dpr: 1, touch: true, only: [BOMB] },
 ];
 
 // Console output that is about headless Chromium, not about the arcade.
@@ -1204,7 +1208,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(30);
         st = await d.state();
         check("turned on its side, the round runs at once with the pad (probe tick goes on)", !st.targets.turn && st.targets.field && st.targets.stick && round(st).tick > from, `${Object.keys(st.targets).join(", ")}; tick ${from} then ${round(st).tick}`);
-        await shot("sideways", "turned on its side: the round under way, the pad either side");
+        await shot("sideways", "turned on its side: the round under way, the field as tall as the window, the water-balloon button over the right margin (the stick shows only under a thumb)");
         await sideways(false);
         await d.frames(3);
         const paused = round(await d.state()).tick;
@@ -1292,8 +1296,16 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await d.speed(2);
       await d.frames(36);
       await d.speed(1);
-      await d.pad(-1, 0, 4);
-      await shot("controls", viewport.touch ? "a round under way, steered with the stick; the water-balloon button on the right" : "a round under way, steered with the keys");
+      if (viewport.touch) {
+        const release = await d.thumb(-1, 0);
+        await d.frames(4);
+        await shot("controls", "a round under way, steered left with the stick: its ring where the thumb came down, the knob under the thumb; the water-balloon button on the right");
+        await release();
+        await d.frames(1);
+      } else {
+        await d.pad(-1, 0, 4);
+        await shot("controls", "a round under way, steered with the keys");
+      }
       await d.pad(0, 0, 2, true);
       await d.speed(8);
       const over = await d.until((a) => a.status !== "running", 400);

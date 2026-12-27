@@ -10,6 +10,7 @@ const { SOCKETS } = require("./lib/sockets");
 const REPO = path.resolve(__dirname, "../..");
 const BOT_TAKES = Number(/ARENA_BOT_TAKES = (\d+)/.exec(fs.readFileSync(path.join(REPO, "server", "src", "gen", "proto.ts"), "utf8"))[1]);
 const LANDSCAPE = { name: "phone-landscape", width: 844, height: 390 };
+const SIDEWAYS = [LANDSCAPE, { name: "phone-landscape-360", width: 780, height: 360 }, { name: "phone-landscape-430", width: 932, height: 430 }];
 const DAY_MS = 86_400_000;
 const MIDNIGHT_GUARD_MS = 7 * 60_000;
 const ROUND_MS = 30_000;
@@ -78,7 +79,7 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
   };
   const shot = async (p, label, as, buttons) => {
     await p.d.frames(1);
-    const view = as === LANDSCAPE.name ? LANDSCAPE : p.viewport;
+    const view = SIDEWAYS.find((v) => v.name === as) || p.viewport;
     const file = `${as}--${rec.screen}-${label}.png`;
     if (buttons) {
       const bad = targetProblems((await p.d.state()).targets, view);
@@ -165,7 +166,10 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     const [ta, tb] = [(await a.d.state()).targets, (await b.d.state()).targets];
     check("the host has Start and the guest has not (the targets)", ta.start && !tb.start, `host ${Boolean(ta.start)}, guest ${Boolean(tb.start)}`);
     await shot(a, "waiting", "desktop", true);
-    await shot(b, "waiting", LANDSCAPE.name, true);
+    for (const view of SIDEWAYS) {
+      await turn(b, view);
+      await shot(b, "waiting", view.name, true);
+    }
     await turn(b, portrait);
     const room = (await b.d.state()).targets;
     check("phone-portrait waiting room: the turn card stands in for the room (no leave, share or seat targets)", room.turn && !room.leave && !room.share && !room.slot_0, Object.keys(room).join(", "));
@@ -183,7 +187,10 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     await shot(b, "count", LANDSCAPE.name, false);
     for (const p of [a, b]) await gate(p, { at: "end" });
     await playing(b, "the first round");
-    await roundShot(b, LANDSCAPE.name);
+    for (const view of SIDEWAYS) {
+      await turn(b, view);
+      await roundShot(b, view.name);
+    }
     await turn(b, portrait);
     const upright = { tick: (await probe(b)).tick, sent: b.sent.length };
     await roundShot(b, portrait.name);

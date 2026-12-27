@@ -135,7 +135,7 @@ struct Session {
     fresh_press: bool,
     online: bool,
     hands: HandRuns,
-    heading: (i32, i32),
+    stick: hud::Stick,
     words: SheetWords,
 }
 
@@ -174,7 +174,7 @@ struct Hub {
     touch_seen: bool,
     clock: f32,
     /// Every active contact this frame: all touches, plus the mouse while held.
-    contacts: Vec<Vec2>,
+    contacts: Vec<(u64, Vec2)>,
     /// Reused buffers for the game's HUD line, status and end reason.
     hud: String,
     stats: Vec<Stat>,
@@ -239,7 +239,7 @@ impl Hub {
             fresh_press: false,
             online: false,
             hands: HandRuns::default(),
-            heading: (0, 0),
+            stick: hud::Stick::default(),
             words: ([S::LeaveAsk, S::LeaveBody, S::LeaveGo], false, false),
         });
     }
@@ -266,7 +266,7 @@ impl Hub {
             touches
                 .iter()
                 .filter(|t| t.phase != TouchPhase::Cancelled)
-                .map(|t| ui.to_world(t.position / dpi)),
+                .map(|t| (t.id, ui.to_world(t.position / dpi))),
         );
         if !touches.is_empty() {
             self.touch_seen = true;
@@ -452,8 +452,8 @@ impl Hub {
             harness::target("status", panel, ui.scale);
         }
         if let Some(pad) = pad {
-            let (s, a) = (pad.stick_radius, pad.action_radius);
-            harness::target("stick", Rect::new(pad.stick.x - s, pad.stick.y - s, s * 2.0, s * 2.0), ui.scale);
+            let a = pad.action_radius;
+            harness::target("stick", pad.zone, ui.scale);
             harness::target("action", Rect::new(pad.action.x - a, pad.action.y - a, a * 2.0, a * 2.0), ui.scale);
         }
 
@@ -462,17 +462,21 @@ impl Hub {
         let mut dx = key(&[KeyCode::Right, KeyCode::D]) as i32 - key(&[KeyCode::Left, KeyCode::A]) as i32;
         let mut dy = key(&[KeyCode::Down, KeyCode::S]) as i32 - key(&[KeyCode::Up, KeyCode::W]) as i32;
         let mut action_pressed = !busy && action_key(is_key_pressed(KeyCode::Space), is_key_pressed(KeyCode::Enter), table);
-        let mut pad_state = ((0, 0), false);
-        if let (Some(pad), false) = (pad, busy) {
-            pad_state = pad.read(&self.contacts, session.heading);
-            if pad_state.0 != (0, 0) {
-                (dx, dy) = pad_state.0;
+        let mut held_action = false;
+        match (pad, busy) {
+            (Some(pad), false) => {
+                held_action = pad.read(&self.contacts, &mut session.stick, |p| !lay.on_hud(p, status.map(|s| s.0)));
+                if session.stick.dir != (0, 0) {
+                    (dx, dy) = session.stick.dir;
+                }
+                action_pressed |= held_action && !session.action_held;
             }
-            action_pressed |= pad_state.1 && !session.action_held;
+            _ => session.stick = hud::Stick::default(),
         }
-        (session.heading, session.action_held) = pad_state;
+        session.action_held = held_action;
+        let stick = session.stick;
         let on_hud = lay.on_hud(taps.pos, status.map(|s| s.0));
-        let on_pad = pad.is_some_and(|p| p.contains(taps.pos));
+        let on_pad = pad.is_some_and(|p| p.on_button(taps.pos));
         let on_field = !on_hud && !on_pad && !busy;
         let input = Input {
             dx,
@@ -605,6 +609,7 @@ impl Hub {
                     art::rect(left.right() - 1.0, 0.0, 1.0, h, p.line);
                     art::rect(right.x, 0.0, 1.0, h, p.line);
                 }
+                None if lay.corners => {}
                 None => {
                     art::rect(0.0, 0.0, w, hud_h, p.s1);
                     art::rect(0.0, hud_h - 1.0, w, 1.0, p.line);
@@ -658,7 +663,7 @@ impl Hub {
         }
 
         if let Some(pad) = pad {
-            pad.draw(pad_state.0, pad_state.1, game.action_label(), |c, r| game.action_icon(c, r));
+            pad.draw(&stick, held_action, game.action_label(), |c, r| game.action_icon(c, r));
         }
 
         // Pause sheet, or the results card.

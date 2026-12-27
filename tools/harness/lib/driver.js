@@ -10,6 +10,9 @@ const SOCIAL_GAP_FRAMES = 95;
 // Frames a page draws before `open` returns; a page in lockstep is opened
 // with ?hold=OPEN_FRAMES.
 const OPEN_FRAMES = 3;
+// How far a thumb slides from where it put the floating stick down: past
+// its middle, inside its ring (src/hud.rs).
+const STICK_SLIDE = 40;
 
 class Driver {
   // `viewport` is an entry of VIEWPORTS in check.js.
@@ -261,6 +264,20 @@ class Driver {
     await this.frames(1);
   }
 
+  // Puts a thumb down in the middle of the floating stick's zone, then, a
+  // frame later, slides it (dx, dy in -1..1); the `also` points (the action
+  // button) go down with it and stay. Returns the release.
+  async thumb(dx, dy, also = []) {
+    const s = (await this.state()).targets.stick;
+    const at = (x, y, id) => ({ x: Math.round(x), y: Math.round(y), id });
+    const [cx, cy] = [s.x + s.w / 2, s.y + s.h / 2];
+    const rest = also.map((p, i) => at(p.x, p.y, i + 1));
+    await this.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at(cx, cy, 0), ...rest] });
+    await this.frames(1);
+    await this.cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [at(cx + dx * STICK_SLIDE, cy + dy * STICK_SLIDE, 0), ...rest] });
+    return () => this.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+
   // Holds a direction (dx, dy in -1..1) and optionally the action button for
   // `frames` frames: arrow keys and Space on desktop, the on-screen stick and
   // button on touch screens.
@@ -277,18 +294,19 @@ class Driver {
     }
     const targets = (await this.state()).targets;
     const points = [];
-    if ((dx || dy) && targets.stick) {
-      const s = targets.stick;
-      points.push({ x: s.x + s.w / 2 + dx * s.w * 0.35, y: s.y + s.h / 2 + dy * s.h * 0.35 });
-    }
     if (action) {
       const a = targets.action || targets.field;
       points.push({ x: a.x + a.w / 2, y: a.y + a.h / 2 });
     }
-    if (points.length === 0) {
+    if ((dx || dy) && targets.stick) {
+      const release = await this.thumb(dx, dy, points);
+      await this.frames(frames);
+      await release();
+    } else if (points.length === 0) {
       return this.frames(frames);
+    } else {
+      await this.touches(points, frames);
     }
-    await this.touches(points, frames);
     await this.frames(1);
   }
 
