@@ -115,8 +115,10 @@ pub const RIGHT: u8 = 4;
 /// (column, row) of a tile, from the top left.
 pub type Cell = (i32, i32);
 
-/// A map: [`ROWS`] lines of [`COLS`] characters. `#` is a pillar, `+` a
-/// crate, `1` to `4` the tile a seat starts on, anything else floor.
+/// A map: [`ROWS`] lines of [`COLS`] characters. `#` is a pillar and `~`
+/// one the client draws as water; `+` is a crate, and `c`, `b`, `s` and `p`
+/// are crates it draws as a crate, a barrel, a shell and a palm; `1` to `4`
+/// the tile a seat starts on, anything else floor.
 pub type Map = [&'static str; ROWS as usize];
 
 /// The first map. Seats 1 and 2 face each other, so do 3 and 4, both halves
@@ -132,6 +134,71 @@ pub const ASSEMBLY_HALL: Map = [
     ".+.#.+#+.#.+.",
     "+#++#...#++#+",
     "..#+..2..+#..",
+];
+
+/// The maps a round may be played on, by number: the [`ASSEMBLY_HALL`]
+/// first. Every one mirrors both ways, starts each seat in a closed pocket
+/// of as many tiles as every other seat's with a way out of its first
+/// blast, opens every tile once its crates break, keeps the five tiles the
+/// shutdown leaves free of pillars, and has 28 to 42 crates
+/// (`tests/rules.rs`).
+pub const MAPS: [Map; 6] = [
+    ASSEMBLY_HALL,
+    [
+        "..b.c.1.c.b..",
+        ".#.#c.#.c#.#.",
+        "cbc.#.c.#.cbc",
+        "...c~~c~~c...",
+        "3#c.......c#4",
+        "...c~~c~~c...",
+        "cbc.#.c.#.cbc",
+        ".#.#c.#.c#.#.",
+        "..b.c.2.c.b..",
+    ],
+    [
+        "..s#s.1.s#s..",
+        ".##.s.#.s.##.",
+        "sss.#.s.#.sss",
+        "...#s#.#s#...",
+        "3#s..s.s..s#4",
+        "...#s#.#s#...",
+        "sss.#.s.#.sss",
+        ".##.s.#.s.##.",
+        "..s#s.2.s#s..",
+    ],
+    [
+        "...p..1..p...",
+        "..p.p...p.p..",
+        ".p.p.p#p.p.p.",
+        "#..p.....p..#",
+        "3.#.p...p.#.4",
+        "#..p.....p..#",
+        ".p.p.p#p.p.p.",
+        "..p.p...p.p..",
+        "...p..2..p...",
+    ],
+    [
+        "c...b.1.b...c",
+        ".#.#c.#.c#.#.",
+        "cc.#bc.cb#.cc",
+        "..b.c.#.c.b..",
+        "3#.cb...bc.#4",
+        "..b.c.#.c.b..",
+        "cc.#bc.cb#.cc",
+        ".#.#c.#.c#.#.",
+        "c...b.2.b...c",
+    ],
+    [
+        "..c.b.1.b.c..",
+        ".#.#b.~.b#.#.",
+        "cbc.#.~.#.cbc",
+        "...#.c~c.#...",
+        "3#c.b...b.c#4",
+        "...#.c~c.#...",
+        "cbc.#.~.#.cbc",
+        ".#.#b.~.b#.#.",
+        "..c.b.2.b.c..",
+    ],
 ];
 
 /// What a tile holds. [`Tile::Stock`], [`Tile::Range`] and [`Tile::Speed`]
@@ -284,8 +351,8 @@ impl Arena {
         let bytes = map.iter().flat_map(|row| row.bytes().chain(core::iter::repeat(b'#')).take(COLS as usize));
         for ((tile, byte), i) in arena.tiles.iter_mut().zip(bytes).zip(0i32..) {
             *tile = match byte {
-                b'#' => Tile::Pillar,
-                b'+' => Tile::Crate,
+                b'#' | b'~' => Tile::Pillar,
+                b'+' | b'c' | b'b' | b's' | b'p' => Tile::Crate,
                 _ => Tile::Floor,
             };
             let seat = byte.wrapping_sub(b'1');

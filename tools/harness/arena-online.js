@@ -182,6 +182,14 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     check("phone-portrait waiting room: the turn card stands in for the room (no leave, share or seat targets)", room.turn && !room.leave && !room.share && !room.slot_0, Object.keys(room).join(", "));
     await shot(b, "waiting", portrait.name, true);
     await turn(b, LANDSCAPE);
+    check("only the host has the map picker (the targets)", ta.map && !tb.map, `host ${Boolean(ta.map)}, guest ${Boolean(tb.map)}`);
+    await a.d.press("map");
+    await wait(b, () => b.wire.findLast((m) => m.t === "room")?.map === 1, "the host's pick in a room frame on the guest's socket", 10_000, [a, b]);
+    await a.d.frames(2);
+    const [pa, pb] = [await probe(a), await probe(b)];
+    check("the host's pick is shown on both pages (probe pick 1)", pa.pick === 1 && pb.pick === 1, `host ${pa.pick}, guest ${pb.pick}`);
+    await shot(a, "waiting-pick", "desktop", true);
+    await shot(b, "waiting-pick", LANDSCAPE.name, true);
 
     for (const p of [a, b]) await gate(p, { after: "count" });
     await a.d.press("start");
@@ -190,6 +198,8 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     await b.d.frames(2);
     const [ca, cb] = [await probe(a), await probe(b)];
     check("the count is drawn while the room's ticks wait in the socket hook (probe phase Count, tick 0)", ca.phase === "Count" && cb.phase === "Count" && ca.tick === 0 && cb.tick === 0, `${ca.phase} ${ca.tick} / ${cb.phase} ${cb.tick}`);
+    const counted = [a, b].map((p) => p.wire.find((m) => m.t === "count").map);
+    check("the round is on the host's pick on both pages (count map 1 on both sockets, probe map 1)", counted.every((m) => m === 1) && ca.map === 1 && cb.map === 1, `count ${counted}, probe ${ca.map} / ${cb.map}`);
     await shot(a, "count", "desktop", false);
     await shot(b, "count", LANDSCAPE.name, false);
     for (const p of [a, b]) await gate(p, { at: "end" });

@@ -1,7 +1,7 @@
 use arcade_core::arena::{bots_log, judge, replay, two_keys_log, Refused, Round, Verdict};
 use arcade_core::hand_points;
 use arena::bot::{play_round, Level, EASY, NORMAL};
-use arena::{Arena, Input, ASSEMBLY_HALL, ROUND_TICKS, SEATS, TICKS_PER_SECOND};
+use arena::{Arena, Input, ASSEMBLY_HALL, MAPS, ROUND_TICKS, SEATS, TICKS_PER_SECOND};
 use proto::*;
 use rng::Rng;
 
@@ -10,16 +10,16 @@ const MIXES: [&[Level]; 6] = [&[NORMAL; 4], &FOUR, &[EASY; 4], &[NORMAL, EASY, N
 const TAKES: u8 = ARENA_BOT_TAKES + 1;
 
 fn early(levels: &[Level], swaps: &[(u32, u8, u8)]) -> Vec<u8> {
-    (1..=64).map(|seed| bots_log(levels, seed, swaps, |_, _| {})).find(|log| log.len() < ARENA_LOG_MAX).expect("a round that ends before the clock")
+    (1..=64).map(|seed| bots_log(0, levels, seed, swaps, |_, _| {})).find(|log| log.len() < ARENA_LOG_MAX).expect("a round that ends before the clock")
 }
 
 #[test]
 fn a_replay_is_the_simulation_step_by_step() {
-    for (levels, seed) in [(&FOUR[..], 7), (&FOUR[..3], 8), (&FOUR[..2], 9)] {
+    for (map, levels, seed) in [(0, &FOUR[..], 7), (0, &FOUR[..3], 8), (0, &FOUR[..2], 9), (1, &FOUR[..], 7), (5, &FOUR[..3], 8)] {
         let mut states = Vec::new();
-        let log = bots_log(levels, seed, &[], |arena, _| states.push(arena.hash()));
+        let log = bots_log(map, levels, seed, &[], |arena, _| states.push(arena.hash()));
         let read = ArenaLog::parse(&log).unwrap();
-        let (mut arena, mut events) = (Arena::new(&ASSEMBLY_HALL, read.players), Vec::new());
+        let (mut arena, mut events) = (Arena::new(&MAPS[usize::from(read.map)], read.players), Vec::new());
         for (tick, state) in read.ticks().zip(&states) {
             assert_eq!((arena.tick, arena.hash()), (tick.tick, *state), "before tick {}", tick.tick);
             let inputs = tick.codes.map(arena_input).map(|(dir, _, plant)| Input { dir, plant });
@@ -33,23 +33,37 @@ fn a_replay_is_the_simulation_step_by_step() {
 }
 
 fn to_the_clock() -> Vec<u8> {
-    (1..=64).map(|seed| bots_log(&FOUR, seed, &[], |_, _| {})).find(|log| log.len() == ARENA_LOG_MAX).expect("a round to the clock")
+    (1..=64).map(|seed| bots_log(0, &FOUR, seed, &[], |_, _| {})).find(|log| log.len() == ARENA_LOG_MAX).expect("a round to the clock")
 }
 
 fn set_code(log: &mut [u8], tick: usize, seat: u32, code: u8) {
-    let at = 10 + 7 * tick;
+    let at = 11 + 7 * tick;
     let bits = u32::from_le_bytes([log[at], log[at + 1], log[at + 2], 0]) & !(63 << (6 * seat)) | u32::from(code) << (6 * seat);
     log[at..at + 3].copy_from_slice(&bits.to_le_bytes()[..3]);
+}
+
+#[test]
+fn every_map_is_a_round_of_its_own_and_the_wire_counts_them_as_the_simulation_does() {
+    assert_eq!((usize::from(ARENA_MAPS), ARENA_RANDOM_MAP), (MAPS.len(), ARENA_MAPS));
+    let hashes: Vec<u64> = (0..ARENA_MAPS).map(|map| judge(&bots_log(map, &FOUR, 7, &[], |_, _| {})).unwrap().hash).collect();
+    for (map, hash) in hashes.iter().enumerate() {
+        assert!(!hashes[..map].contains(hash), "map {map} plays as an earlier one");
+    }
+    let canal = bots_log(5, &FOUR, 7, &[], |_, _| {});
+    assert_eq!(ArenaLog::parse(&canal).map(|l| l.map), Ok(5), "the log names its map");
+    let mut moved = canal.clone();
+    moved[2] = 0;
+    assert!(matches!(judge(&moved), Err(Refused::NotReproducible | Refused::Unfinished)), "the same ticks on another map end elsewhere");
 }
 
 #[test]
 fn a_bot_takes_a_seat_and_gives_it_back_as_the_log_says() {
     let swaps = [(300, 1, TAKES), (700, 1, ARENA_PERSON_TAKES), (500, 2, ARENA_BOT_TAKES), (900, 1, TAKES)];
     let mut alive = [true; SEATS];
-    let log = bots_log(&FOUR, 11, &swaps, |arena, _| alive = arena.seats.map(|p| p.alive));
+    let log = bots_log(0, &FOUR, 11, &swaps, |arena, _| alive = arena.seats.map(|p| p.alive));
     let verdict = judge(&log).unwrap();
     assert_eq!(verdict.bots, 0b110, "seats 1 and 2 had a bot");
-    assert_ne!(verdict.hash, judge(&bots_log(&FOUR, 11, &[], |_, _| {})).unwrap().hash, "the bots played otherwise than the people");
+    assert_ne!(verdict.hash, judge(&bots_log(0, &FOUR, 11, &[], |_, _| {})).unwrap().hash, "the bots played otherwise than the people");
     let read = ArenaLog::parse(&log).unwrap();
     let marks: Vec<(u32, usize, u8)> = read.ticks().flat_map(|t| t.codes.into_iter().enumerate().filter(|c| c.1 >= ARENA_BOT_TAKES).map(move |(s, c)| (t.tick, s, c))).collect();
     assert_eq!(marks.len(), 4, "{marks:?}");
@@ -73,14 +87,14 @@ fn a_person_knocked_out_who_then_leaves_keeps_the_place() {
     let (seed, out) = (1..=64)
         .find_map(|seed| {
             let mut out = None;
-            let log = bots_log(&FOUR, seed, &[], |arena, _| out = out.or((!arena.seats[1].alive).then_some(arena.tick)));
+            let log = bots_log(0, &FOUR, seed, &[], |arena, _| out = out.or((!arena.seats[1].alive).then_some(arena.tick)));
             out.filter(|tick| tick + 20 < judge(&log).unwrap().ticks).map(|tick| (seed, tick))
         })
         .expect("a round in which seat 1 is out early");
-    let stayed = judge(&bots_log(&FOUR, seed, &[], |_, _| {})).unwrap();
-    let left = judge(&bots_log(&FOUR, seed, &[(out + 5, 1, TAKES)], |_, _| {})).unwrap();
+    let stayed = judge(&bots_log(0, &FOUR, seed, &[], |_, _| {})).unwrap();
+    let left = judge(&bots_log(0, &FOUR, seed, &[(out + 5, 1, TAKES)], |_, _| {})).unwrap();
     assert_eq!((left, stayed.bots), (stayed, 0), "a bot in a seat whose robot is out plays nothing and takes nothing");
-    let alive = judge(&bots_log(&FOUR, seed, &[(out - 5, 1, TAKES)], |_, _| {})).unwrap();
+    let alive = judge(&bots_log(0, &FOUR, seed, &[(out - 5, 1, TAKES)], |_, _| {})).unwrap();
     assert_eq!(alive.bots, 0b10, "a bot in a seat whose robot still stands");
 }
 
@@ -109,8 +123,8 @@ fn the_judge_steers_a_person_holding_two_keys_as_the_simulation_does() {
 fn a_room_steps_the_judges_round_and_a_refused_tick_changes_nothing() {
     let log = early(&FOUR, &[(300, 1, TAKES), (700, 1, ARENA_PERSON_TAKES)]);
     let read = ArenaLog::parse(&log).unwrap();
-    let mut round = Round::new(read.players).unwrap();
-    assert_eq!([Round::new(1).is_none(), Round::new(5).is_none(), round.over()], [true, true, false]);
+    let mut round = Round::new(read.players, read.map).unwrap();
+    assert_eq!([Round::new(1, 0).is_none(), Round::new(5, 0).is_none(), Round::new(2, ARENA_MAPS).is_none(), round.over()], [true, true, true, false]);
     for tick in read.ticks() {
         let before = (round.tick(), round.hash(), round.bots());
         let bot_plays = (301..=700).contains(&tick.tick);
@@ -136,7 +150,7 @@ fn a_room_steps_the_judges_round_and_a_refused_tick_changes_nothing() {
     assert_eq!(Ok(verdict), judge(&log), "the room's own arena ends where the judge's does");
     assert_eq!(verdict.bots, 0b10, "the seat a bot played, as the judge counts it");
     assert_eq!((round.step([1, 1, 1, 1], 7), round.verdict()), (Ok(()), Some(verdict)), "a round that is over stays as it is");
-    let mut two = Round::new(2).unwrap();
+    let mut two = Round::new(2, 0).unwrap();
     assert_eq!([two.step([1, 1, 1, 0], 0), two.step([1, 1, 0, 0], 0)], [Err(Refused::Malformed), Ok(())], "no code for a seat that does not play");
 }
 
@@ -149,7 +163,9 @@ fn a_tampered_log_is_refused_and_a_replay_goes_on_past_the_end() {
         change(&mut bytes);
         (judge(&bytes), replay(&bytes))
     };
-    assert_eq!(tampered(&|b| b[2] ^= 1), (Err(Refused::NotReproducible), Ok(verdict)), "another hash: the replay names the state itself");
+    assert_eq!(tampered(&|b| b[3] ^= 1), (Err(Refused::NotReproducible), Ok(verdict)), "another hash: the replay names the state itself");
+    assert!(matches!(tampered(&|b| b[2] = 1).0, Err(Refused::NotReproducible | Refused::Unfinished)), "another map: another round");
+    assert_eq!(tampered(&|b| b[2] = ARENA_MAPS), (Err(Refused::Malformed), Err(Refused::Malformed)), "a map there is not");
     assert_eq!(tampered(&|b| b.truncate(b.len() - 7)), (Err(Refused::Unfinished), Err(Refused::Unfinished)), "the last tick cut off");
     assert_eq!(tampered(&|b| b.extend([4, 0, 0, 1, 2, 3, 4].repeat(30))), (Err(Refused::NotReproducible), Ok(verdict)), "ticks after the end");
     assert_eq!(tampered(&|b| b.truncate(b.len() - 1)).0, Err(Refused::Malformed));
@@ -157,7 +173,7 @@ fn a_tampered_log_is_refused_and_a_replay_goes_on_past_the_end() {
     assert_eq!(tampered(&|b| b.resize(ARENA_LOG_MAX + 7, 0)).0, Err(Refused::TooLong));
 
     let (mut refused, mut same) = (0, 0);
-    for byte in 10..log.len().min(10 + 7 * 400) {
+    for byte in 11..log.len().min(11 + 7 * 400) {
         let bit = if byte % 7 < 3 { 1 << (byte % 6) } else { 1 };
         match tampered(&|b| b[byte] ^= bit).0 {
             Err(_) => refused += 1,
@@ -172,7 +188,7 @@ fn a_tampered_log_is_refused_and_a_replay_goes_on_past_the_end() {
 
 #[test]
 fn no_bytes_make_the_judge_panic() {
-    let log = bots_log(&FOUR[..2], 3, &[(200, 1, TAKES)], |_, _| {});
+    let log = bots_log(0, &FOUR[..2], 3, &[(200, 1, TAKES)], |_, _| {});
     let mut rng = Rng::new(1);
     let (mut ok, mut by) = (0, [0; 5]);
     for n in 0..3_000 {
@@ -201,7 +217,7 @@ fn no_bytes_make_the_judge_panic() {
 
 #[test]
 fn different_rounds_end_in_different_states() {
-    let hashes: Vec<u64> = (1..=12).map(|seed| judge(&bots_log(&FOUR, seed, &[], |_, _| {})).unwrap().hash).collect();
+    let hashes: Vec<u64> = (1..=12).map(|seed| judge(&bots_log(0, &FOUR, seed, &[], |_, _| {})).unwrap().hash).collect();
     for (i, hash) in hashes.iter().enumerate() {
         assert!(!hashes[..i].contains(hash), "seed {}", i + 1);
     }
@@ -238,9 +254,9 @@ fn the_registered_round_is_the_simulations() {
 #[test]
 fn the_log_of_the_golden_round_is_judged_to_its_end() {
     let mut steps = 0;
-    let end = play_round(&FOUR, 7, |_, _, _| steps += 1);
+    let end = play_round(&ASSEMBLY_HALL, &FOUR, 7, |_, _, _| steps += 1);
     assert_eq!((end.hash(), steps), (arena::bot::GOLDEN_HASH, end.tick), "the shared helper plays the golden round, a tick at a time");
-    assert_eq!(judge(&bots_log(&FOUR, 7, &[], |_, _| {})).map(|v| (v.hash, v.ticks)), Ok((arena::bot::GOLDEN_HASH, end.tick)));
+    assert_eq!(judge(&bots_log(0, &FOUR, 7, &[], |_, _| {})).map(|v| (v.hash, v.ticks)), Ok((arena::bot::GOLDEN_HASH, end.tick)));
 }
 
 struct Count {
@@ -257,7 +273,7 @@ fn count(seeds: u64) -> Count {
     for levels in MIXES {
         for seed in 1..=seeds {
             let (mut senders, mut sent, mut standing) = ([(); SEATS].map(|_| ArenaSender::with_cap(u32::MAX)), [0u32; SEATS], [false; SEATS]);
-            let log = bots_log(levels, seed, &[], |arena, inputs| {
+            let log = bots_log(0, levels, seed, &[], |arena, inputs| {
                 for (seat, sender) in senders.iter_mut().enumerate().take(levels.len()) {
                     standing[seat] = arena.seats[seat].alive;
                     if arena.tick > 0 && arena.tick % ARENA_HASH_EVERY == 0 {

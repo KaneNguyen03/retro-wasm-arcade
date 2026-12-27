@@ -6,7 +6,7 @@
 use alloc::vec::Vec;
 use arena::bot::{play_round, Bot, LEVELS};
 pub use arena::bot::{Level, EASY, NORMAL};
-use arena::{Arena, Event, Input, ASSEMBLY_HALL, DOWN, LEFT, RIGHT, SEATS, UP};
+use arena::{Arena, Event, Input, ASSEMBLY_HALL, DOWN, LEFT, MAPS, RIGHT, SEATS, UP};
 use proto::{arena_code, arena_input, arena_is_tick_code, ArenaLog, ArenaLogError, ArenaTick, ARENA_BOT_TAKES, ARENA_PERSON_TAKES};
 
 /// Why the judge refuses a log. The number is the code `ar_judge` of
@@ -75,10 +75,11 @@ pub struct Round {
 }
 
 impl Round {
-    /// A round of `players` seats from seat 0, or none unless 2 to 4 play.
-    pub fn new(players: u8) -> Option<Round> {
-        let round = || Round { arena: Arena::new(&ASSEMBLY_HALL, players), bots: [None; SEATS], played: 0, ranks: None, events: Vec::new() };
-        (2..=SEATS as u8).contains(&players).then(round)
+    /// A round of `players` seats from seat 0 on map `map` (`arena::MAPS`),
+    /// or none unless 2 to 4 play on a map there is.
+    pub fn new(players: u8, map: u8) -> Option<Round> {
+        let map = MAPS.get(usize::from(map)).filter(|_| (2..=SEATS as u8).contains(&players))?;
+        Some(Round { arena: Arena::new(map, players), bots: [None; SEATS], played: 0, ranks: None, events: Vec::new() })
     }
 
     /// Plays one tick: each seat's code in it, and the tick's random
@@ -131,7 +132,7 @@ impl Round {
 }
 
 fn play(log: &ArenaLog, strict: bool) -> Result<Verdict, Refused> {
-    let mut round = Round::new(log.players).ok_or(Refused::Malformed)?;
+    let mut round = Round::new(log.players, log.map).ok_or(Refused::Malformed)?;
     for tick in log.ticks() {
         if round.over() {
             if strict {
@@ -169,17 +170,17 @@ pub fn judge(log: &[u8]) -> Result<Verdict, Refused> {
     play(&log, true).and_then(|verdict| if verdict.hash == log.hash { Ok(verdict) } else { Err(Refused::NotReproducible) })
 }
 
-/// A whole round of bots at `levels` (`arena::bot::play_round`) as a room
-/// would log it, sealed: for the tests, the parity fixture and the count
+/// A whole round of bots at `levels` on map `map` (`arena::bot::play_round`)
+/// as a room would log it, sealed: for the tests, the parity fixture and the count
 /// behind `proto::ARENA_SEAT_MESSAGES`. Each `(tick, seat, code)` of
 /// `swaps` puts `code` in the log, `proto::ARENA_BOT_TAKES` plus a level
 /// or `proto::ARENA_PERSON_TAKES`, and has that bot play the seat or gives
 /// it back. `each` is given the arena before every tick and that tick's
 /// inputs.
-pub fn bots_log(levels: &[Level], seed: u64, swaps: &[(u32, u8, u8)], mut each: impl FnMut(&Arena, &[Input; SEATS])) -> Vec<u8> {
-    let mut log = ArenaLog::start(levels.len().min(SEATS) as u8);
+pub fn bots_log(map: u8, levels: &[Level], seed: u64, swaps: &[(u32, u8, u8)], mut each: impl FnMut(&Arena, &[Input; SEATS])) -> Vec<u8> {
+    let mut log = ArenaLog::start(levels.len().min(SEATS) as u8, map);
     let mut taken: [Option<Bot>; SEATS] = [None; SEATS];
-    let end = play_round(levels, seed, |arena, inputs, random| {
+    let end = play_round(MAPS.get(usize::from(map)).unwrap_or(&ASSEMBLY_HALL), levels, seed, |arena, inputs, random| {
         let mut codes = inputs.map(|i| arena_code(i.dir, 0, i.plant));
         for (((code, input), bot), seat) in codes.iter_mut().zip(inputs.iter_mut()).zip(taken.iter_mut()).zip(0u8..) {
             let swap = swaps.iter().find(|s| s.0 == arena.tick && s.1 == seat).map(|s| s.2);
@@ -209,7 +210,7 @@ pub fn bots_log(levels: &[Level], seed: u64, swaps: &[(u32, u8, u8)], mut each: 
 pub fn two_keys_log(seed: u32) -> Vec<u8> {
     let pairs = [(UP, RIGHT), (DOWN, RIGHT), (UP, LEFT), (DOWN, LEFT)];
     let mut arena = Arena::new(&ASSEMBLY_HALL, 2);
-    let (mut log, mut events) = (ArenaLog::start(2), Vec::new());
+    let (mut log, mut events) = (ArenaLog::start(2, 0), Vec::new());
     while !arena.over {
         let random = arena.tick.wrapping_mul(0x9E37_79B9) ^ seed;
         let (newest, also) = match arena.tick.checked_sub(10) {

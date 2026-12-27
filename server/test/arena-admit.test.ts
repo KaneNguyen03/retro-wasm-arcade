@@ -1,7 +1,7 @@
 import { createExecutionContext, env as production } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArenaCalls as Exported, cleanUp, type Env, handle } from "../src/index";
-import { ARENA_JOIN_PATH, ARENA_ROOMS_PATH, ARENA_SOCKET_END, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../src/gen/proto";
+import { ARENA_JOIN_PATH, ARENA_ROOMS_PATH, ARENA_SOCKET_END, ARENA_WIRE_VERSION, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../src/gen/proto";
 import { arenaAddressKey, roundHold } from "../src/limits/arena";
 import { REQUEST_SPLIT, TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
 import { ipHashOf } from "../src/limits/rate";
@@ -37,8 +37,8 @@ const control = (path: string, body: unknown) => env.FAKE_PLATFORM.fetch(`https:
 const hook = async (code: string, query: string) => (await env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code)).fetch(`https://room/test?${query}`)).json() as Promise<{ room: { code: string } | null }>;
 const records = () => all<{ account_id: string; day: number; address: string }>("SELECT * FROM arena_addresses ORDER BY account_id");
 const counted = async (kind: string, ip: string) => (await all<{ count: number }>("SELECT count FROM rate_limits WHERE key = ?", `${kind}:${await ipHashOf(env, from(ip), kind.startsWith("arena-") ? "network" : "ip")}`))[0]?.count ?? 0;
-const create = (who: Person, o: { ip?: string; now?: number; env?: Partial<Env> } = {}) => call("POST", ARENA_ROOMS_PATH, { key: who.key, ...o });
-const join = (who: Person, code: unknown, o: { ip?: string; now?: number; env?: Partial<Env> } = {}) => call("POST", ARENA_JOIN_PATH, { key: who.key, body: { code }, ...o });
+const create = (who: Person, o: { ip?: string; now?: number; env?: Partial<Env>; v?: unknown } = {}) => call("POST", ARENA_ROOMS_PATH, { key: who.key, body: { v: "v" in o ? o.v : ARENA_WIRE_VERSION }, ...o });
+const join = (who: Person, code: unknown, o: { ip?: string; now?: number; env?: Partial<Env> } = {}) => call("POST", ARENA_JOIN_PATH, { key: who.key, body: { code, v: ARENA_WIRE_VERSION }, ...o });
 const linked = (who: Person) => env.DB.prepare("UPDATE accounts SET google_sub = ? WHERE id = ?").bind(`sub-${who.id}`, who.id).run();
 const seatOf = async (who: Person, address = "ee".repeat(16)) => ({ account: who.id, key: await sha256(who.key), address });
 
@@ -117,7 +117,7 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
     expect(opened).toMatchObject({ status: 200, data: SHAPE });
     const code = opened.data.room as string;
     expect(opened.data).toEqual({ room: code, ticket: opened.data.ticket, socket: `${ARENA_ROOMS_PATH}/${code}${ARENA_SOCKET_END}` });
-    expect(spy.bodies).toEqual([{ account: host.id, name: host.nickname, keyHash: await sha256(host.key), ipKey: await arenaAddressKey(env, from(ip), NOW), code, create: true }]);
+    expect(spy.bodies).toEqual([{ account: host.id, name: host.nickname, keyHash: await sha256(host.key), ipKey: await arenaAddressKey(env, from(ip), NOW), code, create: true, v: ARENA_WIRE_VERSION }]);
     const joined = await join(guest, code.toLowerCase(), { ip: other });
     expect(joined).toMatchObject({ status: 200, data: { ...SHAPE, room: code, socket: `/v1/arena/rooms/${code}/socket` } });
     const [a, b] = [await sit(code, opened.data.ticket, ip), await sit(code, joined.data.ticket, other)];
@@ -234,9 +234,17 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
     for (const s of sat) s.ws.close();
   });
 
+  it("passes the page's wire to the room as it came when it is a byte, else as null, and the room refuses a page of any wire but its own before it sits, as old_page", async () => {
+    for (const [v, passed] of [[ARENA_WIRE_VERSION - 1, ARENA_WIRE_VERSION - 1], [256, null], [String(ARENA_WIRE_VERSION), null], [2.5, null], [undefined, null]] as const) {
+      const spy = spied();
+      const res = await create(await newAccount(), { env: spy.env, v });
+      expect([res.status, res.data.error, spy.bodies.map((b) => (b as { v: unknown }).v)], `wire ${v}`).toEqual([409, "old_page", [passed]]);
+    }
+  });
+
   it("passes the room's answer on only in the words it knows: a 409 of another word, another status, or a ticket not of a ticket's shape is the platform's own 500", async () => {
     const answering = (status: number, body: unknown) => ({ idFromName: (n: string) => env.ARENA_ROOMS.idFromName(n), get: () => ({ fetch: async () => Response.json(body, { status }) }) }) as unknown as DurableObjectNamespace;
-    for (const error of ["room_full", "playing", "room_exists"]) expect(await create(await newAccount(), { env: { ARENA_ROOMS: answering(409, { error }) } }), error).toMatchObject({ status: 409, data: { error } });
+    for (const error of ["room_full", "playing", "room_exists", "old_page"]) expect(await create(await newAccount(), { env: { ARENA_ROOMS: answering(409, { error }) } }), error).toMatchObject({ status: 409, data: { error } });
     const odd: [number, unknown][] = [[409, { error: "key_revoked" }], [409, { error: "toString" }], [409, { error: "you lost: a message from the room" }], [409, {}], [401, { error: "key_revoked" }], [200, { ticket: 7 }], [200, { ticket: "t".repeat(25) }], [200, { ticket: "t t".repeat(8) }], [200, {}]];
     for (const [status, body] of odd) expect(await create(await newAccount(), { env: { ARENA_ROOMS: answering(status, body) } }), JSON.stringify(body)).toMatchObject({ status: 500, data: { error: "internal" } });
   });

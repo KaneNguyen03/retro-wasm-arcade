@@ -1,7 +1,7 @@
 use super::*;
 use crate::pics::Pics;
 
-const ROCK: usize = 4;
+const ROCK_PIC: usize = 4;
 const BLOCKS: [usize; 4] = [5, 6, 7, 8];
 const BALLOON: usize = 9;
 const SPLASH: usize = 10;
@@ -14,6 +14,9 @@ const WATER_DEEP: Color = art::hex(0x1e97f2);
 const WATER_LOW: Color = art::hex(0x6fd6ff);
 pub(super) const SHALLOW: Color = art::hex(0x1a9aa6);
 pub(super) const SHORE: Color = art::hex(0x14609a);
+pub(super) const SAND: Color = art::hex(0xf3d9a4);
+pub(super) const ROCK: Color = art::hex(0x7d8594);
+pub(super) const WOOD: Color = art::hex(0xb8743c);
 
 pub(super) const NAMES: [S; SEATS] = [S::BombCrab, S::BombWhale, S::BombTurtle, S::BombDuck];
 pub(super) const HUES: [Color; SEATS] = [art::hex(0xff6b5b), art::hex(0x4fb3ff), art::hex(0x7fd36b), art::hex(0xffd84a)];
@@ -80,14 +83,15 @@ pub(super) fn cell(at: Cell, closing: bool) {
     }
 }
 
-pub(super) fn block(c: Vec2, tile: Tile, variant: f32, k: f32) -> bool {
+pub(super) fn block(c: Vec2, tile: Tile, look: u8, variant: f32, k: f32) -> bool {
+    let crates = [(BLOCKS[0], 62.0, 0.0), (BLOCKS[1], 52.0, 0.0), (BLOCKS[2], 56.0, 0.0), (BLOCKS[3], 64.0, 5.0)];
     let (i, w, drop) = match tile {
-        Tile::Pillar => (ROCK, 62.0, 0.0),
-        Tile::Crate => match (variant * 20.0) as u32 {
-            0..=7 => (BLOCKS[0], 62.0, 0.0),
-            8..=12 => (BLOCKS[1], 52.0, 0.0),
-            13..=16 => (BLOCKS[2], 56.0, 0.0),
-            _ => (BLOCKS[3], 64.0, 5.0),
+        Tile::Pillar => (ROCK_PIC, 62.0, 0.0),
+        Tile::Crate => match (look, (variant * 20.0) as u32) {
+            (b'c', _) | (b'+', 0..=7) => crates[0],
+            (b'b', _) | (b'+', 8..=12) => crates[1],
+            (b's', _) | (b'+', 13..=16) => crates[2],
+            _ => crates[3],
         },
         Tile::Stock => (11, 41.0, -9.0),
         Tile::Range => (12, 40.0, -9.0),

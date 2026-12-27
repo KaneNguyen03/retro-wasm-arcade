@@ -17,7 +17,7 @@ const answer = (log: Uint8Array, sealed: number) => String(judgeArena(log, seale
 
 describe("the bomb arena's judge in the server's wasm is the crate run natively", () => {
   it("judges the fixture's rounds, and every changed copy of them, as the crate did", () => {
-    expect([logs.length, fixture.changes.length]).toEqual([6, 204]);
+    expect([logs.length, fixture.changes.length]).toEqual([7, 238]);
     const refusals = new Set<string>();
     for (const [round, at, xor, len, sealed, want] of fixture.changes) {
       expect(answer(changed(logs[round], at, xor, len), sealed), `round ${round}, byte ${at} xor ${xor}, ${len} bytes, sealed ${sealed}`).toBe(want);

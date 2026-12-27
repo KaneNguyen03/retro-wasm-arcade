@@ -8,8 +8,8 @@
 //! then Tiến lên's part ([`TienLenView`]) or Poker's ([`PokerView`]); and
 //! the bomb arena online: its registered values, what a client and a room
 //! send each other ([`ArenaInput`], [`ArenaTick`], the host's
-//! [`ArenaStart`] and the room's other messages, [`ArenaRoomMsg`]) and a
-//! round's log ([`ArenaLog`]).
+//! [`ArenaStart`] and [`ArenaPick`], and the room's other messages,
+//! [`ArenaRoomMsg`]) and a round's log ([`ArenaLog`]).
 //!
 //! The client uses this crate. `scripts/gen-proto.sh` writes the same values
 //! to `server/src/gen/proto.ts` and `web/arcade_proto.js` (the example

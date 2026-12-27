@@ -1,7 +1,7 @@
 import { env as production } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { judgeArena } from "../src/core";
-import { ARENA_BOT_TAKES, ARENA_SEAT_MESSAGES, CLOSE_DAILY_HANDS, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../src/gen/proto";
+import { ARENA_BOT_TAKES, ARENA_MAPS, ARENA_RANDOM_MAP, ARENA_SEAT_MESSAGES, ARENA_WIRE_VERSION, CLOSE_DAILY_HANDS, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../src/gen/proto";
 import { arenaPoints } from "../src/runs/games";
 import { open as realOpen, result, revoked, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
@@ -11,7 +11,7 @@ import { admitted, newAccount, NOW } from "./helpers";
 
 type Call = { call: string; body: Record<string, any>; at: number };
 type Client = { account: string; ws: WebSocket; inbox: any[]; ticks: ArenaTick[]; closed: number | null };
-type Hook = { lost: boolean | null; made: number | null; room: { code: string; host: string } | null; saved: { tries: number; next: number; body: { round: string; ranks: unknown[] } }[]; alarm: number | null; now: number; countdown: boolean };
+type Hook = { lost: boolean | null; made: number | null; room: { code: string; host: string; map?: number } | null; saved: { tries: number; next: number; body: { round: string; ranks: unknown[] } }[]; alarm: number | null; now: number; countdown: boolean };
 
 const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
 const open: typeof realOpen = async (e, game, b, now, mint) => {
@@ -43,7 +43,7 @@ async function until(check: () => boolean | Promise<boolean>, what: string, ms =
 }
 
 function admit(code: string, account: string, create = false, key = keyOf(account), name = account.slice(0, 6)): Promise<Response> {
-  return room(code).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account, name, keyHash: key, ipKey: "b".repeat(32), code, create }) });
+  return room(code).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account, name, keyHash: key, ipKey: "b".repeat(32), code, create, v: ARENA_WIRE_VERSION }) });
 }
 
 async function join(code: string, create = false, account = fresh("acct"), key = keyOf(account), name?: string): Promise<Client> {
@@ -76,6 +76,7 @@ const said = (c: Client, t: string) => c.inbox.filter((m) => m.t === t);
 const ended = (c: Client) => said(c, "end").length > 0 || said(c, "void").length > 0;
 const hosts = (c: Client) => said(c, "room").at(-1)?.host === true;
 const start = (c: Client, bots: number) => c.ws.send(JSON.stringify({ t: "start", bots }));
+const pick = (c: Client, map: unknown) => c.ws.send(JSON.stringify({ t: "pick", map }));
 const lastSeats = async (code: string) => (await calls("seats", code)).at(-1)!.body;
 
 async function realPeople(n: number): Promise<{ account: string; key: string }[]> {
@@ -87,18 +88,18 @@ async function realPeople(n: number): Promise<{ account: string; key: string }[]
   return people;
 }
 
-function logOf(ticks: ArenaTick[], players: number): Uint8Array {
-  const log = new Uint8Array(10 + 7 * ticks.length);
-  log.set([1, players]);
+function logOf(ticks: ArenaTick[], players: number, map: number): Uint8Array {
+  const log = new Uint8Array(11 + 7 * ticks.length);
+  log.set([2, players, map]);
   ticks.forEach((t, i) => {
     const bits = t.codes.reduceRight((b, c) => (b << 6) | c, 0);
-    log.set([bits & 255, (bits >> 8) & 255, (bits >> 16) & 255], 10 + 7 * i);
-    new DataView(log.buffer).setUint32(13 + 7 * i, t.random, true);
+    log.set([bits & 255, (bits >> 8) & 255, (bits >> 16) & 255], 11 + 7 * i);
+    new DataView(log.buffer).setUint32(14 + 7 * i, t.random, true);
   });
   return log;
 }
 
-const verdictOf = (ticks: ArenaTick[], players: number) => JSON.parse(String(judgeArena(logOf(ticks, players), false))) as { ranks: number[]; bots: number };
+const verdictOf = (ticks: ArenaTick[], players: number, map = 0) => JSON.parse(String(judgeArena(logOf(ticks, players, map), false))) as { ranks: number[]; bots: number; hash: string };
 
 async function resultOf(code: string, n = 1): Promise<Call> {
   await until(async () => (await calls("result", code)).length >= n, "the result", 40_000);
@@ -128,9 +129,14 @@ describe("a bomb arena room: seats by ticket, the host and the code", () => {
     await until(async () => (await lastSeats(code)).closed === true, "the room closed");
     expect(await lastSeats(code)).toEqual({ room: code, accounts: [], host: null, closed: true });
     for (const bad of [{ code: "" }, { account: "x" }, { keyHash: "A".repeat(64) }, { ipKey: "c" }, { ipKey: undefined }, { ipKey: 7 }, { name: "n".repeat(25) }]) {
-      const res = await room(code).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: fresh("acct"), name: "n", keyHash: "a".repeat(64), ipKey: "b".repeat(32), code, create: true, ...bad }) });
+      const res = await room(code).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: fresh("acct"), name: "n", keyHash: "a".repeat(64), ipKey: "b".repeat(32), code, create: true, v: ARENA_WIRE_VERSION, ...bad }) });
       expect(res.status, JSON.stringify(bad)).toBe(400);
     }
+    for (const v of [undefined, null, ARENA_WIRE_VERSION - 1, ARENA_WIRE_VERSION + 1, String(ARENA_WIRE_VERSION)]) {
+      const res = await room(code).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: fresh("acct"), name: "n", keyHash: "a".repeat(64), ipKey: "b".repeat(32), code, create: true, v }) });
+      expect([res.status, await res.json()], `wire ${v}`).toEqual([409, { error: "old_page" }]);
+    }
+    expect((await hook(code)).room, "a page of another wire leaves no room behind").toBeNull();
   });
 
   it("seats a name of 24 UTF-16 units in a room whose code has 40 characters, and each seat reads its room message", async () => {
@@ -460,6 +466,50 @@ describe("a round: open, the countdown, the clock, the log and the room's own ar
     await until(async () => (await hook(code)).saved.length === 0, "the result taken");
     const quiet = await hook(code);
     expect(quiet.alarm! - quiet.now).toBeGreaterThan(19 * MINUTE);
+  });
+
+  it("tells every seat the host's pick of map and keeps it; a guest's pick or a map there is not changes nothing; Random is drawn at the start, one map for every seat and for the round it steps, and stays picked after the round", async () => {
+    const { code, clients } = await table(2);
+    const [host, guest] = clients;
+    const shown = (c: Client) => said(c, "room").at(-1)?.map;
+    expect([shown(host), shown(guest)]).toEqual([0, 0]);
+    pick(host, 3);
+    await until(() => shown(host) === 3 && shown(guest) === 3, "the pick told to both");
+    pick(guest, 1);
+    pick(host, ARENA_RANDOM_MAP + 1);
+    pick(host, -1);
+    pick(host, "2");
+    pick(host, ARENA_RANDOM_MAP);
+    await until(() => shown(guest) === ARENA_RANDOM_MAP, "Random told");
+    expect([...new Set(said(guest, "room").map((m) => m.map))], "the guest's and the unknown picks were never told").toEqual([0, 3, ARENA_RANDOM_MAP]);
+    expect((await hook(code)).room).toEqual({ code, host: host.account, map: ARENA_RANDOM_MAP });
+    start(host, 0);
+    const sent = await resultOf(code);
+    const [counted] = said(host, "count");
+    expect(said(guest, "count")).toEqual([{ ...counted, index: 1 }]);
+    expect(counted.map).toBeGreaterThanOrEqual(0);
+    expect(counted.map).toBeLessThan(ARENA_MAPS);
+    const verdict = verdictOf(host.ticks, 2, counted.map);
+    expect(sent.body.ranks.map((r: { place: number }) => r.place)).toEqual(verdict.ranks.slice(0, 2));
+    await until(() => ended(guest) && said(guest, "room").at(-1)?.playing === false, "the waiting room again");
+    expect([shown(host), shown(guest)], "the pick stays for the next round").toEqual([ARENA_RANDOM_MAP, ARENA_RANDOM_MAP]);
+    for (const c of clients) c.ws.close();
+  });
+
+  it("draws Random from its own numbers: over rounds of a room, more than one map comes up", async () => {
+    const { code, clients } = await table(2);
+    const [host, guest] = clients;
+    const drawn = new Set<number>();
+    pick(host, ARENA_RANDOM_MAP);
+    for (let round = 1; round <= 8 && drawn.size < 2; round++) {
+      await until(() => said(guest, "room").at(-1)?.map === ARENA_RANDOM_MAP && said(guest, "room").at(-1)?.playing === false && said(guest, "end").length + said(guest, "void").length === round - 1, "the waiting room");
+      start(host, 0);
+      await resultOf(code, round);
+      await until(() => said(host, "count").length === round, "the count");
+      drawn.add(said(host, "count")[round - 1].map);
+    }
+    expect(drawn.size).toBeGreaterThan(1);
+    for (const c of clients) c.ws.close();
   });
 
   it("counts in used every request from the start on, refused or not: each message, an admit, a socket, an alarm and a close", async () => {

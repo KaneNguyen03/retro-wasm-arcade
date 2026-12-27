@@ -58,7 +58,7 @@
 //! (each canister out goes off once in one, at most 64 of them) and five
 //! searches over the [`CELLS`] tiles.
 
-use crate::{along, centre, index, Arena, Canister, Cell, Input, Seat, Tile, ASSEMBLY_HALL, CELLS, COLS, DOWN, LEFT, NEVER, RIGHT, SEATS, TILE, UNITS_PER_TICK, UP};
+use crate::{along, centre, index, Arena, Canister, Cell, Input, Map, Seat, Tile, ASSEMBLY_HALL, CELLS, COLS, DOWN, LEFT, NEVER, RIGHT, SEATS, TILE, UNITS_PER_TICK, UP};
 use alloc::vec::Vec;
 use rng::Rng;
 
@@ -74,13 +74,14 @@ pub fn golden_round() -> Arena {
 /// A whole round of bots at `levels`, one a seat from seat 0, drawing one
 /// number a tick from a generator seeded with `seed`.
 pub fn round_of_bots(levels: &[Level], seed: u64) -> Arena {
-    play_round(levels, seed, |_, _, _| {})
+    play_round(&ASSEMBLY_HALL, levels, seed, |_, _, _| {})
 }
 
-/// [`round_of_bots`], with `each` shown the arena before every tick, the
-/// bots' inputs for it, which it may change, and the tick's number.
-pub fn play_round(levels: &[Level], seed: u64, mut each: impl FnMut(&Arena, &mut [Input; SEATS], u32)) -> Arena {
-    let mut arena = Arena::new(&ASSEMBLY_HALL, levels.len().min(SEATS) as u8);
+/// [`round_of_bots`] on `map`, with `each` shown the arena before every
+/// tick, the bots' inputs for it, which it may change, and the tick's
+/// number.
+pub fn play_round(map: &Map, levels: &[Level], seed: u64, mut each: impl FnMut(&Arena, &mut [Input; SEATS], u32)) -> Arena {
+    let mut arena = Arena::new(map, levels.len().min(SEATS) as u8);
     let mut bots: Vec<Bot> = levels.iter().map(|level| Bot::new(*level)).collect();
     let (mut rng, mut events) = (Rng::new(seed), Vec::new());
     while !arena.over {

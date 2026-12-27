@@ -49,9 +49,10 @@ const ROUND_STILLS = [
   { name: "shutdown", from: 1958, to: 2040, label: "the tide: the outer ring under water, the next ring warned" },
 ];
 const ROBOTS_APART = 60;
-const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
+const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "map", "start"];
 const SMALL_TILE = 36;
 const EDGE_BY = 1800;
+const MAP_STILL_TICK = 160;
 const LEFT = 3;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
@@ -1308,6 +1309,20 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const replay = round(await d.state());
       check("the golden round of bots gives the same state hash in this build as natively", Boolean(replay.replay) && replay.replay === replay.golden, `here ${replay.replay}, native ${replay.golden}`);
       note(`golden round of bots: ${replay.replay} here, ${replay.golden} natively`);
+
+      if (viewport.name === "phone-landscape") {
+        const maps = await d.page.evaluate(() => window.ARCADE_PROTO.ARENA_MAPS);
+        for (let map = 0; map < maps; map++) {
+          await d.open(baseUrl, query({ game: BOMB, auto: AUTO_ROUNDS.first, map }));
+          await awake();
+          await reach(MAP_STILL_TICK);
+          await d.speed(1);
+          st = await d.state();
+          const p = round(st);
+          check(`map ${map}: ?map= plays the round on it (probe map and pick)`, st.status === "running" && p.map === map && p.pick === map, st.probe);
+          await shot(`map-${map}`, `map ${map} in play at tick ${p.tick} (?auto=${AUTO_ROUNDS.first}&map=${map}): ${tileLine(p)}`);
+        }
+      }
 
       await d.open(baseUrl, query({ game: BOMB }));
       st = await d.state();

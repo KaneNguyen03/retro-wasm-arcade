@@ -1,7 +1,7 @@
 use super::lockstep::Lockstep;
 use super::*;
 use crate::tables::{self, Answer, Asked, Conn, Join, JsConn, Start, Status as Link};
-use proto::{arena_code, ArenaInput, ArenaRoomMsg, ArenaStart, ArenaTick, Fields};
+use proto::{arena_code, ArenaInput, ArenaPick, ArenaRoomMsg, ArenaStart, ArenaTick, Fields};
 
 const START_WAIT: f32 = 5.0;
 const TICKS_LOST: f64 = 10.0;
@@ -49,6 +49,7 @@ pub(super) struct Room {
     host: bool,
     you: u8,
     seats: Vec<(u8, String)>,
+    map: u8,
 }
 
 struct Round {
@@ -98,6 +99,7 @@ pub(super) fn refusal(code: &str, fresh: bool) -> (&'static str, Exit) {
         "4003" => (S::BfSeatClosed, Exit::Retry),
         "4005" => (S::BfNoRounds, Exit::Back),
         "bad_code" => (S::BfBadCode, Exit::Code),
+        "old_page" => (S::BfOldPage, Exit::Back),
         "rate_limited" => (S::BfTooMany, Exit::Back),
         "no_name" => (S::BfNoName, Exit::Retry),
         "too_many_tables" | "too_many_rooms" => return (tables::error_text(code), Exit::Back),
@@ -141,6 +143,15 @@ impl Net {
         let seats = self.people() + self.bots;
         let free = self.round.as_ref().is_none_or(|r| r.lost) && self.between < WAITING_MOST;
         self.room.as_ref().is_some_and(|r| r.host) && (2..=SEATS as u8).contains(&seats) && self.start_wait <= 0.0 && !self.closed && free
+    }
+
+    pub(super) fn shown_map(&self) -> u8 {
+        self.room.as_ref().map_or(0, |r| r.map)
+    }
+
+    fn can_pick(&self) -> bool {
+        let free = self.round.as_ref().is_none_or(|r| r.lost) && self.between + 1 < WAITING_MOST;
+        self.room.as_ref().is_some_and(|r| r.host) && self.start_wait <= 0.0 && !self.closed && free
     }
 
     fn send(&mut self, msg: Option<ArenaInput>) {
@@ -213,10 +224,14 @@ impl BombFactory {
         }
     }
 
-    fn rows(&self) -> [Rect; 3] {
+    fn rows(&self) -> [Rect; 4] {
         let r = self.setup_rects();
-        let step = (r[5].y - r[0].y) / 2.0;
-        [0.0, 1.0, 2.0].map(|i| Rect::new(r[5].x, r[0].y + step * i, r[5].w, r[5].h))
+        let step = (r[6].y - r[0].y) / 3.0;
+        [0.0, 1.0, 2.0, 3.0].map(|i| Rect::new(r[6].x, r[0].y + step * i, r[6].w, r[6].h))
+    }
+
+    fn foot(&self) -> Rect {
+        self.rows()[if self.screen() == Screen::Waiting { 3 } else { 2 }]
     }
 
     pub(super) fn halves(&self, r: Rect) -> [Rect; 2] {
@@ -226,7 +241,8 @@ impl BombFactory {
     }
 
     pub(super) fn online_targets(&self, out: &mut Vec<(&'static str, Rect)>) {
-        let [a, b, c] = self.rows();
+        let [a, b, m, _] = self.rows();
+        let c = self.foot();
         let [c0, c1] = self.halves(c);
         match self.screen() {
             Screen::Chooser | Screen::Round => {}
@@ -243,7 +259,7 @@ impl BombFactory {
                 out.push(("share", self.halves(a)[1]));
                 out.extend(SLOTS.iter().zip(0..).map(|(name, i)| (*name, Rect::new(b.x + i as f32 * (w + gap), b.y, w, b.h))));
                 match self.net.as_ref().and_then(|n| n.room.as_ref()).is_some_and(|r| r.host) {
-                    true => out.extend([("leave", c0), ("start", c1)]),
+                    true => out.extend([("map", m), ("leave", c0), ("start", c1)]),
                     false => out.push(("leave", c)),
                 }
             }
@@ -277,6 +293,15 @@ impl BombFactory {
                 Some(b) if host && b < usize::from(n.bots) => n.bots -= 1,
                 Some(_) if host => n.bots = (n.bots + 1).min(SEATS as u8 - n.people()),
                 _ => {}
+            }
+        } else if tapped == Some("map") {
+            if n.can_pick() && n.conn.status() == Link::Connected {
+                let map = (n.shown_map() + 1) % (RANDOM + 1);
+                let mut json = String::new();
+                ArenaPick { map }.write_json(&mut json);
+                n.conn.send_raw(&json);
+                n.between += 1;
+                sound::play(Sfx::Select);
             }
         } else if tapped == Some("start") || action {
             n.promoted = None;
@@ -399,16 +424,17 @@ impl BombFactory {
 
     fn take(&mut self, n: &mut Net, msg: ArenaRoomMsg, live: bool) {
         match msg {
-            ArenaRoomMsg::Room { code, host, you, seats, .. } => {
+            ArenaRoomMsg::Room { code, host, you, seats, map, .. } => {
                 let guest = n.room.as_ref().is_some_and(|r| !r.host);
                 let kept = n.promoted.as_ref().is_some_and(|at| *at == seats || n.round.is_some());
                 n.promoted = (host && (kept || guest)).then(|| seats.clone());
                 n.bots = n.bots.min(SEATS as u8 - seats.len() as u8);
-                n.room = Some(Room { code, host, you, seats });
+                n.room = Some(Room { code, host, you, seats, map });
             }
-            ArenaRoomMsg::Count { ms, players, index } => {
+            ArenaRoomMsg::Count { ms, players, index, map } => {
                 self.prepare();
-                self.arena = Arena::new(&ASSEMBLY_HALL, players);
+                self.map = map;
+                self.arena = Arena::new(MAPS.get(usize::from(map)).unwrap_or(&ASSEMBLY_HALL), players);
                 self.starts = self.arena.seats.map(|p| (p.x / TILE, p.y / TILE));
                 self.me = index;
                 let people = n.room.as_ref().map_or(&[][..], |r| &r.seats[..]);
@@ -470,11 +496,11 @@ impl BombFactory {
     }
 
     fn line_y(&self) -> f32 {
-        self.rows()[2].bottom() + (4.0 + ui::size::LABEL) * self.setup_unit()
+        self.foot().bottom() + (4.0 + ui::size::LABEL) * self.setup_unit()
     }
 
     fn places_y(&self) -> f32 {
-        self.rows()[2].bottom() + 10.5 * self.setup_unit()
+        self.foot().bottom() + 10.5 * self.setup_unit()
     }
 
     pub(super) fn chip(&self, i: usize) -> (String, Option<S>, bool) {
@@ -527,7 +553,8 @@ impl BombFactory {
             return;
         }
         art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(DARK, 0.6));
-        let [a, b, c] = self.rows();
+        let [a, b, m, _] = self.rows();
+        let c = self.foot();
         kit::surface(Rect::new(a.x - 12.0 * u, a.y - 12.0 * u, a.w + 24.0 * u, c.bottom() - a.y + (self.setup_extra() + 24.0) * u), 14.0 * u, PAL.s1, PAL.line);
         let mut targets = Vec::new();
         self.online_targets(&mut targets);
@@ -593,6 +620,7 @@ impl BombFactory {
                         kit::label(tr(tag), r.center().x, r.y + r.h * if sits { 0.88 } else { 0.82 }, small, r.w - 6.0 * u, small, PAL.text_mid, 0.5);
                     }
                 }
+                self.map_chip(m, n.shown_map(), n.can_pick(), u);
                 button("leave", tr(S::BfLeave), kit::Kind::Secondary, true);
                 button("start", tr(S::TlStart), kit::Kind::Primary, self.can_start());
                 if line.is_none() && n.promoted.is_some() {
@@ -699,7 +727,7 @@ mod tests {
     }
 
     fn seated(host: bool, you: u8, seats: &[(u8, &str)]) -> ArenaRoomMsg {
-        ArenaRoomMsg::Room { code: "ABCD2345".into(), host, you, seats: seats.iter().map(|(s, n)| (*s, n.to_string())).collect(), playing: false }
+        ArenaRoomMsg::Room { code: "ABCD2345".into(), host, you, seats: seats.iter().map(|(s, n)| (*s, n.to_string())).collect(), playing: false, map: 0 }
     }
 
     fn frames(game: &mut BombFactory, n: usize) {
@@ -738,7 +766,7 @@ mod tests {
 
     fn counted(game: &mut BombFactory, conn: &Fake, players: u8, index: u8) {
         say(conn, seated(true, 0, &[(0, "Lan"), (2, "Mai")]));
-        say(conn, ArenaRoomMsg::Count { ms: 3000, players, index });
+        say(conn, ArenaRoomMsg::Count { ms: 3000, players, index, map: 0 });
         frames(game, 1);
     }
 
@@ -763,7 +791,7 @@ mod tests {
         say(&conn, ArenaRoomMsg::Refused { reason: "busy".into() });
         frames(&mut game, 1);
         game.update(0.05, &Input { action_pressed: true, ..Input::default() });
-        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 3, index: 0 });
+        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 3, index: 0, map: 0 });
         frames(&mut game, 1);
         game.update(0.05, &Input { action_pressed: true, ..Input::default() });
         assert_eq!(sent(&conn).len(), 3, "after 5 s, after refused (the pad's button), never once the round counts");
@@ -1058,7 +1086,7 @@ mod tests {
         say(&conn, seated(false, 0, &[(0, "Lan"), (2, "Mai")]));
         frames(&mut game, 1);
         assert_eq!((game.screen(), game.net.as_ref().unwrap().rejoin), (Screen::Waiting, None), "seated again: the card goes, with no reconnecting frame seen");
-        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: 0 });
+        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: 0, map: 0 });
         frames(&mut game, 1);
         later(200.0);
         fail(&conn);
@@ -1071,7 +1099,7 @@ mod tests {
         for (host, you) in [(true, 0), (false, 2)] {
             let (mut game, conn) = room(Start::Create);
             say(&conn, seated(host, you, &[(0, "Lan"), (2, "Mai")]));
-            say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: u8::from(!host) });
+            say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: u8::from(!host), map: 0 });
             say(&conn, ArenaRoomMsg::End { ranks: vec![1, 2] });
             frames(&mut game, 1);
             let mut targets = Vec::new();
@@ -1117,7 +1145,7 @@ mod tests {
         use crate::common::tests::font_width;
         let (mut game, conn) = room(Start::Create);
         say(&conn, seated(true, 0, &[(0, "Lan"), (1, "Mint Crane 42"), (2, "Mint Owl 17")]));
-        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 4, index: 0 });
+        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 4, index: 0, map: 0 });
         frames(&mut game, 1);
         let mut all = whole_round(4).0;
         all[1].codes[3] = proto::ARENA_BOT_TAKES + 1;
@@ -1147,7 +1175,7 @@ mod tests {
             set_lang(lang);
             for px in [0.8, 1.0, 1.5, FIELD.x / 340.0, FIELD.x / 300.0] {
                 game.px.set(px);
-                let (u, c) = (game.setup_unit(), game.rows()[2]);
+                let (u, c) = (game.setup_unit(), game.foot());
                 let size = ui::size::LABEL * u;
                 let rise = |s: &str| font_rise(s, size);
                 let (up, down) = lines.iter().map(|&k| rise(tr(k).rsplit('\n').next().unwrap_or(""))).fold((0.0f32, 0.0f32), |a, b| (a.0.max(b.0), a.1.max(b.1)));
@@ -1191,7 +1219,7 @@ mod tests {
     fn a_promotion_in_a_round_lasts_through_its_leaves_and_goes_when_the_old_host_returns() {
         let (mut game, conn) = room(Start::Create);
         say(&conn, seated(false, 2, &[(0, "Lan"), (1, "Kim"), (2, "Mai")]));
-        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 3, index: 2 });
+        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 3, index: 2, map: 0 });
         frames(&mut game, 1);
         let promoted = |game: &BombFactory| game.net.as_ref().unwrap().promoted.is_some();
         say(&conn, seated(true, 2, &[(1, "Kim"), (2, "Mai")]));
@@ -1267,6 +1295,45 @@ mod tests {
         assert_eq!(game.leave_words(), [S::LeaveAsk, S::LeaveBody, S::LeaveGo], "out of a room, the arcade's own words");
     }
 
+    fn on(map: u8, msg: ArenaRoomMsg) -> ArenaRoomMsg {
+        match msg {
+            ArenaRoomMsg::Room { code, host, you, seats, playing, .. } => ArenaRoomMsg::Room { code, host, you, seats, playing, map },
+            other => other,
+        }
+    }
+
+    #[test]
+    fn the_host_picks_the_map_every_seat_shows_the_room_s_word_and_a_count_builds_the_map_it_names() {
+        let (mut game, conn) = room(Start::Create);
+        say(&conn, seated(true, 0, &[(0, "Lan"), (1, "Mai")]));
+        frames(&mut game, 1);
+        let shown = |game: &BombFactory| game.net.as_ref().unwrap().shown_map();
+        tap(&mut game, "map");
+        tap(&mut game, "map");
+        assert_eq!((sent(&conn), shown(&game)), (vec![r#"{"t":"pick","map":1}"#.to_string(); 2], 0), "a tap asks the room for the next map, and the page shows what the room says");
+        say(&conn, on(1, seated(true, 0, &[(0, "Lan"), (1, "Mai")])));
+        frames(&mut game, 1);
+        tap(&mut game, "map");
+        assert_eq!((shown(&game), sent(&conn).last().map(String::as_str)), (1, Some(r#"{"t":"pick","map":2}"#)), "the room's word is shown, and the next tap goes on from it");
+        for _ in 0..12 {
+            tap(&mut game, "map");
+        }
+        let picks = sent(&conn).len();
+        tap(&mut game, "start");
+        assert_eq!((picks, sent(&conn).len()), (8, 9), "picks share the nine messages a host may send between rounds, and leave one for the start");
+
+        let (mut guest, guest_conn) = room(Start::Create);
+        say(&guest_conn, on(RANDOM, seated(false, 1, &[(0, "Lan"), (1, "Mai")])));
+        frames(&mut guest, 1);
+        let mut targets = Vec::new();
+        guest.targets(&mut targets);
+        assert!(targets.iter().all(|t| t.0 != "map") && shown(&guest) == RANDOM, "a guest sees the host's pick and cannot change it");
+        say(&guest_conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: 1, map: 5 });
+        frames(&mut guest, 1);
+        assert_eq!((guest.map, guest.arena.tiles), (5, Arena::new(&MAPS[5], 2).tiles), "the round is on the map the room drew");
+        assert_eq!(refusal("old_page", false), (tr(S::BfOldPage), Exit::Back), "a page older than the room is told to reload, with only the way back");
+    }
+
     #[test]
     fn a_host_sends_at_most_nine_messages_between_two_rounds() {
         let (mut game, conn) = room(Start::Create);
@@ -1278,7 +1345,7 @@ mod tests {
             frames(&mut game, 1);
         }
         assert_eq!((sent(&conn).len(), game.net.as_ref().unwrap().can_start()), (9, false), "the room closes the tenth past nine with 4008");
-        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: 0 });
+        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: 0, map: 0 });
         say(&conn, ArenaRoomMsg::Void);
         frames(&mut game, 1);
         assert!(game.net.as_ref().unwrap().can_start(), "a round begun counts again from nought");
@@ -1347,9 +1414,10 @@ mod tests {
         frames(&mut played, 1);
         assert!(played.places_shown());
         for game in [&game, &waiting, &failed, &connecting, &played] {
-            game.px.set(FIELD.x / 300.0);
+            let px = if game.screen() == Screen::Waiting { FIELD.y / 280.0 } else { FIELD.x / 300.0 };
+            game.px.set(px);
             let targets = names(game);
-            assert!(!targets.is_empty() && targets.iter().all(|(_, r)| r.w * 300.0 / FIELD.x >= 44.0 && r.h * 300.0 / FIELD.x >= 44.0), "{:?}: {targets:?}", game.screen());
+            assert!(!targets.is_empty() && targets.iter().all(|(_, r)| r.w / px >= 44.0 && r.h / px >= 44.0), "{:?}: {targets:?}", game.screen());
         }
     }
 }

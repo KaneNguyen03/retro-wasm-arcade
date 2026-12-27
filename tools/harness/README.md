@@ -174,9 +174,12 @@ until a balloon is marked on the view's edge (probe `balloons`, by tick
 must show the animal in view, the view inside the map, and a mark
 (`marked`) whenever a rival is out of view by half a tile or more. Then `?replay=1` makes the game play the
 golden round of bots (`arena::bot::golden_round`) in the browser build, and
-its state hash must equal the one the native tests pin. Last, a round is
+its state hash must equal the one the native tests pin. At phone-landscape
+each beach (`arena::MAPS`) is then played by bots with `?map=` to tick
+`MAP_STILL_TICK`, the probe's `map` and `pick` saying which, for `-map-0` to
+`-map-5`. Last, a round is
 played through the controls: the rival chooser (one Easy rival, tapped or
-clicked; `-chooser`), the countdown, a few steps with the stick or the keys
+clicked, and its beach row; `-chooser`), the countdown, a few steps with the stick or the keys
 (`-controls`, on a touch screen taken with the thumb still on the stick:
 `Driver.thumb` puts it down on the stick's ring at rest where it has one
 (the `ring` target, a phone on its side), else in the middle of its zone,
@@ -478,7 +481,10 @@ hooks and the room's real 50 ms tick. A desktop host opens a room and a
 phone joins by code (turned upright in the waiting room and in the first
 round, it shows the turn card: no room buttons, and in the round its page
 goes on reading ticks and sends no move), after a well-formed wrong code (the failed screen, then
-Try again with the code sheet filled with what was typed). They play one
+Try again with the code sheet filled with what was typed). Before the first
+round the host taps the map picker, which only the host has: the phone's
+socket must get the pick in a `room` frame, both probes must say `pick` 1
+(`waiting-pick`), and both `count` frames and probes must say map 1. They play one
 round with no bots, where the phone plants and stands still (`end.ranks` is
 `[1,2]`), then a second, after the host puts a bot chip on a slot and
 takes it off (the chip itself is shown by the still only; Start then asks
@@ -494,8 +500,8 @@ count, the result line between `over` and `end`, and the reconnecting line,
 are held open by the shared socket hook (`lib/sockets.js`: `__gate` holds
 messages back and `__release()` hands them on in order) or by the held join,
 never by racing the clock; the held join is let go within 9 s, since the
-page gives a join up after 10 s and joins again. Records: `online-arena` (20 stills: friends,
-failed, code, waiting-alone, waiting, count, round, result, end) and
+page gives a join up after 10 s and joins again. Records: `online-arena` (22 stills: friends,
+failed, code, waiting-alone, waiting, waiting-pick, count, round, result, end) and
 `online-arena-drop` (5: bot, reconnecting, dropped, end, back), the phone's
 at 390x844 and turned to 844x390, its waiting room and round also at
 780x360 and 932x430; at each of those three sizes the round's map must be

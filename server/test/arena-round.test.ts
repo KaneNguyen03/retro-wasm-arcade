@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ABI, ARENA_REPLAY_MOST, ARENA_ROUNDS_MOST, ArenaRound, core, coreGeneration, guarded, judgeArena } from "../src/core";
-import { ARENA_LOG_MAX, ARENA_ROUND_TICKS } from "../src/gen/proto";
+import { ARENA_LOG_MAX, ARENA_MAPS, ARENA_ROUND_TICKS } from "../src/gen/proto";
 import parity from "./fixtures/arena-parity.json";
 
 const fixture = parity as unknown as { rounds: string[]; steps: [number, number, string][]; refusals: [number, number, number, number, number][] };
@@ -20,7 +20,7 @@ function pairs(log: Uint8Array): Uint32Array {
 }
 
 const played = logs.map(pairs);
-const fresh = (round: number) => new ArenaRound(logs[round][1]);
+const fresh = (round: number) => new ArenaRound(logs[round][1], logs[round][2]);
 
 function trap(): void {
   expect(() =>
@@ -32,7 +32,7 @@ function trap(): void {
 
 describe("a round stepped a tick at a time in the server's wasm is the crate stepped natively", () => {
   it("is in every state the crate was in, tick for tick, and ends in the judge's verdict", () => {
-    expect([ABI, logs.length, fixture.steps.length, fixture.refusals.length]).toEqual([16, 6, 54, 216]);
+    expect([ABI, logs.length, fixture.steps.length, fixture.refusals.length]).toEqual([17, 7, 61, 252]);
     for (const [index, log] of logs.entries()) {
       const round = fresh(index);
       const ticks = played[index].length / 2;
@@ -65,20 +65,21 @@ describe("a round stepped a tick at a time in the server's wasm is the crate ste
   });
 
   it("is for 2 to 4 seats; ar_free gives a handle back to the next round, and a freed round steps and reads no more", () => {
-    for (const seats of [0, 1, 5, 256, -1]) expect(() => new ArenaRound(seats), `${seats} seats`).toThrow(RangeError);
+    for (const seats of [0, 1, 5, 256, -1]) expect(() => new ArenaRound(seats, 0), `${seats} seats`).toThrow(RangeError);
+    for (const map of [ARENA_MAPS, 256, -1]) expect(() => new ArenaRound(2, map), `map ${map}`).toThrow(RangeError);
     const ex = core();
-    const [h1, h2] = [ex.ar_new(2), ex.ar_new(3)];
+    const [h1, h2] = [ex.ar_new(2, 0), ex.ar_new(3, ARENA_MAPS - 1)];
     ex.ar_free(h1);
-    expect([ex.ar_new(4), ex.ar_step(h1, 0, 0) >= -1, ex.ar_state(99_999), ex.ar_step(99_999, 0, 0)]).toEqual([h1, true, -9, -9]);
+    expect([ex.ar_new(4, 1), ex.ar_step(h1, 0, 0) >= -1, ex.ar_state(99_999), ex.ar_step(99_999, 0, 0)]).toEqual([h1, true, -9, -9]);
     ex.ar_free(h1);
     ex.ar_free(h1);
-    expect([ex.ar_state(h1), ex.ar_new(2)]).toEqual([-9, h1]);
+    expect([ex.ar_state(h1), ex.ar_new(2, 0)]).toEqual([-9, h1]);
     ex.ar_free(h1);
     ex.ar_free(h2);
-    const [a, b] = [new ArenaRound(2), new ArenaRound(4)];
+    const [a, b] = [new ArenaRound(2, 0), new ArenaRound(4, 0)];
     a.step(1, 1);
     a.free();
-    const c = new ArenaRound(3);
+    const c = new ArenaRound(3, 0);
     expect(() => a.step(1, 1)).toThrow("ar_step gave -9");
     expect(() => a.state()).toThrow("no such round: it was freed");
     a.free();
@@ -101,9 +102,9 @@ describe("a round stepped a tick at a time in the server's wasm is the crate ste
   });
 
   it("past ARENA_ROUNDS_MOST rounds never freed, the next round throws the module away, so the leaked ones go and every live room steps again", () => {
-    const leaked = Array.from({ length: ARENA_ROUNDS_MOST }, () => new ArenaRound(2));
+    const leaked = Array.from({ length: ARENA_ROUNDS_MOST }, () => new ArenaRound(2, 0));
     const before = coreGeneration();
-    const next = new ArenaRound(2);
+    const next = new ArenaRound(2, 0);
     expect([coreGeneration(), leaked.every((r) => r.lost), next.lost, next.state().tick]).toEqual([before + 1, true, false, 0]);
     next.free();
   });

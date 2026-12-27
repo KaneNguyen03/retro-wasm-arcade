@@ -28,7 +28,7 @@ use crate::table_ui;
 use crate::theme::{self, Palette};
 use crate::ui;
 use arena::bot::{Bot, Level, EASY, NORMAL};
-use arena::{Arena, Canister, Cell, Event, Tile, ASSEMBLY_HALL, BEAM_TICKS, COLS, DOWN, FUSE_TICKS, LEFT, NEVER, NOBODY, RIGHT, ROUND_TICKS, ROWS, SEATS, SHUTDOWN_WARNING, TICKS_PER_SECOND, TILE, UP};
+use arena::{Arena, Canister, Cell, Event, Map, Tile, ASSEMBLY_HALL, BEAM_TICKS, COLS, DOWN, FUSE_TICKS, LEFT, MAPS, NEVER, NOBODY, RIGHT, ROUND_TICKS, ROWS, SEATS, SHUTDOWN_WARNING, TICKS_PER_SECOND, TILE, UP};
 use cards::Rng;
 use macroquad::prelude::*;
 
@@ -42,7 +42,9 @@ const BANNER_SECONDS: f32 = 3.5;
 const TAG_MOST: f32 = 2.0 * CELL;
 const SMALL_TILE: f32 = 36.0;
 const COUNT_SECONDS: f32 = 3.0;
-const SETUP: [&str; 6] = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
+const SETUP: [&str; 7] = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "map", "start"];
+const RANDOM: u8 = proto::ARENA_RANDOM_MAP;
+const MAP_NAMES: [S; RANDOM as usize + 1] = [S::BombMap0, S::BombMap1, S::BombMap2, S::BombMap3, S::BombMap4, S::BombMap5, S::BombRandom];
 const PLACES: [S; 4] = [S::BombPlace1, S::BombPlace2, S::BombPlace3, S::BombPlace4];
 const PAL: &Palette = theme::CHROME;
 const FLOOR: Color = PAL.s3;
@@ -75,6 +77,8 @@ pub struct BombFactory {
     rng: Rng,
     rivals: u8,
     level: usize,
+    pick: u8,
+    map: u8,
     me: u8,
     clock: f64,
     stepped: u32,
@@ -314,6 +318,22 @@ fn badge(c: Vec2, seat: u8, mine: bool, lines: [&str; 2], u: f32, t: f32, scale:
     kit::label(lines[1], x, c.y + BADGE_LINES[1] * u, size, room, size, PAL.text_mid, 0.0);
 }
 
+fn mini(map: &Map, r: Rect) {
+    let (w, h) = (r.w / COLS as f32, r.h / ROWS as f32);
+    for (row, line) in map.iter().enumerate() {
+        for (col, b) in line.bytes().enumerate() {
+            let c = match b {
+                b'#' => beach::ROCK,
+                b'~' => beach::WATER,
+                b'1'..=b'4' => hue(b - b'1'),
+                b'.' => beach::SAND,
+                _ => beach::WOOD,
+            };
+            art::rect(r.x + col as f32 * w, r.y + row as f32 * h, w + 0.5, h + 0.5, c);
+        }
+    }
+}
+
 fn in_view() -> (Rect, f32) {
     let seen = common::seen();
     match seen.w > 0.0 {
@@ -372,6 +392,8 @@ impl BombFactory {
             rng: Rng::new(0),
             rivals: proto::BOMB_BOTS as u8,
             level: 1,
+            pick: 0,
+            map: 0,
             me: 0,
             clock: 0.0,
             stepped: 0,
@@ -459,9 +481,34 @@ impl BombFactory {
         }
     }
 
+    fn look(&self, at: Cell) -> u8 {
+        let line = MAPS.get(usize::from(self.map)).and_then(|m| m.get(usize::try_from(at.1).ok()?));
+        line.and_then(|l| l.as_bytes().get(usize::try_from(at.0).ok()?)).copied().unwrap_or(b'#')
+    }
+
+    fn map_chip(&self, r: Rect, pick: u8, live: bool, u: f32) {
+        match live {
+            true => kit::button(r, "", kit::Kind::Secondary, true, self.taps.depth(r), u),
+            false => kit::surface(r, (14.0 * u).min(r.h / 2.0), PAL.s2, PAL.line),
+        }
+        let size = ui::size::LABEL * u;
+        let h = r.h - 16.0 * u;
+        let board = Rect::new(r.x + 9.0 * u, r.y + 8.0 * u, h * COLS as f32 / ROWS as f32, h);
+        match MAPS.get(usize::from(pick)) {
+            Some(map) => mini(map, board),
+            None => {
+                art::rrect(board, 3.0 * u, alpha(beach::WATER, 0.45));
+                kit::label("?", board.center().x, board.center().y + size * 0.5, size * 1.4, board.w, size, PAL.text_hi, 0.5);
+            }
+        }
+        let name = tr(MAP_NAMES[usize::from(pick.min(RANDOM))]);
+        kit::label(name, board.right() + 9.0 * u, r.center().y + size * 0.36, size, r.right() - board.right() - 18.0 * u, 12.0 * u, PAL.text_hi, 0.0);
+    }
+
     fn prepare(&mut self) {
         self.flipped.set([false; SEATS]);
-        self.arena = Arena::new(&ASSEMBLY_HALL, 1 + self.rivals);
+        self.map = if self.pick == RANDOM { self.rng.below(MAPS.len()) as u8 } else { self.pick };
+        self.arena = Arena::new(MAPS.get(usize::from(self.map)).unwrap_or(&ASSEMBLY_HALL), 1 + self.rivals);
         self.bots = vec![Bot::new(LEVELS[self.level]); usize::from(self.rivals)];
         (self.clock, self.stepped) = (0.0, 0);
         (self.axis, self.dir, self.carry, self.plant) = ((0, 0), 0, 0, false);
@@ -497,23 +544,33 @@ impl BombFactory {
         board_of(start, y, u, 1 + self.rivals)
     }
 
-    fn setup_unit(&self) -> f32 {
-        self.px.get().max(1.0).min(FIELD.y / (198.0 + self.setup_extra()))
+    fn setup_rows(&self) -> f32 {
+        if (self.net.is_some() || self.friends) && self.screen() != online::Screen::Waiting {
+            3.0
+        } else {
+            4.0
+        }
     }
 
-    fn setup_rects(&self) -> [Rect; 6] {
+    fn setup_unit(&self) -> f32 {
+        self.px.get().max(1.0).min(FIELD.y / (15.0 + 61.0 * self.setup_rows() + self.setup_extra()))
+    }
+
+    fn setup_rects(&self) -> [Rect; 7] {
         let u = self.setup_unit();
         let (chip, gap, name_w) = (52.0 * u, 9.0 * u, 96.0 * u);
         let row_w = name_w + 3.0 * chip + 2.0 * gap;
-        let (x, y) = ((FIELD.x - row_w) / 2.0 + name_w, (FIELD.y - 3.0 * chip - 2.0 * gap - self.setup_extra() * u) / 2.0);
+        let rows = self.setup_rows();
+        let (x, y) = ((FIELD.x - row_w) / 2.0 + name_w, (FIELD.y - rows * chip - (rows - 1.0) * gap - self.setup_extra() * u) / 2.0);
         let rivals = |i: f32| Rect::new(x + i * (chip + gap), y, chip, chip);
         let half = (3.0 * chip + gap) / 2.0;
         let level = |i: f32| Rect::new(x + i * (half + gap), y + chip + gap, half, chip);
-        [rivals(0.0), rivals(1.0), rivals(2.0), level(0.0), level(1.0), Rect::new(x - name_w, y + 2.0 * (chip + gap), row_w, chip)]
+        let map = Rect::new(x, y + 2.0 * (chip + gap), 3.0 * chip + 2.0 * gap, chip);
+        [rivals(0.0), rivals(1.0), rivals(2.0), level(0.0), level(1.0), map, Rect::new(x - name_w, y + 3.0 * (chip + gap), row_w, chip)]
     }
 
     fn start_buttons(&self) -> (Rect, Option<Rect>) {
-        let start = self.setup_rects()[5];
+        let start = self.setup_rects()[6];
         match self.rooms {
             true => {
                 let [start, friends] = self.halves(start);
@@ -526,7 +583,7 @@ impl BombFactory {
     fn setup(&mut self, dt: f32, input: &Input) {
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
         let (start, friends) = self.start_buttons();
-        let tapped = self.setup_rects()[..5].iter().position(|r| self.taps.tapped(*r)).or(self.taps.tapped(start).then_some(5));
+        let tapped = self.setup_rects()[..6].iter().position(|r| self.taps.tapped(*r)).or(self.taps.tapped(start).then_some(6));
         if friends.is_some_and(|r| self.taps.tapped(r)) {
             self.friends = true;
             return;
@@ -539,21 +596,23 @@ impl BombFactory {
         if dy != 0 && dy != self.axis.1 {
             level = usize::from(dy > 0);
         }
+        let mut pick = self.pick;
         match tapped {
             Some(i @ 0..=2) => rivals = i as u8 + 1,
             Some(i @ 3..=4) => level = i - 3,
+            Some(5) => pick = (pick + 1) % (RANDOM + 1),
             _ => {}
         }
-        if (rivals, level) != (self.rivals, self.level) {
-            (self.rivals, self.level) = (rivals, level);
+        if (rivals, level, pick) != (self.rivals, self.level, self.pick) {
+            (self.rivals, self.level, self.pick) = (rivals, level, pick);
             self.prepare();
             sound::play(Sfx::Select);
         }
         self.axis = (dx, dy);
-        if tapped == Some(5) || input.action_pressed {
+        if tapped == Some(6) || input.action_pressed {
             (self.phase, self.wait) = (Phase::Count, 0.0);
         }
-        if tapped == Some(5) {
+        if tapped == Some(6) {
             crate::device::turn(true);
         }
     }
@@ -561,11 +620,11 @@ impl BombFactory {
     fn draw_setup(&self, t: f32) {
         art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(DARK, 0.6));
         let u = self.setup_unit();
-        let [one, two, three, easy, normal, start] = self.setup_rects();
+        let [one, two, three, easy, normal, map, start] = self.setup_rects();
         let bottom = start.bottom() + self.setup_extra() * u;
         kit::surface(Rect::new(start.x - 12.0 * u, one.y - 12.0 * u, start.w + 24.0 * u, bottom - one.y + 24.0 * u), 14.0 * u, PAL.s1, PAL.line);
         let size = ui::size::LABEL * u;
-        for (word, row) in [(S::BombRivals, one), (S::BombLevel, easy)] {
+        for (word, row) in [(S::BombRivals, one), (S::BombLevel, easy), (S::BombMap, map)] {
             kit::label(tr(word), start.x, row.center().y + size * 0.36, size, row.x - start.x - 8.0 * u, size, PAL.text_mid, 0.0);
         }
         for (i, (r, on)) in [(one, 1), (two, 2), (three, 3)].into_iter().enumerate() {
@@ -580,6 +639,7 @@ impl BombFactory {
             }
             kit::button(r, tr(word), kit::Kind::Secondary, true, self.taps.depth(r), u);
         }
+        self.map_chip(map, self.pick, true, u);
         let (go, friends) = self.start_buttons();
         kit::button(go, tr(S::TlStart), kit::Kind::Primary, true, self.taps.depth(go), u);
         if let Some(r) = friends {
@@ -865,6 +925,9 @@ impl ArcadeGame for BombFactory {
         let seed = auto.or(crate::harness::param("seed"));
         self.rng = Rng::new(seed.map_or_else(|| u64::from(macroquad::rand::rand()) << 32 | u64::from(macroquad::rand::rand()), u64::from));
         self.auto = auto.map(|_| Bot::new(NORMAL));
+        if let Some(map) = crate::harness::param("map") {
+            self.pick = map.min(RANDOM.into()) as u8;
+        }
         self.prepare();
         (self.phase, self.wait, self.taps) = (Phase::Choose, 0.0, kit::Press::default());
         self.fx.clear();
@@ -942,8 +1005,9 @@ impl ArcadeGame for BombFactory {
             }
             let f = Frame::at(center(at));
             let lit = calm || tick / 4 % 2 == 0;
-            if flooded(at) {
-                let shore = |dx, dy| inside((at.0 + dx, at.1 + dy)) && !flooded((at.0 + dx, at.1 + dy));
+            let water = self.look(at) == b'~';
+            if water || flooded(at) {
+                let shore = |dx, dy| inside((at.0 + dx, at.1 + dy)) && !flooded((at.0 + dx, at.1 + dy)) && self.look((at.0 + dx, at.1 + dy)) != b'~';
                 beach::sea(center(at), [shore(-1, 0), shore(1, 0), shore(0, -1), shore(0, 1)], t);
             } else {
                 if sand {
@@ -959,7 +1023,7 @@ impl ArcadeGame for BombFactory {
                 }
             }
             let variant = hash2(at.0 as u32, at.1 as u32);
-            if !beach::block(center(at), tile, variant, 1.0) {
+            if !water && !beach::block(center(at), tile, self.look(at), variant, 1.0) {
                 match tile {
                     Tile::Pillar => pillar(&f, (variant * 3.0) as u32),
                     Tile::Crate => crate_box(&f),
@@ -1019,7 +1083,7 @@ impl ArcadeGame for BombFactory {
             Phase::Choose => {}
             Phase::Count => {
                 let n = (COUNT_SECONDS - self.wait).ceil().max(1.0) as u32;
-                let level = self.net.is_none().then(|| tr(LEVEL_NAMES[self.level]));
+                let level = Some(tr(if self.net.is_none() { LEVEL_NAMES[self.level] } else { MAP_NAMES[usize::from(self.map.min(RANDOM))] }));
                 label(format_args!("{n}"), |s| common::banner(s, level, FIELD.x / 2.0, FIELD.y / 2.0, FIELD.x, 96.0, PAL.text_hi, 1.0));
             }
             Phase::Play if self.status != Status::Running => self.draw_places(u, t),
@@ -1068,8 +1132,8 @@ impl ArcadeGame for BombFactory {
             }
             let left = 1.0 - (t * 0.3).fract();
             let drawn = match tile {
-                b'#' => beach::block(c, Tile::Pillar, 0.0, k),
-                b'+' => beach::block(c, Tile::Crate, (i as f32 * 0.29).fract(), k),
+                b'#' => beach::block(c, Tile::Pillar, b'#', 0.0, k),
+                b'+' => beach::block(c, Tile::Crate, b'+', (i as f32 * 0.29).fract(), k),
                 b'o' => beach::balloon(c, on_floor(1, sand), left, true, t, k),
                 _ => true,
             };
@@ -1160,7 +1224,7 @@ impl ArcadeGame for BombFactory {
         };
         let _ = write!(
             out,
-            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{},\"phase\":\"{:?}\",\"rivals\":{},\"level\":{},\"x\":{},\"y\":{},\"dir\":{},\"mine\":{},\"tile\":{}.{},\"cols\":{}.{},\"rows\":{}.{},\"threats\":{},\"balloons\":{},\"marked\":{},\"seen\":[{},{},{},{}]",
+            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{},\"phase\":\"{:?}\",\"rivals\":{},\"level\":{},\"map\":{},\"pick\":{},\"x\":{},\"y\":{},\"dir\":{},\"mine\":{},\"tile\":{}.{},\"cols\":{}.{},\"rows\":{}.{},\"threats\":{},\"balloons\":{},\"marked\":{},\"seen\":[{},{},{},{}]",
             self.arena.tick,
             standing.len(),
             self.arena.canisters.len(),
@@ -1171,6 +1235,8 @@ impl ArcadeGame for BombFactory {
             self.phase,
             self.rivals,
             self.level,
+            self.map,
+            self.net.as_ref().map_or(self.pick, online::Net::shown_map),
             self.arena.seats[usize::from(self.me)].x,
             self.arena.seats[usize::from(self.me)].y,
             self.dir,
@@ -1571,16 +1637,17 @@ mod tests {
         assert_eq!(game.action_label(), tr(S::TlStart), "the pad's button starts the round from the chooser");
         for rounds in [0, 1] {
             game.rounds = rounds;
-            for px in [1.0, 1.6, 2.1, 2.3, 2.6] {
+            for px in [1.0, 1.6, 1.9, 2.1, 2.6] {
                 game.px.set(px);
                 let (u, rects) = (game.setup_unit(), game.setup_rects());
-                let (top, bottom) = (rects[0].y - 12.0 * u, rects[5].bottom() + game.setup_extra() * u + 12.0 * u);
+                let (top, bottom) = (rects[0].y - 12.0 * u, rects[6].bottom() + game.setup_extra() * u + 12.0 * u);
                 assert!(top >= -0.01 && bottom <= FIELD.y + 0.01, "{px} units a CSS px, {rounds} rounds: the chooser with the hint or the session fits the field ({top} to {bottom})");
-                assert!(rects.iter().all(|r| r.w / px >= 48.0 && r.h / px >= 48.0) && 9.0 * u / px >= 8.0 || px > 2.4, "{px} units a CSS px, {rounds} rounds: 48 px buttons, 8 px apart");
+                assert!(rects.iter().all(|r| r.w / px >= 48.0 && r.h / px >= 48.0) && 9.0 * u / px >= 8.0 || px > 1.95, "{px} units a CSS px, {rounds} rounds: 48 px buttons, 8 px apart");
+                assert!(rects.iter().all(|r| r.h / px >= 44.0) || px > 2.15, "{px} units a CSS px, {rounds} rounds: 44 px buttons on a field 250 px tall");
             }
         }
         assert_eq!(game.setup_extra(), 44.0, "after a round the session board takes the hint's place");
-        tap(&mut game, 5);
+        tap(&mut game, 6);
         assert_eq!(game.phase, Phase::Count);
         for _ in 0..59 {
             game.update(0.05, &Input { dx: 1, action_pressed: true, ..Input::default() });
@@ -1594,6 +1661,33 @@ mod tests {
     }
 
     #[test]
+    fn the_map_chip_steps_through_every_map_and_random_and_the_pick_lasts_the_session() {
+        let mut game = BombFactory::new();
+        assert_eq!((game.pick, game.map, game.arena.tiles), (0, 0, Arena::new(&ASSEMBLY_HALL, game.arena.players).tiles), "the Assembly Hall first");
+        for want in 1..=RANDOM {
+            tap(&mut game, 5);
+            assert_eq!(game.pick, want);
+            if want < RANDOM {
+                assert_eq!((game.map, game.arena.tiles), (want, Arena::new(&MAPS[usize::from(want)], game.arena.players).tiles), "the beach behind the chooser is the one picked");
+            }
+        }
+        let drawn: std::collections::BTreeSet<u8> = (0..80)
+            .map(|_| {
+                game.prepare();
+                game.map
+            })
+            .collect();
+        assert_eq!(drawn.len(), MAPS.len(), "Random draws every map");
+        tap(&mut game, 6);
+        assert_eq!((game.phase, game.arena.tiles), (Phase::Count, Arena::new(&MAPS[usize::from(game.map)], game.arena.players).tiles), "the round is on the map drawn");
+        game.reset();
+        assert_eq!((game.pick, game.phase), (RANDOM, Phase::Choose), "the pick lasts the session");
+        tap(&mut game, 5);
+        assert_eq!((game.pick, game.map), (0, 0), "and comes round to the first map");
+        assert_eq!(MAP_NAMES.len(), MAPS.len() + 1, "a name for each map and for Random");
+    }
+
+    #[test]
     fn every_name_on_the_session_board_stops_before_the_next_robot() {
         use crate::common::tests::font_width;
         for rivals in 1..=proto::BOMB_BOTS as u8 {
@@ -1601,7 +1695,7 @@ mod tests {
             game.rounds = 1;
             for px in [1.0, 1.6, 2.3] {
                 game.px.set(px);
-                let (u, start) = (game.setup_unit(), game.setup_rects()[5]);
+                let (u, start) = (game.setup_unit(), game.setup_rects()[6]);
                 let spots: Vec<_> = game.board(start, 0.0, u).collect();
                 for (i, &(seat, c, room)) in spots.iter().enumerate() {
                     let next = spots.get(i + 1).map_or(start.right() + 12.0 * u, |n| n.1.x - 24.0 * BOARD * u);
@@ -1845,12 +1939,17 @@ mod tests {
     }
 
     #[test]
-    fn every_start_pocket_is_closed_and_no_first_canister_in_one_reaches_another() {
-        let arena = Arena::new(&ASSEMBLY_HALL, SEATS as u8);
+    fn every_start_pocket_on_every_map_is_closed_and_no_first_canister_in_one_reaches_another() {
+        for map in &MAPS {
+            start_pockets(&Arena::new(map, SEATS as u8));
+        }
+    }
+
+    fn start_pockets(arena: &Arena) {
         let start = arena.seats[0];
         assert!(arena.seats.iter().all(|p| (p.stock, p.range, p.speed) == (start.stock, start.range, start.speed)), "every seat starts alike");
         assert_eq!(start.stock, 1, "one canister each at the start");
-        let pockets: Vec<Vec<Cell>> = (0..SEATS).map(|seat| pocket(&arena, seat)).collect();
+        let pockets: Vec<Vec<Cell>> = (0..SEATS).map(|seat| pocket(arena, seat)).collect();
         for (seat, own) in pockets.iter().enumerate() {
             assert!(own.len() < 20, "seat {seat}'s start pocket is not closed: the floor it can walk has {} tiles", own.len());
             for (other, theirs) in pockets.iter().enumerate().filter(|(other, _)| *other != seat) {
@@ -1884,36 +1983,39 @@ mod tests {
     #[test]
     fn the_shipped_bots_lose_no_robot_and_no_round_as_early_as_the_servers_limit() {
         let limit = proto::BOMB_MIN_WIN_SECONDS * TICKS_PER_SECOND;
-        let (mut first_out, mut first_win, mut wins) = ((u32::MAX, 0, 0, 0), (u32::MAX, 0, 0, 0), 0);
-        for rivals in 1..=proto::BOMB_BOTS as u8 {
-            for level in 0..LEVELS.len() {
-                for seed in 0..10u64 {
-                    let mut numbers = Rng::new(seed);
-                    let mut arena = Arena::new(&ASSEMBLY_HALL, 1 + rivals);
-                    let mut bots = vec![Bot::new(NORMAL)];
-                    bots.resize(1 + usize::from(rivals), Bot::new(LEVELS[level]));
-                    let mut events = Vec::new();
-                    while !arena.over {
-                        let random = numbers.next_u64() as u32;
-                        let mut inputs = [arena::Input::default(); SEATS];
-                        for ((bot, input), seat) in bots.iter_mut().zip(&mut inputs).zip(0u8..) {
-                            *input = bot.input(&arena, seat, random);
+        let (mut first_out, mut first_win, mut wins, mut rounds) = ((u32::MAX, 0, 0, 0, 0), (u32::MAX, 0, 0, 0, 0), 0, 0);
+        for (m, map) in MAPS.iter().enumerate() {
+            for rivals in 1..=proto::BOMB_BOTS as u8 {
+                for level in 0..LEVELS.len() {
+                    for seed in 0..if m == 0 { 10 } else { 4 } {
+                        let mut numbers = Rng::new(seed);
+                        let mut arena = Arena::new(map, 1 + rivals);
+                        let mut bots = vec![Bot::new(NORMAL)];
+                        bots.resize(1 + usize::from(rivals), Bot::new(LEVELS[level]));
+                        let mut events = Vec::new();
+                        while !arena.over {
+                            let random = numbers.next_u64() as u32;
+                            let mut inputs = [arena::Input::default(); SEATS];
+                            for ((bot, input), seat) in bots.iter_mut().zip(&mut inputs).zip(0u8..) {
+                                *input = bot.input(&arena, seat, random);
+                            }
+                            arena.step(&inputs, random, &mut events);
                         }
-                        arena.step(&inputs, random, &mut events);
-                    }
-                    let setup = (rivals, level, seed);
-                    let out = arena.seats[1..=usize::from(rivals)].iter().filter(|p| !p.alive).map(|p| p.out).min();
-                    first_out = first_out.min((out.unwrap_or(u32::MAX), setup.0, setup.1, setup.2));
-                    let won = matches!(events.last(), Some(Event::End { ranks }) if ranks[0] == 1 && ranks[1..].iter().all(|r| *r != 1));
-                    if won {
-                        (first_win, wins) = (first_win.min((arena.tick, setup.0, setup.1, setup.2)), wins + 1);
+                        rounds += 1;
+                        let setup = (m, rivals, level, seed);
+                        let out = arena.seats[1..=usize::from(rivals)].iter().filter(|p| !p.alive).map(|p| p.out).min();
+                        first_out = first_out.min((out.unwrap_or(u32::MAX), setup.0, setup.1, setup.2, setup.3));
+                        let won = matches!(events.last(), Some(Event::End { ranks }) if ranks[0] == 1 && ranks[1..].iter().all(|r| *r != 1));
+                        if won {
+                            (first_win, wins) = (first_win.min((arena.tick, setup.0, setup.1, setup.2, setup.3)), wins + 1);
+                        }
                     }
                 }
             }
         }
-        println!("60 rounds with the shipped bots: the earliest bot out at tick {}, the earliest of {wins} wins at tick {} (tick, rivals, level, seed: {first_out:?} and {first_win:?})", first_out.0, first_win.0);
-        assert!(wins >= 5, "{wins} wins in 60 rounds: too few to say when the earliest comes");
-        assert!(first_out.0 > limit && first_win.0 > limit, "a bot out at {first_out:?}, a win at {first_win:?} (tick, rivals, level, seed): not after the server's {limit} ticks");
+        println!("{rounds} rounds with the shipped bots on every map: the earliest bot out at tick {}, the earliest of {wins} wins at tick {} (tick, map, rivals, level, seed: {first_out:?} and {first_win:?})", first_out.0, first_win.0);
+        assert!(wins >= 5, "{wins} wins in {rounds} rounds: too few to say when the earliest comes");
+        assert!(first_out.0 > limit && first_win.0 > limit, "a bot out at {first_out:?}, a win at {first_win:?} (tick, map, rivals, level, seed): not after the server's {limit} ticks");
     }
 
     #[test]

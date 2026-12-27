@@ -7,7 +7,7 @@ import { sha256 } from "../shared/crypto";
 import { dailyLimitReached, HttpError, json } from "../shared/http";
 
 const GAME = "bomb_factory";
-const REFUSED: Record<string, string> = { room_full: "this room is full", playing: "a round is being played in this room", room_exists: "a room with this code exists; try again" };
+const REFUSED: Record<string, string> = { room_full: "this room is full", playing: "a round is being played in this room", room_exists: "a room with this code exists; try again", old_page: "this page is older than the room; reload it" };
 
 function newCode(): string {
   const [letters, bytes] = [ROOM_CODE_ALPHABET.length, new Uint8Array(ROOM_CODE_LENGTH)];
@@ -20,8 +20,11 @@ function newCode(): string {
 }
 
 /**
- * POST /v1/arena/rooms {key}: opens a bomb arena room and admits its host.
- * POST /v1/arena/join {key, code}: admits the account to the room of that code.
+ * POST /v1/arena/rooms {key, v}: opens a bomb arena room and admits its host.
+ * POST /v1/arena/join {key, code, v}: admits the account to the room of that code.
+ * `v` is the page's wire (proto `ARENA_WIRE_VERSION`), passed to the room as
+ * it came when it is a whole number from 0 to 255, else as null: the room
+ * refuses any other wire than its own (`old_page`).
  * Both answer `{room, ticket, socket}`: the room's code, a one-use ticket
  * and the path its socket opens on (docs/game-services.md, "The path of a
  * player"). `rooms` is the binding to the game service's rooms. In order:
@@ -62,7 +65,7 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
   const cap = (await (await lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account: account.id, table: `${GAME}:${code}`, creating: create, hold: true }) })).json()) as { ok: boolean; error?: string };
   if (!cap.ok) throw new HttpError(409, cap.error ?? "too_many_tables", cap.error === "too_many_rooms" ? "you already host two open rooms" : "you are already at two tables");
-  const res = await rooms.get(rooms.idFromName(code)).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: account.id, name: account.nickname, keyHash: await sha256(key), ipKey: guest ? ipKey : null, code, create }) });
+  const res = await rooms.get(rooms.idFromName(code)).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: account.id, name: account.nickname, keyHash: await sha256(key), ipKey: guest ? ipKey : null, code, create, v: Number.isInteger(b.v) && (b.v as number) >= 0 && (b.v as number) <= 255 ? b.v : null }) });
   const data = (await res.json()) as { ticket?: unknown; error?: unknown };
   if (res.status === 200 && typeof data.ticket === "string" && /^[A-Za-z0-9_-]{24}$/.test(data.ticket)) {
     if (guest) await recordAddress(env.DB, account.id, ipKey, now);
