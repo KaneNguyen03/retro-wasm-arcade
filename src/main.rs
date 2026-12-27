@@ -467,6 +467,10 @@ impl Hub {
         if let Some(pad) = pad {
             let a = pad.action_radius;
             harness::target("stick", pad.zone, ui.scale);
+            if pad.rests {
+                let (c, r) = (pad.base(&session.stick), pad.stick_radius);
+                harness::target("ring", Rect::new(c.x - r, c.y - r, r * 2.0, r * 2.0), ui.scale);
+            }
             harness::target("action", Rect::new(pad.action.x - a, pad.action.y - a, a * 2.0, a * 2.0), ui.scale);
         }
 
@@ -564,10 +568,17 @@ impl Hub {
         if camera {
             session.camera.follow(game.focus(), layout, lay.area, dt * harness::speed() as f32, reduced);
         }
-        let field = if camera { session.camera.place(layout, lay.area) } else { field };
-        let shown = if camera { field.intersect(lay.area).unwrap_or(field) } else { field };
+        let field = match camera {
+            true => {
+                let (placed, dpi) = (session.camera.place(layout, lay.area), screen_dpi_scale());
+                let snap = |v: f32, o: f32| ((o * dpi + v * ui.scale * dpi).round() - o * dpi) / (ui.scale * dpi);
+                Rect::new(snap(placed.x, ui.offset.x), snap(placed.y, ui.offset.y), placed.w, placed.h)
+            }
+            false => field,
+        };
+        let visible = if camera { field.intersect(lay.area).unwrap_or(field) } else { field };
         let k = field.w / layout.x;
-        common::set_seen(Rect::new((shown.x - field.x) / k, (shown.y - field.y) / k, shown.w / k, shown.h / k));
+        common::set_seen(Rect::new((visible.x - field.x) / k, (visible.y - field.y) / k, visible.w / k, visible.h / k));
         let field_view = ui.fit(field, layout);
         art::rect(0.0, 0.0, w, h, theme::BG);
         let shake = if session.paused || reduced { Vec2::ZERO } else { game.shake() };
@@ -583,10 +594,10 @@ impl Hub {
             }
         } else {
             if !table {
-                kit::surface(Rect::new(shown.x - 6.0, shown.y - 6.0, shown.w + 12.0, shown.h + 12.0), 10.0, CHROME.s1, CHROME.line);
-                art::rect(shown.x - 1.0, shown.y - 1.0, shown.w + 2.0, shown.h + 2.0, accent);
+                kit::surface(Rect::new(visible.x - 6.0, visible.y - 6.0, visible.w + 12.0, visible.h + 12.0), 10.0, CHROME.s1, CHROME.line);
+                art::rect(visible.x - 1.0, visible.y - 1.0, visible.w + 2.0, visible.h + 2.0, accent);
             }
-            clip(Some(shown));
+            clip(Some(visible));
             shaken.apply();
             art::Frame::smooth(table);
             game.draw();

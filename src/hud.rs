@@ -44,24 +44,13 @@ pub const TURN_LEAD: f32 = 1.3;
 
 const STICK_ZONE: f32 = 0.45;
 const DEAD: f32 = 0.2;
-/// How far (in stick radii) the thumb leads the point its lean is measured
-/// from before that point follows it: a turn or a reversal takes a short
-/// slide however far the thumb has gone.
+const FIRST_DEAD: f32 = 0.3;
 const LEASH: f32 = 0.5;
 const REACH: f32 = 1.4;
-/// Room kept in the left column for two stats in full rows above the
-/// stick's ring.
 const STATUS_ROOM: f32 = 140.0;
 // Android's system Back is a swipe in from the screen's side edge:
 // https://developer.android.com/develop/ui/views/touch-and-input/gestures/gesturenav
 const EDGE: f32 = 24.0;
-
-/// The centres a ring may take keeping `by` from each side of `r` (the
-/// middle, on a side too short for that).
-fn within(r: Rect, by: f32) -> Rect {
-    let (w, h) = ((r.w - by * 2.0).max(0.0), (r.h - by * 2.0).max(0.0));
-    Rect::new(r.center().x - w / 2.0, r.center().y - h / 2.0, w, h)
-}
 
 /// Whether a window of `w` x `h` hub units is a phone's, upright or on its
 /// side.
@@ -70,13 +59,16 @@ pub fn phone(w: f32, h: f32) -> bool {
 }
 
 /// Geometry of the on-screen controls: a stick that takes a thumb coming
-/// down anywhere in `zone`, its ring always drawn, and the action button.
+/// down anywhere in `zone`, and the action button.
 pub struct Pad {
     pub zone: Rect,
     pub stick_radius: f32,
     /// The centres the stick's ring may take: under the thumb as far as it
-    /// can, at rest the middle of the bottom edge.
+    /// can, and at rest the middle of the bottom edge.
     pub ring: Rect,
+    /// Whether the ring is drawn at rest too (in a phone's column), or only
+    /// under a thumb.
+    pub rests: bool,
     pub action: Vec2,
     pub action_radius: f32,
 }
@@ -114,17 +106,20 @@ impl Pad {
             let pad = Pad {
                 zone,
                 stick_radius: 58.0 * k,
-                ring: within(zone, 66.0 * k),
+                ring: zone,
+                rests: false,
                 action: vec2(w - inset.right - 72.0 * k, y),
                 action_radius: 46.0 * k,
             };
             (pad, Rect::new(area.x, area.y, area.w, (bottom - area.y).max(40.0)))
         } else {
             let strip = COLUMN * k;
+            let zone = Rect::new(inset.left + EDGE, area.y, w * STICK_ZONE - inset.left - EDGE, h - inset.bottom - area.y);
             let pad = Pad {
-                zone: Rect::new(inset.left + EDGE, area.y, w * STICK_ZONE - inset.left - EDGE, h - inset.bottom - area.y),
+                zone,
                 stick_radius: 52.0 * k,
-                ring: within(Rect::new(inset.left, area.y, strip, h - inset.bottom - area.y), 62.0 * k),
+                ring: zone,
+                rests: false,
                 action: vec2(w - inset.right - strip / 2.0, h - inset.bottom - 96.0 * k),
                 action_radius: 42.0 * k,
             };
@@ -134,17 +129,15 @@ impl Pad {
         }
     }
 
-    /// The pad in the columns of a phone on its side: the stick's ring low
-    /// in the `left` column, under the status (which starts at `top`), and
-    /// the action button as low in the `right` one.
-    fn columns(left: Rect, right: Rect, top: f32, k: f32) -> Pad {
+    fn columns(left: Rect, right: Rect, top: f32, w: f32, k: f32) -> Pad {
         let r = (52.0 * k).min(left.w / 2.0 - 10.0);
         let rest = left.bottom() - 10.0 - r;
         let high = rest.min(top + STATUS_ROOM + 8.0 + r);
         Pad {
-            zone: Rect::new(left.x + EDGE, top, left.w - EDGE, left.bottom() - top),
+            zone: Rect::new(left.x + EDGE, top, (w * STICK_ZONE).max(left.right()) - left.x - EDGE, left.bottom() - top),
             stick_radius: r,
             ring: Rect::new(left.center().x, high, 0.0, rest - high),
+            rests: true,
             action: vec2(right.center().x, rest),
             action_radius: (46.0 * k).min(right.w / 2.0 - 8.0),
         }
@@ -182,7 +175,8 @@ impl Pad {
         }
         let (was, v) = (stick.dir, stick.thumb - stick.centre);
         let lead = |held: i32| if held != 0 { TURN_LEAD } else { 1.0 };
-        stick.dir = if v.length() <= self.stick_radius * DEAD {
+        let dead = if was == (0, 0) { FIRST_DEAD } else { DEAD };
+        stick.dir = if v.length() <= self.stick_radius * dead {
             was
         } else if v.x.abs() * lead(was.0) > v.y.abs() * lead(was.1) {
             (v.x.signum() as i32, 0)
@@ -198,15 +192,29 @@ impl Pad {
         p.distance(self.action) < self.action_radius * REACH
     }
 
-    /// Draws the stick's ring (at rest, or near the thumb while one holds
-    /// it), its arrow for the direction held lit and its knob leaning as far
-    /// as the thumb leads, and the action button, lit while `action` is
-    /// held, with `icon`'s drawing (given its centre and radius; false if it
-    /// drew nothing) or else `label`.
+    /// Draws the stick's ring (near the thumb while one holds it, and at
+    /// rest if it `rests`), its arrow for the direction held lit and its knob
+    /// leaning as far as the thumb leads, and the action button, lit while
+    /// `action` is held, with `icon`'s drawing (given its centre and radius;
+    /// false if it drew nothing) or else `label`.
     pub fn draw(&self, stick: &Stick, action: bool, label: &str, icon: impl Fn(Vec2, f32) -> bool) {
         let p = CHROME;
         let (c, r) = (self.base(stick), self.stick_radius);
         let held = stick.touch.is_some();
+        if held || self.rests {
+            self.draw_stick(stick, c, r, held);
+        }
+
+        let (c, r) = (self.action, self.action_radius);
+        art::disc(c, r, if action { p.accent } else { alpha(p.line, 0.85) });
+        art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else { alpha(if label.is_empty() { p.s1 } else { p.s2 }, 0.8) });
+        if !icon(c, r) {
+            kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::META, p.text_hi, 0.5);
+        }
+    }
+
+    fn draw_stick(&self, stick: &Stick, c: Vec2, r: f32, held: bool) {
+        let p = CHROME;
         art::disc(c, r, alpha(p.s2, if held { 0.5 } else { 0.35 }));
         art::Frame::at(c).arc(0.0, 0.0, r - 1.5, 3.0, 0.0, TAU, alpha(p.text_hi, if held { 0.6 } else { 0.35 }));
         for (d, turn) in [((1, 0), 0.0), ((0, 1), TAU / 4.0), ((-1, 0), TAU / 2.0), ((0, -1), TAU * 0.75)] {
@@ -216,13 +224,6 @@ impl Pad {
         let lean = (stick.thumb - stick.centre) / (r * LEASH);
         let knob = c + lean.clamp_length_max(1.0) * r * 0.5;
         art::disc(knob, r * 0.4, alpha(if stick.dir == (0, 0) { p.s3 } else { p.text_mid }, if held { 0.85 } else { 0.6 }));
-
-        let (c, r) = (self.action, self.action_radius);
-        art::disc(c, r, if action { p.accent } else { alpha(p.line, 0.85) });
-        art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else { alpha(if label.is_empty() { p.s1 } else { p.s2 }, 0.8) });
-        if !icon(c, r) {
-            kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::META, p.text_hi, 0.5);
-        }
     }
 }
 
@@ -230,8 +231,6 @@ impl Pad {
 /// in: Bomb Factory's tiles from 43 to 61 CSS px at 844x390, about 9.5
 /// columns by 6.4 rows of its 13 by 9.
 pub const ZOOM: f32 = 1.4;
-/// How fast the camera closes on what it follows: e^-FOLLOW of the gap is
-/// left after a second (a twelfth of a second to close most of it).
 const FOLLOW: f32 = 12.0;
 const ZOOM_SECONDS: f32 = 0.35;
 
@@ -250,15 +249,20 @@ impl Camera {
     /// (`calm`) it cuts instead: the zoom at once, and the view along an
     /// axis only once `focus` is a quarter of a view off its middle.
     pub fn follow(&mut self, focus: Option<Vec2>, size: Vec2, view: Rect, dt: f32, calm: bool) {
+        let fit = fit(size, view);
+        if !fit.is_finite() || fit <= 0.0 {
+            return;
+        }
         let goal = if focus.is_some() { 1.0 } else { 0.0 };
         let zoom = if calm { goal } else { self.zoom + (goal - self.zoom).clamp(-dt / ZOOM_SECONDS, dt / ZOOM_SECONDS) };
-        let seen = view.size() / (fit(size, view) * ZOOM);
+        let seen = view.size() / (fit * ZOOM);
         let target = clamp_centre(focus.unwrap_or(size / 2.0), seen, size);
         let at = focus.unwrap_or(target);
         let cut = |c: f32, at: f32, to: f32, seen: f32| if zoom != self.zoom || (at - c).abs() > seen / 4.0 { to } else { c };
         self.centre = match (calm, self.zoom) {
             (true, _) => vec2(cut(self.centre.x, at.x, target.x, seen.x), cut(self.centre.y, at.y, target.y, seen.y)),
             (false, z) if z == 0.0 => target,
+            (false, _) if ((target - self.centre) * fit * ZOOM).length() < 0.25 => target,
             (false, _) => self.centre + (target - self.centre) * (1.0 - (-FOLLOW * dt).exp()),
         };
         self.zoom = zoom;
@@ -267,8 +271,12 @@ impl Camera {
     /// Where the `size` field falls when drawn in `view`: its whole
     /// rectangle, which reaches past `view` (which clips it) when zoomed.
     pub fn place(&self, size: Vec2, view: Rect) -> Rect {
+        let fit = fit(size, view);
+        if !fit.is_finite() || fit <= 0.0 {
+            return Rect::new(view.x, view.y, size.x, size.y);
+        }
         let e = self.zoom * self.zoom * (3.0 - 2.0 * self.zoom);
-        let k = fit(size, view) * (1.0 + (ZOOM - 1.0) * e);
+        let k = fit * (1.0 + (ZOOM - 1.0) * e);
         let centre = clamp_centre(size / 2.0 + (self.centre - size / 2.0) * e, view.size() / k, size);
         let origin = view.center() - centre * k;
         Rect::new(origin.x, origin.y, size.x * k, size.y * k)
@@ -279,9 +287,6 @@ fn fit(size: Vec2, view: Rect) -> f32 {
     (view.w / size.x).min(view.h / size.y)
 }
 
-/// The centre of a window `seen` across on a `size` field, nearest `c`
-/// with no void past the field's edges (the middle, on a side the window
-/// is wider than).
 fn clamp_centre(c: Vec2, seen: Vec2, size: Vec2) -> Vec2 {
     let axis = |c: f32, seen: f32, size: f32| if seen >= size { size / 2.0 } else { clampf(c, seen / 2.0, size - seen / 2.0) };
     vec2(axis(c.x, seen.x, size.x), axis(c.y, seen.y, size.y))
@@ -330,7 +335,7 @@ impl Layout {
                 title: vec2(menu.right() + 8.0, 0.0),
                 title_room: 0.0,
                 area: if with_pad { Rect::new(left.right(), top, right.x - left.right(), tall) } else { area },
-                pad: with_pad.then(|| Pad::columns(left, right, menu.bottom() + 12.0, k)),
+                pad: with_pad.then(|| Pad::columns(left, right, menu.bottom() + 12.0, w, k)),
                 portrait,
             };
         }
@@ -796,7 +801,7 @@ mod tests {
     const DOWN_AT: Vec2 = Vec2::new(100.0, 200.0);
 
     fn test_pad() -> Pad {
-        Pad { zone: Rect::new(0.0, 0.0, 380.0, 390.0), stick_radius: 50.0, ring: Rect::new(62.0, 200.0, 0.0, 120.0), action: vec2(760.0, 300.0), action_radius: 40.0 }
+        Pad { zone: Rect::new(0.0, 0.0, 380.0, 390.0), stick_radius: 50.0, ring: Rect::new(62.0, 200.0, 0.0, 120.0), rests: true, action: vec2(760.0, 300.0), action_radius: 40.0 }
     }
 
     fn finger(id: u64, at: Vec2, fresh: bool) -> Contact {
@@ -816,8 +821,6 @@ mod tests {
         DOWN_AT + Vec2::from_angle(degrees.to_radians()) * far
     }
 
-    /// How far the thumb slides, a pixel a frame, from `stick` along `way`
-    /// until the stick gives `dir`.
     fn slide_until(pad: &Pad, mut stick: Stick, way: Vec2, dir: (i32, i32)) -> f32 {
         let from = stick.thumb;
         let mut far = 0.0;
@@ -969,7 +972,7 @@ mod tests {
                 assert!(z.x >= inset.left + EDGE - 0.01 && z.right() <= w / 2.0 + 0.01 && z.y >= lay.hud_h - 0.01 && z.bottom() <= h - inset.bottom + 0.01, "{w}x{h}: zone {z:?}");
                 assert!(z.w >= 100.0 - 0.01 && z.h >= 100.0 && pad.stick_radius * 2.0 >= 104.0, "{w}x{h}: zone {z:?}");
                 let ring = pad.ring;
-                assert!(ring.x - pad.stick_radius >= inset.left - 0.01 && ring.bottom() + pad.stick_radius <= h - inset.bottom + 0.01, "{w}x{h}: ring off the screen {ring:?}");
+                assert!(!pad.rests || (ring.x - pad.stick_radius >= inset.left - 0.01 && ring.bottom() + pad.stick_radius <= h - inset.bottom + 0.01), "{w}x{h}: ring off the screen {ring:?}");
                 let (c, r) = (pad.action, pad.action_radius);
                 assert!(r * 2.0 >= 80.0, "{w}x{h}: button {r}");
                 assert!(c.x - r >= inset.left - 0.01 && c.x + r <= w - inset.right + 0.01, "{w}x{h}: button off the side");
@@ -997,9 +1000,11 @@ mod tests {
                 let ring = Rect::new(pad.ring.x - r, pad.ring.y - r, pad.ring.w + r * 2.0, pad.ring.h + r * 2.0);
                 let a = pad.action_radius;
                 let button = Rect::new(pad.action.x - a, pad.action.y - a, a * 2.0, a * 2.0);
-                for (name, b) in [("back", lay.menu), ("pause", lay.pause), ("score", lay.pill), ("status", panel), ("zone", pad.zone), ("ring", ring), ("button", button)] {
-                    assert!(!b.overlaps(&view), "{w}x{h} {inset:?}: {name} {b:?} over the field {view:?}");
+                let over = |b: Rect| b.x < view.right() - 0.5 && view.x < b.right() - 0.5 && b.y < view.bottom() - 0.5 && view.y < b.bottom() - 0.5;
+                for (name, b) in [("back", lay.menu), ("pause", lay.pause), ("score", lay.pill), ("status", panel), ("ring", ring), ("button", button)] {
+                    assert!(pad.rests && !over(b), "{w}x{h} {inset:?}: {name} {b:?} over the field {view:?}");
                 }
+                assert!(pad.zone.x >= left.x + EDGE - 0.01 && pad.zone.right() >= left.right() && pad.zone.right() <= (w * STICK_ZONE).max(left.right()) + 0.01, "{w}x{h}: the stick's zone (not drawn) {:?} reaches into the left of the field", pad.zone);
                 assert!(ring.x >= left.x - 0.01 && ring.right() <= left.right() + 0.01 && ring.bottom() <= left.bottom() + 0.01, "{w}x{h}: ring {ring:?} out of its column {left:?}");
                 assert!(button.x >= right.x && button.right() <= right.right() && button.bottom() <= right.bottom(), "{w}x{h}: button {button:?} out of its column");
                 assert!(!panel.overlaps(&ring) && panel.h >= 2.0 * COMPACT_ROW + 12.0, "{w}x{h}: panel {panel:?}, ring {ring:?}");
@@ -1119,7 +1124,7 @@ mod tests {
                             let reach = pad.action_radius * REACH;
                             let button = Rect::new(pad.action.x - reach, pad.action.y - reach, reach * 2.0, reach * 2.0);
                             assert!(!panel.overlaps(&button), "{w}x{h}: panel in the button's reach");
-                            assert!(lay.on_hud(panel.center(), Some(panel)), "{w}x{h}: the stick starts on the panel");
+                            assert!(lay.columns.is_none() || lay.on_hud(panel.center(), Some(panel)), "{w}x{h}: the stick starts on the panel");
                         }
                     }
                 }

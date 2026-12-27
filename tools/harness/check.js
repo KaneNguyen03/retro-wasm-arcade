@@ -51,9 +51,7 @@ const ROUND_STILLS = [
 const ROBOTS_APART = 60;
 const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
 const SMALL_TILE = 36;
-// The tick by which the phone's still of a balloon marked on the map's edge
-// must be found.
-const EDGE_BY = 1200;
+const EDGE_BY = 1800;
 const LEFT = 3;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
@@ -85,7 +83,7 @@ const VIEWPORTS = [
 const IGNORED_CONSOLE = [];
 
 // Targets that are not buttons: no minimum size.
-const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "combo", "reason", "turn"]);
+const NOT_BUTTONS = new Set(["field", "stick", "ring", "action", "status", "combo", "reason", "turn"]);
 // Smallest side of a touch target, in CSS pixels.
 const MIN_TARGET = 44;
 // The nickname the check types into the page's nickname sheet: Vietnamese,
@@ -1150,7 +1148,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const live = ["menu", "pause"].filter((n) => st.targets[n]);
           check("the HUD's back and pause are off behind the card", live.length === 0, `still live: ${live.join(", ")}`);
           if (touchPad) {
-            const pad = ["stick", "action"].filter((n) => st.targets[n]);
+            const pad = ["stick", "ring", "action"].filter((n) => st.targets[n]);
             check("the touch pad, shown in play, is gone behind the card", pad.length === 0, `still there: ${pad.join(", ")}`);
           }
           const problems = targetProblems(st.targets, viewport);
@@ -1199,7 +1197,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const tileLine = (p) => `tiles ${p.tile} px, ${p.cols} x ${p.rows} in view, ${p.marked} rivals and ${p.threats} balloons or splashes marked on its edge`;
       const clearOfMap = (s, what) => {
         const field = s.targets.field;
-        const over = ["stick", "action", "status", "menu", "pause"].filter((n) => s.targets[n] && field && overlaps(s.targets[n], field));
+        const over = ["ring", "action", "status", "menu", "pause"].filter((n) => s.targets[n] && field && overlaps(s.targets[n], field));
         check(`${what}: no control, ring or HUD over the map`, field && over.length === 0, over.length ? `${over.join(", ")} over ${JSON.stringify(field)}` : JSON.stringify(field));
         note(`${what}: ${tileLine(round(s))}`);
       };
@@ -1263,16 +1261,21 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
               check(small ? "small tiles: no name tags on the field, the rivals listed in the status panel" : "larger tiles: name tags on the field", ok, `tile ${tile.toFixed(1)} px; ${p.pills} tags, rivals in the panel ${p.listed}, status panel ${Boolean(st.targets.status)}`);
               if (viewport.touch) clearOfMap(st, w.label);
               if (zoomed) {
+                const [sx, sy, sw, sh] = p.seen;
+                const [mx, my] = p.seats[0];
+                const out = p.seats.slice(1).filter(([x, y, alive]) => alive && (x < sx - 30 || x > sx + sw + 30 || y < sy - 30 || y > sy + sh + 30)).length;
                 check("on a phone on its side the map is zoomed in on the player's animal (probe tile, cols, rows)", p.tile > 55 && p.cols < 11 && p.rows < 7.5, tileLine(p));
+                check("the camera follows: the player's animal is in view, the view inside the map (probe seen, seats)", mx >= sx && mx <= sx + sw && my >= sy && my <= sy + sh && sx >= 0 && sy >= 0 && sx + sw <= 780.5 && sy + sh <= 540.5, `seen ${p.seen}, animal at ${mx},${my}`);
+                check("each rival out of view by half a tile or more is marked on the view's edge (probe marked)", out === 0 || p.marked > 0, `${out} rivals out of view, ${p.marked} marked`);
                 await d.speed(2);
-                for (st = await d.state(); st.status === "running" && round(st).tick < EDGE_BY && !(round(st).me && round(st).threats > 0); st = await d.state()) {
-                  await d.frames(1);
-                }
+                const by = EDGE_BY;
+                const found = await d.until(new Function("a", `const p = a.probe && JSON.parse(a.probe); return !p || a.status !== "running" || p.tick >= ${by} || (p.me && p.threats > 0);`), 4000);
                 await d.speed(1);
-                if (round(st).threats > 0) {
+                st = await d.state();
+                const edge = found && st.status === "running" && round(st).tick < EDGE_BY;
+                check(`a balloon or splash within two tiles out of view is marked on the map's edge by tick ${EDGE_BY} (probe threats)`, edge, `${st.status}, ${tileLine(round(st))}, tick ${round(st).tick}`);
+                if (edge) {
                   await shot("edge", `a balloon or splash just out of view: its mark on the map's edge, and the rivals out of view as faces with a pointer (${tileLine(round(st))}, tick ${round(st).tick})`);
-                } else {
-                  note(`no balloon or splash came within two tiles of the view by tick ${EDGE_BY}: no edge-mark still`);
                 }
               }
             }
