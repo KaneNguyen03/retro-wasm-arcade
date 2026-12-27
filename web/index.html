@@ -227,17 +227,6 @@
        Trunk.toml builds the wasm with a pre_build hook; these links copy the
        results into dist/. See docs/build-and-deploy.md "How the build works". -->
   <link data-trunk rel="copy-file" href="../target/wasm32-unknown-unknown/release/retro-wasm-arcade.wasm">
-  <link data-trunk rel="copy-file" href="gl.js">
-  <link data-trunk rel="copy-file" href="arcade_proto.js">
-  <link data-trunk rel="copy-file" href="arcade_storage.js">
-  <link data-trunk rel="copy-file" href="arcade_hooks.js">
-  <link data-trunk rel="copy-file" href="arcade_sheet.js">
-  <link data-trunk rel="copy-file" href="arcade_audio.js">
-  <link data-trunk rel="copy-file" href="arcade_device.js">
-  <link data-trunk rel="copy-file" href="arcade_net.js">
-  <link data-trunk rel="copy-file" href="arcade_tables.js">
-  <link data-trunk rel="copy-file" href="arcade_chat.js">
-  <link data-trunk rel="copy-file" href="arcade_pics.js">
   <!-- The font and its licence, fetched by the wasm at start (src/common.rs) and used by the overlays (@font-face above). -->
   <link data-trunk rel="copy-dir" href="../assets/fonts">
   <link data-trunk rel="copy-dir" href="../assets/i18n">
@@ -247,17 +236,17 @@
   <canvas id="glcanvas" tabindex="1"></canvas>
   <div id="arcade-load-error" role="alert" hidden><p></p><button type="button" onclick="location.reload()"></button></div>
   <div id="arcade-loading" aria-hidden="true"></div>
-  <script src="gl.js"></script>
-  <script src="arcade_proto.js"></script>
-  <script src="arcade_storage.js"></script>
-  <script src="arcade_hooks.js"></script>
-  <script src="arcade_sheet.js"></script>
-  <script src="arcade_audio.js"></script>
-  <script src="arcade_device.js"></script>
-  <script src="arcade_net.js"></script>
-  <script src="arcade_tables.js"></script>
-  <script src="arcade_chat.js"></script>
-  <script src="arcade_pics.js"></script>
+  <script data-trunk src="gl.js"></script>
+  <script data-trunk src="arcade_proto.js"></script>
+  <script data-trunk src="arcade_storage.js"></script>
+  <script data-trunk src="arcade_hooks.js"></script>
+  <script data-trunk src="arcade_sheet.js"></script>
+  <script data-trunk src="arcade_audio.js"></script>
+  <script data-trunk src="arcade_device.js"></script>
+  <script data-trunk src="arcade_net.js"></script>
+  <script data-trunk src="arcade_tables.js"></script>
+  <script data-trunk src="arcade_chat.js"></script>
+  <script data-trunk src="arcade_pics.js"></script>
   <script>
     window.arcadeLoadFailed = function () {
       var box = document.getElementById("arcade-load-error");

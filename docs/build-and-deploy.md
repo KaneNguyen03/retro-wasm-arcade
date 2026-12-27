@@ -78,9 +78,11 @@ dev server and bundler, and cargo does the compiling:
    its Rust pipeline whenever a `Cargo.toml` sits next to the page, so the
    page lives one directory down. Trunk prints `no rust project found` on
    every build; that is expected.
-3. `web/index.html` uses `copy-file` links to put the `.wasm`, `web/gl.js`
-   and the `web/arcade_*.js` plugins into `dist/`, and a `copy-dir` link
-   copies `assets/fonts/` to `dist/fonts/`.
+3. `web/index.html` uses a `copy-file` link to put the `.wasm` into `dist/`,
+   `<script data-trunk>` tags to put `web/gl.js` and the `web/arcade_*.js`
+   plugins there under content-hashed names (`gl-<hex digits>.js`; the
+   build step fails on one that is not), and a `copy-dir` link copies
+   `assets/fonts/` to `dist/fonts/`.
 4. A `post_build` hook runs `scripts/wasm-opt.sh`: Binaryen's `wasm-opt -Oz
    --low-memory-unused --converge` on the staged wasm (about 100 KB raw and
    15 KB gzip smaller; the two extra flags give about 3 KB of it, for about
@@ -108,8 +110,9 @@ Consequences worth knowing:
   the running game's score and status as `window.arcade` and reads the
   `?game=`, `?seed=`, `?step=` and `?inset_t=`/`?inset_r=`/`?inset_b=`/`?inset_l=` URL parameters. Without a query string the
   game plays the same as without it.
-- Copied files are not content-hashed, so serve `dist/` with revalidation
-  (the default on the hosts below) rather than long-lived immutable caching.
+- The page, the wasm and the other copied files are not content-hashed, so
+  serve `dist/` with revalidation (the default on the hosts below) rather
+  than long-lived immutable caching.
 
 ## Deploy
 
@@ -159,9 +162,20 @@ deploys to a different project, and `--skip-build` uploads the existing
 `dist/`.
 
 `cloudflare/_headers` adds `X-Content-Type-Options` and `Referrer-Policy`. It
-sets no `Cache-Control`: the file names are not content-hashed, and Pages'
-default (`max-age=0, must-revalidate` with ETags) keeps the page and the wasm
-in step after a deploy.
+sets no `Cache-Control`: Pages' default (`max-age=0, must-revalidate` with
+ETags) keeps the page and the wasm in step after a deploy. The custom domain's
+zone raises that to its Browser Cache TTL, 4 hours, on the file types it
+caches (`.js`, `.webp`, `.ttf`; not `.wasm`, `.json` or the page), and a
+lower `max-age` in a header cannot undo it. So the scripts have
+content-hashed names: a new page always names new ones. A picture changed
+under the same name can show its old look for those 4 hours; the wasm reads
+each picture's size when it loads, so nothing breaks. Rename a picture whose
+new look must show at once. One gap is left: a phone that asks for a new
+script name in the seconds before Pages serves the new deploy where it is
+gets the page itself (Pages answers a missing path with `index.html`), keeps
+it under that name for the same 4 hours, and fails to load until then. A
+`404.html` would answer such a path with an error instead, but also every
+other unknown path, so there is none.
 
 The custom domain is a Pages custom domain on the project plus one proxied
 DNS record in the `tropicalphim.com` zone, `arcade CNAME
@@ -264,7 +278,9 @@ tests, the arcade server's tests, `trunk build --release`, browser check,
 online check), and on `main` only calls `scripts/deploy.sh --skip-build`,
 the same deploy path as above, followed by
 `scripts/check-live.sh --match-dist`: both production URLs must serve the
-wasm that was just built, as `application/wasm`. A last stage, `Deploy API`,
+wasm and the scripts that were just built, the wasm as `application/wasm`,
+and no browser may keep the page, the wasm or a script whose name is not
+content-hashed (`Cache-Control` `max-age` above 0). A last stage, `Deploy API`,
 deploys the arcade server (`scripts/deploy-api.sh`); it is skipped unless
 the job's environment has `DEPLOY_API=true`, which the owner sets after
 provisioning the server (`docs/backend.md`). The database id is not in the
@@ -387,7 +403,8 @@ scripts/build-rules-wasm.sh  build the card rules to server/src/core.wasm for th
 scripts/test-deploy-api.sh  tests deploy-api.sh and deploy-api-poc.sh against a fake wrangler
 scripts/deploy-arena.sh  deploy the bomb arena's game service, its PoC twin only (--poc; docs/online-tables.md, "The PoC environment")
 scripts/test-deploy-arena.sh  tests deploy-arena.sh against a fake wrangler and rules build
-scripts/check-live.sh    is the deployed site serving the wasm?
+scripts/check-live.sh    is the deployed site serving the wasm, and can no browser keep stale scripts?
+scripts/test-check-live.sh  tests check-live.sh's header and page reading
 scripts/new-game.sh      scaffold a new game
 scripts/deploy.sh        build and deploy to Cloudflare Pages
 scripts/test-deploy.sh   tests deploy.sh against a fake wrangler

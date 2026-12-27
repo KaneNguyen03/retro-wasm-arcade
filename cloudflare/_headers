@@ -1,7 +1,13 @@
 # Cloudflare Pages headers; scripts/deploy.sh copies this file into dist/.
-# No Cache-Control rule on purpose: the .wasm and .js names are not
-# content-hashed, so Pages' default (max-age=0, must-revalidate with ETags)
-# is what keeps a new deploy from pairing with a stale wasm.
+# No Cache-Control rule: Pages sends "public, max-age=0, must-revalidate"
+# with ETags on every file
+# (https://developers.cloudflare.com/pages/configuration/serving-pages/).
+# On the custom domain the zone raises a lower max-age to its Browser Cache
+# TTL (4 h) on the file types it caches, .js among them, but not .wasm,
+# .json or the page
+# (https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/set-browser-ttl/),
+# so the page's scripts get content-hashed names (data-trunk in
+# web/index.html) and scripts/check-live.sh fails on any that would not.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
