@@ -969,7 +969,7 @@ release of its promise, and the room one: three.
 
 - **Each admit counts 8** (`TABLE_LIMITS.arenaAdmitRequests`), whatever
   the room answers: its requests (the lobby's check, the room's admit and
-  the release a 404 or an `old_page` costs: 3), and enough more that the storage writes an
+  the release a 404 or a new room's `old_page` costs: 3), and enough more that the storage writes an
   admit may cost, 4 at most for a new room (the lobby's promise, the
   room's record, ticket and alarm), are half a write a unit of the line
   (5 for 9 with a refused socket's spent ticket).
@@ -1057,7 +1057,7 @@ the room reads as no answer.
 
 | | What the room does |
 | --- | --- |
-| Seats | By one-use ticket: the platform asks `/admit` (account, nickname, key hash, address hash or `null` for a linked account, the room's code, `create` for its host, and `v`, the page's wire as it came or `null`), and the page opens `/socket` with the ticket within 60 s. A page of another wire than the room's (`proto::ARENA_WIRE_VERSION`, or none) is refused `old_page` (409) before anything is stored, and the platform passes that on and gives the lobby's promise back, as for a code no room has; the page says to reload it. A ticket carries the wire it was given for, and a ticket with none (given before the room read wires) seats nobody (403), so the page asks again and the admit says why. An account holds one ticket, a room eight at most (429 past that). Before the socket opens the room asks `revoked`, and refuses it if the key is revoked (401) or the platform does not answer (503). Four seats. The host is worked out from the open sockets each time it is asked: the account that made the room while it sits, else the first seated, so a socket that vanished with no event leaves no room without a host. A ticket is a storage write. A room is not closed while a ticket still waits; one nobody entered is forgotten when its last ticket has run out, on an alarm |
+| Seats | By one-use ticket: the platform asks `/admit` (account, nickname, key hash, address hash or `null` for a linked account, the room's code, `create` for its host, and `v`, the page's wire as it came or `null`), and the page opens `/socket` with the ticket within 60 s. A page of another wire than the room's (`proto::ARENA_WIRE_VERSION`, or none) is refused `old_page` (409) before anything is stored, and the platform passes that on; for a new room it gives the lobby's promise back, as for a code no room has, and for a join it keeps it, since an earlier join of the same room may hold a ticket that promise counts. The page says to reload it. A ticket carries the wire it was given for, and a ticket with none (given before the room read wires) seats nobody (403), so the page asks again and the admit says why. An account holds one ticket, a room eight at most (429 past that). Before the socket opens the room asks `revoked`, and refuses it if the key is revoked (401) or the platform does not answer (503). Four seats. The host is worked out from the open sockets each time it is asked: the account that made the room while it sits, else the first seated, so a socket that vanished with no event leaves no room without a host. A ticket is a storage write. A room is not closed while a ticket still waits; one nobody entered is forgotten when its last ticket has run out, on an alarm |
 | Asleep | No timer in the waiting room or on the results: the sockets hibernate, and a call to the platform is cut after 10 s (`open` after 4 s) and leaves no timer behind. A sitting may send 10 messages between two rounds, then its socket is closed (4008): only a start and the host's pick of map mean anything there, and the page leaves one of the ten for the start. Leaving and sitting again buys ten more at the price of a ticket, which the platform's admit limits: 150 an hour an address key, and the day's count ("The day's count outside a round") |
 | Start | The host's `{"t":"start","bots":n}`: the seated people in seat order, then `n` bots, 2 to 4 seats, counted before the layout is built. The room sends `open` with that layout (a bot is `null`) and counts from there. `revoked` and `daily_hands` close the seats named (4003, 4005), the host among them; `daily_limit` and no answer are told to the room, which waits. **An `open` that got no answer** (it failed, or was cut at 4 s) is not sent again by the room: the seats are told `busy`, and the round key is saved. The host's next start with the same seats sends the same `open` again, so the platform holds that round once, whatever was lost. Other seats, another UTC day, or the day's last 130 s (where the platform's own guard must decide) get a new key. With two results unsent the room starts no round (`busy`) |
 | The wait after `ok` | `open` is cut 4 s after the room sent it, the countdown is 60 ticks (3 s), a round 120 s at most: the last tick comes at most 127 s after the room sent the `open` that was answered. An `ok` that comes later than 4 s is never seen: the seats are told `busy`, and the next start sends the same `open` (Start, above). An eviction voids the round, so the wait has no longer path. The room stays awake a little longer than the last tick: 2 s for the end messages, then the `result` call |
@@ -1173,8 +1173,8 @@ local page with `?api=`. Before PR 11 the live site took none.
   any of the lobby's storage writes.
 - **The lobby's promised seats are storage writes nothing counts**
   (PR 8b): one for each admit that passes the lobby's check, and one
-  more when a code no room has, or a page of an old wire (`old_page`),
-  gives the promise back. None when a
+  more when a code no room has, or a new room's page of an old wire
+  (`old_page`), gives the promise back. None when a
   promise runs out and none at a seat report, which ends no promise.
 - **The sum of the lobby's unmetered writes for the arena.** One admit
   costs the lobby at most three storage writes: the promise, and then
@@ -1886,7 +1886,7 @@ Amended 2026-12-27 (beach maps), still v2: none of the room's calls to
 the platform (`open`, `seats`, `result`, `revoked`) changes. The
 platform's admit to the room does: it passes the page's wire (`v`), and
 passes on the room's new refusal, `old_page`, giving the lobby's promise
-back. The room refuses any wire but its own, keeps the host's pick of
+back for a new room. The room refuses any wire but its own, keeps the host's pick of
 map, draws Random, and logs the map. The messages grow: `room` and
 `count` gain `"map":n` (8 bytes each), and the host's `pick` is a message
 of 20 bytes, under the 200 the room reads; a pick counts against the ten

@@ -292,12 +292,19 @@ describe("the lobby's cap holds a seat from the admit, before any socket or repo
     expect(await join(guesser, "ZZZZZZZW")).toMatchObject({ status: 409, data: { error: "too_many_tables" } });
   });
 
-  it("a page of an old wire gives its seat back as a code no room has does: three refused creates and three refused joins leave room for two rooms", async () => {
-    const [who, host] = [await newAccount(), await newAccount()];
-    const theirs = (await create(host)).data.room as string;
-    const oldJoin = () => call("POST", ARENA_JOIN_PATH, { key: who.key, body: { code: theirs } });
-    for (let i = 0; i < 3; i++) expect([(await create(who, { v: ARENA_WIRE_VERSION - 1 })).data.error, (await oldJoin()).data.error]).toEqual(["old_page", "old_page"]);
-    expect([(await create(who)).status, (await create(who)).status, (await join(who, "ZZZZZZZV")).status]).toEqual([200, 200, 409]);
+  it("a new room's page of an old wire gives its seat back, as a code no room has does: three refused creates leave room for two rooms", async () => {
+    const who = await newAccount();
+    for (let i = 0; i < 3; i++) expect((await create(who, { v: ARENA_WIRE_VERSION - 1 })).data.error).toBe("old_page");
+    expect([(await create(who)).status, (await create(who)).status]).toEqual([200, 200]);
+  });
+
+  it("a join of an old wire keeps its seat: a ticket an earlier join of that room holds still counts, so two tables stay the most", async () => {
+    const [who, a, b, c] = [await newAccount(), await newAccount(), await newAccount(), await newAccount()];
+    const [x, y, z] = [(await create(a)).data.room, (await create(b)).data.room, (await create(c)).data.room] as string[];
+    expect((await join(who, x)).status).toBe(200);
+    expect((await call("POST", ARENA_JOIN_PATH, { key: who.key, body: { code: x } })).data.error).toBe("old_page");
+    expect((await join(who, y)).status).toBe(200);
+    expect(await join(who, z)).toMatchObject({ status: 409, data: { error: "too_many_tables" } });
   });
 
   it("a seated account admitted again, then reported, then gone, cannot take two more tables while its second ticket lives", async () => {
