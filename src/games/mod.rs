@@ -97,6 +97,8 @@ pub struct Input {
     pub pointer: Vec2,
     pub pointer_pressed: bool,
     pub pointer_down: bool,
+    /// The direction comes from the touch pad's stick.
+    pub stick: bool,
 }
 
 pub trait ArcadeGame {

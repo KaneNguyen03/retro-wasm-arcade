@@ -154,9 +154,9 @@ upright phone (phone-portrait) it is played on its side only
 (the generic one: the card stands in for the field, the pad and the status,
 its button is a fingertip, and turned on its side, `page.setViewportSize`,
 the field and the pad are back; this one: a round the bot plays waits under
-the card at tick 0, `-turn`, runs at once once turned, `-sideways`, with no
-control, ring or HUD over the map and the probe's `tile`, `cols` and `rows`
-noted, and waits again turned back), and the rest is left to phone-landscape. Then a whole
+the card at tick 0, `-turn`, runs at once once turned, `-sideways`, the map
+filling the screen under a HUD whose parts keep clear of each other, the
+button at least 80 px, and the probe's `tile`, `cols` and `rows` noted, and waits again turned back), and the rest is left to phone-landscape. Then a whole
 round is played by a bot on the player's seat (`?auto=<n>`, local pages
 only: round `n`, the same in the browser and in `cargo test`). The check tries rounds from `AUTO_ROUNDS.first`
 until one has, in each window of `ROUND_STILLS`, a tick where that robot
@@ -165,10 +165,11 @@ stands and every two robots standing are `ROBOTS_APART` units apart or more
 picture at each such tick: early in the round (`-early`), the round under
 way, overtime with its banner and the outer ring warned (`-overtime`), the
 outer ring dark and the next one warned (`-shutdown`), and the results card
-with its reason line (`-results`). At the round under way, on a touch
-screen no control, ring or HUD target may overlap the field's, and on a
-phone on its side the map must be zoomed in on the animal (probe `tile`
-over 55 px, fewer than 11 by 7.5 tiles in view); the round then goes on
+with its reason line (`-results`). At the round under way, on a tablet no
+control or HUD target may overlap the field's; on a phone on its side the
+map must fill the screen, the HUD's parts keep clear of each other, and
+the map be zoomed in on the animal (probe `tile` over 55 px, fewer than 7
+rows in view); the round then goes on
 until a balloon is marked on the view's edge (probe `balloons`, by tick
 `EDGE_BY`) for `-edge`. The probe's `seen` (the part in view) and `seats`
 must show the animal in view, the view inside the map, and a mark
@@ -181,9 +182,8 @@ each beach (`arena::MAPS`) is then played by bots with `?map=` to tick
 played through the controls: the rival chooser (one Easy rival, tapped or
 clicked, and its beach row; `-chooser`), the countdown, a few steps with the stick or the keys
 (`-controls`, on a touch screen taken with the thumb still on the stick:
-`Driver.thumb` puts it down on the stick's ring at rest where it has one
-(the `ring` target, a phone on its side), else in the middle of its zone,
-and slides it; the probe's
+`Driver.thumb` puts it down in the middle of the stick's zone and slides
+it; the probe's
 `x` and `dir` must show the animal steered left), a canister planted and stood on until the round ends on the
 results card (`-ended`), and PLAY AGAIN, which must lead back to the
 chooser, now with the session's wins (`-rematch`); then three rivals are
@@ -505,8 +505,8 @@ failed, code, waiting-alone, waiting, waiting-pick, count, round, result, end) a
 `online-arena-drop` (5: bot, reconnecting, dropped, end, back), the phone's
 at 390x844 and turned to 844x390, its waiting room and round also at
 780x360 and 932x430; at each of those three sizes the round's map must be
-zoomed in on the phone's animal while it stands (probe `tile`), with no
-control, ring or HUD over it. The 44 px check does
+zoomed in on the phone's animal while it stands (probe `tile`) and fill
+the screen. The 44 px check does
 not count on `count`, `round`, `result` and `reconnecting` (a round has no
 room buttons) or `code` (its buttons are the page's). The wrong code's 404
 and the refused comeback's 409 are the only browser errors allowed. Its own

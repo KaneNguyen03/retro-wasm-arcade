@@ -434,7 +434,7 @@ impl Hub {
         // field in what is left, the status panel beside or under it.
         let lay = if table { Layout::bar(w, h, inset) } else { Layout::new(w, h, inset, self.touch_seen && game.touch_controls() == TouchControls::Pad && !upright) };
         let hud_h = lay.hud_h;
-        let camera = lay.columns.is_some() && lay.pad.is_some();
+        let camera = lay.overlay;
         let (layout, field, field_target) = field_of(game.as_mut(), &lay, w, h, inset, table);
         let (field, field_target) = match camera {
             true => {
@@ -467,10 +467,6 @@ impl Hub {
         if let Some(pad) = pad {
             let a = pad.action_radius;
             harness::target("stick", pad.zone, ui.scale);
-            if pad.rests {
-                let (c, r) = (pad.base(&session.stick), pad.stick_radius);
-                harness::target("ring", Rect::new(c.x - r, c.y - r, r * 2.0, r * 2.0), ui.scale);
-            }
             harness::target("action", Rect::new(pad.action.x - a, pad.action.y - a, a * 2.0, a * 2.0), ui.scale);
         }
 
@@ -480,11 +476,13 @@ impl Hub {
         let mut dy = key(&[KeyCode::Down, KeyCode::S]) as i32 - key(&[KeyCode::Up, KeyCode::W]) as i32;
         let mut action_pressed = !busy && action_key(is_key_pressed(KeyCode::Space), is_key_pressed(KeyCode::Enter), table);
         let mut held_action = false;
+        let mut steered = false;
         match (pad, busy) {
             (Some(pad), false) => {
                 held_action = pad.read(&self.contacts, &mut session.stick, |p| !lay.on_hud(p, status.map(|s| s.0)));
                 if session.stick.dir != (0, 0) {
                     (dx, dy) = session.stick.dir;
+                    steered = true;
                 }
                 action_pressed |= held_action && !session.action_held;
             }
@@ -502,6 +500,7 @@ impl Hub {
             pointer: field_view.to_world(ui.offset + taps.pos * ui.scale),
             pointer_pressed: taps.pressed && on_field,
             pointer_down: held_this_frame(taps.down, taps.pressed) && on_field,
+            stick: steered,
         };
 
         session.online |= game.live_while_paused();
@@ -644,6 +643,13 @@ impl Hub {
                     art::rect(0.0, hud_h - 1.0, w, 1.0, p.line);
                 }
             }
+            if lay.overlay {
+                for (r, shown) in [(menu_rect, true), (pause_rect, !over)] {
+                    if shown {
+                        art::disc(r.center(), 20.0, alpha(p.s1, 0.62));
+                    }
+                }
+            }
             kit::icon_button(menu_rect, Icon::Back, hud_taps.held(menu_rect));
             ask_leave |= hud_taps.tapped(menu_rect);
             if !over {
@@ -654,13 +660,14 @@ impl Hub {
             let best_line = |f: &mut dyn FnMut(&str) -> f32| label(format_args!("{} {top}", tr(S::Record)), |s| f(s));
             let pill = match lay.columns {
                 Some(_) => lay.pill,
+                None if lay.overlay => lay.pill,
                 None => {
                     let score_w = label(format_args!("{score}"), |s| table_ui::width(s, ty::TITLE));
                     let pill_w = score_w.max(best_line(&mut |s| table_ui::width(s, ty::META))) + 24.0;
                     Rect::new(lay.pill.x - pill_w, lay.pill.y, pill_w, lay.pill.h)
                 }
             };
-            art::rrect(pill, 12.0, p.s2);
+            art::rrect(pill, 12.0, if lay.overlay { alpha(p.s1, 0.62) } else { p.s2 });
             let (score_y, best_y) = if pill.h > 48.0 { (25.0, 42.0) } else { (21.0, 37.0) };
             let (cx, room) = (pill.center().x, pill.w - 12.0);
             label(format_args!("{score}"), |s| kit::label(s, cx, pill.y + score_y, ty::TITLE, room, ty::LABEL, p.text_hi, 0.5));
@@ -687,7 +694,7 @@ impl Hub {
                 }
             }
             if let Some((panel, column)) = status {
-                hud::status_panel(panel, column, &self.stats, self.clock);
+                hud::status_panel(panel, column, &self.stats, self.clock, lay.overlay);
             }
         }
 
