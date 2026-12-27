@@ -708,6 +708,18 @@ impl BombFactory {
         let near = Rect::new(seen.x - 2.0 * CELL, seen.y - 2.0 * CELL, seen.w + 4.0 * CELL, seen.h + 4.0 * CELL);
         let (r, tick) = (11.0 * px, self.arena.tick);
         let mark = |at: Vec2| common::edge(seen, at, 16.0 * px).filter(|_| near.contains(at));
+        let mut rivals = 0;
+        let half = Rect::new(seen.x - CELL / 2.0, seen.y - CELL / 2.0, seen.w + CELL, seen.h + CELL);
+        for (seat, p) in self.arena.seats.iter().enumerate().take(usize::from(self.arena.players)) {
+            let (seat, at) = (seat as u8, vec2(p.x as f32, p.y as f32));
+            let Some((at, way)) = common::edge(seen, at, 16.0 * px).filter(|_| p.alive && seat != self.me && !half.contains(at)) else { continue };
+            let f = Frame::new(at, way.y.atan2(way.x), px);
+            f.tri((17.0, 0.0), (8.0, -7.0), (8.0, 7.0), hue(seat));
+            if !beach::avatar(at, r, seat, false) {
+                art::disc(at, r, hue(seat));
+            }
+            rivals += 1;
+        }
         let cells = (0..ROWS).flat_map(|row| (0..COLS).map(move |col| (col, row)));
         let splashes = cells.zip(&self.arena.hot).filter(|(_, h)| h.until > tick).map(|(at, h)| (at, None, h.by));
         let balloons = self.arena.canisters.iter().map(|c| (c.at, Some(c), c.owner));
@@ -725,18 +737,6 @@ impl BombFactory {
                 Some(c) => canister(&Frame::new(p, 0.0, r / 36.0), hue(seat), self.fuse_left(c), true),
                 None => art::Frame::at(p).arc(0.0, 0.0, r * 0.62, 2.5 * px, 0.0, std::f32::consts::TAU, hue(seat)),
             }
-        }
-        let mut rivals = 0;
-        let half = Rect::new(seen.x - CELL / 2.0, seen.y - CELL / 2.0, seen.w + CELL, seen.h + CELL);
-        for (seat, p) in self.arena.seats.iter().enumerate().take(usize::from(self.arena.players)) {
-            let (seat, at) = (seat as u8, vec2(p.x as f32, p.y as f32));
-            let Some((at, way)) = common::edge(seen, at, 16.0 * px).filter(|_| p.alive && seat != self.me && !half.contains(at)) else { continue };
-            let f = Frame::new(at, way.y.atan2(way.x), px);
-            f.tri((17.0, 0.0), (8.0, -7.0), (8.0, 7.0), hue(seat));
-            if !beach::avatar(at, r, seat, false) {
-                art::disc(at, r, hue(seat));
-            }
-            rivals += 1;
         }
         self.marks.set((threats as u8, held, rivals));
     }
