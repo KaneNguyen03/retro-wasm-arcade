@@ -93,6 +93,13 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
   const coded = (p, from) => p.sent.slice(from).filter((m) => m.t === "in" && /[1-9]/.test(m.i || ""));
   const roundShot = async (p, as) => {
     check(`${as} round: the page is in play when the still is taken (probe phase Play)`, (await probe(p)).phase === "Play", (await probe(p)).phase);
+    if (SIDEWAYS.some((v) => v.name === as)) {
+      await p.d.frames(20);
+      const { targets: t } = await p.d.state();
+      const over = ["stick", "action", "status", "menu", "pause"].filter((n) => t[n] && t.field && t[n].x < t.field.x + t.field.w && t.field.x < t[n].x + t[n].w && t[n].y < t.field.y + t.field.h && t.field.y < t[n].y + t[n].h);
+      const q = await probe(p);
+      check(`${as} round: the map zoomed in on B's animal (probe tile), no control, ring or HUD over it`, t.field && over.length === 0 && (!q.me || q.tile > 50), `tiles ${q.tile} px, ${q.cols} x ${q.rows} in view, alive ${q.me}; over the map: ${over.join(", ") || "nothing"}`);
+    }
     await shot(p, "round", as, false);
   };
   const roomOf = (p, seats) => p.wire.findLast((m) => m.t === "room" && m.seats.length === seats);

@@ -520,8 +520,9 @@ impl BombFactory {
         }
         if screen == Screen::Round {
             if let Some(text) = line {
-                art::rect(0.0, FIELD.y - 12.0 * u - size * 1.2, FIELD.x, size * 1.7, alpha(DARK, STRIP));
-                kit::label(text, FIELD.x / 2.0, FIELD.y - 12.0 * u, size, FIELD.x - 24.0 * u, 12.0 * u, PAL.text_hi, 0.5);
+                let (seen, _) = in_view();
+                art::rect(seen.x, seen.bottom() - 12.0 * u - size * 1.2, seen.w, size * 1.7, alpha(DARK, STRIP));
+                kit::label(text, seen.center().x, seen.bottom() - 12.0 * u, size, seen.w - 24.0 * u, 12.0 * u, PAL.text_hi, 0.5);
             }
             return;
         }

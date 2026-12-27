@@ -102,6 +102,7 @@ pub struct BombFactory {
     botted: u8,
     // Presentation only.
     flipped: std::cell::Cell<[bool; SEATS]>,
+    marks: std::cell::Cell<(u8, u8)>,
 }
 
 fn board_of(start: Rect, y: f32, u: f32, count: u8) -> impl Iterator<Item = (u8, Vec2, f32)> {
@@ -313,6 +314,16 @@ fn badge(c: Vec2, seat: u8, mine: bool, lines: [&str; 2], u: f32, t: f32, scale:
     kit::label(lines[1], x, c.y + BADGE_LINES[1] * u, size, room, size, PAL.text_mid, 0.0);
 }
 
+/// The part of the field in view and its height against the whole field's,
+/// so text over play keeps its size on screen when the camera zooms in.
+fn in_view() -> (Rect, f32) {
+    let seen = common::seen();
+    match seen.w > 0.0 {
+        true => (seen, seen.h / FIELD.y),
+        false => (Rect::new(0.0, 0.0, FIELD.x, FIELD.y), 1.0),
+    }
+}
+
 fn rim() {
     art::frame_lines(Rect::new(0.0, 0.0, FIELD.x, FIELD.y), 5.0, PAL.bumper);
     art::frame_lines(Rect::new(5.0, 5.0, FIELD.x - 10.0, FIELD.y - 10.0), 1.5, PAL.bumper_hi);
@@ -389,6 +400,7 @@ impl BombFactory {
             names: Vec::new(),
             botted: 0,
             flipped: std::cell::Cell::new([false; SEATS]),
+            marks: std::cell::Cell::new((0, 0)),
         };
         game.reset();
         game
@@ -688,6 +700,51 @@ impl BombFactory {
         }
     }
 
+    /// Marks on the edge of the part of the field in view (`common::seen`,
+    /// when the hub's camera zooms in): a balloon or a splash up to two
+    /// tiles out of view, and each rival standing out of view, as its face
+    /// with a pointer.
+    fn draw_marks(&self, px: f32, t: f32, sand: bool) {
+        let seen = common::seen();
+        self.marks.set((0, 0));
+        if seen.w <= 0.0 || (seen.w >= FIELD.x && seen.h >= FIELD.y) {
+            return;
+        }
+        let near = Rect::new(seen.x - 2.0 * CELL, seen.y - 2.0 * CELL, seen.w + 4.0 * CELL, seen.h + 4.0 * CELL);
+        let (r, tick) = (11.0 * px, self.arena.tick);
+        let mark = |at: Vec2| common::edge(seen, at, 16.0 * px).filter(|_| near.contains(at));
+        let cells = (0..ROWS).flat_map(|row| (0..COLS).map(move |col| (col, row)));
+        let splashes = cells.zip(&self.arena.hot).filter(|(_, h)| h.until > tick).map(|(at, h)| (at, None, h.by));
+        let balloons = self.arena.canisters.iter().map(|c| (c.at, Some(c), c.owner));
+        let mut drawn = [Vec2::ZERO; 8];
+        let mut threats = 0;
+        for (at, balloon, seat) in balloons.chain(splashes) {
+            let Some((p, _)) = mark(center(at)) else { continue };
+            if threats == drawn.len() || drawn[..threats].iter().any(|d| d.distance(p) < r * 2.0) {
+                continue;
+            }
+            (drawn[threats], threats) = (p, threats + 1);
+            art::disc(p, r, alpha(DARK, 0.7));
+            match balloon {
+                Some(c) if beach::balloon(p, on_floor(seat, sand), self.fuse_left(c), true, t, r / 30.0) => {}
+                Some(c) => canister(&Frame::new(p, 0.0, r / 36.0), hue(seat), self.fuse_left(c), true),
+                None => art::Frame::at(p).arc(0.0, 0.0, r * 0.62, 2.5 * px, 0.0, std::f32::consts::TAU, hue(seat)),
+            }
+        }
+        let mut rivals = 0;
+        for (seat, p) in self.arena.seats.iter().enumerate().take(usize::from(self.arena.players)) {
+            let seat = seat as u8;
+            let Some((at, way)) = common::edge(seen, vec2(p.x as f32, p.y as f32), 16.0 * px).filter(|_| p.alive && seat != self.me) else { continue };
+            let f = Frame::new(at, way.y.atan2(way.x), px);
+            f.tri((17.0, 0.0), (8.0, -7.0), (8.0, 7.0), hue(seat));
+            if !beach::avatar(at, r, seat, false) {
+                art::disc(at, r, hue(seat));
+            }
+            rivals += 1;
+        }
+        self.marks.set((threats as u8, rivals));
+    }
+
     fn fuse_left(&self, c: &Canister) -> f32 {
         let full = self.fuses.iter().find(|fuse| fuse.0 == c.at).map_or(FUSE_TICKS, |fuse| fuse.1);
         (c.due.saturating_sub(self.arena.tick) as f32 / full as f32).min(1.0)
@@ -954,6 +1011,7 @@ impl ArcadeGame for BombFactory {
         }
         self.pills.set(pills);
         self.fx.draw();
+        self.draw_marks(px, t, sand);
         let u = px.max(1.0);
         match self.phase {
             Phase::Choose if self.net.is_none() && !self.friends => self.draw_setup(t),
@@ -968,8 +1026,9 @@ impl ArcadeGame for BombFactory {
         }
         let (shown, title, sub) = self.banner;
         if shown < BANNER_SECONDS {
-            let y = 190.0 + 60.0 * common::drop_in(shown / 0.35);
-            common::banner(tr(title), Some(tr(sub)), FIELD.x / 2.0, y, FIELD.x, 56.0, PAL.text_hi, (BANNER_SECONDS - shown).min(1.0));
+            let (seen, k) = in_view();
+            let y = seen.y + (190.0 + 60.0 * common::drop_in(shown / 0.35)) * k;
+            common::banner(tr(title), Some(tr(sub)), seen.center().x, y, seen.w, 56.0 * k, PAL.text_hi, (BANNER_SECONDS - shown).min(1.0));
         }
         if self.net.is_some() || self.friends {
             self.draw_online(t);
@@ -984,6 +1043,11 @@ impl ArcadeGame for BombFactory {
 
     fn shake(&self) -> Vec2 {
         self.fx.offset()
+    }
+
+    fn focus(&self) -> Option<Vec2> {
+        let p = &self.arena.seats[usize::from(self.me)];
+        (self.phase == Phase::Play && self.status == Status::Running && p.alive && !self.waits_online()).then(|| vec2(p.x as f32, p.y as f32))
     }
 
     fn preview_height(&self) -> f32 {
@@ -1090,7 +1154,7 @@ impl ArcadeGame for BombFactory {
         let broke = if self.broke == 0 { 9999 } else { self.arena.tick - self.broke };
         let _ = write!(
             out,
-            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{},\"phase\":\"{:?}\",\"rivals\":{},\"level\":{},\"x\":{},\"y\":{},\"dir\":{},\"mine\":{}",
+            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{},\"phase\":\"{:?}\",\"rivals\":{},\"level\":{},\"x\":{},\"y\":{},\"dir\":{},\"mine\":{},\"tile\":{:.1},\"cols\":{:.1},\"rows\":{:.1},\"threats\":{},\"marked\":{}",
             self.arena.tick,
             standing.len(),
             self.arena.canisters.len(),
@@ -1104,7 +1168,12 @@ impl ArcadeGame for BombFactory {
             self.arena.seats[usize::from(self.me)].x,
             self.arena.seats[usize::from(self.me)].y,
             self.dir,
-            self.arena.canisters.iter().filter(|c| c.owner == self.me).count()
+            self.arena.canisters.iter().filter(|c| c.owner == self.me).count(),
+            CELL / self.px.get(),
+            in_view().0.w / CELL,
+            in_view().0.h / CELL,
+            self.marks.get().0,
+            self.marks.get().1
         );
         if crate::harness::param("replay").is_some() {
             let replay = *self.golden.get_or_init(|| arena::bot::golden_round().hash());

@@ -154,6 +154,12 @@ pub trait ArcadeGame {
     fn draw_over_results(&self) {}
     /// Current screen-shake displacement, in field units.
     fn shake(&self) -> Vec2;
+    /// The point (in field units) the hub's camera zooms in on and follows
+    /// on a phone on its side, while there is one (`hud::Camera`); the game
+    /// then reads the part in view from `common::seen`.
+    fn focus(&self) -> Option<Vec2> {
+        None
+    }
 
     /// Height, in the game's own units, of the scene `preview` draws.
     fn preview_height(&self) -> f32;

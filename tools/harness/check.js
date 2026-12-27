@@ -51,6 +51,9 @@ const ROUND_STILLS = [
 const ROBOTS_APART = 60;
 const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
 const SMALL_TILE = 36;
+// The tick by which the phone's still of a balloon marked on the map's edge
+// must be found.
+const EDGE_BY = 1200;
 const LEFT = 3;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
@@ -1192,6 +1195,14 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("without ?seed= the link opens it", st.screen === "game" && st.game === BOMB && st.status === "running", `seed ${seed} left out: screen ${st.screen}, game ${st.game}, ${st.status}`);
       const round = (s) => (s.probe ? JSON.parse(s.probe) : { tick: 0, me: false, apart: 0, broke: 9999 });
+      const zoomed = viewport.touch && viewport.width > viewport.height && viewport.height < 480;
+      const tileLine = (p) => `tiles ${p.tile} px, ${p.cols} x ${p.rows} in view, ${p.marked} rivals and ${p.threats} balloons or splashes marked on its edge`;
+      const clearOfMap = (s, what) => {
+        const field = s.targets.field;
+        const over = ["stick", "action", "status", "menu", "pause"].filter((n) => s.targets[n] && field && overlaps(s.targets[n], field));
+        check(`${what}: no control, ring or HUD over the map`, field && over.length === 0, over.length ? `${over.join(", ")} over ${JSON.stringify(field)}` : JSON.stringify(field));
+        note(`${what}: ${tileLine(round(s))}`);
+      };
       if (upright) {
         await d.open(baseUrl, query({ game: BOMB, auto: AUTO_ROUNDS.first }));
         await awake();
@@ -1207,7 +1218,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(30);
         st = await d.state();
         check("turned on its side, the round runs at once with the pad (probe tick goes on)", !st.targets.turn && st.targets.field && st.targets.stick && round(st).tick > from, `${Object.keys(st.targets).join(", ")}; tick ${from} then ${round(st).tick}`);
-        await shot("sideways", "turned on its side: the round under way, the field as tall as the window, the water-balloon button over the right margin (the stick shows only under a thumb)");
+        await d.frames(20);
+        st = await d.state();
+        clearOfMap(st, `turned on its side at ${viewport.height}x${viewport.width}`);
+        await shot("sideways", `turned on its side: the round under way, the map zoomed in on the animal (${tileLine(round(st))}) between the columns, the stick's ring resting in the left one, the water-balloon button in the right`);
         await sideways(false);
         await d.frames(3);
         const paused = round(await d.state()).tick;
@@ -1242,11 +1256,25 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             const m = field ? measure(image, scaled(field, 0.04)) : { colors: 0, edges: 0 };
             check(`${w.label}: the field is drawn and the player's robot stands`, field && !isBlank(m) && round(st).me, `${m.colors} colours, ${(m.edges * 100).toFixed(2)}% edges; ${st.probe}`);
             if (!w.name) {
-              const tile = field ? field.w / 13 : 0;
               const p = round(st);
+              const tile = p.tile;
               const small = tile < SMALL_TILE;
               const ok = small ? p.pills === 0 && p.listed && Boolean(st.targets.status) : p.pills > 0 && !p.listed;
               check(small ? "small tiles: no name tags on the field, the rivals listed in the status panel" : "larger tiles: name tags on the field", ok, `tile ${tile.toFixed(1)} px; ${p.pills} tags, rivals in the panel ${p.listed}, status panel ${Boolean(st.targets.status)}`);
+              if (viewport.touch) clearOfMap(st, w.label);
+              if (zoomed) {
+                check("on a phone on its side the map is zoomed in on the player's animal (probe tile, cols, rows)", p.tile > 55 && p.cols < 11 && p.rows < 7.5, tileLine(p));
+                await d.speed(2);
+                for (st = await d.state(); st.status === "running" && round(st).tick < EDGE_BY && !(round(st).me && round(st).threats > 0); st = await d.state()) {
+                  await d.frames(1);
+                }
+                await d.speed(1);
+                if (round(st).threats > 0) {
+                  await shot("edge", `a balloon or splash just out of view: its mark on the map's edge, and the rivals out of view as faces with a pointer (${tileLine(round(st))}, tick ${round(st).tick})`);
+                } else {
+                  note(`no balloon or splash came within two tiles of the view by tick ${EDGE_BY}: no edge-mark still`);
+                }
+              }
             }
           }
         }
@@ -1300,8 +1328,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const release = await d.thumb(-1, 0);
         await d.frames(4);
         const steered = round(await d.state());
-        check("the thumb put down on the field and slid left steers the animal left (probe dir 3, x falls)", steered.dir === LEFT && steered.x < walked.x, `x ${walked.x} then ${steered.x}, dir ${steered.dir}`);
-        await shot("controls", "a round under way, steered left with the stick: its ring where the thumb came down, the knob under the thumb; the water-balloon button on the right");
+        check("the thumb put down low in the stick's zone and slid left steers the animal left (probe dir 3, x falls)", steered.dir === LEFT && steered.x < walked.x, `x ${walked.x} then ${steered.x}, dir ${steered.dir}`);
+        await shot("controls", "a round under way, steered left with the stick: its ring under the thumb as far as its column allows, the left arrow lit, the knob leaning left; the water-balloon button on the right");
         await release();
         await d.frames(1);
       } else {

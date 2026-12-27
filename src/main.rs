@@ -136,6 +136,7 @@ struct Session {
     online: bool,
     hands: HandRuns,
     stick: hud::Stick,
+    camera: hud::Camera,
     words: SheetWords,
 }
 
@@ -242,6 +243,7 @@ impl Hub {
             online: false,
             hands: HandRuns::default(),
             stick: hud::Stick::default(),
+            camera: hud::Camera::default(),
             words: ([S::LeaveAsk, S::LeaveBody, S::LeaveGo], false, false),
         });
     }
@@ -432,7 +434,15 @@ impl Hub {
         // field in what is left, the status panel beside or under it.
         let lay = if table { Layout::bar(w, h, inset) } else { Layout::new(w, h, inset, self.touch_seen && game.touch_controls() == TouchControls::Pad && !upright) };
         let hud_h = lay.hud_h;
+        let camera = lay.columns.is_some() && lay.pad.is_some();
         let (layout, field, field_target) = field_of(game.as_mut(), &lay, w, h, inset, table);
+        let (field, field_target) = match camera {
+            true => {
+                let placed = session.camera.place(layout, lay.area);
+                (placed, placed.intersect(lay.area).unwrap_or(placed))
+            }
+            false => (field, field_target),
+        };
         let field_view = ui.fit(field, layout);
         self.stats.clear();
         game.hud_stats(&mut self.stats);
@@ -551,6 +561,13 @@ impl Hub {
             game.hand_points(&self.reason);
         }
         let (layout, field, _) = if table { field_of(game.as_mut(), &lay, w, h, inset, table) } else { (layout, field, field_target) };
+        if camera {
+            session.camera.follow(game.focus(), layout, lay.area, dt * harness::speed() as f32, reduced);
+        }
+        let field = if camera { session.camera.place(layout, lay.area) } else { field };
+        let shown = if camera { field.intersect(lay.area).unwrap_or(field) } else { field };
+        let k = field.w / layout.x;
+        common::set_seen(Rect::new((shown.x - field.x) / k, (shown.y - field.y) / k, shown.w / k, shown.h / k));
         let field_view = ui.fit(field, layout);
         art::rect(0.0, 0.0, w, h, theme::BG);
         let shake = if session.paused || reduced { Vec2::ZERO } else { game.shake() };
@@ -566,10 +583,10 @@ impl Hub {
             }
         } else {
             if !table {
-                kit::surface(Rect::new(field.x - 6.0, field.y - 6.0, field.w + 12.0, field.h + 12.0), 10.0, CHROME.s1, CHROME.line);
-                art::rect(field.x - 1.0, field.y - 1.0, field.w + 2.0, field.h + 2.0, accent);
+                kit::surface(Rect::new(shown.x - 6.0, shown.y - 6.0, shown.w + 12.0, shown.h + 12.0), 10.0, CHROME.s1, CHROME.line);
+                art::rect(shown.x - 1.0, shown.y - 1.0, shown.w + 2.0, shown.h + 2.0, accent);
             }
-            clip(Some(field));
+            clip(Some(shown));
             shaken.apply();
             art::Frame::smooth(table);
             game.draw();
@@ -580,7 +597,6 @@ impl Hub {
         if harness::testing() && !upright {
             self.targets.clear();
             game.targets(&mut self.targets);
-            let k = field.w / layout.x;
             for &(name, r) in &self.targets {
                 harness::target(name, Rect::new(field.x + r.x * k, field.y + r.y * k, r.w * k, r.h * k), ui.scale);
             }
@@ -612,7 +628,6 @@ impl Hub {
                     art::rect(left.right() - 1.0, 0.0, 1.0, h, p.line);
                     art::rect(right.x, 0.0, 1.0, h, p.line);
                 }
-                None if lay.corners => {}
                 None => {
                     art::rect(0.0, 0.0, w, hud_h, p.s1);
                     art::rect(0.0, hud_h - 1.0, w, 1.0, p.line);
@@ -628,7 +643,6 @@ impl Hub {
             let best_line = |f: &mut dyn FnMut(&str) -> f32| label(format_args!("{} {top}", tr(S::Record)), |s| f(s));
             let pill = match lay.columns {
                 Some(_) => lay.pill,
-                None if lay.corners => lay.pill,
                 None => {
                     let score_w = label(format_args!("{score}"), |s| table_ui::width(s, ty::TITLE));
                     let pill_w = score_w.max(best_line(&mut |s| table_ui::width(s, ty::META))) + 24.0;
