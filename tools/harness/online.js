@@ -130,19 +130,18 @@ async function startApi({ arena = false } = {}) {
 
 async function serveApi(state, arena) {
   const env = wranglerEnv();
-  const poc = arena ? ["--env", "poc"] : [];
   if (!arena) {
     // The card rules as WebAssembly, for the tables' Durable Object.
     const rules = spawnSync(path.join(REPO, "scripts", "build-rules-wasm.sh"), [], { cwd: REPO, encoding: "utf8" });
     if (rules.status !== 0) throw new Error(`scripts/build-rules-wasm.sh failed:\n${(rules.stdout || "") + (rules.stderr || "")}`.slice(0, 2000));
   }
-  const migrate = spawnSync(WRANGLER, ["d1", "migrations", "apply", "DB", "--local", ...poc, "--persist-to", state], { cwd: SERVER_DIR, env, encoding: "utf8" });
+  const migrate = spawnSync(WRANGLER, ["d1", "migrations", "apply", "DB", "--local", "--persist-to", state], { cwd: SERVER_DIR, env, encoding: "utf8" });
   if (migrate.status !== 0) {
     throw new Error(`wrangler d1 migrations apply failed:\n${(migrate.stdout || "") + (migrate.stderr || "")}`.slice(0, 2000));
   }
   const port = await freePort();
   const log = [];
-  const configs = arena ? ["-c", "wrangler.toml", "-c", path.join("..", "services", "arena", "wrangler.toml"), ...poc] : [];
+  const configs = arena ? ["-c", "wrangler.toml", "-c", path.join("..", "services", "arena", "wrangler.toml")] : [];
   const vars = arena ? [] : ["--var", "RANK_BUDGET_TEST:1"];
   const child = spawn(WRANGLER, ["dev", ...configs, "--local", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", state, "--show-interactive-dev-session=false", "--var", "ALLOW_LOCALHOST:true", ...vars], {
     cwd: SERVER_DIR,
@@ -193,7 +192,7 @@ async function withArena(browser, site, opts) {
     printRecord(rec);
     return [rec];
   }
-  console.log(`Local arena session: ${arena.url} (wrangler dev --local --env poc, both configs)`);
+  console.log(`Local arena session: ${arena.url} (wrangler dev --local, both configs)`);
   try {
     const records = await runArena(browser, site, arena, opts, VIEWPORTS, targetProblems);
     const lines = arena.log.join("").split("\n");
@@ -202,7 +201,7 @@ async function withArena(browser, site, opts) {
     const admits = lines.filter((l) => /\] POST \/v1\/arena\/(rooms|join) 200 /.test(l)).length;
     const sockets = lines.filter((l) => /\] GET \/v1\/arena\/rooms\/\w+\/socket 101 /.test(l)).length;
     const read = (table, sql) => {
-      const out = spawnSync(WRANGLER, ["d1", "execute", "DB", "--local", "--env", "poc", "--persist-to", arena.state, "--json", "--command", sql], { cwd: SERVER_DIR, env: wranglerEnv(), encoding: "utf8" });
+      const out = spawnSync(WRANGLER, ["d1", "execute", "DB", "--local", "--persist-to", arena.state, "--json", "--command", sql], { cwd: SERVER_DIR, env: wranglerEnv(), encoding: "utf8" });
       try {
         return JSON.parse(out.stdout)[0].results;
       } catch (e) {

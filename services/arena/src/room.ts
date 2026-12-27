@@ -48,6 +48,8 @@ export const ALARM_LEAST_MS = 10_000;
 export const UNSENT_MOST = 2;
 /** The most messages a sitting may send between two rounds: only a start means anything there. */
 export const WAITING_MESSAGES = 10;
+/** The most messages a socket the room closed may still send: the next resets the room, once, which alone ends that connection. */
+export const AFTER_CLOSE_MOST = 8;
 const PERMANENT = ["unknown_round", "too_old", "bad_result", "bad_request"];
 const CALL_MS = 10_000;
 const BOT_LEVEL = 1;
@@ -77,6 +79,7 @@ interface Meta {
   waited: number;
   since: number;
   gone?: boolean;
+  after?: number;
 }
 
 interface Seat {
@@ -147,7 +150,9 @@ const randomKey = (bytes: number) => btoa(String.fromCharCode(...crypto.getRando
 export class ArenaRoom extends DurableObject<Env> {
   play: Play | null = null;
   opening = false;
+  openingRound: { key: string; openedAt: number } | null = null;
   used = 0;
+  countdown: ReturnType<typeof setTimeout> | null = null;
   reports: Promise<void> = Promise.resolve();
   private test: Test | null = this.env.TEST_HOOKS === "1" ? { skew: 0, made: 0, hold: false, tick: 0 } : null;
 
@@ -161,8 +166,8 @@ export class ArenaRoom extends DurableObject<Env> {
     return Date.now() + (this.test?.skew ?? 0);
   }
 
-  private after(ms: number, run: () => void): void {
-    setTimeout(() => (this.test?.hold ? this.after(20, run) : run()), ms);
+  private after(ms: number, run: () => void): ReturnType<typeof setTimeout> {
+    return setTimeout(() => (this.test?.hold ? this.after(20, run) : run()), ms);
   }
 
   private metas(): { ws: WebSocket; meta: Meta }[] {
@@ -277,7 +282,7 @@ export class ArenaRoom extends DurableObject<Env> {
     if (q.has("alarm")) await this.alarm();
     const alarm = await this.ctx.storage.getAlarm();
     const saved = [...(await this.ctx.storage.list<Saved>({ prefix: "result:" })).values()];
-    return Response.json({ lost, made: this.play ? test.made : null, room: (await this.ctx.storage.get<Room>("room")) ?? null, saved, alarm: alarm === null ? null : alarm + test.skew, now: this.now() });
+    return Response.json({ lost, made: this.play ? test.made : null, room: (await this.ctx.storage.get<Room>("room")) ?? null, saved, alarm: alarm === null ? null : alarm + test.skew, now: this.now(), countdown: this.countdown !== null });
   }
 
   private async admit(a: Record<string, unknown> | null): Promise<Response> {
@@ -328,7 +333,8 @@ export class ArenaRoom extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     this.used += 1;
     const meta = ws.deserializeAttachment() as Meta | null;
-    if (!meta || meta.gone || ws.readyState !== WebSocket.OPEN) return;
+    if (!meta) return;
+    if (meta.gone || ws.readyState !== WebSocket.OPEN) return this.afterClose(ws, meta);
     if (typeof raw !== "string" || raw.length > 200) return this.shut(ws, CLOSE_TOO_LARGE, "message too large");
     const p = this.play;
     const s = p ? p.layout.indexOf(meta.account) : -1;
@@ -336,6 +342,30 @@ export class ArenaRoom extends DurableObject<Env> {
     ws.serializeAttachment({ ...meta, cost: meta.cost + 1, waited: meta.waited + 1 } satisfies Meta);
     if (meta.waited >= WAITING_MESSAGES) return this.shut(ws, CLOSE_TOO_MANY, "too many messages");
     if (!p && !this.opening) return this.command(meta, raw);
+  }
+
+  private async afterClose(ws: WebSocket, meta: Meta): Promise<void> {
+    const after = (meta.after ?? 0) + 1;
+    ws.serializeAttachment({ ...meta, after } satisfies Meta);
+    if (after === AFTER_CLOSE_MOST + 1) await this.reset();
+  }
+
+  private async reset(): Promise<void> {
+    try {
+      const p = this.play;
+      const round = p ? { key: p.key, openedAt: p.openedAt } : this.openingRound;
+      const room = await this.ctx.storage.get<Room>("room");
+      if (round && room && !(await this.ctx.storage.get(`result:${round.key}`))) {
+        const state = p?.over ? this.stepArena(p) : null;
+        const ranks = p && state?.over ? this.ranksOf(p, state) : [];
+        await this.ctx.storage.put(`result:${round.key}`, { body: { room: room.code, round: round.key, ranks, used: { requests: this.used } }, openedAt: round.openedAt, tries: 0, next: this.now() } satisfies Saved);
+        await this.schedule();
+      }
+      await this.ctx.storage.sync();
+    } finally {
+      // The edge keeps delivering from a socket the room closed while its peer never answers the Close (docs/game-services.md, "The PoC measurement of 2026-12-26"); a reset ends every connection: https://developers.cloudflare.com/durable-objects/api/state/#abort
+      this.ctx.abort("a socket the room closed kept sending");
+    }
   }
 
   private close(ws: WebSocket, code: number, reason: string): void {
@@ -407,11 +437,13 @@ export class ArenaRoom extends DurableObject<Env> {
     const day = Math.floor(at / DAY_MS);
     const key = pending?.seats === wire && pending.day === day && at % DAY_MS < DAY_MS - ARENA_ROUND_AWAKE_MS ? pending.key : randomKey(16);
     this.opening = true;
+    this.openingRound = { key, openedAt: at };
     this.used = people.reduce((n, x) => n + x.meta.cost, 0);
     const answer = await this.call("open", { room: room.code, round: key, seats: sent }, OPEN_MS);
     if (!answer) await this.ctx.storage.put("pending", { key, seats: wire, day } satisfies Pending);
     else if (pending) await this.ctx.storage.delete("pending");
     this.opening = false;
+    this.openingRound = null;
     if (answer?.answer === "ok") return this.begin(room.code, key, layout, at);
     const close = answer?.answer === "revoked" ? CLOSE_SIGNED_OUT : answer?.answer === "daily_hands" ? CLOSE_DAILY_HANDS : 0;
     const named = Array.isArray(answer?.seats) ? (answer.seats as string[]) : [];
@@ -430,7 +462,7 @@ export class ArenaRoom extends DurableObject<Env> {
     this.play = p;
     if (this.test) this.test.made = 1;
     for (const { ws, meta } of here) this.say({ t: "count", ms: COUNTDOWN_TICKS * this.tickMs(), players: layout.length, index: layout.indexOf(meta.account) }, [ws]);
-    this.after(COUNTDOWN_TICKS * this.tickMs(), () => this.tick(p));
+    this.countdown = this.after(COUNTDOWN_TICKS * this.tickMs(), () => this.tick(p));
   }
 
   private watched(p: Play): boolean {
@@ -453,6 +485,8 @@ export class ArenaRoom extends DurableObject<Env> {
 
   private tick(p: Play): void {
     if (this.play !== p || p.over) return;
+    if (this.countdown !== null) clearTimeout(this.countdown);
+    this.countdown = null;
     const watched = this.watched(p);
     if (!watched) for (const seat of p.seats) this.take(p, seat);
     p.start ||= Date.now();
@@ -474,7 +508,8 @@ export class ArenaRoom extends DurableObject<Env> {
       if (state?.over || p.broken || p.ticks >= ARENA_ROUND_TICKS) {
         p.over = true;
         if (state?.over) this.say({ t: "over", n: p.ticks });
-        return this.after(watched ? END_WAIT_TICKS * this.tickMs() : 0, () => void this.finish(p));
+        this.after(watched ? END_WAIT_TICKS * this.tickMs() : 0, () => void this.finish(p));
+        return;
       }
       if (!state || state.tick < p.ticks) break;
     }
@@ -514,12 +549,15 @@ export class ArenaRoom extends DurableObject<Env> {
     const room = await this.ctx.storage.get<Room>("room");
     if (!state?.over || !room) this.say({ t: "void" });
     else {
-      const ranks = p.layout.map((account, s) => (account === null ? { place: state.ranks[s] } : { account, place: state.ranks[s], own: ((state.bots >> s) & 1) === 0 }));
       this.say({ t: "end", ranks: state.ranks.slice(0, p.layout.length) });
-      await this.tell(room.code, p.key, ranks, p.openedAt);
+      await this.tell(room.code, p.key, this.ranksOf(p, state), p.openedAt);
     }
     if (room && this.metas().length > 0) this.state(room);
     else await this.settle();
+  }
+
+  private ranksOf(p: Play, state: { ranks: number[]; bots: number }): unknown[] {
+    return p.layout.map((account, s) => (account === null ? { place: state.ranks[s] } : { account, place: state.ranks[s], own: ((state.bots >> s) & 1) === 0 }));
   }
 
   private async tell(code: string, key: string, ranks: unknown[], openedAt: number): Promise<void> {

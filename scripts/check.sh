@@ -161,6 +161,7 @@ step_lint() {
     node --test --test-reporter=dot tools/harness/lib/net.test.js || { fail "the page's account rules (tools/harness/lib/net.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/arena-page.test.js || { fail "the page's Bomb Factory rooms (tools/harness/lib/arena-page.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/sockets.test.js || { fail "the browser check's socket hook (tools/harness/lib/sockets.test.js, above)"; bad=1; }
+    node --test --test-reporter=dot tools/harness/lib/ws-frames.test.js || { fail "the closed-socket probe's frames (tools/harness/lib/ws-frames.test.js, above)"; bad=1; }
   else
     fail "node is not installed"
     bad=1

@@ -2,6 +2,7 @@ import type { Env } from "../index";
 import { HOUR_MS, LIMITS } from "../shared/config";
 import { newId, sha256 } from "../shared/crypto";
 import { clientIp, HttpError } from "../shared/http";
+import { tableAddress } from "./tables";
 
 let saltCache: string | null = null;
 
@@ -17,8 +18,9 @@ async function ipSalt(db: D1Database): Promise<string> {
   return saltCache;
 }
 
-export async function ipHashOf(env: Env, req: Request): Promise<string> {
-  return (await sha256((await ipSalt(env.DB)) + clientIp(req))).slice(0, 32);
+/** The request's address hashed with the salt: by "ip" the IPv4 address or the IPv6 /64, by "network" the IPv6 /56 the daily shares count by (`tableAddress`). */
+export async function ipHashOf(env: Env, req: Request, by: "ip" | "network" = "ip"): Promise<string> {
+  return (await sha256((await ipSalt(env.DB)) + (by === "network" ? tableAddress(req) : clientIp(req)))).slice(0, 32);
 }
 
 /** Whether this address is already past a per-IP hourly limit (counts nothing). */
@@ -30,15 +32,15 @@ export async function overIpLimit(env: Env, req: Request, kind: string, max: num
   return !!row && row.count >= max;
 }
 
-/** Counts one request against a per-IP limit (hourly, or per `windowMs`); throws 429 past it. */
-export async function limitIp(env: Env, req: Request, kind: string, max: number, now: number, windowMs = HOUR_MS): Promise<void> {
-  if ((await countIp(env, req, kind, now, windowMs)) > max) {
+/** Counts one request against a per-IP limit (hourly, or per `windowMs`; `by` as `ipHashOf`); throws 429 past it. */
+export async function limitIp(env: Env, req: Request, kind: string, max: number, now: number, windowMs = HOUR_MS, by: "ip" | "network" = "ip"): Promise<void> {
+  if ((await countIp(env, req, kind, now, windowMs, by)) > max) {
     throw new HttpError(429, "rate_limited", `too many ${kind} requests from this address; try again later`);
   }
 }
 
-export async function countIp(env: Env, req: Request, kind: string, now: number, windowMs = HOUR_MS): Promise<number> {
-  const ipHash = await ipHashOf(env, req);
+export async function countIp(env: Env, req: Request, kind: string, now: number, windowMs = HOUR_MS, by: "ip" | "network" = "ip"): Promise<number> {
+  const ipHash = await ipHashOf(env, req, by);
   // Windows are numbered in hours (a day's window is the hour it starts),
   // so the daily clean-up keeps any window less than a day old.
   const window = Math.floor(now / windowMs) * (windowMs / HOUR_MS);

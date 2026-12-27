@@ -307,4 +307,7 @@ Amended 2026-12-22 (Bomb Factory online, PR 6b: the PoC's pair).
   of 65,000 and a stop of 75,000, so the PoC's 15,200 held (19,000 at
   most) fit the account's 100,000 exactly. That is a change to
   production. At switch-on these numbers would make 119,000: PR 11 sets
-  the split anew and ends them.
+  the split anew and ends them. Ended on 2026-12-26 (PR 11): production runs
+  the owner's split with the arena switched on, and the PoC's variables
+  only lower production's lines, its 10,000 in all
+  (`docs/game-services.md`, "The split at switch-on").

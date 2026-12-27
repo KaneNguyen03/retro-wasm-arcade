@@ -62,7 +62,10 @@ account's 100,000 (`REQUEST_SPLITS`): before the bomb arena is switched on,
 the tables' line and stop stay 80,000 and 90,000 and the arena has none; at
 switch-on they are 30,000 and 34,000 and the arena 60,000. The PoC's are
 2,800 and 3,000, and each split's stops, with the PoC's and what is kept
-back, sum to 100,000 at most. Daily shares of those requests, per account
+back, sum to 100,000 at most. Amended 2026-12-26 (PR 11): one split stands,
+the owner's (`REQUEST_SPLIT`): the tables' line 30,000 and stop 35,000, the
+arena 50,000, the PoC 10,000 and 5,000 kept back (`docs/game-services.md`,
+"The split at switch-on"). Daily shares of those requests, per account
 (2,000 for a guest, 5,000 linked to Google) and per address for guests only
 (30,000 before switch-on, 10,000 at it), keep one address of 20 guest
 accounts under the tables' line in a UTC day, which touches two Vietnam

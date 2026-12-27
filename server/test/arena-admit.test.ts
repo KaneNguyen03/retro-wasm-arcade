@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArenaCalls as Exported, cleanUp, type Env, handle } from "../src/index";
 import { ARENA_JOIN_PATH, ARENA_ROOMS_PATH, ARENA_SOCKET_END, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../src/gen/proto";
 import { arenaAddressKey, roundHold } from "../src/limits/arena";
-import { TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
+import { REQUEST_SPLIT, TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
 import { ipHashOf } from "../src/limits/rate";
 import { tableAddressKey } from "../src/limits/tables";
 import { open, result, seats } from "../src/services/calls";
@@ -12,15 +12,15 @@ import { LIMITS } from "../src/shared/config";
 import { sha256 } from "../src/shared/crypto";
 import { utcDayOf } from "../src/shared/time";
 import { SEAT_PROMISE_MS } from "../src/tables/config";
-import { TICKET_MS, WAITING_MESSAGES } from "../../services/arena/src/room";
+import { AFTER_CLOSE_MOST, TICKET_MS, WAITING_MESSAGES } from "../../services/arena/src/room";
 import { inLobby } from "./connection-helpers";
 import { call, DAY, freshIp, HOUR, MINUTE, newAccount, NOW } from "./helpers";
 
-const env = { ...production, REQUEST_SPLIT: "at-switch-on" } as typeof production & Env;
+const env = { ...production } as typeof production & Env;
 const GAME = "bomb_factory";
 const TODAY = utcDayOf(NOW);
 const LATE = TODAY * DAY + 20 * HOUR;
-const COST = TABLE_LIMITS.arenaSittingRequests;
+const [COST, SOCKET] = [TABLE_LIMITS.arenaAdmitRequests, TABLE_LIMITS.arenaSocketRequests];
 const TICKET = "t".repeat(24);
 const SHAPE = { room: expect.stringMatching(new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`)), ticket: expect.stringMatching(/^[A-Za-z0-9_-]{24}$/) };
 
@@ -36,14 +36,14 @@ const part = async (ip: string, now = NOW) => (await all<{ count: number }>("SEL
 const control = (path: string, body: unknown) => env.FAKE_PLATFORM.fetch(`https://fake${path}`, { method: "POST", body: JSON.stringify(body) });
 const hook = async (code: string, query: string) => (await env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code)).fetch(`https://room/test?${query}`)).json() as Promise<{ room: { code: string } | null }>;
 const records = () => all<{ account_id: string; day: number; address: string }>("SELECT * FROM arena_addresses ORDER BY account_id");
-const counted = async (kind: string, ip: string) => (await all<{ count: number }>("SELECT count FROM rate_limits WHERE key = ?", `${kind}:${await ipHashOf(env, from(ip))}`))[0]?.count ?? 0;
+const counted = async (kind: string, ip: string) => (await all<{ count: number }>("SELECT count FROM rate_limits WHERE key = ?", `${kind}:${await ipHashOf(env, from(ip), kind.startsWith("arena-") ? "network" : "ip")}`))[0]?.count ?? 0;
 const create = (who: Person, o: { ip?: string; now?: number; env?: Partial<Env> } = {}) => call("POST", ARENA_ROOMS_PATH, { key: who.key, ...o });
 const join = (who: Person, code: unknown, o: { ip?: string; now?: number; env?: Partial<Env> } = {}) => call("POST", ARENA_JOIN_PATH, { key: who.key, body: { code }, ...o });
 const linked = (who: Person) => env.DB.prepare("UPDATE accounts SET google_sub = ? WHERE id = ?").bind(`sub-${who.id}`, who.id).run();
 const seatOf = async (who: Person, address = "ee".repeat(16)) => ({ account: who.id, key: await sha256(who.key), address });
 
 async function limited(kind: string, ip: string, count: number): Promise<void> {
-  await env.DB.prepare("INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, ?)").bind(`${kind}:${await ipHashOf(env, from(ip))}`, Math.floor(NOW / HOUR), count).run();
+  await env.DB.prepare("INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, ?)").bind(`${kind}:${await ipHashOf(env, from(ip), kind.startsWith("arena-") ? "network" : "ip")}`, Math.floor(NOW / HOUR), count).run();
 }
 
 async function until(check: () => boolean, what: string): Promise<void> {
@@ -152,7 +152,7 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
     expect(await tried({}, (e) => join(who, "ABCDEFG", { env: e }))).toEqual([404, "unknown_room", ["account", "limit", "limit read", "limit"]]);
     expect([await records(), await outside()]).toEqual([[], null]);
 
-    const full = { ARENA_OUTSIDE_DAY: String(2 * COST - 1) };
+    const full = { ARENA_OUTSIDE_DAY: String(5 * COST - 1) };
     expect(await tried(full, (e) => create(who, { env: e }))).toEqual([503, "daily_limit", ["account", "limit", "limit", "salt", "salt", "count", "count"]]);
     expect([await records(), await outside()]).toEqual([[], null]);
 
@@ -162,18 +162,18 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
     expect(await tried({}, (e) => join(who, "ABCDEFGH", { env: noRelease(e) }))).toEqual([404, "unknown_room", ["account", "limit", "limit read", "salt", "salt", "count", "count", "lobby /check", "room /admit", "limit"]]);
   });
 
-  it("holds an address to 60 admits an hour, 10 new rooms and 20 wrong codes, the card tables' own count of them", async () => {
-    expect([LIMITS.arenaAdmitsPerIpHour, LIMITS.arenaRoomsPerIpHour, LIMITS.codeGuessesPerIpHour]).toEqual([60, 10, 20]);
+  it("holds an address to 150 admits an hour, 20 new rooms and 20 wrong codes, the card tables' own count of them", async () => {
+    expect([LIMITS.arenaAdmitsPerIpHour, LIMITS.arenaRoomsPerIpHour, LIMITS.codeGuessesPerIpHour]).toEqual([150, 20, 20]);
     const [who, other] = [await newAccount(), await newAccount()];
     const code = (await create(other)).data.room as string;
 
     const admits = freshIp();
-    await limited("arena-admit", admits, 59);
+    await limited("arena-admit", admits, 149);
     expect((await join(who, code, { ip: admits })).status).toBe(200);
     expect(await join(who, code, { ip: admits })).toMatchObject({ status: 429, data: { error: "rate_limited" } });
 
     const rooms = freshIp();
-    await limited("arena-room", rooms, 9);
+    await limited("arena-room", rooms, 19);
     expect((await create(who, { ip: rooms })).status).toBe(200);
     expect(await create(who, { ip: rooms })).toMatchObject({ status: 429, data: { error: "rate_limited" } });
     expect((await join(who, code, { ip: rooms })).status).toBe(200);
@@ -187,6 +187,27 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
     expect(await join(who, code, { ip: guesses })).toMatchObject({ status: 429, data: { error: "rate_limited", message: "too many wrong room codes from this address; try again later" } });
     expect(await outside()).toEqual(before);
     expect(await join(who, 7, { ip: guesses })).toMatchObject({ status: 429 });
+  });
+
+  it("counts the hourly admits, rooms and upgrades of an IPv6 address by its /56, the key of its daily shares, and wrong codes by its /64, as the card tables do", async () => {
+    const [who, other] = [await newAccount(), await newAccount()];
+    const code = (await create(other)).data.room as string;
+    const near = (prefix: string) => [`2001:db8:${prefix}:100::1`, `2001:db8:${prefix}:1ff::9`, `2001:db8:${prefix}:200::1`];
+    const [a, a2, a3] = near("a");
+    expect(await arenaAddressKey(env, from(a), NOW)).toBe(await arenaAddressKey(env, from(a2), NOW));
+    await limited("arena-admit", a, LIMITS.arenaAdmitsPerIpHour);
+    expect(await join(who, code, { ip: a2 })).toMatchObject({ status: 429, data: { error: "rate_limited" } });
+    expect((await join(who, code, { ip: a3 })).status).toBe(200);
+    const [r, r2] = near("b");
+    await limited("arena-room", r, LIMITS.arenaRoomsPerIpHour);
+    expect(await create(who, { ip: r2 })).toMatchObject({ status: 429, data: { error: "rate_limited" } });
+    const [k, k2] = near("c");
+    await limited("arena-socket", k, LIMITS.arenaSocketsPerIpHour);
+    expect(await refusal(await upgrade(code, TICKET, { ip: k2 }))).toEqual([429, "rate_limited"]);
+    const [g, g2] = near("d");
+    await limited("guess", g, LIMITS.codeGuessesPerIpHour);
+    expect(await join(who, "ZZZZZZZZ", { ip: g2 })).toMatchObject({ status: 404, data: { error: "unknown_room" } });
+    expect(await join(who, "ZZZZZZZZ", { ip: g })).toMatchObject({ status: 429, data: { error: "rate_limited" } });
   });
 
   it("the lobby's cap of two tables and two hosted rooms holds for the arena's rooms, and the room's refusals come back as they are", async () => {
@@ -224,8 +245,8 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
 describe("the lobby's cap holds a seat from the admit, before any socket or report", () => {
   const statuses = (answers: { status: number }[]) => answers.map((a) => a.status).sort();
 
-  it("holds it past a ticket's life and the room's two calls to the platform, and an admit still counts 17", () => {
-    expect([SEAT_PROMISE_MS >= TICKET_MS + 20_000, COST]).toEqual([true, 17]);
+  it("holds it past a ticket's life and the room's two calls to the platform, and an admit counts 8 before any object", () => {
+    expect([SEAT_PROMISE_MS >= TICKET_MS + 20_000, COST]).toEqual([true, 8]);
   });
 
   it("two rooms made refuse the third, one after another and all at once; so do two rooms joined", async () => {
@@ -321,14 +342,14 @@ describe("the socket's route: an upgrade passed on to the room, and nothing else
     expect(await outside()).toBe(null);
   });
 
-  it("holds an address to 120 upgrades an hour; each one passed on counts 1 on the day's row and on its address's part", async () => {
-    expect(LIMITS.arenaSocketsPerIpHour).toBe(120);
+  it("holds an address to 300 upgrades an hour; each one passed on counts 1 on the day's row and on its address's part", async () => {
+    expect(LIMITS.arenaSocketsPerIpHour).toBe(300);
     const [host, ip] = [await newAccount(), freshIp()];
     const code = (await create(host, { ip })).data.room as string;
-    await limited("arena-socket", ip, 118);
+    await limited("arena-socket", ip, 298);
     for (let i = 1; i <= 2; i++) {
       expect(await refusal(await upgrade(code, TICKET, { ip }))).toEqual([403, "bad_ticket"]);
-      expect([(await outside())!.count, await part(ip), await counted("arena-socket", ip)]).toEqual([COST + i, COST + i, 118 + i]);
+      expect([(await outside())!.count, await part(ip), await counted("arena-socket", ip)]).toEqual([COST + i, COST + i, 298 + i]);
     }
     const over = spied();
     expect([...(await refusal(await upgrade(code, TICKET, { ip, env: over.env }))), over.seen]).toEqual([429, "rate_limited", ["limit"]]);
@@ -336,24 +357,23 @@ describe("the socket's route: an upgrade passed on to the room, and nothing else
 });
 
 describe("one address key's part of the day's count", () => {
-  it("is half the line: past it an address's admits and sockets are refused before any object, and nothing is counted, while another address still has room", async () => {
+  it("is a fifth of the line: past it an address's admits and sockets are refused before any object, and nothing is counted, while another address still has room", async () => {
     const [a, b, ip, other] = [await newAccount(), await newAccount(), freshIp(), freshIp()];
-    const vars = { ARENA_OUTSIDE_DAY: String(4 * COST + 2) };
+    const vars = { ARENA_OUTSIDE_DAY: String(5 * (2 * COST + 1)) };
     expect([(await create(a, { ip, env: vars })).status, (await create(a, { ip, env: vars })).status, await part(ip)]).toEqual([200, 200, 2 * COST]);
     const code = (await create(b, { ip: other, env: vars })).data.room as string;
-    expect(await refusal(await upgrade(code, TICKET, { ip, env: vars }))).toEqual([403, "bad_ticket"]);
     const spy = spied(vars);
     expect([(await create(b, { ip, env: spy.env })).status, spy.seen.filter((x) => /room|lobby/.test(x))]).toEqual([503, []]);
     const socket = spied(vars);
     expect([...(await refusal(await upgrade(code, TICKET, { ip, env: socket.env }))), socket.seen.filter((x) => /room|lobby/.test(x))]).toEqual([503, "daily_limit", []]);
-    expect([(await outside())!.count, await part(ip), await part(other)]).toEqual([3 * COST + 1, 2 * COST + 1, COST]);
+    expect([(await outside())!.count, await part(ip), await part(other)]).toEqual([3 * COST, 2 * COST, COST]);
     expect((await join(await newAccount(), code, { ip: freshIp(), env: vars })).status).toBe(200);
   });
 
-  it("starts again with the UTC day, and a line below two sittings admits nobody", async () => {
+  it("starts again with the UTC day, and a line below five admits admits nobody", async () => {
     const [who, ip] = [await newAccount(), freshIp()];
-    expect([(await create(who, { ip, env: { ARENA_OUTSIDE_DAY: String(2 * COST - 1) } })).status, await part(ip)]).toEqual([503, 0]);
-    const vars = { ARENA_OUTSIDE_DAY: String(2 * COST) };
+    expect([(await create(who, { ip, env: { ARENA_OUTSIDE_DAY: String(5 * COST - 1) } })).status, await part(ip)]).toEqual([503, 0]);
+    const vars = { ARENA_OUTSIDE_DAY: String(5 * COST) };
     expect([(await create(who, { ip, env: vars })).status, (await create(who, { ip, env: vars })).status]).toEqual([200, 503]);
     const tomorrow = (TODAY + 1) * DAY + HOUR;
     expect([(await create(who, { ip, env: vars, now: tomorrow })).status, await part(ip, tomorrow)]).toEqual([200, COST]);
@@ -361,26 +381,35 @@ describe("one address key's part of the day's count", () => {
 });
 
 describe("the day's count of the arena's requests outside a round", () => {
-  it("is 20,000 in production's numbers, lowered by a deployment's variable and never raised; an admit counts 17 of a sitting's 18", () => {
-    expect([TABLE_LIMITS.arenaOutsideDay, COST]).toEqual([20_000, 17]);
-    expect(COST).toBe(2 + 1 + (WAITING_MESSAGES + 1) + 1 + 1 + 1);
-    expect(["1000", "30000", "0", "1e3", "-5", ""].map((v) => tableBudgets({ ARENA_OUTSIDE_DAY: v }).arenaOutside)).toEqual([1_000, 20_000, 0, 0, 0, 0]);
-    expect(tableBudgets({}).arenaOutside).toBe(20_000);
+  it("is 8,000 in production's numbers, lowered by a deployment's variable and never raised; an admit counts 8 and its socket 18, a sitting's 26, within the 10,000 the arena's share holds above its rounds' line, and the storage writes it allows stay at 5 for each 9 units", () => {
+    expect([TABLE_LIMITS.arenaOutsideDay, COST, SOCKET]).toEqual([8_000, 8, 18]);
+    expect(COST + SOCKET).toBe(1 + 1 + 1 + 1 + (WAITING_MESSAGES + 1) + AFTER_CLOSE_MOST + 1 + 1 + 1);
+    const perUnit = Math.max(4 / COST, (4 + 1) / (COST + 1), 12 / (COST + SOCKET));
+    expect([COST >= 1 + 1 + 1, perUnit, Math.floor(TABLE_LIMITS.arenaOutsideDay * perUnit) + 4 * TABLE_LIMITS.arenaOpensDay]).toEqual([true, 5 / 9, 5_404]);
+    expect(["1000", "30000", "0", "1e3", "-5", ""].map((v) => tableBudgets({ ARENA_OUTSIDE_DAY: v }).arenaOutside)).toEqual([1_000, 8_000, 0, 0, 0, 0]);
+    expect(tableBudgets({}).arenaOutside).toBe(8_000);
+    expect(TABLE_LIMITS.arenaOutsideDay).toBeLessThanOrEqual(REQUEST_SPLIT.arenaRequests / 0.8 - REQUEST_SPLIT.arenaRequests);
+    expect([Math.floor(TABLE_LIMITS.arenaOutsideDay / (COST + SOCKET)), Math.floor(TABLE_LIMITS.arenaOutsideDay / 5 / (COST + SOCKET))]).toEqual([307, 61]);
   });
 
-  it("each admit takes a sitting's most while the day has room; past the line the routes refuse before any object, and write nothing but the address's hourly count", async () => {
-    const [a, b, c] = [await newAccount(), await newAccount(), await newAccount()];
-    const vars = { ARENA_OUTSIDE_DAY: String(2 * COST + COST - 1) };
-    const code = (await create(a, { env: vars })).data.room as string;
+  it("each admit takes 8 while the day has room; past the line the routes refuse before any object, and write nothing but the address's hourly count", async () => {
+    const [host, c] = [await newAccount(), await newAccount()];
+    const vars = { ARENA_OUTSIDE_DAY: String(5 * COST) };
+    const code = (await create(host, { env: vars })).data.room as string;
     expect(await outside()).toEqual({ count: COST, window_start: TODAY * 24 });
-    expect((await join(b, code, { env: vars })).status).toBe(200);
-    expect(await outside()).toEqual({ count: 2 * COST, window_start: TODAY * 24 });
+    const joined = [host.id];
+    for (let i = 0; i < 4; i++) {
+      const who = await newAccount();
+      expect((await join(who, code, { env: vars })).status).toBe(200);
+      joined.push(who.id);
+    }
+    expect(await outside()).toEqual({ count: 5 * COST, window_start: TODAY * 24 });
 
     const [spy, ip] = [spied(vars), freshIp()];
     const refused = await join(c, code, { env: spy.env, ip });
     expect(refused).toMatchObject({ status: 503, data: { error: "daily_limit", resetsAt: (TODAY + 1) * DAY } });
     expect(spy.seen.filter((s) => /lobby|room/.test(s))).toEqual([]);
-    expect([await outside(), (await records()).map((r) => r.account_id).sort(), await counted("arena-admit", ip)]).toEqual([{ count: 2 * COST, window_start: TODAY * 24 }, [a.id, b.id].sort(), 1]);
+    expect([await outside(), (await records()).map((r) => r.account_id).sort(), await counted("arena-admit", ip)]).toEqual([{ count: 5 * COST, window_start: TODAY * 24 }, joined.sort(), 1]);
 
     expect((await join(c, code, { env: vars, now: (TODAY + 1) * DAY })).status).toBe(200);
     expect(await outside()).toEqual({ count: COST, window_start: (TODAY + 1) * 24 });
@@ -388,20 +417,40 @@ describe("the day's count of the arena's requests outside a round", () => {
     expect(await outside()).toEqual({ count: COST, window_start: (TODAY + 1) * 24 });
   });
 
-  it("a line of exactly three sittings takes the third admit and refuses the fourth", async () => {
-    const vars = { ARENA_OUTSIDE_DAY: String(3 * COST) };
-    const statuses = [];
-    for (let i = 0; i < 4; i++) statuses.push((await create(await newAccount(), { env: vars })).status);
-    expect([statuses, (await outside())!.count]).toEqual([[200, 200, 200, 503], 3 * COST]);
+  it("a socket the room takes counts 18 on the day's row and its address's part, one it refuses 1, and a socket with no room for its 18 never reaches the room", async () => {
+    const [host, ip] = [await newAccount(), freshIp()];
+    const made = await create(host, { ip });
+    const seated = await sit(made.data.room, made.data.ticket, ip);
+    expect([(await outside())!.count, await part(ip)]).toEqual([COST + SOCKET, COST + SOCKET]);
+    expect(await refusal(await upgrade(made.data.room, TICKET, { ip }))).toEqual([403, "bad_ticket"]);
+    expect([(await outside())!.count, await part(ip)]).toEqual([COST + SOCKET + 1, COST + SOCKET + 1]);
+    const tight = spied({ ARENA_OUTSIDE_DAY: String(5 * (COST + SOCKET + 1 + SOCKET) - 1) });
+    expect([...(await refusal(await upgrade(made.data.room, TICKET, { ip, env: tight.env }))), tight.seen.filter((x) => /room|lobby/.test(x))]).toEqual([503, "daily_limit", []]);
+    expect((await outside())!.count).toBe(COST + SOCKET + 1);
+    seated.ws.close();
   });
 
-  it("a line that is 0, a typo or below two sittings (an address may take half) admits nobody and writes no count and no record", async () => {
+  it("a give-back that fails leaves the room's refusal as it was, and the socket's count stays taken", async () => {
+    const [host, ip] = [await newAccount(), freshIp()];
+    const made = await create(host, { ip });
+    const failing = new Proxy(env.DB, {
+      get(target, key) {
+        const value = Reflect.get(target, key);
+        if (key === "prepare") return (q: string) => (q.includes("MAX(0, count - ?)") ? { bind: () => ({ run: () => Promise.reject(new Error("D1 down")) }) } : target.prepare(q));
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    expect(await refusal(await upgrade(made.data.room, TICKET, { ip, env: { DB: failing } }))).toEqual([403, "bad_ticket"]);
+    expect([(await outside())!.count, await part(ip)]).toEqual([COST + SOCKET, COST + SOCKET]);
+  });
+
+  it("a line that is 0, a typo or below five admits (an address may take a fifth) admits nobody and writes no count and no record", async () => {
     const who = await newAccount();
-    for (const line of ["0", "many", String(2 * COST - 1)]) {
+    for (const line of ["0", "many", String(5 * COST - 1)]) {
       expect(await create(who, { env: { ARENA_OUTSIDE_DAY: line } })).toMatchObject({ status: 503, data: { error: "daily_limit" } });
       expect([await outside(), await records()]).toEqual([null, []]);
     }
-    expect((await create(who, { env: { ARENA_OUTSIDE_DAY: String(2 * COST) } })).status).toBe(200);
+    expect((await create(who, { env: { ARENA_OUTSIDE_DAY: String(5 * COST) } })).status).toBe(200);
     expect(await outside()).toEqual({ count: COST, window_start: TODAY * 24 });
   });
 });

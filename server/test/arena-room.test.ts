@@ -5,13 +5,13 @@ import { ARENA_BOT_TAKES, ARENA_SEAT_MESSAGES, CLOSE_DAILY_HANDS, CLOSE_REPLACED
 import { arenaPoints } from "../src/runs/games";
 import { open as realOpen, result, revoked, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
-import { COUNTDOWN_TICKS, UNWATCHED_TICKS } from "../../services/arena/src/room";
+import { AFTER_CLOSE_MOST, COUNTDOWN_TICKS, UNWATCHED_TICKS, WAITING_MESSAGES } from "../../services/arena/src/room";
 import { type ArenaTick, readRoomMsg, readTick } from "../../services/arena/src/wire";
 import { admitted, newAccount, NOW } from "./helpers";
 
 type Call = { call: string; body: Record<string, any>; at: number };
 type Client = { account: string; ws: WebSocket; inbox: any[]; ticks: ArenaTick[]; closed: number | null };
-type Hook = { lost: boolean | null; made: number | null; room: { code: string; host: string } | null; saved: { tries: number; next: number; body: { round: string; ranks: unknown[] } }[]; alarm: number | null; now: number };
+type Hook = { lost: boolean | null; made: number | null; room: { code: string; host: string } | null; saved: { tries: number; next: number; body: { round: string; ranks: unknown[] } }[]; alarm: number | null; now: number; countdown: boolean };
 
 const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
 const open: typeof realOpen = async (e, game, b, now, mint) => {
@@ -23,7 +23,7 @@ let made = 0;
 const unread: string[] = [];
 afterEach(() => expect(unread.splice(0), "what the room sent that neither proto's tick nor its room message reads").toEqual([]));
 const fresh = (prefix: string) => `${prefix}${String(++made).padStart(4, "0")}`.padEnd(22, "x");
-const env = { ...production, REQUEST_SPLIT: "at-switch-on" };
+const env = { ...production };
 const room = (code: string) => env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(code));
 const control = (path: string, body?: unknown) => env.FAKE_PLATFORM.fetch(`https://fake${path}`, body === undefined ? undefined : { method: "POST", body: JSON.stringify(body) });
 const program = (call: string, scope: string, ...answers: unknown[]) => control("/program", { call, scope, answers });
@@ -228,6 +228,59 @@ describe("a bomb arena room asleep between rounds", () => {
     expect([a.closed, b.closed, (await calls("open", code)).length, (await calls("seats", code)).length]).toEqual([CLOSE_TOO_MANY, CLOSE_TOO_MANY, 2, 4]);
   });
 
+  it("takes eight messages from a socket it closed and resets itself at the ninth, which ends every socket it holds; its room and code stay", async () => {
+    const { code, clients } = await table(3);
+    const [a, b, c] = clients;
+    for (let i = 0; i < WAITING_MESSAGES + 1 + AFTER_CLOSE_MOST; i++) b.ws.send('{"t":"hello"}');
+    await until(() => b.closed === CLOSE_TOO_MANY, "the closed socket");
+    expect([(await hook(code)).room?.code, a.closed, c.closed]).toEqual([code, null, null]);
+    for (let i = 0; i < WAITING_MESSAGES + 1 + AFTER_CLOSE_MOST + 1; i++) c.ws.send('{"t":"hello"}');
+    await until(() => a.closed !== null && c.closed !== null, "every socket ended by the reset");
+    expect([a.closed === CLOSE_TOO_MANY, (await hook(code)).room?.code, (await admit(code, fresh("acct"))).status]).toEqual([false, code, 200]);
+  });
+
+  it("reset in a round by a capped seat's ninth message after its close, saves that round first as void with its count, which the next alarm reports, so the round's holds go back", async () => {
+    const { code, clients } = await table(2);
+    const [a, b] = clients;
+    start(a, 0);
+    await until(() => a.ticks.length > 5, "the clock");
+    const round = (await calls("open", code))[0].body.round;
+    for (let i = 0; i < ARENA_SEAT_MESSAGES + 1 + AFTER_CLOSE_MOST + 1; i++) b.ws.send(HASH);
+    await until(() => a.closed !== null && b.closed !== null, "every socket ended by the reset");
+    expect([a.closed === CLOSE_TOO_MANY, (await calls("result", code)).length]).toEqual([false, 0]);
+    await hook(code, "alarm");
+    const sent = await resultOf(code);
+    expect([sent.body.round, sent.body.ranks, (sent.body.used as { requests: number }).requests >= ARENA_SEAT_MESSAGES + 1 + AFTER_CLOSE_MOST]).toEqual([round, [], true]);
+  });
+
+  it("reset after a round's last tick, before its places are reported, saves the round's real places, which the next alarm reports", async () => {
+    const { code, clients } = await table(2);
+    const [a, b] = clients;
+    start(a, 0);
+    await until(() => a.ticks.length > 5, "the clock");
+    await hook(code, "hold=1");
+    a.ws.send('{"t":"in","i":"25252525"}');
+    await until(() => said(b, "over").length > 0, "the round's last tick", 30_000);
+    for (let i = 0; i < ARENA_SEAT_MESSAGES + 1 + AFTER_CLOSE_MOST + 1; i++) b.ws.send(HASH);
+    await until(() => a.closed !== null && b.closed !== null, "every socket ended by the reset");
+    await hook(code, "alarm");
+    const ranks = (await resultOf(code)).body.ranks as { account?: string; place: number }[];
+    expect([ranks.length, ranks.map((r) => r.account), ranks.every((r) => r.place >= 1)]).toEqual([2, [a.account, b.account], true]);
+  });
+
+  it("reset while its open is in flight, saves that round as void, so a hold the platform placed goes back", async () => {
+    const { code, clients } = await table(2);
+    const [a, b] = clients;
+    await program("open", code, { wait: 3_000 });
+    start(a, 0);
+    await until(async () => (await calls("open", code)).length === 1, "the open in flight");
+    for (let i = 0; i < WAITING_MESSAGES + 1 + AFTER_CLOSE_MOST + 1; i++) b.ws.send('{"t":"hello"}');
+    await until(() => a.closed !== null && b.closed !== null, "every socket ended by the reset");
+    await hook(code, "alarm");
+    const sent = await resultOf(code);
+    expect([sent.body.round, sent.body.ranks]).toEqual([(await calls("open", code))[0].body.round, []]);
+  });
+
   it("sends a report nobody answered again 30 seconds later and twice as long each time, and not sooner after one refused for good; its next report is 20 minutes on, and closes a sitting that has waited that long with no round", async () => {
     const code = fresh("room").slice(0, 10);
     await program("seats", code, "fail", "fail", { answer: "bad_request" });
@@ -317,7 +370,7 @@ describe("a round nobody of its layout watches any more is played to its end at 
   const emptied = async (code: string) => (await calls("seats", code)).find((c) => c.body.accounts.length === 0)!.at;
   const atOnce = async (code: string) => (await resultOf(code)).at - (await emptied(code)) < 20 * SLOW;
 
-  it("a host who leaves right after ok, with one bot: the result comes at once, with the host's place and own false; the platform charges the time from open to result, less than the countdown alone lasts; the room closes and no alarm is left", async () => {
+  it("a host who leaves right after ok, with one bot: the result comes at once, with the host's place and own false; the platform charges the time from open to result, less than the countdown alone lasts; the room closes, and neither an alarm nor the countdown's timer is left", async () => {
     const [[person], code] = [await realPeople(1), fresh("room").slice(0, 10)];
     const host = await join(code, true, person.account, person.key);
     await hook(code, `tick=${SLOW}`);
@@ -332,7 +385,7 @@ describe("a round nobody of its layout watches any more is played to its end at 
     const charged = await env.DB.prepare("SELECT awake_ms FROM rate_limits WHERE key = ?").bind(`arena:${person.account}`).first<{ awake_ms: number }>();
     expect([charged!.awake_ms, lasted < COUNTDOWN_TICKS * SLOW]).toEqual([lasted + 4_000, true]);
     await until(async () => (await lastSeats(code)).closed === true, "the room closed");
-    expect((await hook(code)).alarm).toBeNull();
+    expect([(await hook(code)).alarm, (await hook(code)).countdown]).toEqual([null, false]);
   });
 
   it("two people who both leave: the result comes at once, and each seat's own is false", async () => {
@@ -448,7 +501,7 @@ describe("inputs: stamped, paced, capped", () => {
     expect(new Set(clients[0].ticks.map((t) => t.codes[0]))).toEqual(new Set([0, 2]));
   });
 
-  it("closes a seat's socket on its message past the cap, plays its code 0 past the cap, never its last code, and counts what the closed socket still sends without acting on it", async () => {
+  it("closes a seat's socket on its message past the cap, plays its code 0 past the cap, never its last code, and counts the eight messages the closed socket may still send without acting on them", async () => {
     const { code, clients } = await table(2);
     start(clients[0], 0);
     await until(() => clients[0].ticks.length > 5, "the clock");
@@ -460,11 +513,11 @@ describe("inputs: stamped, paced, capped", () => {
     await until(() => clients[1].ticks.length > lastFour + 8 || clients.some(ended), "ticks after them");
     expect(clients[1].ticks.slice(first, lastFour + 1).map((t) => t.codes[0])).toEqual([4, 4, 4, 4]);
     expect([clients[0].closed, clients[1].ticks.slice(lastFour + 1, lastFour + 8).every((t) => t.codes[0] === 0)]).toEqual([null, true]);
-    for (let i = 0; i < 100; i++) clients[0].ws.send(HASH);
+    for (let i = 0; i < 1 + AFTER_CLOSE_MOST; i++) clients[0].ws.send(HASH);
     await until(() => clients[0].closed !== null, "the close");
     const used = (await resultOf(code)).body.used.requests;
     expect([clients[0].closed, clients[1].ticks.slice(lastFour + 1).every((t) => t.codes[0] === 0)]).toEqual([CLOSE_TOO_MANY, true]);
-    expect([used, (await calls("seats", code)).length]).toEqual([2 + 2 + 1 + ARENA_SEAT_MESSAGES + 100 + 1, 3]);
+    expect([used, (await calls("seats", code)).length]).toEqual([2 + 2 + 1 + ARENA_SEAT_MESSAGES + 1 + AFTER_CLOSE_MOST + 1, 3]);
   });
 
   it("holds a message's last code without its plant: a plant on a window's last tick is played once", async () => {

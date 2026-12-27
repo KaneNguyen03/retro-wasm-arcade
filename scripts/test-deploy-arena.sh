@@ -55,9 +55,16 @@ expect_line() { # expect_line <case> <line the script prints>
 DEPLOY="deploy --env poc --config wrangler.toml"
 run "--poc: the rules built, then one call from the service's folder" 0 "build|$DEPLOY" --poc
 expect_line "--poc" "deploy-arena: done"
-run "no option: production's arena is not deployed yet" 2 ""
-run "--production reaches nothing" 2 "" --production
-expect_line "--production" "unknown option --production"
+run "no option reaches nothing" 2 ""
+run "--production: the rules built, then one call without an env" 0 "build|deploy --config wrangler.toml" --production
+expect_line "--production" "deploy-arena: publishing the production service neon-arcade-arena"
+run "--prod reaches nothing" 2 "" --prod
+expect_line "--prod" "unknown option --prod"
+run "both options reach nothing" 2 "" --poc --production
+edit='s/^service = "neon-arcade-api"$/service = "neon-arcade-api-poc"/' run "production's service that calls the PoC's platform: nothing is built or deployed" 1 "" --production
+expect_line "production calling the PoC" "deploy-arena: services/arena/wrangler.toml's production service calls 'neon-arcade-api-poc', not the platform 'neon-arcade-api' of server/wrangler.toml alone. Nothing was deployed."
+edit='s/^name = "neon-arcade-arena"$/name = "neon-arcade-arena-poc"/' run "production's service named as the PoC's twin: nothing is built or deployed" 1 "" --production
+expect_line "production named as the twin" "deploy-arena: services/arena/wrangler.toml's production service is named 'neon-arcade-arena-poc', which is not a name of its own. Nothing was deployed."
 run "an option after --poc reaches nothing" 2 "" --poc x
 expect_line "an option after --poc" "unknown option x"
 build=fail run "a failed rules build: no wrangler call" 1 "build" --poc

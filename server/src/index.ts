@@ -53,12 +53,14 @@ export interface Env {
   TABLE_REQUESTS_STOP_DAY?: string;
   /** The Durable Object requests the bomb arena's rounds may hold and use in a UTC day, when not TABLE_LIMITS.arenaRequestsDay (see tableBudgets). */
   ARENA_REQUESTS_DAY?: string;
-  /** The milliseconds the bomb arena's rounds may keep rooms awake in a UTC day, when not the running split's; with ARENA_REQUESTS_DAY, the PoC's round lines before the switch-on (see tableBudgets). */
+  /** The milliseconds the bomb arena's rounds may keep rooms awake in a UTC day, when not TABLE_LIMITS.arenaAwakeMsDay (see tableBudgets). */
   ARENA_AWAKE_MS_DAY?: string;
   /** The bomb arena's rooms, in the game service's own Worker (`services/arena`, bound by `script_name`). A deployment without this binding has no arena: its routes answer `arena_off`. */
   ARENA_ROOMS?: DurableObjectNamespace;
   /** The Durable Object requests the bomb arena may cost outside its rounds in a UTC day, when not TABLE_LIMITS.arenaOutsideDay (see tableBudgets). */
   ARENA_OUTSIDE_DAY?: string;
+  /** The D1 rows the bomb arena's rounds may write in a UTC day, when not TABLE_LIMITS.arenaD1RowsDay (see tableBudgets). */
+  ARENA_D1_ROWS_DAY?: string;
   /** The rounds the bomb arena may open in a UTC day, when not TABLE_LIMITS.arenaOpensDay (see tableBudgets). */
   ARENA_OPENS_DAY?: string;
   /** Each account's, and each guest address's, share of the rounds the bomb arena may open in a UTC day, when not TABLE_LIMITS.arenaOpensPerKeyDay (see tableBudgets). */
@@ -67,8 +69,6 @@ export interface Env {
   TABLE_REQUESTS_GUEST_DAY?: string;
   TABLE_REQUESTS_SIGNED_IN_DAY?: string;
   TABLE_REQUESTS_ADDRESS_DAY?: string;
-  /** "at-switch-on" runs `REQUEST_SPLITS.atSwitchOn` instead of production's split: for tests of the bomb arena only; no deployment sets it (`server/test/wrangler-config.test.ts`). */
-  REQUEST_SPLIT?: string;
 }
 
 /** What `handle` may be given instead of the real thing, in tests. */
