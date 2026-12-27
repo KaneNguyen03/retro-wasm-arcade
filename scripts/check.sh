@@ -29,9 +29,10 @@
 #   test     cargo test (game rules, plus the contract every game must meet;
 #            Node.js too, for crates/proto's test of the page's flatten), the
 #            3,000 rounds of bots behind the arena's cap on a seat's messages
-#            (crates/core/tests/arena.rs), and scripts/test-deploy.sh,
+#            (crates/core/tests/arena.rs), scripts/test-deploy.sh,
 #            scripts/test-deploy-api.sh, scripts/test-deploy-arena.sh (the
-#            deploy scripts against a fake wrangler)
+#            deploy scripts against a fake wrangler) and
+#            scripts/test-check-live.sh (its header and page reading)
 #   server   the arcade server in server/: TypeScript check and its tests
 #            (vitest inside workerd through Miniflare, a local D1 database; no
 #            Cloudflare account, no network). SKIPPED with a message when
@@ -225,7 +226,8 @@ step_test() {
   # nothing is deployed.
   scripts/test-deploy.sh || return 1
   scripts/test-deploy-api.sh || return 1
-  scripts/test-deploy-arena.sh
+  scripts/test-deploy-arena.sh || return 1
+  scripts/test-check-live.sh
 }
 
 step_server() {
@@ -256,8 +258,13 @@ step_server() {
 step_build() {
   trunk build --release || return 1
   local file
-  for file in index.html gl.js arcade_proto.js arcade_storage.js arcade_hooks.js arcade_sheet.js arcade_audio.js arcade_device.js arcade_net.js arcade_tables.js arcade_chat.js retro-wasm-arcade.wasm fonts/BeVietnamPro-SemiBold.ttf fonts/OFL-BeVietnamPro.txt i18n/cards.en.json i18n/cards.vi.json; do
+  for file in index.html retro-wasm-arcade.wasm fonts/BeVietnamPro-SemiBold.ttf fonts/OFL-BeVietnamPro.txt i18n/cards.en.json i18n/cards.vi.json; do
     [[ -s "dist/$file" ]] || { fail "dist/$file is missing or empty after the build"; return 1; }
+  done
+  for file in web/*.js; do
+    file="$(basename "$file" .js)"
+    grep -qE "<script src=\"([^\"]*/)?$file-[0-9a-f]{16}\.js\"" dist/index.html && compgen -G "dist/$file-*.js" >/dev/null \
+      || { fail "dist/index.html does not load web/$file.js under a content-hashed name (<script data-trunk src> in web/index.html; cloudflare/_headers says why)"; return 1; }
   done
   local size gz
   size="$(wc -c <"$WASM" | tr -d ' ')"
