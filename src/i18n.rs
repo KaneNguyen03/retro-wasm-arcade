@@ -385,13 +385,13 @@ strings! {
     BombTimeUp => "Time's up: {} of {} rivals still standing", "Hết giờ: còn {} trên {} đối thủ trụ lại";
     BombCanister => "Water balloon", "Bóng nước";
     BombLevel => "Level", "Mức";
-    BombMap => "Beach", "Sân";
+    BombMap => "Map", "Bản đồ";
     BombMap0 => "Sandy bay", "Bãi cát";
     BombMap1 => "Harbour", "Bến cảng";
     BombMap2 => "Reef", "Rạn san hô";
     BombMap3 => "Palm isle", "Đảo dừa";
-    BombMap4 => "Fishing village", "Làng chài";
-    BombMap5 => "Canal", "Kênh nước";
+    BombMap4 => "Village", "Làng chài";
+    BombMap5 => "Canal", "Kênh đào";
     BombRandom => "Random", "Ngẫu nhiên";
     BombSession => "Wins this session", "Thắng trong phiên";
     BombRotate => "Turn the screen sideways for a bigger beach", "Xoay ngang màn hình để bãi biển rộng hơn";

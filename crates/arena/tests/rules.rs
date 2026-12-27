@@ -266,8 +266,13 @@ fn every_map_is_whole_mirrors_both_ways_and_starts_every_seat_alike() {
         assert!(rooms.iter().all(|r| *r == rooms[0] && *r >= 5), "map {m}: open tiles each seat can walk before a crate breaks, {rooms:?}");
         let open = arena.tiles.iter().filter(|t| **t != Tile::Pillar).count();
         assert_eq!(walk(&arena, cells(0), |t| t != Tile::Pillar).len(), open, "map {m}: every tile but a pillar can be reached once the crates break");
-        let last = (0..COLS).flat_map(|col| (0..ROWS).map(move |row| (col, row))).filter(|at| shutdown_tick(*at) == NEVER);
-        assert!(last.clone().count() == 5 && last.into_iter().all(|at| arena.tile(at) != Tile::Pillar), "map {m}: no pillar on the tiles the shutdown leaves");
+        let cells: Vec<Cell> = (0..COLS).flat_map(|col| (0..ROWS).map(move |row| (col, row))).collect();
+        let mut inward: Vec<Cell> = cells.iter().copied().filter(|at| shutdown_tick(*at) == NEVER).collect();
+        assert!(inward.len() == 5 && inward.iter().all(|at| arena.tile(*at) != Tile::Pillar), "map {m}: no pillar on the tiles the shutdown leaves");
+        while let Some(at) = cells.iter().copied().find(|at| !inward.contains(at) && arena.tile(*at) != Tile::Pillar && [(0, -1), (0, 1), (-1, 0), (1, 0)].iter().any(|d| inward.iter().any(|w| *w == (at.0 + d.0, at.1 + d.1) && shutdown_tick(*w) >= shutdown_tick(*at)))) {
+            inward.push(at);
+        }
+        assert_eq!(inward.len(), open, "map {m}: from every tile but a pillar a way to the tiles the shutdown leaves that never steps onto a ring that goes sooner, so the tide traps nobody who keeps ahead of it");
         let crates = arena.tiles.iter().filter(|t| **t == Tile::Crate).count();
         assert!((28..=42).contains(&crates), "map {m}: {crates} crates, a pickup in four of them, as many as the Assembly Hall's 34 give, give or take a quarter");
     }
@@ -277,6 +282,49 @@ fn every_map_is_whole_mirrors_both_ways_and_starts_every_seat_alike() {
     assert_eq!((pillars, crates), (28, 34), "the draft's pillars, and crates on 38% of the 89 open tiles");
     assert_eq!(walk(&arena, (6, 0), |t| t == Tile::Floor).len(), 8, "eight open tiles to each seat");
     assert_eq!(MAPS[0], ASSEMBLY_HALL, "the first map is the Assembly Hall");
+}
+
+fn reach(arena: &Arena, at: Cell, range: i32) -> (Vec<Cell>, Vec<Cell>) {
+    let (mut hot, mut crates) = (vec![at], Vec::new());
+    for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
+        for n in 1..=range {
+            let cell = (at.0 + dx * n, at.1 + dy * n);
+            match arena.tile(cell) {
+                Tile::Pillar => break,
+                Tile::Crate => {
+                    crates.push(cell);
+                    break;
+                }
+                _ => hot.push(cell),
+            }
+        }
+    }
+    (hot, crates)
+}
+
+#[test]
+fn every_map_but_the_first_gives_every_seat_as_many_crates_in_reach_and_safe_tiles() {
+    for (m, map) in MAPS.iter().enumerate() {
+        let arena = Arena::new(map, 4);
+        let range = i32::from(arena.seats[0].range);
+        let seats: Vec<(usize, usize, usize)> = (0..SEATS)
+            .map(|seat| {
+                let start = (arena.seats[seat].x / TILE, arena.seats[seat].y / TILE);
+                let pocket = walk(&arena, start, |t| t == Tile::Floor);
+                let mut hit: Vec<Cell> = pocket.iter().flat_map(|at| reach(&arena, *at, range).1).collect();
+                hit.sort_unstable();
+                hit.dedup();
+                let one = pocket.iter().map(|at| reach(&arena, *at, range).1.len()).max().unwrap_or(0);
+                let blast = reach(&arena, start, range).0;
+                (hit.len(), one, pocket.iter().filter(|at| !blast.contains(at)).count())
+            })
+            .collect();
+        if m == 0 {
+            assert_eq!(seats, [(4, 2, 2), (4, 2, 2), (6, 2, 6), (6, 2, 6)], "the Assembly Hall's side seats reach two crates more and have four safe tiles more: kept as it was, for its golden rounds");
+        } else {
+            assert!(seats.iter().all(|s| *s == seats[0]), "map {m}, by seat: crates a canister in the pocket can break, the most one canister there breaks, the pocket's tiles out of a first canister's blast on the start tile: {seats:?}");
+        }
+    }
 }
 
 #[test]

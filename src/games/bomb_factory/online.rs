@@ -12,6 +12,7 @@ const WAITING_MOST: u8 = 9;
 const REJOINS: u8 = 2;
 const REJOIN_GAP: f64 = 10.0;
 const ROUND_SECONDS: f64 = (ROUND_TICKS / TICKS_PER_SECOND) as f64;
+const PICK_WAIT: f32 = 2.0;
 
 thread_local! {
     static START: std::cell::RefCell<Option<Start>> = const { std::cell::RefCell::new(None) };
@@ -80,6 +81,7 @@ pub(super) struct Net {
     rejoin: Option<(f64, u8)>,
     ends: f64,
     promoted: Option<Vec<(u8, String)>>,
+    pending: Option<(u8, f32)>,
     clock: fn() -> f64,
 }
 
@@ -132,7 +134,7 @@ impl Net {
             conn.join(*how, arg);
         }
         let typed = asked.is_some();
-        Net { conn, join, asked, age: 0.0, dropped: false, room: None, error: None, line: None, bots: 0, start_wait: 0.0, closed: false, round: None, out_of_step: false, between: 0, typed, rejoin: None, ends: 0.0, promoted: None, clock: macroquad::miniquad::date::now }
+        Net { conn, join, asked, age: 0.0, dropped: false, room: None, error: None, line: None, bots: 0, start_wait: 0.0, closed: false, round: None, out_of_step: false, between: 0, typed, rejoin: None, ends: 0.0, promoted: None, pending: None, clock: macroquad::miniquad::date::now }
     }
 
     fn people(&self) -> u8 {
@@ -150,7 +152,7 @@ impl Net {
     }
 
     fn can_pick(&self) -> bool {
-        let free = self.round.as_ref().is_none_or(|r| r.lost) && self.between + 1 < WAITING_MOST;
+        let free = self.round.as_ref().is_none_or(|r| r.lost) && self.between + 1 < WAITING_MOST && self.pending.is_none_or(|p| self.age - p.1 > PICK_WAIT);
         self.room.as_ref().is_some_and(|r| r.host) && self.start_wait <= 0.0 && !self.closed && free
     }
 
@@ -258,8 +260,9 @@ impl BombFactory {
                 let w = (b.w - 3.0 * gap) / SEATS as f32;
                 out.push(("share", self.halves(a)[1]));
                 out.extend(SLOTS.iter().zip(0..).map(|(name, i)| (*name, Rect::new(b.x + i as f32 * (w + gap), b.y, w, b.h))));
+                let [back, next] = self.halves(m);
                 match self.net.as_ref().and_then(|n| n.room.as_ref()).is_some_and(|r| r.host) {
-                    true => out.extend([("map", m), ("leave", c0), ("start", c1)]),
+                    true => out.extend([("map_back", back), ("map", next), ("leave", c0), ("start", c1)]),
                     false => out.push(("leave", c)),
                 }
             }
@@ -294,13 +297,13 @@ impl BombFactory {
                 Some(_) if host => n.bots = (n.bots + 1).min(SEATS as u8 - n.people()),
                 _ => {}
             }
-        } else if tapped == Some("map") {
+        } else if let Some(step) = tapped.and_then(|t| [("map_back", RANDOM), ("map", 1)].into_iter().find(|s| s.0 == t)).map(|s| s.1) {
             if n.can_pick() && n.conn.status() == Link::Connected {
-                let map = (n.shown_map() + 1) % (RANDOM + 1);
+                let map = (n.shown_map() + step) % (RANDOM + 1);
                 let mut json = String::new();
                 ArenaPick { map }.write_json(&mut json);
                 n.conn.send_raw(&json);
-                n.between += 1;
+                (n.between, n.pending) = (n.between + 1, Some((map, n.age)));
                 sound::play(Sfx::Select);
             }
         } else if tapped == Some("start") || action {
@@ -355,7 +358,7 @@ impl BombFactory {
                 return true;
             }
             Link::Reconnecting => n.dropped = true,
-            Link::Connected if n.dropped || n.rejoin.is_some() => (n.dropped, n.round, n.between, n.rejoin, self.phase) = (false, None, 0, None, Phase::Choose),
+            Link::Connected if n.dropped || n.rejoin.is_some() => (n.dropped, n.round, n.between, n.rejoin, n.pending, self.phase) = (false, None, 0, None, None, Phase::Choose),
             _ => {}
         }
         if n.conn.status() != Link::Connected {
@@ -429,6 +432,11 @@ impl BombFactory {
                 let kept = n.promoted.as_ref().is_some_and(|at| *at == seats || n.round.is_some());
                 n.promoted = (host && (kept || guest)).then(|| seats.clone());
                 n.bots = n.bots.min(SEATS as u8 - seats.len() as u8);
+                n.pending = n.pending.filter(|p| p.0 != map);
+                if let Some(board) = MAPS.get(usize::from(map)).filter(|_| n.round.is_none() && self.map != map) {
+                    (self.map, self.arena) = (map, Arena::new(board, self.arena.players));
+                    self.starts = self.arena.seats.map(|p| (p.x / TILE, p.y / TILE));
+                }
                 n.room = Some(Room { code, host, you, seats, map });
             }
             ArenaRoomMsg::Count { ms, players, index, map } => {
@@ -444,7 +452,7 @@ impl BombFactory {
                 n.round = Some(Round { lock: Lockstep::new(), players, people: people.len() as u8, heard: n.now(), over: None, lost: false });
                 (n.start_wait, n.line, n.out_of_step, n.between) = (0.0, None, false, 0);
                 n.ends = n.now() + f64::from(ms) / 1000.0 + ROUND_SECONDS + 5.0;
-                n.promoted = None;
+                (n.promoted, n.pending) = (None, None);
             }
             ArenaRoomMsg::Step { .. } => n.out_of_step = true,
             ArenaRoomMsg::Refused { reason } => {
@@ -1310,24 +1318,35 @@ mod tests {
         let shown = |game: &BombFactory| game.net.as_ref().unwrap().shown_map();
         tap(&mut game, "map");
         tap(&mut game, "map");
-        assert_eq!((sent(&conn), shown(&game)), (vec![r#"{"t":"pick","map":1}"#.to_string(); 2], 0), "a tap asks the room for the next map, and the page shows what the room says");
+        assert_eq!((sent(&conn), shown(&game)), (vec![r#"{"t":"pick","map":1}"#.to_string()], 0), "a tap asks the room for the next map, and until the room answers, or 2 s pass, a tap asks nothing more");
         say(&conn, on(1, seated(true, 0, &[(0, "Lan"), (1, "Mai")])));
         frames(&mut game, 1);
-        tap(&mut game, "map");
-        assert_eq!((shown(&game), sent(&conn).last().map(String::as_str)), (1, Some(r#"{"t":"pick","map":2}"#)), "the room's word is shown, and the next tap goes on from it");
+        assert_eq!((shown(&game), game.map, game.arena.tiles), (1, 1, Arena::new(&MAPS[1], game.arena.players).tiles), "the room's word is shown, and the beach behind the room is it");
+        tap(&mut game, "map_back");
+        assert_eq!(sent(&conn).last().map(String::as_str), Some(r#"{"t":"pick","map":0}"#), "the left half steps back");
+        frames(&mut game, 41);
+        tap(&mut game, "map_back");
+        assert_eq!((sent(&conn).len(), sent(&conn).last().map(String::as_str)), (3, Some(r#"{"t":"pick","map":0}"#)), "2 s with no answer, and a tap asks again");
+        say(&conn, on(0, seated(true, 0, &[(0, "Lan"), (1, "Mai")])));
+        frames(&mut game, 1);
         for _ in 0..12 {
+            let next = (shown(&game) + 1) % (RANDOM + 1);
             tap(&mut game, "map");
+            say(&conn, on(next, seated(true, 0, &[(0, "Lan"), (1, "Mai")])));
+            frames(&mut game, 1);
         }
         let picks = sent(&conn).len();
         tap(&mut game, "start");
         assert_eq!((picks, sent(&conn).len()), (8, 9), "picks share the nine messages a host may send between rounds, and leave one for the start");
 
         let (mut guest, guest_conn) = room(Start::Create);
+        say(&guest_conn, on(4, seated(false, 1, &[(0, "Lan"), (1, "Mai")])));
         say(&guest_conn, on(RANDOM, seated(false, 1, &[(0, "Lan"), (1, "Mai")])));
         frames(&mut guest, 1);
         let mut targets = Vec::new();
         guest.targets(&mut targets);
-        assert!(targets.iter().all(|t| t.0 != "map") && shown(&guest) == RANDOM, "a guest sees the host's pick and cannot change it");
+        assert!(targets.iter().all(|t| !t.0.starts_with("map")) && shown(&guest) == RANDOM, "a guest sees the host's pick and cannot change it");
+        assert_eq!((guest.map, guest.arena.tiles), (4, Arena::new(&MAPS[4], guest.arena.players).tiles), "Random leaves the last beach behind the room");
         say(&guest_conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: 1, map: 5 });
         frames(&mut guest, 1);
         assert_eq!((guest.map, guest.arena.tiles), (5, Arena::new(&MAPS[5], 2).tiles), "the round is on the map the room drew");

@@ -71,6 +71,7 @@ interface Ticket {
   keyHash: string;
   ipKey: string | null;
   exp: number;
+  v?: number;
 }
 
 interface Meta {
@@ -275,6 +276,11 @@ export class ArenaRoom extends DurableObject<Env> {
     if (q.has("hold")) test.hold = q.get("hold") === "1";
     if (q.has("tick")) test.tick = Number(q.get("tick"));
     if (q.has("evict")) this.play = null;
+    if (q.has("unwire")) {
+      const tickets = (await this.ctx.storage.get<Record<string, Ticket>>("tickets")) ?? {};
+      for (const t of Object.values(tickets)) delete t.v;
+      await this.ctx.storage.put("tickets", tickets);
+    }
     for (const x of this.metas()) if (x.meta.account === q.get("vanish")) this.close(x.ws, 1000, "vanished");
     if (q.has("trap")) {
       try {
@@ -306,7 +312,7 @@ export class ArenaRoom extends DurableObject<Env> {
     if (waiting.length >= TICKETS_MOST) return Response.json({ error: "busy" }, { status: 429 });
     if (!room) await this.ctx.storage.put("room", { code: a.code, host: a.account } as Room);
     const ticket = randomKey(18);
-    await this.ctx.storage.put("tickets", Object.fromEntries([...waiting, [ticket, { account: a.account, name: a.name, keyHash: a.keyHash, ipKey: a.ipKey, exp: this.now() + TICKET_MS }]]));
+    await this.ctx.storage.put("tickets", Object.fromEntries([...waiting, [ticket, { account: a.account, name: a.name, keyHash: a.keyHash, ipKey: a.ipKey, exp: this.now() + TICKET_MS, v: ARENA_WIRE_VERSION }]]));
     await this.schedule();
     return Response.json({ ticket });
   }
@@ -315,7 +321,7 @@ export class ArenaRoom extends DurableObject<Env> {
     if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") return Response.json({ error: "expected_websocket" }, { status: 426 });
     const tickets = (await this.ctx.storage.get<Record<string, Ticket>>("tickets")) ?? {};
     const t = Object.hasOwn(tickets, ticket) ? tickets[ticket] : null;
-    if (!t || t.exp < this.now()) return Response.json({ error: "bad_ticket" }, { status: 403 });
+    if (!t || t.exp < this.now() || t.v !== ARENA_WIRE_VERSION) return Response.json({ error: "bad_ticket" }, { status: 403 });
     delete tickets[ticket];
     await this.ctx.storage.put("tickets", tickets);
     const checked = await this.call("revoked", { key: t.keyHash });
@@ -435,6 +441,7 @@ export class ArenaRoom extends DurableObject<Env> {
     const people = this.metas();
     if (!room || this.host(room, people) !== meta.account) return;
     if (pick) {
+      if ((room.map ?? 0) === pick.map) return;
       const picked = { ...room, map: pick.map };
       await this.ctx.storage.put("room", picked);
       return this.state(picked, people);

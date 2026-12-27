@@ -292,6 +292,14 @@ describe("the lobby's cap holds a seat from the admit, before any socket or repo
     expect(await join(guesser, "ZZZZZZZW")).toMatchObject({ status: 409, data: { error: "too_many_tables" } });
   });
 
+  it("a page of an old wire gives its seat back as a code no room has does: three refused creates and three refused joins leave room for two rooms", async () => {
+    const [who, host] = [await newAccount(), await newAccount()];
+    const theirs = (await create(host)).data.room as string;
+    const oldJoin = () => call("POST", ARENA_JOIN_PATH, { key: who.key, body: { code: theirs } });
+    for (let i = 0; i < 3; i++) expect([(await create(who, { v: ARENA_WIRE_VERSION - 1 })).data.error, (await oldJoin()).data.error]).toEqual(["old_page", "old_page"]);
+    expect([(await create(who)).status, (await create(who)).status, (await join(who, "ZZZZZZZV")).status]).toEqual([200, 200, 409]);
+  });
+
   it("a seated account admitted again, then reported, then gone, cannot take two more tables while its second ticket lives", async () => {
     const [who, hostA, hostB] = [await newAccount(), await newAccount(), await newAccount()];
     const [a, b, c] = [(await create(hostA)).data.room, (await create(hostB)).data.room, (await create(hostB)).data.room] as string[];

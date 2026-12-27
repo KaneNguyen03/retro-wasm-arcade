@@ -139,42 +139,45 @@ pub const ASSEMBLY_HALL: Map = [
 /// The maps a round may be played on, by number: the [`ASSEMBLY_HALL`]
 /// first. Every one mirrors both ways, starts each seat in a closed pocket
 /// of as many tiles as every other seat's with a way out of its first
-/// blast, opens every tile once its crates break, keeps the five tiles the
-/// shutdown leaves free of pillars, and has 28 to 42 crates
-/// (`tests/rules.rs`).
+/// blast, opens every tile once its crates break, has a way from every tile
+/// to the five the shutdown leaves that never steps outward, keeps those
+/// five free of pillars, and has 28 to 42 crates. Every one but
+/// the Assembly Hall, kept as it was for its golden rounds, also gives each
+/// seat as many crates in reach of its pocket and as many tiles safe from
+/// its first canister (`tests/rules.rs`).
 pub const MAPS: [Map; 6] = [
     ASSEMBLY_HALL,
     [
-        "..b.c.1.c.b..",
-        ".#.#c.#.c#.#.",
-        "cbc.#.c.#.cbc",
-        "...c~~c~~c...",
-        "3#c.......c#4",
-        "...c~~c~~c...",
-        "cbc.#.c.#.cbc",
-        ".#.#c.#.c#.#.",
-        "..b.c.2.c.b..",
+        "b.b.c.1.c.b.b",
+        ".###c.#.c###.",
+        "cb###.c.###bc",
+        "...~~~c~~~...",
+        "3#c.b...b.c#4",
+        "...~~~c~~~...",
+        "cb###.c.###bc",
+        ".###c.#.c###.",
+        "b.b.c.2.c.b.b",
     ],
     [
         "..s#s.1.s#s..",
         ".##.s.#.s.##.",
-        "sss.#.s.#.sss",
+        "ss###.s.###ss",
         "...#s#.#s#...",
         "3#s..s.s..s#4",
         "...#s#.#s#...",
-        "sss.#.s.#.sss",
+        "ss###.s.###ss",
         ".##.s.#.s.##.",
         "..s#s.2.s#s..",
     ],
     [
         "...p..1..p...",
-        "..p.p...p.p..",
+        "p.p.p...p.p.p",
         ".p.p.p#p.p.p.",
-        "#..p.....p..#",
+        "..p.p...p.p..",
         "3.#.p...p.#.4",
-        "#..p.....p..#",
-        ".p.p.p#p.p.p.",
         "..p.p...p.p..",
+        ".p.p.p#p.p.p.",
+        "p.p.p...p.p.p",
         "...p..2..p...",
     ],
     [
@@ -190,13 +193,13 @@ pub const MAPS: [Map; 6] = [
     ],
     [
         "..c.b.1.b.c..",
-        ".#.#b.~.b#.#.",
-        "cbc.#.~.#.cbc",
-        "...#.c~c.#...",
-        "3#c.b...b.c#4",
-        "...#.c~c.#...",
-        "cbc.#.~.#.cbc",
-        ".#.#b.~.b#.#.",
+        ".###b.~.b###.",
+        "cb#.#.~.#.#bc",
+        "...c.c~c.c...",
+        "3##.b...b.##4",
+        "...c.c~c.c...",
+        "cb#.#.~.#.#bc",
+        ".###b.~.b###.",
         "..c.b.2.b.c..",
     ],
 ];

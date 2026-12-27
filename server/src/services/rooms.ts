@@ -24,7 +24,8 @@ function newCode(): string {
  * POST /v1/arena/join {key, code, v}: admits the account to the room of that code.
  * `v` is the page's wire (proto `ARENA_WIRE_VERSION`), passed to the room as
  * it came when it is a whole number from 0 to 255, else as null: the room
- * refuses any other wire than its own (`old_page`).
+ * refuses any other wire than its own (`old_page`), and the lobby's hold is
+ * given back as for a code the room does not know.
  * Both answer `{room, ticket, socket}`: the room's code, a one-use ticket
  * and the path its socket opens on (docs/game-services.md, "The path of a
  * player"). `rooms` is the binding to the game service's rooms. In order:
@@ -71,8 +72,10 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
     if (guest) await recordAddress(env.DB, account.id, ipKey, now);
     return json({ room: code, ticket: data.ticket, socket: `${ARENA_ROOMS_PATH}/${code}${ARENA_SOCKET_END}` });
   }
+  const old = res.status === 409 && data.error === "old_page";
+  if (res.status === 404 || old) await lobby.fetch("https://lobby/release", { method: "POST", body: JSON.stringify({ account: account.id, table: `${GAME}:${code}` }) }).catch(() => undefined);
+  if (old) throw new HttpError(409, "old_page", REFUSED.old_page);
   if (res.status === 404) {
-    await lobby.fetch("https://lobby/release", { method: "POST", body: JSON.stringify({ account: account.id, table: `${GAME}:${code}` }) }).catch(() => undefined);
     await limitIp(env, req, "guess", LIMITS.codeGuessesPerIpHour + 1, now);
     throw new HttpError(404, "unknown_room", "no room has this code");
   }

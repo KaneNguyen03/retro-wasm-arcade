@@ -137,6 +137,10 @@ describe("a bomb arena room: seats by ticket, the host and the code", () => {
       expect([res.status, await res.json()], `wire ${v}`).toEqual([409, { error: "old_page" }]);
     }
     expect((await hook(code)).room, "a page of another wire leaves no room behind").toBeNull();
+    const [made, early] = [await ticketOf(await admit(code, fresh("acct"), true)), await ticketOf(await admit(code, fresh("acct")))];
+    await hook(code, "unwire");
+    expect([(await socket(code, made)).status, (await socket(code, early)).status], "a ticket the room gave before it read the wire seats nobody").toEqual([403, 403]);
+    expect((await socket(code, await ticketOf(await admit(code, fresh("acct"))))).status).toBe(101);
   });
 
   it("seats a name of 24 UTF-16 units in a room whose code has 40 characters, and each seat reads its room message", async () => {

@@ -49,7 +49,7 @@ const ROUND_STILLS = [
   { name: "shutdown", from: 1958, to: 2040, label: "the tide: the outer ring under water, the next ring warned" },
 ];
 const ROBOTS_APART = 60;
-const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "map", "start"];
+const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "map_back", "map", "start"];
 const SMALL_TILE = 36;
 const EDGE_BY = 1800;
 const MAP_STILL_TICK = 160;

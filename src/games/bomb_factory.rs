@@ -42,7 +42,7 @@ const BANNER_SECONDS: f32 = 3.5;
 const TAG_MOST: f32 = 2.0 * CELL;
 const SMALL_TILE: f32 = 36.0;
 const COUNT_SECONDS: f32 = 3.0;
-const SETUP: [&str; 7] = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "map", "start"];
+const SETUP: [&str; 8] = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "map_back", "map", "start"];
 const RANDOM: u8 = proto::ARENA_RANDOM_MAP;
 const MAP_NAMES: [S; RANDOM as usize + 1] = [S::BombMap0, S::BombMap1, S::BombMap2, S::BombMap3, S::BombMap4, S::BombMap5, S::BombRandom];
 const PLACES: [S; 4] = [S::BombPlace1, S::BombPlace2, S::BombPlace3, S::BombPlace4];
@@ -486,14 +486,20 @@ impl BombFactory {
         line.and_then(|l| l.as_bytes().get(usize::try_from(at.0).ok()?)).copied().unwrap_or(b'#')
     }
 
+    fn map_parts(r: Rect, u: f32) -> (Rect, Rect) {
+        let h = r.h - 16.0 * u;
+        let board = Rect::new(r.x + 20.0 * u, r.y + 8.0 * u, h * COLS as f32 / ROWS as f32, h);
+        (board, Rect::new(board.right() + 8.0 * u, r.y, r.right() - 20.0 * u - board.right() - 8.0 * u, r.h))
+    }
+
     fn map_chip(&self, r: Rect, pick: u8, live: bool, u: f32) {
+        let [back, next] = self.halves(r);
         match live {
-            true => kit::button(r, "", kit::Kind::Secondary, true, self.taps.depth(r), u),
+            true => kit::button(r, "", kit::Kind::Secondary, true, self.taps.depth(back).max(self.taps.depth(next)), u),
             false => kit::surface(r, (14.0 * u).min(r.h / 2.0), PAL.s2, PAL.line),
         }
         let size = ui::size::LABEL * u;
-        let h = r.h - 16.0 * u;
-        let board = Rect::new(r.x + 9.0 * u, r.y + 8.0 * u, h * COLS as f32 / ROWS as f32, h);
+        let (board, name) = Self::map_parts(r, u);
         match MAPS.get(usize::from(pick)) {
             Some(map) => mini(map, board),
             None => {
@@ -501,8 +507,19 @@ impl BombFactory {
                 kit::label("?", board.center().x, board.center().y + size * 0.5, size * 1.4, board.w, size, PAL.text_hi, 0.5);
             }
         }
-        let name = tr(MAP_NAMES[usize::from(pick.min(RANDOM))]);
-        kit::label(name, board.right() + 9.0 * u, r.center().y + size * 0.36, size, r.right() - board.right() - 18.0 * u, 12.0 * u, PAL.text_hi, 0.0);
+        kit::label(tr(MAP_NAMES[usize::from(pick.min(RANDOM))]), name.x, r.center().y + size * 0.36, size, name.w, 12.0 * u, PAL.text_hi, 0.0);
+        if live {
+            let f = Frame::at(r.center());
+            let (x, w) = (r.w / 2.0 - 10.0 * u, 5.0 * u);
+            f.tri((-x, 0.0), (-x + w, -1.6 * w), (-x + w, 1.6 * w), PAL.text_mid);
+            f.tri((x, 0.0), (x - w, -1.6 * w), (x - w, 1.6 * w), PAL.text_mid);
+        }
+    }
+
+    fn setup_targets(&self) -> [Rect; 8] {
+        let [one, two, three, easy, normal, map, _] = self.setup_rects();
+        let [back, next] = self.halves(map);
+        [one, two, three, easy, normal, back, next, self.start_buttons().0]
     }
 
     fn prepare(&mut self) {
@@ -582,8 +599,8 @@ impl BombFactory {
 
     fn setup(&mut self, dt: f32, input: &Input) {
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
-        let (start, friends) = self.start_buttons();
-        let tapped = self.setup_rects()[..6].iter().position(|r| self.taps.tapped(*r)).or(self.taps.tapped(start).then_some(6));
+        let friends = self.start_buttons().1;
+        let tapped = self.setup_targets().iter().position(|r| self.taps.tapped(*r));
         if friends.is_some_and(|r| self.taps.tapped(r)) {
             self.friends = true;
             return;
@@ -600,7 +617,8 @@ impl BombFactory {
         match tapped {
             Some(i @ 0..=2) => rivals = i as u8 + 1,
             Some(i @ 3..=4) => level = i - 3,
-            Some(5) => pick = (pick + 1) % (RANDOM + 1),
+            Some(5) => pick = (pick + RANDOM) % (RANDOM + 1),
+            Some(6) => pick = (pick + 1) % (RANDOM + 1),
             _ => {}
         }
         if (rivals, level, pick) != (self.rivals, self.level, self.pick) {
@@ -609,10 +627,10 @@ impl BombFactory {
             sound::play(Sfx::Select);
         }
         self.axis = (dx, dy);
-        if tapped == Some(6) || input.action_pressed {
+        if tapped == Some(7) || input.action_pressed {
             (self.phase, self.wait) = (Phase::Count, 0.0);
         }
-        if tapped == Some(6) {
+        if tapped == Some(7) {
             crate::device::turn(true);
         }
     }
@@ -1192,8 +1210,8 @@ impl ArcadeGame for BombFactory {
         if self.net.is_some() || self.friends {
             self.online_targets(out);
         } else if self.phase == Phase::Choose && self.status == Status::Running {
-            let (start, friends) = self.start_buttons();
-            out.extend(SETUP.into_iter().zip(self.setup_rects()).map(|(name, r)| (name, if name == "start" { start } else { r })));
+            out.extend(SETUP.into_iter().zip(self.setup_targets()));
+            let friends = self.start_buttons().1;
             out.extend(friends.map(|r| ("friends", r)));
         }
     }
@@ -1318,7 +1336,7 @@ mod tests {
     }
 
     fn tap(game: &mut BombFactory, i: usize) {
-        let at = game.setup_rects()[i].center();
+        let at = game.setup_targets()[i].center();
         game.update(0.02, &Input { pointer: at, pointer_pressed: true, pointer_down: true, ..Input::default() });
         game.update(0.02, &Input { pointer: at, ..Input::default() });
     }
@@ -1647,7 +1665,7 @@ mod tests {
             }
         }
         assert_eq!(game.setup_extra(), 44.0, "after a round the session board takes the hint's place");
-        tap(&mut game, 6);
+        tap(&mut game, 7);
         assert_eq!(game.phase, Phase::Count);
         for _ in 0..59 {
             game.update(0.05, &Input { dx: 1, action_pressed: true, ..Input::default() });
@@ -1661,16 +1679,19 @@ mod tests {
     }
 
     #[test]
-    fn the_map_chip_steps_through_every_map_and_random_and_the_pick_lasts_the_session() {
+    fn the_map_chip_steps_both_ways_through_every_map_and_random_and_the_pick_lasts_the_session() {
         let mut game = BombFactory::new();
         assert_eq!((game.pick, game.map, game.arena.tiles), (0, 0, Arena::new(&ASSEMBLY_HALL, game.arena.players).tiles), "the Assembly Hall first");
         for want in 1..=RANDOM {
-            tap(&mut game, 5);
+            tap(&mut game, 6);
             assert_eq!(game.pick, want);
             if want < RANDOM {
                 assert_eq!((game.map, game.arena.tiles), (want, Arena::new(&MAPS[usize::from(want)], game.arena.players).tiles), "the beach behind the chooser is the one picked");
             }
         }
+        tap(&mut game, 5);
+        tap(&mut game, 6);
+        assert_eq!(game.pick, RANDOM, "the left half steps back, the right half on");
         let drawn: std::collections::BTreeSet<u8> = (0..80)
             .map(|_| {
                 game.prepare();
@@ -1678,13 +1699,34 @@ mod tests {
             })
             .collect();
         assert_eq!(drawn.len(), MAPS.len(), "Random draws every map");
-        tap(&mut game, 6);
+        tap(&mut game, 7);
         assert_eq!((game.phase, game.arena.tiles), (Phase::Count, Arena::new(&MAPS[usize::from(game.map)], game.arena.players).tiles), "the round is on the map drawn");
         game.reset();
         assert_eq!((game.pick, game.phase), (RANDOM, Phase::Choose), "the pick lasts the session");
-        tap(&mut game, 5);
+        tap(&mut game, 6);
         assert_eq!((game.pick, game.map), (0, 0), "and comes round to the first map");
+        tap(&mut game, 5);
+        assert_eq!(game.pick, RANDOM, "and back to Random");
         assert_eq!(MAP_NAMES.len(), MAPS.len() + 1, "a name for each map and for Random");
+    }
+
+    #[test]
+    fn every_beach_s_name_fits_its_chip_at_12_px_in_both_languages() {
+        use crate::common::tests::font_width;
+        use crate::i18n::{set_lang, Lang};
+        let game = BombFactory::new();
+        let mut long = Vec::new();
+        for lang in [Lang::En, Lang::Vi] {
+            set_lang(lang);
+            for px in [1.0, 1.6] {
+                game.px.set(px);
+                let u = game.setup_unit();
+                let (_, room) = BombFactory::map_parts(game.setup_rects()[5], u);
+                long.extend(MAP_NAMES.iter().map(|&s| tr(s)).filter(|name| font_width(name, 12.0 * u) > room.w + 0.5).map(|name| format!("{lang:?} at {px}: {name}")));
+            }
+        }
+        set_lang(Lang::En);
+        assert!(long.is_empty(), "{long:?}");
     }
 
     #[test]

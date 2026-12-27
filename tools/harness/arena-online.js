@@ -182,7 +182,7 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     check("phone-portrait waiting room: the turn card stands in for the room (no leave, share or seat targets)", room.turn && !room.leave && !room.share && !room.slot_0, Object.keys(room).join(", "));
     await shot(b, "waiting", portrait.name, true);
     await turn(b, LANDSCAPE);
-    check("only the host has the map picker (the targets)", ta.map && !tb.map, `host ${Boolean(ta.map)}, guest ${Boolean(tb.map)}`);
+    check("only the host has the map picker (the targets)", ta.map && ta.map_back && !tb.map && !tb.map_back, `host ${Boolean(ta.map)}, guest ${Boolean(tb.map)}`);
     await a.d.press("map");
     await wait(b, () => b.wire.findLast((m) => m.t === "room")?.map === 1, "the host's pick in a room frame on the guest's socket", 10_000, [a, b]);
     await a.d.frames(2);
