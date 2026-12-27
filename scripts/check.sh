@@ -263,7 +263,7 @@ step_build() {
   done
   for file in web/*.js; do
     file="$(basename "$file" .js)"
-    grep -qE "<script src=\"([^\"]*/)?$file-[0-9a-f]{16}\.js\"" dist/index.html && compgen -G "dist/$file-*.js" >/dev/null \
+    grep -qE "<script src=\"([^\"]*/)?$file-[0-9a-f]{1,16}\.js\"" dist/index.html && compgen -G "dist/$file-*.js" >/dev/null \
       || { fail "dist/index.html does not load web/$file.js under a content-hashed name (<script data-trunk src> in web/index.html; cloudflare/_headers says why)"; return 1; }
   done
   local size gz

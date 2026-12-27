@@ -30,6 +30,8 @@ cat >"$work/index.html" <<'HTML'
   </script>
   <script defer src="./arcade_net.js"></script>
   <SCRIPT src="arcade_pics.js"></SCRIPT>
+  <script src="https://accounts.example.com/client"></script>
+  <script src="//cdn.example.com/x.js"></script>
 HTML
 expect "the page's scripts" "$(page_scripts "$work/index.html" | tr '\n' ' ')" "gl-0123456789abcdef.js arcade_net.js arcade_pics.js "
 
@@ -37,7 +39,9 @@ expect "hashed, kept 4 h" "$(stale_script gl-0123456789abcdef.js 14400)" ""
 expect "plain, max-age 0" "$(stale_script arcade_net.js 0)" ""
 expect "plain, kept 4 h" "$(stale_script arcade_net.js 14400)" "arcade_net.js: not content-hashed, and Cache-Control max-age is 14400: a browser can run it with a newer wasm"
 expect "plain, no Cache-Control" "$(stale_script arcade_net.js unset)" "arcade_net.js: not content-hashed, and Cache-Control max-age is unset: a browser can run it with a newer wasm"
-expect "a short hash" "$(stale_script gl-0123abcd.js 14400)" "gl-0123abcd.js: not content-hashed, and Cache-Control max-age is 14400: a browser can run it with a newer wasm"
+expect "Trunk 0.21's unpadded hash" "$(stale_script gl-fa3b2c1d0e9f87.js 14400)" ""
+expect "a dash and no hash" "$(stale_script arcade-net.js 14400)" "arcade-net.js: not content-hashed, and Cache-Control max-age is 14400: a browser can run it with a newer wasm"
+expect "a 17-digit suffix" "$(stale_script gl-0123456789abcdef0.js 14400)" "gl-0123456789abcdef0.js: not content-hashed, and Cache-Control max-age is 14400: a browser can run it with a newer wasm"
 
 if [[ $failures -ne 0 ]]; then
   echo "$failures case(s) failed"

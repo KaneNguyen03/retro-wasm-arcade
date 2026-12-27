@@ -21,11 +21,11 @@ max_age() {
 }
 
 page_scripts() {
-  grep -oiE '<script[^>]* src="[^"]+"' "$1" | sed -E 's/.* src="(\.?\/)?([^"]+)"/\2/'
+  grep -oiE '<script[^>]* src="[^"]+"' "$1" | grep -viE ' src="(https?:)?//' | sed -E 's/.* src="(\.?\/)?([^"]+)"/\2/'
 }
 
 stale_script() {
-  [[ "$2" == 0 || "$1" =~ -[0-9a-f]{16}\.js$ ]] || echo "$1: not content-hashed, and Cache-Control max-age is $2: a browser can run it with a newer wasm"
+  [[ "$2" == 0 || "$1" =~ -[0-9a-f]{1,16}\.js$ ]] || echo "$1: not content-hashed, and Cache-Control max-age is $2: a browser can run it with a newer wasm"
 }
 
 [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0

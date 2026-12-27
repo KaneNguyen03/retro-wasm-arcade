@@ -80,7 +80,7 @@ dev server and bundler, and cargo does the compiling:
    every build; that is expected.
 3. `web/index.html` uses a `copy-file` link to put the `.wasm` into `dist/`,
    `<script data-trunk>` tags to put `web/gl.js` and the `web/arcade_*.js`
-   plugins there under content-hashed names (`gl-<16 hex digits>.js`; the
+   plugins there under content-hashed names (`gl-<hex digits>.js`; the
    build step fails on one that is not), and a `copy-dir` link copies
    `assets/fonts/` to `dist/fonts/`.
 4. A `post_build` hook runs `scripts/wasm-opt.sh`: Binaryen's `wasm-opt -Oz
@@ -170,7 +170,12 @@ lower `max-age` in a header cannot undo it. So the scripts have
 content-hashed names: a new page always names new ones. A picture changed
 under the same name can show its old look for those 4 hours; the wasm reads
 each picture's size when it loads, so nothing breaks. Rename a picture whose
-new look must show at once.
+new look must show at once. One gap is left: a phone that asks for a new
+script name in the seconds before Pages serves the new deploy where it is
+gets the page itself (Pages answers a missing path with `index.html`), keeps
+it under that name for the same 4 hours, and fails to load until then. A
+`404.html` would answer such a path with an error instead, but also every
+other unknown path, so there is none.
 
 The custom domain is a Pages custom domain on the project plus one proxied
 DNS record in the `tropicalphim.com` zone, `arcade CNAME
