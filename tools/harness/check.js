@@ -51,6 +51,7 @@ const ROUND_STILLS = [
 const ROBOTS_APART = 60;
 const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "start"];
 const SMALL_TILE = 36;
+const LEFT = 3;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
 // about 6 times slower at pixel ratio 2 than at 1), so only the phone in
@@ -73,6 +74,8 @@ const VIEWPORTS = [
   { name: "phone-landscape-notch", width: 844, height: 390, dpr: 1, touch: true, query: { inset_l: 47, inset_r: 47, inset_b: 21 }, only: ["hook_miner", "pickers"] },
   { name: "phone-landscape-small", width: 667, height: 375, dpr: 1, touch: true, only: ["hook_miner", "pickers"] },
   { name: "phone-small", width: 320, height: 568, dpr: 2, touch: true, only: ["pickers"] },
+  { name: "phone-360", width: 360, height: 780, dpr: 1, touch: true, only: [BOMB] },
+  { name: "phone-430", width: 430, height: 932, dpr: 1, touch: true, only: [BOMB] },
 ];
 
 // Console output that is about headless Chromium, not about the arcade.
@@ -1204,7 +1207,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(30);
         st = await d.state();
         check("turned on its side, the round runs at once with the pad (probe tick goes on)", !st.targets.turn && st.targets.field && st.targets.stick && round(st).tick > from, `${Object.keys(st.targets).join(", ")}; tick ${from} then ${round(st).tick}`);
-        await shot("sideways", "turned on its side: the round under way, the pad either side");
+        await shot("sideways", "turned on its side: the round under way, the field as tall as the window, the water-balloon button over the right margin (the stick shows only under a thumb)");
         await sideways(false);
         await d.frames(3);
         const paused = round(await d.state()).tick;
@@ -1292,8 +1295,21 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await d.speed(2);
       await d.frames(36);
       await d.speed(1);
-      await d.pad(-1, 0, 4);
-      await shot("controls", viewport.touch ? "a round under way, steered with the stick; the water-balloon button on the right" : "a round under way, steered with the keys");
+      const walked = round(await d.state());
+      if (viewport.touch) {
+        const release = await d.thumb(-1, 0);
+        await d.frames(4);
+        const steered = round(await d.state());
+        check("the thumb put down on the field and slid left steers the animal left (probe dir 3, x falls)", steered.dir === LEFT && steered.x < walked.x, `x ${walked.x} then ${steered.x}, dir ${steered.dir}`);
+        await shot("controls", "a round under way, steered left with the stick: its ring where the thumb came down, the knob under the thumb; the water-balloon button on the right");
+        await release();
+        await d.frames(1);
+      } else {
+        await d.pad(-1, 0, 4);
+        const steered = round(await d.state());
+        check("the left key steers the animal left (probe x falls)", steered.x < walked.x, `x ${walked.x} then ${steered.x}`);
+        await shot("controls", "a round under way, steered with the keys");
+      }
       await d.pad(0, 0, 2, true);
       await d.speed(8);
       const over = await d.until((a) => a.status !== "running", 400);
@@ -1313,6 +1329,23 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       st = await d.state();
       check("three rivals chosen after a round", round(st).rivals === 3 && round(st).phase === "Choose", st.probe);
       await shot("rematch3", "the chooser after a round with three rivals chosen: four robots on the session board");
+      if (viewport.touch) {
+        await d.press("start");
+        await d.speed(4);
+        await d.until((a) => a.probe && JSON.parse(a.probe).phase === "Play", 200);
+        await d.speed(1);
+        const from = round(await d.state());
+        await d.pad(1, 0, 6, true);
+        const both = round(await d.state());
+        check("the stick and the water-balloon button held together: the animal plants and walks right (probe mine, x)", both.mine === 1 && both.x > from.x, `x ${from.x} then ${both.x}, own balloons ${both.mine}`);
+        await d.thumb(-1, 0);
+        await d.frames(3);
+        const held = round(await d.state());
+        await d.cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+        await d.frames(2);
+        const cancelled = round(await d.state());
+        check("a cancelled touch lets the stick go: left while held, no direction after touchcancel (probe dir)", held.dir === LEFT && cancelled.dir === 0, `held ${held.dir}, after the cancel ${cancelled.dir}`);
+      }
     });
   }
 

@@ -3,16 +3,20 @@
 //! touch pad itself, and the status panel (lives, time, goal, drawn large
 //! beside or under the field).
 //!
-//! Two arrangements:
+//! Three arrangements:
 //! - **Bar**: a HUD bar across the top (back, title, score, pause).
 //!   Upright phones and tablets put the field at the top of what is left and
 //!   the status panel under it; wide windows put the panel beside the field.
-//! - **Columns**: a phone on its side (short and wide). The HUD moves into a
-//!   column on each side, above the stick and the action button, so the
-//!   field gets the full height.
+//! - **Columns**: a phone on its side (short and wide) without the pad. The
+//!   HUD moves into a column on each side, so the field gets the full
+//!   height.
+//! - **Corners**: a phone on its side with the pad. The field takes the full
+//!   height with no columns; back and the status sit in the top left corner
+//!   beside it, pause and the score in the top right, and the stick and the
+//!   action button are drawn over the margins.
 //!
-//! A card table (`Chrome::Table`) has neither: an app bar across the top
-//! (`Layout::bar`, `app_bar`) with its ⋯ and leave sheets, and the field
+//! A card table (`Chrome::Table`) has none of them: an app bar across the
+//! top (`Layout::bar`, `app_bar`) with its ⋯ and leave sheets, and the field
 //! right under it.
 
 use crate::art::{self, tint};
@@ -31,14 +35,22 @@ pub const HUD_BAR: f32 = 56.0;
 pub const GAP: f32 = 10.0;
 /// Width of each side column on a phone on its side (before tablet scaling).
 const COLUMN: f32 = 124.0;
+const CORNER: f32 = 96.0;
 /// A window whose short side is under this is a phone's: on its side it gets
 /// side columns, not a bar ([`phone`]).
 const SHORT: f32 = 480.0;
 
-/// How far the thumb must lead on the other axis before the d-pad turns to
+/// How far the thumb must lead on the other axis before the stick turns to
 /// it (about 52 degrees from the axis held), so a thumb on the line between
 /// two directions does not flicker the heading, and a turn acts at once.
 pub const TURN_LEAD: f32 = 1.3;
+
+const STICK_ZONE: f32 = 0.45;
+const DEAD: f32 = 0.2;
+const REACH: f32 = 1.4;
+// Android's system Back is a swipe in from the screen's side edge:
+// https://developer.android.com/develop/ui/views/touch-and-input/gestures/gesturenav
+const EDGE: f32 = 24.0;
 
 /// Whether a window of `w` x `h` hub units is a phone's, upright or on its
 /// side.
@@ -46,12 +58,33 @@ pub fn phone(w: f32, h: f32) -> bool {
     w.min(h) < SHORT
 }
 
-/// Geometry of the on-screen d-pad and action button.
+/// Geometry of the on-screen controls: a stick that floats to wherever a
+/// thumb comes down in `zone`, and the action button.
 pub struct Pad {
-    pub stick: Vec2,
+    pub zone: Rect,
+    /// The stick's ring: how far the thumb leads before the ring follows it.
     pub stick_radius: f32,
     pub action: Vec2,
     pub action_radius: f32,
+}
+
+/// A finger on the screen: its touch id, where it is, and whether it came
+/// down this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contact {
+    pub id: u64,
+    pub at: Vec2,
+    pub fresh: bool,
+}
+
+/// The floating stick from frame to frame: the touch holding it, where the
+/// ring's middle is, where the thumb is, and the direction they give.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stick {
+    pub touch: Option<u64>,
+    pub centre: Vec2,
+    pub thumb: Vec2,
+    pub dir: (i32, i32),
 }
 
 impl Pad {
@@ -62,21 +95,20 @@ impl Pad {
         if portrait {
             let strip = 150.0 * k;
             let y = h - inset.bottom - 76.0 * k;
+            let bottom = h - inset.bottom - strip;
             let pad = Pad {
-                stick: vec2(inset.left + 82.0 * k, y),
+                zone: Rect::new(inset.left + EDGE, bottom, w / 2.0 - inset.left - EDGE, strip),
                 stick_radius: 58.0 * k,
                 action: vec2(w - inset.right - 72.0 * k, y),
                 action_radius: 46.0 * k,
             };
-            let bottom = h - inset.bottom - strip;
             (pad, Rect::new(area.x, area.y, area.w, (bottom - area.y).max(40.0)))
         } else {
             let strip = COLUMN * k;
-            let y = h - inset.bottom - 96.0 * k;
             let pad = Pad {
-                stick: vec2(inset.left + strip / 2.0, y),
+                zone: Rect::new(inset.left + EDGE, area.y, w * STICK_ZONE - inset.left - EDGE, h - inset.bottom - area.y),
                 stick_radius: 52.0 * k,
-                action: vec2(w - inset.right - strip / 2.0, y),
+                action: vec2(w - inset.right - strip / 2.0, h - inset.bottom - 96.0 * k),
                 action_radius: 42.0 * k,
             };
             let left = (inset.left + strip).max(area.x);
@@ -85,56 +117,73 @@ impl Pad {
         }
     }
 
-    /// Direction held on the d-pad as (dx, dy), and whether the action
-    /// button is held. `was` is the direction it read last frame: a turn
-    /// away from it waits for the thumb to lead by [`TURN_LEAD`].
-    pub fn read(&self, contacts: &[Vec2], was: (i32, i32)) -> ((i32, i32), bool) {
-        let mut dir = (0, 0);
-        let mut action = false;
+    fn corners(w: f32, h: f32, inset: Insets, k: f32) -> Pad {
+        Pad {
+            zone: Rect::new(inset.left + EDGE, inset.top, w * STICK_ZONE - inset.left - EDGE, h - inset.top - inset.bottom),
+            stick_radius: 56.0 * k,
+            action: vec2(w - inset.right - 64.0 * k, h - inset.bottom - 88.0 * k),
+            action_radius: 40.0 * k,
+        }
+    }
+
+    /// Moves the `stick` with the `contacts` and returns whether the action
+    /// button is held. A touch coming down (in its first frame) in the zone
+    /// where `free` puts the stick's middle under it; dragging gives the
+    /// larger axis, a turn away from the direction held waiting for the thumb
+    /// to lead by [`TURN_LEAD`]; a thumb that goes on past the ring pulls the
+    /// ring along, and lifting it lets the stick go.
+    pub fn read(&self, contacts: &[Contact], stick: &mut Stick, free: impl Fn(Vec2) -> bool) -> bool {
+        let was = stick.dir;
+        match stick.touch.and_then(|id| contacts.iter().find(|c| c.id == id)) {
+            Some(c) => {
+                let off = c.at - stick.centre;
+                stick.centre += off - off.clamp_length_max(self.stick_radius);
+                stick.thumb = c.at;
+            }
+            None => {
+                let down = contacts.iter().find(|c| c.fresh && self.zone.contains(c.at) && free(c.at));
+                *stick = down.map_or(Stick::default(), |c| Stick { touch: Some(c.id), centre: c.at, thumb: c.at, dir: (0, 0) });
+            }
+        }
+        let v = stick.thumb - stick.centre;
         let lead = |held: i32| if held != 0 { TURN_LEAD } else { 1.0 };
-        for &p in contacts {
-            let v = p - self.stick;
-            if v.length() < self.stick_radius * 1.5 && v.length() > self.stick_radius * 0.18 {
-                dir = if v.x.abs() * lead(was.0) > v.y.abs() * lead(was.1) {
-                    (v.x.signum() as i32, 0)
-                } else {
-                    (0, v.y.signum() as i32)
-                };
-            }
-            if p.distance(self.action) < self.action_radius * 1.25 {
-                action = true;
-            }
-        }
-        (dir, action)
+        stick.dir = if v.length() <= self.stick_radius * DEAD {
+            (0, 0)
+        } else if v.x.abs() * lead(was.0) > v.y.abs() * lead(was.1) {
+            (v.x.signum() as i32, 0)
+        } else {
+            (0, v.y.signum() as i32)
+        };
+        contacts.iter().any(|c| Some(c.id) != stick.touch && self.on_button(c.at))
     }
 
-    pub fn contains(&self, p: Vec2) -> bool {
-        p.distance(self.stick) < self.stick_radius * 1.5 || p.distance(self.action) < self.action_radius * 1.25
+    /// Whether `p` is on the action button. The stick's zone lets a press
+    /// through to the field.
+    pub fn on_button(&self, p: Vec2) -> bool {
+        p.distance(self.action) < self.action_radius * REACH
     }
 
-    /// Top of the zone the stick and the action button answer in.
-    fn top(&self) -> f32 {
-        (self.stick.y - self.stick_radius * 1.5).min(self.action.y - self.action_radius * 1.25)
-    }
-
-    /// Draws the stick leaning to `dir` and the action button, lit while
-    /// `action` is held, with `icon`'s drawing (given its centre and
-    /// radius; false if it drew nothing) or else `label`.
-    pub fn draw(&self, dir: (i32, i32), action: bool, label: &str, icon: impl Fn(Vec2, f32) -> bool) {
+    /// Draws the stick while a thumb holds it, leaning to its direction, and
+    /// the action button, lit while `action` is held, with `icon`'s drawing
+    /// (given its centre and radius; false if it drew nothing) or else
+    /// `label`. Both let the field show through.
+    pub fn draw(&self, stick: &Stick, action: bool, label: &str, icon: impl Fn(Vec2, f32) -> bool) {
         let p = CHROME;
-        let (c, r) = (self.stick, self.stick_radius);
-        art::disc(c, r, p.line);
-        art::disc(c, r - 1.0, p.s1);
-        for (d, turn) in [((1, 0), 0.0), ((0, 1), TAU / 4.0), ((-1, 0), TAU / 2.0), ((0, -1), TAU * 0.75)] {
-            let f = art::Frame::new(c, turn, r);
-            f.tri((0.86, 0.0), (0.58, -0.2), (0.58, 0.2), if d == dir { p.accent } else { p.text_low });
+        if stick.touch.is_some() {
+            let (c, r) = (stick.centre, self.stick_radius);
+            art::disc(c, r, alpha(p.s1, 0.14));
+            art::Frame::at(c).arc(0.0, 0.0, r - 1.5, 3.0, 0.0, TAU, alpha(p.text_hi, 0.55));
+            for (d, turn) in [((1, 0), 0.0), ((0, 1), TAU / 4.0), ((-1, 0), TAU / 2.0), ((0, -1), TAU * 0.75)] {
+                let f = art::Frame::new(c, turn, r);
+                f.tri((0.86, 0.0), (0.62, -0.18), (0.62, 0.18), if d == stick.dir { p.accent } else { alpha(p.text_hi, 0.5) });
+            }
+            let knob = c + (stick.thumb - c).clamp_length_max(r * 0.55);
+            art::disc(knob, r * 0.4, alpha(if stick.dir == (0, 0) { p.s2 } else { p.s3 }, 0.75));
         }
-        let lean = vec2(dir.0 as f32, dir.1 as f32) * r * 0.22;
-        art::disc(c + lean, r * 0.36, if dir == (0, 0) { p.s2 } else { p.s3 });
 
         let (c, r) = (self.action, self.action_radius);
-        art::disc(c, r, if action { p.accent } else { p.line });
-        art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else if label.is_empty() { p.s1 } else { p.s2 });
+        art::disc(c, r, if action { p.accent } else { alpha(p.line, 0.85) });
+        art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else { alpha(if label.is_empty() { p.s1 } else { p.s2 }, 0.8) });
         if !icon(c, r) {
             kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::META, p.text_hi, 0.5);
         }
@@ -145,6 +194,9 @@ impl Pad {
 pub struct Layout {
     /// HUD in two side columns (a phone on its side) rather than a bar.
     pub columns: Option<(Rect, Rect)>,
+    /// HUD in the top corners beside a field as tall as the window (a phone
+    /// on its side with the pad), with no bar and no columns.
+    pub corners: bool,
     /// Bottom of the HUD bar; the top of the safe area with columns.
     pub hud_h: f32,
     pub menu: Rect,
@@ -166,6 +218,9 @@ impl Layout {
         let b = ui::MIN_TARGET;
         if !portrait && phone(w, h) {
             let k = clampf(w.min(h) / 390.0, 1.0, 1.6);
+            if with_pad {
+                return Layout::corners(w, h, inset, k);
+            }
             let col_w = COLUMN * k;
             let top = inset.top;
             let tall = h - inset.top - inset.bottom;
@@ -175,9 +230,9 @@ impl Layout {
             let pause = Rect::new(right.right() - 10.0 - b, top + 8.0, b, b);
             let pill = Rect::new(right.x + 10.0, menu.bottom() + 10.0, col_w - 20.0, 52.0);
             let area = Rect::new(left.right() + 6.0, top + 8.0, right.x - left.right() - 12.0, tall - 16.0);
-            let pad = with_pad.then(|| Pad::place(w, h, false, area, inset).0);
             return Layout {
                 columns: Some((left, right)),
+                corners: false,
                 hud_h: top,
                 menu,
                 pause,
@@ -185,7 +240,7 @@ impl Layout {
                 title: vec2(menu.right() + 8.0, 0.0),
                 title_room: 0.0,
                 area,
-                pad,
+                pad: None,
                 portrait,
             };
         }
@@ -202,6 +257,7 @@ impl Layout {
         });
         Layout {
             columns: None,
+            corners: false,
             hud_h,
             menu,
             pause,
@@ -211,6 +267,26 @@ impl Layout {
             area,
             pad,
             portrait,
+        }
+    }
+
+    fn corners(w: f32, h: f32, inset: Insets, k: f32) -> Layout {
+        let b = ui::MIN_TARGET;
+        let menu = Rect::new(inset.left + 8.0, inset.top + 8.0, b, b);
+        let pause = Rect::new(w - inset.right - 8.0 - b, inset.top + 8.0, b, b);
+        let pill_w = CORNER - 8.0 - 6.0 - 8.0;
+        Layout {
+            columns: None,
+            corners: true,
+            hud_h: inset.top,
+            menu,
+            pause,
+            pill: Rect::new(pause.right() - pill_w, pause.bottom() + 8.0, pill_w, 52.0),
+            title: vec2(menu.right() + 8.0, 0.0),
+            title_room: 0.0,
+            area: Rect::new(inset.left + CORNER, inset.top, w - inset.left - inset.right - CORNER * 2.0, h - inset.top - inset.bottom),
+            pad: Some(Pad::corners(w, h, inset, k)),
+            portrait: false,
         }
     }
 
@@ -225,6 +301,7 @@ impl Layout {
         let pause = Rect::new(w - inset.right - 6.0 - b, y, b, b);
         Layout {
             columns: None,
+            corners: false,
             hud_h,
             menu,
             pause,
@@ -255,15 +332,6 @@ impl Layout {
             }
         }
         let (fw, fh) = (size.x * k, size.y * k);
-        // A phone on its side too short for the status in the column above
-        // the stick: leave a strip beside the field for it instead.
-        let (fw, fh) = match (self.columns, &self.pad) {
-            (Some(_), Some(pad)) if reserve_status && pad.top() - 8.0 - (self.menu.bottom() + 12.0) < 3.0 * COMPACT_ROW + 12.0 => {
-                let k = k.min((a.w - 2.0 * (SIDE_PANEL + 16.0)) / size.x);
-                (size.x * k, size.y * k)
-            }
-            _ => (fw, fh),
-        };
         let y = if self.portrait { a.y } else { a.y + (a.h - fh) / 2.0 };
         Rect::new(a.x + (a.w - fw) / 2.0, y, fw, fh)
     }
@@ -272,13 +340,11 @@ impl Layout {
     /// field). In side columns only the controls, the score and the status
     /// panel count, so a drag or tap that strays into a column still plays.
     pub fn on_hud(&self, p: Vec2, status: Option<Rect>) -> bool {
-        match self.columns {
-            Some(_) => {
-                let pill = Rect::new(self.pill.x, self.pill.y, self.pill.w.max(1.0), self.pill.h);
-                [self.menu, self.pause, pill].iter().chain(status.as_ref()).any(|r| r.contains(p))
-            }
-            None => p.y < self.hud_h,
+        if self.columns.is_none() && !self.corners {
+            return p.y < self.hud_h;
         }
+        let pill = Rect::new(self.pill.x, self.pill.y, self.pill.w.max(1.0), self.pill.h);
+        [self.menu, self.pause, pill].iter().chain(status.as_ref()).any(|r| r.contains(p))
     }
 
     /// Where the status panel goes for `items` stats, and whether it is a
@@ -291,17 +357,22 @@ impl Layout {
         }
         // The bezel takes 6 around the field.
         let row_h = 52.0;
+        if self.corners {
+            let (x, top) = (self.menu.x, self.menu.bottom() + 8.0);
+            let w = (field.x - 6.0 - 8.0 - x).min(160.0);
+            let h = (items as f32 * 60.0 + 12.0).min(self.area.bottom() - 8.0 - top);
+            return Some((Rect::new(x, top, w, h), true));
+        }
         if let Some((left, _)) = self.columns {
-            // In the left column above the stick: rows of 64, down to 30
-            // (name and value on one line, see `draw_stat`).
+            // In the left column: rows of 64, down to 30 (name and value on
+            // one line, see `draw_stat`).
             let top = self.menu.bottom() + 12.0;
-            let bottom = self.pad.as_ref().map_or(left.bottom() - 8.0, |p| p.top() - 8.0);
+            let bottom = left.bottom() - 8.0;
             let h = (bottom - top).min(items as f32 * 64.0 + 12.0);
             if h >= items as f32 * COMPACT_ROW + 12.0 {
                 return Some((Rect::new(left.x + 8.0, top, left.w - 16.0, h), true));
             }
-            // A very short window: right of the field, inside the play area
-            // (the action button reaches less high than the stick).
+            // A very short window: right of the field, inside the play area.
             let x = field.right() + 6.0 + 10.0;
             let room = self.area.right() - x;
             let h = items as f32 * COMPACT_ROW + 12.0;
@@ -309,7 +380,7 @@ impl Layout {
         }
         if self.portrait {
             let top = field.bottom() + 6.0 + 12.0;
-            let bottom = self.pad.as_ref().map_or(self.area.bottom(), |p| self.area.bottom().min(p.top() - 6.0));
+            let bottom = self.pad.as_ref().map_or(self.area.bottom(), |p| self.area.bottom().min(p.zone.y - 6.0));
             let h = (bottom - top).min(120.0);
             return (h >= 68.0).then(|| Rect::new(field.x - 6.0, top, field.w + 12.0, h)).map(|r| (r, false));
         }
@@ -660,16 +731,72 @@ fn heart(c: Vec2, r: f32, color: Color) {
 mod tests {
     use super::*;
 
+    const DOWN_AT: Vec2 = Vec2::new(100.0, 200.0);
+
+    fn test_pad() -> Pad {
+        Pad { zone: Rect::new(0.0, 0.0, 380.0, 390.0), stick_radius: 50.0, action: vec2(760.0, 300.0), action_radius: 40.0 }
+    }
+
+    fn finger(id: u64, at: Vec2, fresh: bool) -> Contact {
+        Contact { id, at, fresh }
+    }
+
+    fn slid(pad: &Pad, to: &[Vec2]) -> Stick {
+        let mut stick = Stick::default();
+        pad.read(&[finger(7, DOWN_AT, true)], &mut stick, |_| true);
+        for &p in to {
+            pad.read(&[finger(7, p, false)], &mut stick, |_| true);
+        }
+        stick
+    }
+
+    fn towards(degrees: f32, far: f32) -> Vec2 {
+        DOWN_AT + Vec2::from_angle(degrees.to_radians()) * far
+    }
+
     #[test]
-    fn the_pad_turns_at_once_but_only_once_the_thumb_leads_on_the_other_axis() {
-        let pad = Pad { stick: Vec2::ZERO, stick_radius: 50.0, action: vec2(500.0, 0.0), action_radius: 40.0 };
-        let at = |degrees: f32| pad.read(&[Vec2::from_angle(degrees.to_radians()) * 40.0], (0, 0)).0;
-        let from = |degrees: f32, was| pad.read(&[Vec2::from_angle(degrees.to_radians()) * 40.0], was).0;
+    fn the_stick_comes_down_under_the_thumb_and_turns_once_the_thumb_leads_on_the_other_axis() {
+        let pad = test_pad();
+        let down = slid(&pad, &[]);
+        assert_eq!((down.touch, down.centre, down.dir), (Some(7), DOWN_AT, (0, 0)), "a thumb coming down is the stick's middle: no direction yet");
+        let at = |degrees: f32| slid(&pad, &[towards(degrees, 40.0)]).dir;
         assert_eq!((at(40.0), at(50.0)), ((1, 0), (0, 1)), "from rest, the nearer axis");
-        assert_eq!((from(50.0, (1, 0)), from(40.0, (0, 1))), ((1, 0), (0, 1)), "a thumb near the line keeps the direction held");
-        assert_eq!((from(56.0, (1, 0)), from(34.0, (0, 1))), ((0, 1), (1, 0)), "past the lead it turns in the same frame");
-        assert_eq!(from(180.0, (1, 0)), (-1, 0), "a reversal acts at once");
-        assert_eq!(pad.read(&[vec2(5.0, 0.0)], (1, 0)).0, (0, 0), "the middle is no direction");
+        let from = |held: f32, degrees: f32| slid(&pad, &[towards(held, 40.0), towards(degrees, 40.0)]).dir;
+        assert_eq!((from(0.0, 50.0), from(90.0, 40.0)), ((1, 0), (0, 1)), "a thumb near the line keeps the direction held");
+        assert_eq!((from(0.0, 56.0), from(90.0, 34.0)), ((0, 1), (1, 0)), "past the lead it turns in the same frame");
+        assert_eq!(from(0.0, 180.0), (-1, 0), "a reversal acts at once");
+        assert_eq!(slid(&pad, &[towards(0.0, 40.0), towards(0.0, 9.0)]).dir, (0, 0), "the middle is no direction");
+    }
+
+    #[test]
+    fn a_thumb_may_drift_far_and_lifting_it_lets_the_stick_go() {
+        let pad = test_pad();
+        let far = slid(&pad, &[towards(0.0, 40.0), towards(0.0, 300.0), towards(10.0, 600.0)]);
+        assert_eq!(far.dir, (1, 0), "far past the ring and out of the zone, still steering");
+        assert!((far.thumb.distance(far.centre) - pad.stick_radius).abs() < 0.01, "the ring follows the thumb: {far:?}");
+        let mut back = far;
+        pad.read(&[finger(7, far.thumb - vec2(pad.stick_radius * 1.3, 0.0), false)], &mut back, |_| true);
+        assert_eq!(back.dir, (-1, 0), "coming back past the ring's middle turns at once, however far it went");
+        let mut lifted = far;
+        assert!(!pad.read(&[], &mut lifted, |_| true));
+        assert_eq!(lifted, Stick::default(), "lifting the thumb stops");
+    }
+
+    #[test]
+    fn only_a_free_touch_coming_down_in_the_zone_takes_the_stick_and_the_button_is_a_second_thumb() {
+        let pad = test_pad();
+        let mut stick = Stick::default();
+        pad.read(&[finger(1, vec2(500.0, 200.0), true)], &mut stick, |_| true);
+        assert_eq!(stick.touch, None, "right of the zone");
+        pad.read(&[finger(1, DOWN_AT, true)], &mut stick, |p| p != DOWN_AT);
+        assert_eq!(stick.touch, None, "on the HUD");
+        pad.read(&[finger(1, DOWN_AT, false)], &mut stick, |_| true);
+        assert_eq!(stick.touch, None, "a thumb that came down elsewhere (on back, on the button) and slid in");
+        let both = [finger(1, DOWN_AT, true), finger(2, pad.action + vec2(pad.action_radius * 1.3, 0.0), true)];
+        assert!(pad.read(&both, &mut stick, |_| true), "the button answers a little past its edge");
+        assert_eq!(stick.touch, Some(1), "while the other thumb holds the stick");
+        assert!(!pad.read(&[finger(1, pad.action, false)], &mut stick, |_| true), "the stick's own thumb drifting onto the button is no press");
+        assert_eq!(stick.dir, (1, 0));
     }
 
     #[test]
@@ -734,23 +861,47 @@ mod tests {
         [Insets::default(), notch]
     }
 
+    const ARENA: Vec2 = Vec2::new(780.0, 540.0);
+
     #[test]
-    fn the_pad_leaves_room_for_the_field_and_stays_on_screen() {
+    fn the_pad_stays_on_screen_its_button_large_and_beside_the_field() {
         for (w, h) in SHAPES {
             for inset in insets(w, h) {
                 let lay = Layout::new(w, h, inset, true);
                 let rest = lay.area;
                 let pad = lay.pad.as_ref().unwrap();
                 assert!(rest.w > 150.0 && rest.h > 150.0, "{w}x{h}: field area {rest:?}");
-                for (c, r) in [(pad.stick, pad.stick_radius), (pad.action, pad.action_radius)] {
-                    assert!(r * 2.0 >= ui::MIN_TARGET);
-                    assert!(c.x - r >= inset.left - 0.01 && c.x + r <= w - inset.right + 0.01, "{w}x{h}: pad off the side");
-                    assert!(c.y + r <= h - inset.bottom + 0.01 && c.y - r >= lay.hud_h, "{w}x{h}: pad off the bottom");
-                    // The pad never sits under the field.
-                    assert!(!lay.field_with(vec2(100.0, 100.0), true).overlaps(&Rect::new(c.x - r, c.y - r, r * 2.0, r * 2.0)), "{w}x{h}: pad over the field");
+                let z = pad.zone;
+                assert!(z.x >= inset.left + EDGE - 0.01 && z.right() <= w / 2.0 + 0.01 && z.y >= lay.hud_h - 0.01 && z.bottom() <= h - inset.bottom + 0.01, "{w}x{h}: zone {z:?}");
+                assert!(z.w >= 100.0 && z.h >= 100.0 && pad.stick_radius * 2.0 >= 104.0, "{w}x{h}: zone {z:?}");
+                let (c, r) = (pad.action, pad.action_radius);
+                assert!(r * 2.0 >= 72.0, "{w}x{h}: button {r}");
+                assert!(c.x - r >= inset.left - 0.01 && c.x + r <= w - inset.right + 0.01, "{w}x{h}: button off the side");
+                assert!(c.y + r <= h - inset.bottom + 0.01 && c.y - r >= lay.hud_h, "{w}x{h}: button off the bottom");
+                assert!(!pad.on_button(vec2(z.right(), c.y)), "{w}x{h}: the button reaches into the stick's zone");
+                let field = lay.field_with(ARENA, true);
+                let framed = Rect::new(field.x - 6.0, field.y - 6.0, field.w + 12.0, field.h + 12.0);
+                let button = Rect::new(c.x - r, c.y - r, r * 2.0, r * 2.0);
+                let over = if framed.overlaps(&button) { framed.right() - button.x } else { 0.0 };
+                assert!(over <= if lay.corners { 16.0 } else { 0.0 }, "{w}x{h} {inset:?}: button {over} over the field {field:?}");
+                if lay.corners {
+                    assert!(!framed.overlaps(&lay.pill) && lay.on_hud(lay.pill.center(), None), "{w}x{h} {inset:?}: score {:?} over the field", lay.pill);
                 }
-                assert!(pad.stick.distance(pad.action) > pad.stick_radius * 1.5 + pad.action_radius * 1.25, "{w}x{h}: stick and button overlap");
             }
+        }
+    }
+
+    #[test]
+    fn on_a_phone_on_its_side_the_arena_fills_the_height() {
+        for (w, h, tile) in [(844.0, 390.0, 43.3), (780.0, 360.0, 40.0), (932.0, 430.0, 47.8), (740.0, 300.0, 33.3)] {
+            let lay = Layout::new(w, h, Insets::default(), true);
+            let field = lay.field_with(ARENA, true);
+            assert!(lay.corners && (field.y, field.h) == (0.0, h), "{w}x{h}: {field:?}");
+            assert!((field.w / 13.0 - tile).abs() < 0.05, "{w}x{h}: tile {}", field.w / 13.0);
+            let (panel, _) = lay.status(field, 2).unwrap();
+            assert!(panel.right() + 8.0 <= field.x - 6.0 + 0.01 && panel.y >= lay.menu.bottom(), "{w}x{h}: {panel:?}");
+            assert!(lay.on_hud(panel.center(), Some(panel)) && lay.on_hud(lay.menu.center(), None), "{w}x{h}: the stick does not start on the HUD");
+            assert!(!lay.on_hud(vec2(field.x + 20.0, field.center().y), Some(panel)), "{w}x{h}: the stick starts on the field");
         }
     }
 
@@ -784,7 +935,7 @@ mod tests {
                             assert!(!b.overlaps(c), "{w}x{h}: buttons overlap");
                         }
                         if let Some(pad) = &lay.pad {
-                            assert!(b.bottom() < pad.top(), "{w}x{h}: button {i} in the pad's reach");
+                            assert!(lay.on_hud(b.center(), None) && !pad.on_button(b.center()), "{w}x{h}: button {i} in the pad's reach");
                         }
                     }
                     if let Some((panel, _)) = lay.status(field, 3) {
@@ -794,10 +945,10 @@ mod tests {
                             assert!(!panel.overlaps(&b), "{w}x{h}: panel under a button");
                         }
                         if let Some(pad) = &lay.pad {
-                            for (c, reach) in [(pad.stick, pad.stick_radius * 1.5), (pad.action, pad.action_radius * 1.25)] {
-                                let zone = Rect::new(c.x - reach, c.y - reach, reach * 2.0, reach * 2.0);
-                                assert!(!panel.overlaps(&zone), "{w}x{h}: panel in the pad's reach");
-                            }
+                            let reach = pad.action_radius * REACH;
+                            let button = Rect::new(pad.action.x - reach, pad.action.y - reach, reach * 2.0, reach * 2.0);
+                            assert!(!panel.overlaps(&button), "{w}x{h}: panel in the button's reach");
+                            assert!(!lay.corners || lay.on_hud(panel.center(), Some(panel)), "{w}x{h}: the stick starts on the panel");
                         }
                     }
                 }
@@ -835,10 +986,12 @@ mod tests {
         assert!(lay.status(field, 3).is_some_and(|(r, column)| !column && r.y > field.bottom()));
         // On its side: no bar, the field as tall as the window allows.
         let before = 390.0 - HUD_BAR - GAP * 2.0;
-        let lay = Layout::new(844.0, 390.0, Insets::default(), true);
-        let field = lay.field_with(vec2(520.0, 520.0), true);
-        assert!(lay.columns.is_some() && field.h >= before + 40.0, "field {field:?}");
-        assert!(lay.status(field, 3).is_some_and(|(_, column)| column));
+        for with_pad in [false, true] {
+            let lay = Layout::new(844.0, 390.0, Insets::default(), with_pad);
+            let field = lay.field_with(vec2(520.0, 520.0), true);
+            assert!(lay.columns.is_some() != with_pad && lay.corners == with_pad && field.h >= before + 40.0, "field {field:?}");
+            assert!(lay.status(field, 3).is_some_and(|(_, column)| column));
+        }
         // A laptop: the panel beside the field.
         let lay = Layout::new(1100.0, 700.0, Insets::default(), false);
         let field = lay.field_with(vec2(720.0, 640.0), true);

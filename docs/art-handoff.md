@@ -22,7 +22,7 @@ source. What is missing is verification and review, not code.
 | Hook Miner | Dusk sky, gantry, cave strata, drone, claw, nuggets, gems, rocks | Rope sag (`HookMiner::sag`), jaw open/close, spool turn, lamp cone, fuse-style timer, pop-ups |
 | Link Tiles | 16 symbols (`draw_symbol`), paper tiles, night-garden backdrop | Deal-in, select pulse, miss shake, travelling beam (`draw_beam`), reshuffle flip, fireworks on a win, tiles fall on time-up |
 | Star Flock | Space backdrop with planet and three star layers, glider, four species | Banking, wing beats, flock entry swoop, tumbling power cell, shield |
-| Bomb Factory (calm style, the palette of `theme.rs`, no glow) | An indigo felt floor of steel plates with rivets, darker toward the edge, inside a bumper rim; start pads painted in the seat colours; machine housings (pillars) in three kinds picked by the cell (vents, a gauge, bolts); cream packing crates; pickup chips told apart by their icon (a canister, a double arrow, two chevrons); the pressure canister (a cylinder with domed shoulders, a valve wheel in its owner's colour and a level strip that empties as the fuse runs); straight beams in the planter's seat colour; each robot on a disc ringed in its seat colour, the player's buddy and the hub's robots, with name tags. One function a thing in `src/games/bomb_factory.rs` (`floor`, `pad`, `dark`, `stripes`, `pillar`, `crate_box`, `chip`, `canister`, `beam`, `robot`, `tag`, `rim`) | Cream-and-dark hazard tape where `Arena::danger` says a beam or the shutdown is coming, up to the tick before the blast; a ring about to be switched off dims and brightens 2.5 times a second (steady under reduced motion; pillars excepted), then lies dark with two slats; the canister's strip empties over the fuse it was planted with and blinks in its last third; crates break into shards; a knocked-out robot shrinks and lifts off in 0.6 s, also after the round's end; robots on one spot are drawn fanned out; name tags are drawn under play, never wider than two tiles, and stack instead of overlapping; banners at the start and at overtime. A round starts from a chooser drawn with the kit's buttons on a dark plate (rivals 1 to 3, Easy or Normal, Start; the session's wins under it after a round, each name kept inside its column; before the first round on an upright tablet, a hint to turn it) and a 3-2-1 countdown on the shared banner, and ends with the places across the top of the field (1st to 4th, Nhất to Tư), drawn over the results card's scrim (`ArcadeGame::draw_over_results`) so they read at 4.5:1. On a phone held upright the hub shows its turn card instead of the field and the pad (`ArcadeGame::sideways`, `hud::turn_card`: a phone turning on its side drawn in code, still under reduced motion, "Xoay ngang điện thoại để chơi", and a Full screen button where the page can lock the screen on its side); the round waits under it, online the room goes on with no input. On touch screens the hub's pad: the stick (it turns to another direction once the thumb leads on that axis by `hud::TURN_LEAD`, about 52 degrees, in the same frame; a turn slid to before its corner is carried: the robot goes on until the corner opens, `BombFactory::steer`) and the action button with the canister drawn on it (it reads Start in the chooser, and a touch already on it when a run starts is no press); the player's robot leans the way it is steered. Sounds are clips the arcade already has: Knock (the player plants), Explosion (a beam), Pick (the player takes a chip), Hit (a knockout), YourTurn (overtime), TimerLast (a ring is warned); the hub plays win and lose |
+| Bomb Factory (calm style, the palette of `theme.rs`, no glow) | An indigo felt floor of steel plates with rivets, darker toward the edge, inside a bumper rim; start pads painted in the seat colours; machine housings (pillars) in three kinds picked by the cell (vents, a gauge, bolts); cream packing crates; pickup chips told apart by their icon (a canister, a double arrow, two chevrons); the pressure canister (a cylinder with domed shoulders, a valve wheel in its owner's colour and a level strip that empties as the fuse runs); straight beams in the planter's seat colour; each robot on a disc ringed in its seat colour, the player's buddy and the hub's robots, with name tags. One function a thing in `src/games/bomb_factory.rs` (`floor`, `pad`, `dark`, `stripes`, `pillar`, `crate_box`, `chip`, `canister`, `beam`, `robot`, `tag`, `rim`) | Cream-and-dark hazard tape where `Arena::danger` says a beam or the shutdown is coming, up to the tick before the blast; a ring about to be switched off dims and brightens 2.5 times a second (steady under reduced motion; pillars excepted), then lies dark with two slats; the canister's strip empties over the fuse it was planted with and blinks in its last third; crates break into shards; a knocked-out robot shrinks and lifts off in 0.6 s, also after the round's end; robots on one spot are drawn fanned out; name tags are drawn under play, never wider than two tiles, and stack instead of overlapping; banners at the start and at overtime. A round starts from a chooser drawn with the kit's buttons on a dark plate (rivals 1 to 3, Easy or Normal, Start; the session's wins under it after a round, each name kept inside its column; before the first round on an upright tablet, a hint to turn it) and a 3-2-1 countdown on the shared banner, and ends with the places across the top of the field (1st to 4th, Nhất to Tư), drawn over the results card's scrim (`ArcadeGame::draw_over_results`) so they read at 4.5:1. On a phone held upright the hub shows its turn card instead of the field and the pad (`ArcadeGame::sideways`, `hud::turn_card`: a phone turning on its side drawn in code, still under reduced motion, "Xoay ngang điện thoại để chơi", and a Full screen button where the page can lock the screen on its side); the round waits under it, online the room goes on with no input. On touch screens the hub's pad: a floating stick (a thumb coming down anywhere in the left 45% of the screen, off the HUD and 24 px in from the side, clear of Android's Back swipe, puts its ring there; a thumb that came down elsewhere and slides in does not; it gives the larger axis and turns to another once the thumb leads on that axis by `hud::TURN_LEAD`, about 52 degrees, in the same frame; a thumb that goes on past the ring pulls the ring along, however far; lifting it stops; nothing is drawn without a thumb; a turn slid to before its corner is carried: the robot goes on until the corner opens, `BombFactory::steer`) and the action button with the canister drawn on it (it reads Start in the chooser, and a touch already on it when a run starts is no press); the player's robot leans the way it is steered. Sounds are clips the arcade already has: Knock (the player plants), Explosion (a beam), Pick (the player takes a chip), Hit (a knockout), YourTurn (overtime), TimerLast (a ring is warned); the hub plays win and lose |
 
 ## Not started
 
@@ -227,8 +227,14 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
 - **In a game** (`src/hud.rs`, `hud::Layout`): a 56 px bar (back, title, a
   score pill with the best under it, pause), or on a phone on its
   side (landscape under 480 px tall) the same controls in a column on each
-  side, above the stick and the action button, so the field gets the full
-  height (370 instead of 320 px at 844x390). The game's status
+  side, so the field gets the full height (370 instead of 320 px at
+  844x390). A game with the pad on a phone on its side has no columns
+  (`Layout::corners`): the field is as tall as the safe area (Bomb Factory's
+  tiles 43.3 px at 844x390, 40 at 780x360, 47.8 at 932x430, 33.3 at
+  740x300, against 41.6, 38.2, 46.0 and 19.7 in columns), back and the
+  status in the top left corner beside it, pause and the score in the top
+  right, the stick and the action button drawn translucent over the
+  margins. The game's status
   (`ArcadeGame::hud_stats`) is drawn large in the status panel: under the
   field on upright screens (the field sits at the top of the play area
   instead of floating in the middle), beside it on wide ones, in the left
@@ -248,7 +254,10 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   earned), and play again (the accent) and back to the lobby. Behind it
   the HUD is off and the touch pad gone. `LOSS_DELAY`, `WIN_DELAY` and
   `PANEL_GRACE` are unchanged. The touch pad is sized in CSS pixels
-  (`hud::Pad::place`) and keeps clear of the safe area.
+  (`hud::Pad::place`, `Pad::corners`) and keeps clear of the safe area: the
+  stick's ring at least 104 px across, the action button at least 80 px
+  and it answers 1.4 times its radius out; a press in the stick's zone also
+  reaches the field, so a game's own buttons there still work.
 - **At a card table** (`Chrome::Table`, `hud::Layout::bar`): an app bar
   instead of the HUD, 52 px tall (44 on an upright phone under 720 px, 40
   on a phone on its side), with the field right under it: back, the game's
@@ -284,10 +293,10 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   gesture. Leaving by tap removes the entries again, so the site's history
   is as it was. A Back during a transition waits for it to end.
 - **Status in landscape**: on a phone on its side the status goes in the
-  left column above the stick, in rows down to 30 px (name and value on one
-  line); on a window too short even for that (740x300 under the browser's
-  bar) the field narrows to leave a strip on its right. `hud.rs` tests this
-  with notch insets at 844x390, 667x375 and 740x300.
+  left column, in rows down to 30 px (name and value on one line); with
+  the pad, in rows of 60 under back in the top left corner, never over the
+  field (`Layout::corners` keeps 96 px each side). `hud.rs` tests this with
+  notch insets at 844x390, 667x375 and 740x300.
 - **Text sizes** (`ui::size`): `CAPTION` 12 is the floor (small print,
   chips), `LABEL` 13 for anything a player has to read, then `BODY` 15,
   `TITLE` 18, `HEAD` 24, `HERO` 30. `ui::fit` never shrinks under 11;
