@@ -52,6 +52,7 @@ const STEEL: Color = PAL.text_low;
 const TAPE: Color = PAL.face_edge;
 const DARK: Color = theme::BUMPER_EDGE;
 const STRIP: f32 = 0.88;
+const LULL: u8 = 8;
 const BOARD: f32 = 0.45;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +88,7 @@ pub struct BombFactory {
     carry: u8,
     plant: bool,
     assist: bool,
+    lull: u8,
     score: u32,
     status: Status,
     events: Vec<Event>,
@@ -403,6 +405,7 @@ impl BombFactory {
             carry: 0,
             plant: false,
             assist: false,
+            lull: u8::MAX,
             score: 0,
             status: Status::Running,
             events: Vec::new(),
@@ -451,7 +454,10 @@ impl BombFactory {
         let alone = |(x, y): (i32, i32)| (x == 0) != (y == 0);
         let horizontal = |d: u8| matches!(d, LEFT | RIGHT);
         let facing = self.arena.seats.get(usize::from(self.me)).map_or(0, |p| p.facing);
+        let lull = dir == 0 && self.lull < LULL;
         self.carry = match self.carry {
+            _ if lull && self.dir != 0 => self.dir,
+            carry if lull => carry,
             _ if alone(axis) && alone(self.axis) && horizontal(self.dir) != horizontal(dir) => self.dir,
             _ if dir == 0 || facing == dir || horizontal(self.carry) == horizontal(dir) => 0,
             carry => carry,
@@ -459,6 +465,7 @@ impl BombFactory {
         (self.dir, self.axis) = (dir, axis);
         self.plant |= input.action_pressed;
         self.assist = input.stick;
+        self.lull = if input.stick { 0 } else { self.lull.saturating_add(1) };
     }
 
     fn held(&self) -> u8 {
@@ -487,7 +494,7 @@ impl BombFactory {
             _ => return None,
         };
         let (col, row) = (p.x.div_euclid(TILE), p.y.div_euclid(TILE));
-        let free = |at: Cell| !matches!(self.arena.tile(at), Tile::Pillar | Tile::Crate | Tile::Shut) && self.arena.canisters.iter().all(|c| c.at != at);
+        let free = |at: Cell| !matches!(self.arena.tile(at), Tile::Pillar | Tile::Crate | Tile::Shut) && !self.arena.is_hot(at) && self.arena.canisters.iter().all(|c| c.at != at);
         let mut ways = [-1, 1].map(|o| {
             let side = if dx == 0 { (col + o, row) } else { (col, row + o) };
             let gap = if dx == 0 { side.0 * TILE + TILE / 2 - p.x } else { side.1 * TILE + TILE / 2 - p.y };
@@ -2166,7 +2173,7 @@ mod tests {
     #[test]
     fn a_turn_asked_with_the_stick_near_an_opening_is_taken_there() {
         let up = thumb(0, -1);
-        let cases: [(&str, &str, &dyn Fn() -> &'static str); 8] = [
+        let cases: [(&str, &str, &dyn Fn() -> &'static str); 9] = [
             ("moving right, up asked 2 tiles before the opening", "turned up", &|| {
                 let mut g = in_corridor(1);
                 walk_to(&mut g, 4 * TILE + TILE / 2);
@@ -2182,6 +2189,12 @@ mod tests {
             ("moving right, the thumb lifted a frame, up asked 1.5 tiles before", "turned up", &|| {
                 let mut g = in_corridor(1);
                 walk_to(&mut g, 4 * TILE + TILE);
+                step(&mut g, Input::default());
+                ask(&mut g, up, 40)
+            }),
+            ("moving right, a tick with no direction, up asked 2 tiles before", "turned up", &|| {
+                let mut g = in_corridor(1);
+                walk_to(&mut g, 4 * TILE + TILE / 2);
                 step(&mut g, Input::default());
                 ask(&mut g, up, 40)
             }),

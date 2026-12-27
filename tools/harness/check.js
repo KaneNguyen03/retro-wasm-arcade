@@ -1228,7 +1228,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(20);
         st = await d.state();
         clearOfMap(st, `turned on its side at ${viewport.height}x${viewport.width}`, [viewport.height, viewport.width]);
-        await shot("sideways", `turned on its side: the round under way, the map zoomed in on the animal (${tileLine(round(st))}) between the columns, the stick's ring resting in the left one, the water-balloon button in the right`);
+        await shot("sideways", `turned on its side: the round under way, the map zoomed in on the animal (${tileLine(round(st))}) filling the screen, the HUD small in the top corners, the see-through water-balloon button bottom right, no stick drawn at rest`);
         await sideways(false);
         await d.frames(3);
         const paused = round(await d.state()).tick;

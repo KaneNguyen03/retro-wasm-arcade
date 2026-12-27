@@ -60,6 +60,7 @@ thread_local! {
     static VIEW_SCALE: Cell<f32> = const { Cell::new(1.0) };
     static VIEW_OFFSET: Cell<Vec2> = const { Cell::new(Vec2::ZERO) };
     static SEEN: Cell<Rect> = const { Cell::new(Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }) };
+    static COVERED: RefCell<Vec<Rect>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The part of the field the hub shows this frame, in the field's units: all
@@ -68,9 +69,16 @@ pub fn seen() -> Rect {
     SEEN.with(Cell::get)
 }
 
-/// Sets what `seen` gives, once a frame before the game draws.
-pub fn set_seen(r: Rect) {
+/// Sets what `seen` gives, once a frame before the game draws, and the
+/// parts of it the hub's controls cover (in the field's units), which
+/// `edge` keeps its marks out of.
+pub fn set_seen(r: Rect, covered: &[Rect]) {
     SEEN.with(|c| c.set(r));
+    COVERED.with(|c| {
+        let mut c = c.borrow_mut();
+        c.clear();
+        c.extend_from_slice(covered);
+    });
 }
 
 /// Where a mark for `at`, out of `seen`, goes: the nearest point `inset`
@@ -80,7 +88,14 @@ pub fn edge(seen: Rect, at: Vec2, inset: f32) -> Option<(Vec2, Vec2)> {
     if seen.contains(at) {
         return None;
     }
-    let p = vec2(clampf(at.x, seen.x + inset, seen.right() - inset), clampf(at.y, seen.y + inset, seen.bottom() - inset));
+    let mut p = vec2(clampf(at.x, seen.x + inset, seen.right() - inset), clampf(at.y, seen.y + inset, seen.bottom() - inset));
+    COVERED.with(|c| {
+        for r in c.borrow().iter() {
+            if r.contains(p) {
+                p.y = if r.center().y < seen.center().y { r.bottom() + inset } else { r.y - inset };
+            }
+        }
+    });
     Some((p, (at - p).normalize_or_zero()))
 }
 

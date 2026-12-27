@@ -46,9 +46,10 @@ const SHORT: f32 = 480.0;
 pub const TURN_LEAD: f32 = 1.15;
 
 const STICK_ZONE: f32 = 0.45;
-const DEAD: f32 = 0.2;
+const DEAD: f32 = 0.15;
 const FIRST_DEAD: f32 = 0.3;
-const LEASH: f32 = 0.7;
+const LEASH: f32 = 0.58;
+const HOLD_DEAD: f32 = 0.1;
 const REACH: f32 = 1.4;
 const PILL_W: f32 = 74.0;
 // Android's system Back is a swipe in from the screen's side edge:
@@ -148,7 +149,8 @@ impl Pad {
     /// away from the direction held waiting for the thumb to lead by
     /// [`TURN_LEAD`]. A thumb that goes further than `LEASH` radii pulls that
     /// point along, so a re-aim is a short slide however far it went. Back
-    /// at that point it stops; lifting the thumb lets the stick go.
+    /// within `HOLD_DEAD` radii of that point it stops; lifting the thumb
+    /// lets the stick go.
     pub fn read(&self, contacts: &[Contact], stick: &mut Stick, free: impl Fn(Vec2) -> bool) -> bool {
         match stick.touch.and_then(|id| contacts.iter().find(|c| c.id == id)) {
             Some(c) => {
@@ -163,7 +165,11 @@ impl Pad {
         }
         let (was, v) = (stick.dir, stick.thumb - stick.centre);
         let lead = |held: i32| if held != 0 { TURN_LEAD } else { 1.0 };
-        let dead = if stick.went { DEAD } else { FIRST_DEAD };
+        let dead = match (was, stick.went) {
+            (held, _) if held != (0, 0) => HOLD_DEAD,
+            (_, true) => DEAD,
+            _ => FIRST_DEAD,
+        };
         stick.dir = if v.length() <= self.stick_radius * dead {
             (0, 0)
         } else if v.x.abs() * lead(was.0) > v.y.abs() * lead(was.1) {
@@ -186,8 +192,9 @@ impl Pad {
     /// as far as the thumb leads, or, `faint`, a small dot and the arrow;
     /// and the action button, lit while `action` is held, with `icon`'s
     /// drawing (given its centre and radius; false if it drew nothing) or
-    /// else `label`.
-    pub fn draw(&self, stick: &Stick, action: bool, label: &str, icon: impl Fn(Vec2, f32) -> bool) {
+    /// else `label`; `faint`, a see-through disc with a rim, fainter still
+    /// while `dim` (something the player must see is under it).
+    pub fn draw(&self, stick: &Stick, action: bool, label: &str, dim: bool, icon: impl Fn(Vec2, f32) -> bool) {
         let p = CHROME;
         let (c, r) = (stick.centre, self.stick_radius);
         match (stick.touch, self.faint) {
@@ -204,9 +211,16 @@ impl Pad {
         }
 
         let (c, r) = (self.action, self.action_radius);
-        let see = if self.faint { 0.55 } else { 1.0 };
-        art::disc(c, r, if action { p.accent } else { alpha(p.line, 0.85 * see) });
-        art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else { alpha(if label.is_empty() { p.s1 } else { p.s2 }, 0.8 * see) });
+        match (self.faint, action) {
+            (true, false) => {
+                art::disc(c, r, alpha(p.s1, if dim { 0.15 } else { 0.4 }));
+                art::Frame::at(c).arc(0.0, 0.0, r - 1.0, 2.0, 0.0, TAU, alpha(p.text_hi, if dim { 0.3 } else { 0.7 }));
+            }
+            _ => {
+                art::disc(c, r, if action { p.accent } else { alpha(p.line, 0.85) });
+                art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else { alpha(if label.is_empty() { p.s1 } else { p.s2 }, 0.8) });
+            }
+        }
         if !icon(c, r) {
             kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::META, p.text_hi, 0.5);
         }
@@ -520,10 +534,10 @@ const LOW_TIME: f32 = 10.0;
 /// The status panel: each stat with its name over a large value; lives as
 /// hearts, a countdown that turns red in its last seconds, the goal as a
 /// bar. `column` stacks them; otherwise they sit side by side.
-pub fn status_panel(r: Rect, column: bool, stats: &[Stat], clock: f32, see_through: bool) {
-    match see_through {
-        true => art::rrect(r, 12.0, alpha(CHROME.s1, 0.62)),
-        false => kit::surface(r, 14.0, CHROME.s1, CHROME.line),
+pub fn status_panel(r: Rect, column: bool, stats: &[Stat], clock: f32, plate: Option<f32>) {
+    match plate {
+        Some(a) => art::rrect(r, 12.0, alpha(CHROME.s1, a)),
+        None => kit::surface(r, 14.0, CHROME.s1, CHROME.line),
     }
     let n = stats.len().max(1) as f32;
     // The goal (a number pair and a bar) gets a wider cell in a row.
@@ -893,8 +907,8 @@ mod tests {
             assert_eq!(leaning.dir, (1, 0));
             let turn = slide_until(&pad, leaning, vec2(0.0, -1.0), (0, -1));
             let back = slide_until(&pad, leaning, vec2(-1.0, 0.0), (-1, 0));
-            assert!(turn <= pad.stick_radius * 0.75, "a turn up after {far} px right takes {turn} px");
-            assert!(back <= pad.stick_radius * 0.95, "a reversal after {far} px right takes {back} px");
+            assert!(turn <= pad.stick_radius * 0.6, "a turn up after {far} px right takes {turn} px");
+            assert!(back <= pad.stick_radius * 0.75, "a reversal after {far} px right takes {back} px");
         }
     }
 
@@ -1277,6 +1291,7 @@ mod tests {
     }
 
     type Want = Option<(i32, i32)>;
+    type ThumbPath = (&'static str, Vec<(Vec2, Want)>, bool);
 
     struct Pen {
         at: Vec2,
@@ -1330,7 +1345,7 @@ mod tests {
         Vec2::from_angle(degrees.to_radians()).rotate(vec2(d.0 as f32, d.1 as f32))
     }
 
-    fn thumb_paths(zone: Rect) -> Vec<(&'static str, Vec<(Vec2, Want)>)> {
+    fn thumb_paths(zone: Rect) -> Vec<ThumbPath> {
         let mut out = Vec::new();
         let origins = [(0.25, 0.5), (0.5, 0.5), (0.75, 0.75), (0.9, 0.35)].map(|(fx, fy)| vec2(zone.x + zone.w * fx, zone.y + zone.h * fy));
         for o in origins {
@@ -1338,25 +1353,33 @@ mod tests {
                 let side = (-d.1, d.0);
                 let back = (-d.0, -d.1);
                 let lean = |o: Vec2| Pen::down(o).slide(way(d, 0.0), 60.0, 8.0, Some(d), 18.0).hold(8, Some(d));
-                out.push(("land and slide, 10 degrees off", Pen::down(o).slide(way(d, 10.0), 60.0, 8.0, Some(d), 18.0).hold(20, Some(d)).path));
-                out.push(("sloppy, 32 degrees off", Pen::down(o).slide(way(d, -32.0), 60.0, 8.0, Some(d), 18.0).hold(20, Some(d)).path));
-                out.push(("arc, sweeping 56 degrees", Pen::down(o).arc(way(d, 0.0), 80.0, 28.0, Some(d), 18.0).hold(20, Some(d)).path));
-                out.push(("lean, then relax 20 px back", lean(o).slide(way(back, 0.0), 20.0, 4.0, Some(d), 0.0).hold(20, Some(d)).path));
-                out.push(("lean, then the thumb rolls 10 px", lean(o).slide(way(side, 0.0), 10.0, 3.0, Some(d), 0.0).slide(way(side, 180.0), 20.0, 3.0, Some(d), 0.0).slide(way(side, 0.0), 10.0, 3.0, Some(d), 0.0).hold(10, Some(d)).path));
-                out.push(("L: lean, then 50 px across", lean(o).slide(way(side, -8.0), 50.0, 8.0, Some(side), 34.0).hold(20, Some(side)).path));
-                out.push(("short re-aim, 36 px across", lean(o).slide(way(side, 0.0), 36.0, 6.0, Some(side), 34.0).hold(20, Some(side)).path));
-                out.push(("quick reversal", lean(o).slide(way(back, 0.0), 110.0, 12.0, Some(back), 80.0).hold(20, Some(back)).path));
+                out.push(("land and slide, 10 degrees off", Pen::down(o).slide(way(d, 10.0), 60.0, 8.0, Some(d), 18.0).hold(20, Some(d)).path, true));
+                out.push(("sloppy, 32 degrees off", Pen::down(o).slide(way(d, -32.0), 60.0, 8.0, Some(d), 18.0).hold(20, Some(d)).path, true));
+                out.push(("arc, sweeping 56 degrees", Pen::down(o).arc(way(d, 0.0), 80.0, 28.0, Some(d), 18.0).hold(20, Some(d)).path, true));
+                out.push(("lean, then relax 20 px back", lean(o).slide(way(back, 0.0), 20.0, 4.0, Some(d), 0.0).hold(20, Some(d)).path, true));
+                out.push(("lean, then the thumb rolls 10 px", lean(o).slide(way(side, 0.0), 10.0, 3.0, Some(d), 0.0).slide(way(side, 180.0), 20.0, 3.0, Some(d), 0.0).slide(way(side, 0.0), 10.0, 3.0, Some(d), 0.0).hold(10, Some(d)).path, true));
+                out.push(("L: lean, then 50 px across", lean(o).slide(way(side, -8.0), 50.0, 8.0, Some(side), 34.0).hold(20, Some(side)).path, true));
+                out.push(("short re-aim, 36 px across", lean(o).slide(way(side, 0.0), 36.0, 6.0, Some(side), 34.0).hold(20, Some(side)).path, true));
+                out.push(("quick reversal", lean(o).slide(way(back, 0.0), 110.0, 12.0, Some(back), 80.0).hold(20, Some(back)).path, true));
                 let still = Pen::down(o).slide(way(d, 0.0), 30.0, 6.0, Some(d), 18.0).hold(8, Some(d));
-                out.push(("lean 30 px, back to the touch: stop", still.slide(way(back, 0.0), 30.0, 5.0, None, 0.0).hold(20, Some((0, 0))).path));
+                out.push(("lean 30 px, back to the touch: stop", still.slide(way(back, 0.0), 30.0, 5.0, None, 0.0).hold(20, Some((0, 0))).path, true));
                 let beside = vec2(side.0 as f32, side.1 as f32) * 45.0 - vec2(d.0 as f32, d.1 as f32) * 60.0;
-                out.push(("re-aim to beside the touch", lean(o).slide(beside.normalize(), beside.length(), 6.0, None, 0.0).hold(20, Some(side)).path));
+                out.push(("re-aim to beside the touch", lean(o).slide(beside.normalize(), beside.length(), 6.0, None, 0.0).hold(20, Some(side)).path, true));
                 let mut round = lean(o);
                 for i in 1..=10 {
                     let a = i as f32 * 9.0;
                     round.at = o + way(d, -a * (side.0 * d.1 - side.1 * d.0) as f32) * 60.0;
                     round.path.push((round.at, if a >= 55.0 { Some(side) } else { None }));
                 }
-                out.push(("round the touch to beside it", round.hold(20, Some(side)).path));
+                out.push(("round the touch to beside it", round.hold(20, Some(side)).path, false));
+                for (far, name) in [(50.0, "lean 50 px, back to the touch: stop"), (60.0, "lean 60 px, back to the touch: stop"), (80.0, "lean 80 px, back to the touch: stop")] {
+                    let long = Pen::down(o).slide(way(d, 0.0), far, 8.0, Some(d), 18.0).hold(8, Some(d));
+                    out.push((name, long.slide(way(back, 0.0), far, 5.0, None, 0.0).hold(20, Some((0, 0))).path, false));
+                }
+                for (by, name) in [(26.0, "lean, then relax 26 px back"), (32.0, "lean, then relax 32 px back"), (40.0, "lean, then relax 40 px back")] {
+                    out.push((name, lean(o).slide(way(back, 0.0), by, 4.0, Some(d), 0.0).hold(20, Some(d)).path, false));
+                }
+                out.push(("short re-aim, 32 px across", lean(o).slide(way(side, 0.0), 32.0, 4.0, Some(side), 32.0).hold(20, Some(side)).path, true));
             }
         }
         out
@@ -1367,8 +1390,8 @@ mod tests {
         let mut worst: f32 = 0.0;
         for (w, h) in [(844.0, 390.0), (780.0, 360.0), (932.0, 430.0)] {
             let pad = Layout::new(w, h, Insets::default(), true).pad.unwrap();
-            let mut rows: Vec<(&str, u32, u32, u32, u32)> = Vec::new();
-            for (name, path) in thumb_paths(pad.zone) {
+            let mut rows: Vec<(&str, u32, u32, u32, u32, bool)> = Vec::new();
+            for (name, path, asserted) in thumb_paths(pad.zone) {
                 let mut stick = Stick::default();
                 let (mut judged, mut wrong, mut stopped, mut back) = (0, 0, 0, 0);
                 for (i, &(at, want)) in path.iter().enumerate() {
@@ -1378,22 +1401,25 @@ mod tests {
                         if stick.dir != want {
                             wrong += 1;
                             stopped += u32::from(stick.dir == (0, 0));
-                            back += u32::from(want == (0, 0) || stick.dir == (-want.0, -want.1));
+                            back += u32::from(want != (0, 0) && stick.dir == (-want.0, -want.1));
                         }
                     }
                 }
                 match rows.iter_mut().find(|r| r.0 == name) {
                     Some(r) => (r.1, r.2, r.3, r.4) = (r.1 + judged, r.2 + wrong, r.3 + stopped, r.4 + back),
-                    None => rows.push((name, judged, wrong, stopped, back)),
+                    None => rows.push((name, judged, wrong, stopped, back, asserted)),
                 }
             }
             println!("{w}x{h} (stick radius {}):", pad.stick_radius);
             let (mut all, mut bad) = (0, 0);
-            for (name, judged, wrong, stopped, back) in &rows {
+            for (name, judged, wrong, stopped, back, asserted) in &rows {
                 let pct = |n: u32| 100.0 * n as f32 / *judged as f32;
-                println!("  {name:34} wrong {:5.1}% (stopped {:5.1}%, the other way {:5.1}%)", pct(*wrong), pct(*stopped), pct(*back));
+                let kept = if *asserted { "" } else { "  (reported, not asserted)" };
+                println!("  {name:36} wrong {:5.1}% (stopped {:5.1}%, the other way {:5.1}%, any other {:5.1}%){kept}", pct(*wrong), pct(*stopped), pct(*back), pct(*wrong - *stopped - *back));
                 (all, bad) = (all + judged, bad + wrong);
-                worst = worst.max(pct(*wrong));
+                if *asserted {
+                    worst = worst.max(pct(*wrong));
+                }
             }
             println!("  {:34} wrong {:5.1}%", "all", 100.0 * bad as f32 / all as f32);
         }

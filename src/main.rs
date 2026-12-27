@@ -577,7 +577,20 @@ impl Hub {
         };
         let visible = if camera { field.intersect(lay.area).unwrap_or(field) } else { field };
         let k = field.w / layout.x;
-        common::set_seen(Rect::new((visible.x - field.x) / k, (visible.y - field.y) / k, visible.w / k, visible.h / k));
+        let in_field = |r: Rect| Rect::new((r.x - field.x) / k, (r.y - field.y) / k, r.w / k, r.h / k);
+        let action = pad.map(|p| Rect::new(p.action.x - p.action_radius, p.action.y - p.action_radius, p.action_radius * 2.0, p.action_radius * 2.0));
+        let covers: Vec<Rect> = match lay.overlay {
+            true => [Some(lay.menu), Some(lay.pause), Some(lay.pill), status.map(|s| s.0), action].into_iter().flatten().collect(),
+            false => Vec::new(),
+        };
+        let covered: Vec<Rect> = covers.iter().map(|&r| in_field(r)).collect();
+        common::set_seen(in_field(visible), &covered);
+        let focus = game.focus().filter(|_| lay.overlay);
+        let under = |r: Rect| {
+            let grow = 30.0 * k;
+            focus.is_some_and(|f| Rect::new(r.x - grow, r.y - grow, r.w + grow * 2.0, r.h + grow * 2.0).contains(field.point() + f * k))
+        };
+        let plate = |r: Rect| if under(r) { 0.25 } else { 0.8 };
         let field_view = ui.fit(field, layout);
         art::rect(0.0, 0.0, w, h, theme::BG);
         let shake = if session.paused || reduced { Vec2::ZERO } else { game.shake() };
@@ -638,6 +651,7 @@ impl Hub {
                     art::rect(left.right() - 1.0, 0.0, 1.0, h, p.line);
                     art::rect(right.x, 0.0, 1.0, h, p.line);
                 }
+                None if lay.overlay => {}
                 None => {
                     art::rect(0.0, 0.0, w, hud_h, p.s1);
                     art::rect(0.0, hud_h - 1.0, w, 1.0, p.line);
@@ -646,7 +660,7 @@ impl Hub {
             if lay.overlay {
                 for (r, shown) in [(menu_rect, true), (pause_rect, !over)] {
                     if shown {
-                        art::disc(r.center(), 20.0, alpha(p.s1, 0.62));
+                        art::disc(r.center(), 20.0, alpha(p.s1, plate(r)));
                     }
                 }
             }
@@ -667,7 +681,7 @@ impl Hub {
                     Rect::new(lay.pill.x - pill_w, lay.pill.y, pill_w, lay.pill.h)
                 }
             };
-            art::rrect(pill, 12.0, if lay.overlay { alpha(p.s1, 0.62) } else { p.s2 });
+            art::rrect(pill, 12.0, if lay.overlay { alpha(p.s1, plate(pill)) } else { p.s2 });
             let (score_y, best_y) = if pill.h > 48.0 { (25.0, 42.0) } else { (21.0, 37.0) };
             let (cx, room) = (pill.center().x, pill.w - 12.0);
             label(format_args!("{score}"), |s| kit::label(s, cx, pill.y + score_y, ty::TITLE, room, ty::LABEL, p.text_hi, 0.5));
@@ -694,12 +708,12 @@ impl Hub {
                 }
             }
             if let Some((panel, column)) = status {
-                hud::status_panel(panel, column, &self.stats, self.clock, lay.overlay);
+                hud::status_panel(panel, column, &self.stats, self.clock, lay.overlay.then(|| plate(panel)));
             }
         }
 
         if let Some(pad) = pad {
-            pad.draw(&stick, held_action, game.action_label(), |c, r| game.action_icon(c, r));
+            pad.draw(&stick, held_action, game.action_label(), action.is_some_and(under), |c, r| game.action_icon(c, r));
         }
 
         // Pause sheet, or the results card.
