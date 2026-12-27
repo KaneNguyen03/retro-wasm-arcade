@@ -522,11 +522,12 @@ impl BombFactory {
             return;
         }
         let (mut rivals, mut level) = (self.rivals, self.level);
-        if input.dx != 0 && input.dx != self.axis.0 {
-            rivals = (i32::from(rivals) + input.dx).clamp(1, proto::BOMB_BOTS as i32) as u8;
+        let (dx, dy) = if input.pointer_down { (0, 0) } else { (input.dx, input.dy) };
+        if dx != 0 && dx != self.axis.0 {
+            rivals = (i32::from(rivals) + dx).clamp(1, proto::BOMB_BOTS as i32) as u8;
         }
-        if input.dy != 0 && input.dy != self.axis.1 {
-            level = usize::from(input.dy > 0);
+        if dy != 0 && dy != self.axis.1 {
+            level = usize::from(dy > 0);
         }
         match tapped {
             Some(i @ 0..=2) => rivals = i as u8 + 1,
@@ -538,7 +539,7 @@ impl BombFactory {
             self.prepare();
             sound::play(Sfx::Select);
         }
-        self.axis = (input.dx, input.dy);
+        self.axis = (dx, dy);
         if tapped == Some(5) || input.action_pressed {
             (self.phase, self.wait) = (Phase::Count, 0.0);
         }
@@ -1089,7 +1090,7 @@ impl ArcadeGame for BombFactory {
         let broke = if self.broke == 0 { 9999 } else { self.arena.tick - self.broke };
         let _ = write!(
             out,
-            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{},\"phase\":\"{:?}\",\"rivals\":{},\"level\":{}",
+            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{},\"phase\":\"{:?}\",\"rivals\":{},\"level\":{},\"x\":{},\"y\":{},\"dir\":{},\"mine\":{}",
             self.arena.tick,
             standing.len(),
             self.arena.canisters.len(),
@@ -1099,7 +1100,11 @@ impl ArcadeGame for BombFactory {
             self.small.get(),
             self.phase,
             self.rivals,
-            self.level
+            self.level,
+            self.arena.seats[usize::from(self.me)].x,
+            self.arena.seats[usize::from(self.me)].y,
+            self.dir,
+            self.arena.canisters.iter().filter(|c| c.owner == self.me).count()
         );
         if crate::harness::param("replay").is_some() {
             let replay = *self.golden.get_or_init(|| arena::bot::golden_round().hash());
@@ -1439,6 +1444,19 @@ mod tests {
         let mut line = String::new();
         stats(&game)[1].write(&mut line);
         assert_eq!(line, format!("{} 2", tr(S::BombRivals)), "as a line of the HUD bar, the count standing");
+    }
+
+    #[test]
+    fn a_tap_on_the_chooser_that_slides_under_the_stick_is_only_a_tap() {
+        let mut game = BombFactory::new();
+        tap(&mut game, 3);
+        let at = game.setup_rects()[1].center();
+        game.update(0.02, &Input { pointer: at, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        game.update(0.02, &Input { pointer: at + vec2(0.0, 14.0), pointer_down: true, dy: 1, ..Input::default() });
+        game.update(0.02, &Input { pointer: at + vec2(0.0, 14.0), ..Input::default() });
+        assert_eq!((game.rivals, game.level), (2, 0), "two rivals, still Easy: the stick under the finger did not pick Normal");
+        game.update(0.02, &Input { dy: 1, ..Input::default() });
+        assert_eq!(game.level, 1, "the keys still choose");
     }
 
     #[test]

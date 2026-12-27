@@ -174,7 +174,8 @@ struct Hub {
     touch_seen: bool,
     clock: f32,
     /// Every active contact this frame: all touches, plus the mouse while held.
-    contacts: Vec<(u64, Vec2)>,
+    contacts: Vec<hud::Contact>,
+    seen: Vec<u64>,
     /// Reused buffers for the game's HUD line, status and end reason.
     hud: String,
     stats: Vec<Stat>,
@@ -217,6 +218,7 @@ impl Hub {
             touch_seen: device::coarse_pointer(),
             clock: 0.0,
             contacts: Vec::with_capacity(8),
+            seen: Vec::with_capacity(8),
             hud: String::with_capacity(64),
             stats: Vec::with_capacity(4),
             reason: String::with_capacity(64),
@@ -261,13 +263,14 @@ impl Hub {
     fn read_pointer(&mut self, ui: &View, enabled: bool) {
         let dpi = screen_dpi_scale();
         let touches = touches();
+        self.seen.clear();
+        self.seen.extend(self.contacts.iter().map(|c| c.id));
         self.contacts.clear();
-        self.contacts.extend(
-            touches
-                .iter()
-                .filter(|t| t.phase != TouchPhase::Cancelled)
-                .map(|t| (t.id, ui.to_world(t.position / dpi))),
-        );
+        self.contacts.extend(touches.iter().filter(|t| t.phase != TouchPhase::Cancelled).map(|t| hud::Contact {
+            id: t.id,
+            at: ui.to_world(t.position / dpi),
+            fresh: !self.seen.contains(&t.id),
+        }));
         if !touches.is_empty() {
             self.touch_seen = true;
         }
@@ -625,6 +628,7 @@ impl Hub {
             let best_line = |f: &mut dyn FnMut(&str) -> f32| label(format_args!("{} {top}", tr(S::Record)), |s| f(s));
             let pill = match lay.columns {
                 Some(_) => lay.pill,
+                None if lay.corners => lay.pill,
                 None => {
                     let score_w = label(format_args!("{score}"), |s| table_ui::width(s, ty::TITLE));
                     let pill_w = score_w.max(best_line(&mut |s| table_ui::width(s, ty::META))) + 24.0;

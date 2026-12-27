@@ -171,10 +171,14 @@ played through the controls: the rival chooser (one Easy rival, tapped or
 clicked; `-chooser`), the countdown, a few steps with the stick or the keys
 (`-controls`, on a touch screen taken with the thumb still on the stick:
 `Driver.thumb` puts it down in the middle of the stick's zone and slides
-it, since the stick floats to wherever a thumb comes down), a canister planted and stood on until the round ends on the
+it, since the stick floats to wherever a thumb comes down; the probe's
+`x` and `dir` must show the animal steered left), a canister planted and stood on until the round ends on the
 results card (`-ended`), and PLAY AGAIN, which must lead back to the
 chooser, now with the session's wins (`-rematch`); then three rivals are
-chosen, four robots on the session board (`-rematch3`). That a round the bot
+chosen, four robots on the session board (`-rematch3`). On a touch
+screen that round is then played: the stick and the button held together
+must plant (probe `mine`) and walk right, and a `touchcancel` while
+steering must leave no direction. That a round the bot
 plays asks no server for a ticket and reports no run is not checked here
 (the check runs with no server at all):
 `a_round_a_tests_bot_plays_in_a_listed_game_takes_no_ticket_and_reports_no_run`
