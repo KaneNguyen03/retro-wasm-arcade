@@ -258,14 +258,14 @@ impl Camera {
             return;
         }
         let goal = if focus.is_some() { 1.0 } else { 0.0 };
-        let zoom = if calm { goal } else { self.zoom + (goal - self.zoom).clamp(-dt / ZOOM_SECONDS, dt / ZOOM_SECONDS) };
+        let zoom = if calm { goal } else { self.zoom + clampf(goal - self.zoom, -dt / ZOOM_SECONDS, dt / ZOOM_SECONDS) };
         let seen = view.size() / (fit * ZOOM);
         let target = clamp_centre(focus.unwrap_or(size / 2.0), seen, size);
         let at = focus.unwrap_or(target);
         let cut = |c: f32, at: f32, to: f32, seen: f32| if zoom != self.zoom || (at - c).abs() > seen / 4.0 { to } else { c };
         self.centre = match (calm, self.zoom) {
             (true, _) => vec2(cut(self.centre.x, at.x, target.x, seen.x), cut(self.centre.y, at.y, target.y, seen.y)),
-            (false, z) if z == 0.0 => target,
+            (false, 0.0) => target,
             (false, _) if ((target - self.centre) * fit * ZOOM).length() < 0.25 => target,
             (false, _) => self.centre + (target - self.centre) * (1.0 - (-FOLLOW * dt).exp()),
         };
