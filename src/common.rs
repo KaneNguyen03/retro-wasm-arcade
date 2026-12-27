@@ -59,6 +59,29 @@ thread_local! {
     /// to rasterise glyphs at their real on-screen size.
     static VIEW_SCALE: Cell<f32> = const { Cell::new(1.0) };
     static VIEW_OFFSET: Cell<Vec2> = const { Cell::new(Vec2::ZERO) };
+    static SEEN: Cell<Rect> = const { Cell::new(Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }) };
+}
+
+/// The part of the field the hub shows this frame, in the field's units: all
+/// of it, but where its camera zooms in (`hud::Camera`).
+pub fn seen() -> Rect {
+    SEEN.with(Cell::get)
+}
+
+/// Sets what `seen` gives, once a frame before the game draws.
+pub fn set_seen(r: Rect) {
+    SEEN.with(|c| c.set(r));
+}
+
+/// Where a mark for `at`, out of `seen`, goes: the nearest point `inset`
+/// inside its edge, and the way to `at` from there. `None` while `at` is in
+/// view.
+pub fn edge(seen: Rect, at: Vec2, inset: f32) -> Option<(Vec2, Vec2)> {
+    if seen.contains(at) {
+        return None;
+    }
+    let p = vec2(clampf(at.x, seen.x + inset, seen.right() - inset), clampf(at.y, seen.y + inset, seen.bottom() - inset));
+    Some((p, (at - p).normalize_or_zero()))
 }
 
 /// Screen pixels per world unit of the current view.

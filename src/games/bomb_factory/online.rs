@@ -520,8 +520,9 @@ impl BombFactory {
         }
         if screen == Screen::Round {
             if let Some(text) = line {
-                art::rect(0.0, FIELD.y - 12.0 * u - size * 1.2, FIELD.x, size * 1.7, alpha(DARK, STRIP));
-                kit::label(text, FIELD.x / 2.0, FIELD.y - 12.0 * u, size, FIELD.x - 24.0 * u, 12.0 * u, PAL.text_hi, 0.5);
+                let (seen, _) = in_view();
+                art::rect(seen.x, seen.bottom() - 12.0 * u - size * 1.2, seen.w, size * 1.7, alpha(DARK, STRIP));
+                kit::label(text, seen.center().x, seen.bottom() - 12.0 * u, size, seen.w - 24.0 * u, 12.0 * u, PAL.text_hi, 0.5);
             }
             return;
         }
@@ -1295,6 +1296,22 @@ mod tests {
         conn.borrow_mut().status = Some(Link::Left);
         frames(&mut game, 12);
         assert_eq!(game.screen(), Screen::Chooser);
+    }
+
+    #[test]
+    fn the_waiting_room_and_the_round_give_no_more_stats_than_the_pad_s_column_keeps_room_for() {
+        let (mut game, conn) = room(Start::Create);
+        say(&conn, seated(true, 0, &[(0, "Lan"), (1, "Mai")]));
+        frames(&mut game, 1);
+        let count = |game: &BombFactory| {
+            let mut out = Vec::new();
+            game.hud_stats(&mut out);
+            out.len()
+        };
+        assert_eq!(game.screen(), Screen::Waiting);
+        assert!(count(&game) <= crate::hud::PAD_STATS);
+        counted(&mut game, &conn, 2, 0);
+        assert!(count(&game) <= crate::hud::PAD_STATS);
     }
 
     #[test]

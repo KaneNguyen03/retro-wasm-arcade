@@ -10,8 +10,8 @@ const SOCIAL_GAP_FRAMES = 95;
 // Frames a page draws before `open` returns; a page in lockstep is opened
 // with ?hold=OPEN_FRAMES.
 const OPEN_FRAMES = 3;
-// How far a thumb slides from where it put the floating stick down: past
-// its middle, inside its ring (src/hud.rs).
+// How far a thumb slides from where it put the stick down: past its dead
+// middle and its leash (src/hud.rs).
 const STICK_SLIDE = 40;
 
 class Driver {
@@ -264,13 +264,14 @@ class Driver {
     await this.frames(1);
   }
 
-  // Puts a thumb down in the middle of the floating stick's zone, then, a
-  // frame later, slides it (dx, dy in -1..1); the `also` points (the action
+  // Puts a thumb down on the stick's ring at rest where it has one (a
+  // phone on its side), else in the middle of its zone, then, a frame
+  // later, slides it (dx, dy in -1..1); the `also` points (the action
   // button) go down with it and stay. Returns the release.
   async thumb(dx, dy, also = []) {
-    const s = (await this.state()).targets.stick;
+    const { stick, ring } = (await this.state()).targets;
     const at = (x, y, id) => ({ x: Math.round(x), y: Math.round(y), id });
-    const [cx, cy] = [s.x + s.w / 2, s.y + s.h / 2];
+    const [cx, cy] = ring ? [ring.x + ring.w / 2, ring.y + ring.h / 2] : [stick.x + stick.w / 2, stick.y + stick.h / 2];
     const rest = also.map((p, i) => at(p.x, p.y, i + 1));
     await this.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at(cx, cy, 0), ...rest] });
     await this.frames(1);
