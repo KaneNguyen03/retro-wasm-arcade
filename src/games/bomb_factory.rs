@@ -1154,9 +1154,13 @@ impl ArcadeGame for BombFactory {
         let apart = standing.iter().enumerate().flat_map(|(i, a)| standing[i + 1..].iter().map(move |b| a.distance(*b))).fold(f32::MAX, f32::min).min(9999.0);
         let broke = if self.broke == 0 { 9999 } else { self.arena.tick - self.broke };
         let (seen, _) = in_view();
+        let tenths = |v: f32| {
+            let t = (v * 10.0).round().max(0.0) as u32;
+            (t / 10, t % 10)
+        };
         let _ = write!(
             out,
-            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{},\"phase\":\"{:?}\",\"rivals\":{},\"level\":{},\"x\":{},\"y\":{},\"dir\":{},\"mine\":{},\"tile\":{:.1},\"cols\":{:.1},\"rows\":{:.1},\"threats\":{},\"balloons\":{},\"marked\":{},\"seen\":[{:.0},{:.0},{:.0},{:.0}]",
+            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{},\"phase\":\"{:?}\",\"rivals\":{},\"level\":{},\"x\":{},\"y\":{},\"dir\":{},\"mine\":{},\"tile\":{}.{},\"cols\":{}.{},\"rows\":{}.{},\"threats\":{},\"balloons\":{},\"marked\":{},\"seen\":[{},{},{},{}]",
             self.arena.tick,
             standing.len(),
             self.arena.canisters.len(),
@@ -1171,16 +1175,19 @@ impl ArcadeGame for BombFactory {
             self.arena.seats[usize::from(self.me)].y,
             self.dir,
             self.arena.canisters.iter().filter(|c| c.owner == self.me).count(),
-            CELL / self.px.get(),
-            seen.w / CELL,
-            seen.h / CELL,
+            tenths(CELL / self.px.get()).0,
+            tenths(CELL / self.px.get()).1,
+            tenths(seen.w / CELL).0,
+            tenths(seen.w / CELL).1,
+            tenths(seen.h / CELL).0,
+            tenths(seen.h / CELL).1,
             self.marks.get().0,
             self.marks.get().1,
             self.marks.get().2,
-            seen.x,
-            seen.y,
-            seen.w,
-            seen.h
+            seen.x as i32,
+            seen.y as i32,
+            seen.w as i32,
+            seen.h as i32
         );
         let seats = self.arena.seats.iter().take(usize::from(self.arena.players));
         out.push_str(",\"seats\":[");
