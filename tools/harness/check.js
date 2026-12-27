@@ -1269,13 +1269,13 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
                 check("each rival out of view by half a tile or more is marked on the view's edge (probe marked)", out === 0 || p.marked > 0, `${out} rivals out of view, ${p.marked} marked`);
                 await d.speed(2);
                 const by = EDGE_BY;
-                const found = await d.until(new Function("a", `const p = a.probe && JSON.parse(a.probe); return !p || a.status !== "running" || p.tick >= ${by} || (p.me && p.threats > 0);`), 4000);
+                const found = await d.until(new Function("a", `const p = a.probe && JSON.parse(a.probe); return !p || a.status !== "running" || p.tick >= ${by} || (p.me && p.balloons > 0);`), 4000);
                 await d.speed(1);
                 st = await d.state();
                 const edge = found && st.status === "running" && round(st).tick < EDGE_BY;
-                check(`a balloon or splash within two tiles out of view is marked on the map's edge by tick ${EDGE_BY} (probe threats)`, edge, `${st.status}, ${tileLine(round(st))}, tick ${round(st).tick}`);
+                check(`a balloon within two tiles out of view is marked on the map's edge by tick ${EDGE_BY} (probe balloons)`, edge, `${st.status}, ${tileLine(round(st))}, tick ${round(st).tick}`);
                 if (edge) {
-                  await shot("edge", `a balloon or splash just out of view: its mark on the map's edge, and the rivals out of view as faces with a pointer (${tileLine(round(st))}, tick ${round(st).tick})`);
+                  await shot("edge", `a balloon just out of view: its mark on the map's edge (a balloon on a dark disc), and the rivals out of view as faces with a pointer (${tileLine(round(st))}, tick ${round(st).tick})`);
                 }
               }
             }

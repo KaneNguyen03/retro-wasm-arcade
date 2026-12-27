@@ -102,7 +102,7 @@ pub struct BombFactory {
     botted: u8,
     // Presentation only.
     flipped: std::cell::Cell<[bool; SEATS]>,
-    marks: std::cell::Cell<(u8, u8)>,
+    marks: std::cell::Cell<(u8, u8, u8)>,
 }
 
 fn board_of(start: Rect, y: f32, u: f32, count: u8) -> impl Iterator<Item = (u8, Vec2, f32)> {
@@ -398,7 +398,7 @@ impl BombFactory {
             names: Vec::new(),
             botted: 0,
             flipped: std::cell::Cell::new([false; SEATS]),
-            marks: std::cell::Cell::new((0, 0)),
+            marks: std::cell::Cell::new((0, 0, 0)),
         };
         game.reset();
         game
@@ -700,7 +700,7 @@ impl BombFactory {
 
     fn draw_marks(&self, px: f32, t: f32, sand: bool) {
         let seen = common::seen();
-        self.marks.set((0, 0));
+        self.marks.set((0, 0, 0));
         let some = seen.w > 0.0 && seen.h > 0.0;
         if !some || (seen.w >= FIELD.x && seen.h >= FIELD.y) {
             return;
@@ -712,13 +712,13 @@ impl BombFactory {
         let splashes = cells.zip(&self.arena.hot).filter(|(_, h)| h.until > tick).map(|(at, h)| (at, None, h.by));
         let balloons = self.arena.canisters.iter().map(|c| (c.at, Some(c), c.owner));
         let mut drawn = [Vec2::ZERO; 8];
-        let mut threats = 0;
+        let (mut threats, mut held) = (0, 0);
         for (at, balloon, seat) in balloons.chain(splashes) {
             let Some((p, _)) = mark(center(at)) else { continue };
             if threats == drawn.len() || drawn[..threats].iter().any(|d| d.distance(p) < r * 2.0) {
                 continue;
             }
-            (drawn[threats], threats) = (p, threats + 1);
+            (drawn[threats], threats, held) = (p, threats + 1, held + u8::from(balloon.is_some()));
             art::disc(p, r, alpha(DARK, 0.7));
             match balloon {
                 Some(c) if beach::balloon(p, on_floor(seat, sand), self.fuse_left(c), true, t, r / 30.0) => {}
@@ -738,7 +738,7 @@ impl BombFactory {
             }
             rivals += 1;
         }
-        self.marks.set((threats as u8, rivals));
+        self.marks.set((threats as u8, held, rivals));
     }
 
     fn fuse_left(&self, c: &Canister) -> f32 {
@@ -1156,7 +1156,7 @@ impl ArcadeGame for BombFactory {
         let (seen, _) = in_view();
         let _ = write!(
             out,
-            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{},\"phase\":\"{:?}\",\"rivals\":{},\"level\":{},\"x\":{},\"y\":{},\"dir\":{},\"mine\":{},\"tile\":{:.1},\"cols\":{:.1},\"rows\":{:.1},\"threats\":{},\"marked\":{},\"seen\":[{:.0},{:.0},{:.0},{:.0}]",
+            "{{\"tick\":{},\"standing\":{},\"canisters\":{},\"me\":{},\"apart\":{},\"broke\":{broke},\"pills\":{},\"listed\":{},\"phase\":\"{:?}\",\"rivals\":{},\"level\":{},\"x\":{},\"y\":{},\"dir\":{},\"mine\":{},\"tile\":{:.1},\"cols\":{:.1},\"rows\":{:.1},\"threats\":{},\"balloons\":{},\"marked\":{},\"seen\":[{:.0},{:.0},{:.0},{:.0}]",
             self.arena.tick,
             standing.len(),
             self.arena.canisters.len(),
@@ -1176,6 +1176,7 @@ impl ArcadeGame for BombFactory {
             seen.h / CELL,
             self.marks.get().0,
             self.marks.get().1,
+            self.marks.get().2,
             seen.x,
             seen.y,
             seen.w,
@@ -1525,6 +1526,7 @@ mod tests {
         let mut line = String::new();
         stats(&game)[1].write(&mut line);
         assert_eq!(line, format!("{} 2", tr(S::BombRivals)), "as a line of the HUD bar, the count standing");
+        assert!([stats(&game).len(), stats(&BombFactory::new()).len()].iter().all(|&n| n <= crate::hud::PAD_STATS), "no more stats than the pad's column keeps room for");
     }
 
     #[test]

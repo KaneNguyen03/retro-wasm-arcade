@@ -265,13 +265,13 @@ class Driver {
   }
 
   // Puts a thumb down on the stick's ring at rest where it has one (a
-  // phone on its side), else low in its zone, then, a frame later, slides
-  // it (dx, dy in -1..1); the `also` points (the action button) go down
-  // with it and stay. Returns the release.
+  // phone on its side), else in the middle of its zone, then, a frame
+  // later, slides it (dx, dy in -1..1); the `also` points (the action
+  // button) go down with it and stay. Returns the release.
   async thumb(dx, dy, also = []) {
     const { stick, ring } = (await this.state()).targets;
     const at = (x, y, id) => ({ x: Math.round(x), y: Math.round(y), id });
-    const [cx, cy] = ring ? [ring.x + ring.w / 2, ring.y + ring.h / 2] : [stick.x + stick.w / 2, stick.y + stick.h * 0.75];
+    const [cx, cy] = ring ? [ring.x + ring.w / 2, ring.y + ring.h / 2] : [stick.x + stick.w / 2, stick.y + stick.h / 2];
     const rest = also.map((p, i) => at(p.x, p.y, i + 1));
     await this.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at(cx, cy, 0), ...rest] });
     await this.frames(1);

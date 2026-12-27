@@ -47,7 +47,11 @@ const DEAD: f32 = 0.2;
 const FIRST_DEAD: f32 = 0.3;
 const LEASH: f32 = 0.5;
 const REACH: f32 = 1.4;
-const STATUS_ROOM: f32 = 140.0;
+/// The most stats a game with the pad may give (`ArcadeGame::hud_stats`):
+/// on a phone on its side the left column keeps room for them in full rows
+/// above the stick's ring.
+pub const PAD_STATS: usize = 2;
+const STATUS_ROOM: f32 = PAD_STATS as f32 * 64.0 + 12.0;
 // Android's system Back is a swipe in from the screen's side edge:
 // https://developer.android.com/develop/ui/views/touch-and-input/gestures/gesturenav
 const EDGE: f32 = 24.0;
@@ -1142,10 +1146,11 @@ mod tests {
                     let lay = Layout::new(w, h, inset, with_pad);
                     for size in [vec2(520.0, 520.0), vec2(572.0, 484.0), vec2(600.0, 700.0), vec2(728.0, 520.0)] {
                         let field = lay.field_with(size, true);
-                        let panel = lay.status(field, 3);
+                        let items = if with_pad { PAD_STATS } else { 3 };
+                        let panel = lay.status(field, items);
                         assert!(panel.is_some(), "{w}x{h} {inset:?} pad {with_pad} field {size}: no status panel");
                         let (r, _) = panel.unwrap();
-                        assert!(r.h >= 3.0 * COMPACT_ROW, "{w}x{h}: panel {r:?}");
+                        assert!(r.h >= items as f32 * COMPACT_ROW, "{w}x{h}: panel {r:?}");
                         assert!(!r.overlaps(&field), "{w}x{h}: panel over the field");
                     }
                 }

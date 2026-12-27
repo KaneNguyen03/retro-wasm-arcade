@@ -169,15 +169,18 @@ with its reason line (`-results`). At the round under way, on a touch
 screen no control, ring or HUD target may overlap the field's, and on a
 phone on its side the map must be zoomed in on the animal (probe `tile`
 over 55 px, fewer than 11 by 7.5 tiles in view); the round then goes on
-until a balloon or splash is marked on the view's edge (probe `threats`,
-by tick `EDGE_BY`) for `-edge`, or a note says none came. Then `?replay=1` makes the game play the
+until a balloon is marked on the view's edge (probe `balloons`, by tick
+`EDGE_BY`) for `-edge`. The probe's `seen` (the part in view) and `seats`
+must show the animal in view, the view inside the map, and a mark
+(`marked`) whenever a rival is out of view by half a tile or more. Then `?replay=1` makes the game play the
 golden round of bots (`arena::bot::golden_round`) in the browser build, and
 its state hash must equal the one the native tests pin. Last, a round is
 played through the controls: the rival chooser (one Easy rival, tapped or
 clicked; `-chooser`), the countdown, a few steps with the stick or the keys
 (`-controls`, on a touch screen taken with the thumb still on the stick:
-`Driver.thumb` puts it down low in the stick's zone, where a thumb rests
-and clear of the status above, and slides it; the probe's
+`Driver.thumb` puts it down on the stick's ring at rest where it has one
+(the `ring` target, a phone on its side), else in the middle of its zone,
+and slides it; the probe's
 `x` and `dir` must show the animal steered left), a canister planted and stood on until the round ends on the
 results card (`-ended`), and PLAY AGAIN, which must lead back to the
 chooser, now with the session's wins (`-rematch`); then three rivals are
