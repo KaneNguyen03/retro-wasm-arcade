@@ -212,7 +212,7 @@ export const TABLE_LIMITS = {
   /** The bomb arena: what an admit is counted outside a round before any
    *  object is touched, whatever the room then answers: its requests (the
    *  lobby's check, the room's admit, and the lobby's release when the
-   *  room has no such code: 3) and enough more that the storage writes an
+   *  room has no such code or refuses a new room's page as old_page: 3) and enough more that the storage writes an
    *  admit may cost (at most 4 for a new room: the lobby's promise, the
    *  room's record, ticket and alarm) are half a write for each unit of
    *  the day's line; with a refused socket's ticket spent, 5 for 9 units,

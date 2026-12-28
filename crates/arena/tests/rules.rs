@@ -237,71 +237,135 @@ fn time_up_is_a_draw_ranked_by_knockouts() {
     assert_eq!(end(true), [Event::End { ranks: [1, 1, 3, 4] }], "knocked out: the later one first, whatever it scored");
 }
 
-#[test]
-fn the_map_is_whole_and_mirrors_both_ways() {
-    let plain = |row: &str| row.replace(|c: char| c.is_ascii_digit(), "S");
-    let flipped = |row: &str| plain(row).chars().rev().collect::<String>();
-    for (i, row) in ASSEMBLY_HALL.iter().enumerate() {
-        assert_eq!(row.len(), COLS as usize, "row {i}");
-        assert_eq!(plain(row), flipped(row), "row {i} left to right");
-        assert_eq!(plain(row), plain(ASSEMBLY_HALL[ASSEMBLY_HALL.len() - 1 - i]), "row {i} top to bottom");
+fn walk(arena: &Arena, from: Cell, through: impl Fn(Tile) -> bool) -> Vec<Cell> {
+    let (mut open, mut next) = (vec![from], 0);
+    while let Some(&(col, row)) = open.get(next) {
+        let around = [(col, row - 1), (col, row + 1), (col - 1, row), (col + 1, row)];
+        open.extend(around.into_iter().filter(|to| through(arena.tile(*to)) && !open.contains(to)).collect::<Vec<_>>());
+        next += 1;
     }
-    let arena = Arena::new(&ASSEMBLY_HALL, 4);
-    assert!(arena.seats.iter().all(|p| p.alive), "a start tile for every seat");
-    let cells = |seat: usize| (arena.seats[seat].x / TILE, arena.seats[seat].y / TILE);
-    assert_eq!((cells(0).0, cells(2).1), (cells(1).0, cells(3).1), "seats 1 and 2, and 3 and 4, face each other");
-    let room = |seat: usize| {
-        let (mut open, mut next) = (vec![cells(seat)], 0);
-        while let Some(&(col, row)) = open.get(next) {
-            let around = [(col, row - 1), (col, row + 1), (col - 1, row), (col + 1, row)];
-            open.extend(around.into_iter().filter(|to| arena.tile(*to) == Tile::Floor && !open.contains(to)).collect::<Vec<_>>());
-            next += 1;
-        }
-        open.len()
-    };
-    assert_eq!([room(0), room(1), room(2), room(3)], [8; 4], "open tiles each seat can walk before a crate breaks");
-    let crates = arena.tiles.iter().filter(|t| **t == Tile::Crate).count();
-    let pillars = arena.tiles.iter().filter(|t| **t == Tile::Pillar).count();
-    assert_eq!((pillars, crates), (28, 34), "the draft's pillars, and crates on 38% of the 89 open tiles");
+    open
 }
 
 #[test]
-fn every_start_tile_has_a_way_out_of_its_first_blast() {
-    for who in 0..SEATS {
-        let plant = seat(who, 0, true);
-        let mut blast = Arena::new(&ASSEMBLY_HALL, 4);
-        run(&mut blast, FUSE_TICKS + 1, plant);
-        let start = (blast.seats[who].x / TILE, blast.seats[who].y / TILE);
-        assert!(blast.is_hot(start) && !blast.seats[who].alive, "seat {who}: staying put must not be safe");
+fn every_map_is_whole_mirrors_both_ways_and_starts_every_seat_alike() {
+    for (m, map) in MAPS.iter().enumerate() {
+        let plain = |row: &str| row.replace(|c: char| c.is_ascii_digit(), "S");
+        let flipped = |row: &str| plain(row).chars().rev().collect::<String>();
+        for (i, row) in map.iter().enumerate() {
+            assert_eq!(row.len(), COLS as usize, "map {m} row {i}");
+            assert!(row.bytes().all(|b| b".#~+cbsp1234".contains(&b)), "map {m} row {i}: a tile no map uses");
+            assert_eq!(plain(row), flipped(row), "map {m} row {i} left to right");
+            assert_eq!(plain(row), plain(map[map.len() - 1 - i]), "map {m} row {i} top to bottom");
+        }
+        let arena = Arena::new(map, 4);
+        assert!(arena.seats.iter().all(|p| p.alive), "map {m}: a start tile for every seat");
+        let cells = |seat: usize| (arena.seats[seat].x / TILE, arena.seats[seat].y / TILE);
+        assert_eq!([cells(0), cells(1), cells(2), cells(3)], [(6, 0), (6, 8), (0, 4), (12, 4)], "map {m}: the seats start where the Assembly Hall's do");
+        let rooms = [0, 1, 2, 3].map(|seat| walk(&arena, cells(seat), |t| t == Tile::Floor).len());
+        assert!(rooms.iter().all(|r| *r == rooms[0] && *r >= 5), "map {m}: open tiles each seat can walk before a crate breaks, {rooms:?}");
+        let open = arena.tiles.iter().filter(|t| **t != Tile::Pillar).count();
+        assert_eq!(walk(&arena, cells(0), |t| t != Tile::Pillar).len(), open, "map {m}: every tile but a pillar can be reached once the crates break");
+        let cells: Vec<Cell> = (0..COLS).flat_map(|col| (0..ROWS).map(move |row| (col, row))).collect();
+        let mut inward: Vec<Cell> = cells.iter().copied().filter(|at| shutdown_tick(*at) == NEVER).collect();
+        assert!(inward.len() == 5 && inward.iter().all(|at| arena.tile(*at) != Tile::Pillar), "map {m}: no pillar on the tiles the shutdown leaves");
+        while let Some(at) = cells.iter().copied().find(|at| !inward.contains(at) && arena.tile(*at) != Tile::Pillar && [(0, -1), (0, 1), (-1, 0), (1, 0)].iter().any(|d| inward.iter().any(|w| *w == (at.0 + d.0, at.1 + d.1) && shutdown_tick(*w) >= shutdown_tick(*at)))) {
+            inward.push(at);
+        }
+        assert_eq!(inward.len(), open, "map {m}: from every tile but a pillar a way to the tiles the shutdown leaves that never steps onto a ring that goes sooner, so the tide traps nobody who keeps ahead of it");
+        let crates = arena.tiles.iter().filter(|t| **t == Tile::Crate).count();
+        assert!((28..=42).contains(&crates), "map {m}: {crates} crates, a pickup in four of them, as many as the Assembly Hall's 34 give, give or take a quarter");
+    }
+    let arena = Arena::new(&ASSEMBLY_HALL, 4);
+    let crates = arena.tiles.iter().filter(|t| **t == Tile::Crate).count();
+    let pillars = arena.tiles.iter().filter(|t| **t == Tile::Pillar).count();
+    assert_eq!((pillars, crates), (28, 34), "the draft's pillars, and crates on 38% of the 89 open tiles");
+    assert_eq!(walk(&arena, (6, 0), |t| t == Tile::Floor).len(), 8, "eight open tiles to each seat");
+    assert_eq!(MAPS[0], ASSEMBLY_HALL, "the first map is the Assembly Hall");
+}
 
-        let fresh = Arena::new(&ASSEMBLY_HALL, 4);
-        let mut from = [None; CELLS];
-        let (mut queue, mut next) = (vec![start], 0);
-        while blast.is_hot(queue[next]) {
-            let (col, row) = queue[next];
-            for (dir, to) in [(UP, (col, row - 1)), (DOWN, (col, row + 1)), (LEFT, (col - 1, row)), (RIGHT, (col + 1, row))] {
-                if fresh.tile(to) == Tile::Floor && to != start && from[at(to)].is_none() {
-                    from[at(to)] = Some((dir, (col, row)));
-                    queue.push(to);
+fn reach(arena: &Arena, at: Cell, range: i32) -> (Vec<Cell>, Vec<Cell>) {
+    let (mut hot, mut crates) = (vec![at], Vec::new());
+    for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
+        for n in 1..=range {
+            let cell = (at.0 + dx * n, at.1 + dy * n);
+            match arena.tile(cell) {
+                Tile::Pillar => break,
+                Tile::Crate => {
+                    crates.push(cell);
+                    break;
                 }
+                _ => hot.push(cell),
             }
-            next += 1;
-            assert!(next < queue.len(), "seat {who}: no floor tile outside the blast can be walked to");
         }
-        let mut way = Vec::new();
-        let mut cell = queue[next];
-        while let Some((dir, back)) = from[at(cell)] {
-            way.push(dir);
-            cell = back;
-        }
+    }
+    (hot, crates)
+}
 
-        let mut arena = Arena::new(&ASSEMBLY_HALL, 4);
-        run(&mut arena, 1, plant);
-        for dir in way.into_iter().rev() {
-            run(&mut arena, 5, seat(who, dir, false));
+#[test]
+fn every_map_but_the_first_gives_every_seat_as_many_crates_in_reach_and_safe_tiles() {
+    for (m, map) in MAPS.iter().enumerate() {
+        let arena = Arena::new(map, 4);
+        let range = i32::from(arena.seats[0].range);
+        let seats: Vec<(usize, usize, usize)> = (0..SEATS)
+            .map(|seat| {
+                let start = (arena.seats[seat].x / TILE, arena.seats[seat].y / TILE);
+                let pocket = walk(&arena, start, |t| t == Tile::Floor);
+                let mut hit: Vec<Cell> = pocket.iter().flat_map(|at| reach(&arena, *at, range).1).collect();
+                hit.sort_unstable();
+                hit.dedup();
+                let one = pocket.iter().map(|at| reach(&arena, *at, range).1.len()).max().unwrap_or(0);
+                let blast = reach(&arena, start, range).0;
+                (hit.len(), one, pocket.iter().filter(|at| !blast.contains(at)).count())
+            })
+            .collect();
+        if m == 0 {
+            assert_eq!(seats, [(4, 2, 2), (4, 2, 2), (6, 2, 6), (6, 2, 6)], "the Assembly Hall's side seats reach two crates more and have four safe tiles more: kept as it was, for its golden rounds");
+        } else {
+            assert!(seats.iter().all(|s| *s == seats[0]), "map {m}, by seat: crates a canister in the pocket can break, the most one canister there breaks, the pocket's tiles out of a first canister's blast on the start tile: {seats:?}");
         }
-        let events = run(&mut arena, FUSE_TICKS + BEAM_TICKS, IDLE);
-        assert!(events.iter().any(|e| matches!(e, Event::Beam { .. })) && arena.seats[who].alive, "seat {who}: {events:?}");
+    }
+}
+
+#[test]
+fn every_start_tile_on_every_map_has_a_way_out_of_its_first_blast() {
+    for (m, map) in MAPS.iter().enumerate() {
+        for who in 0..SEATS {
+            let plant = seat(who, 0, true);
+            let mut blast = Arena::new(map, 4);
+            run(&mut blast, FUSE_TICKS + 1, plant);
+            let start = (blast.seats[who].x / TILE, blast.seats[who].y / TILE);
+            assert!(blast.is_hot(start) && !blast.seats[who].alive, "map {m} seat {who}: staying put must not be safe");
+
+            let fresh = Arena::new(map, 4);
+            let mut from = [None; CELLS];
+            let (mut queue, mut next) = (vec![start], 0);
+            while blast.is_hot(queue[next]) {
+                let (col, row) = queue[next];
+                for (dir, to) in [(UP, (col, row - 1)), (DOWN, (col, row + 1)), (LEFT, (col - 1, row)), (RIGHT, (col + 1, row))] {
+                    if fresh.tile(to) == Tile::Floor && to != start && from[at(to)].is_none() {
+                        from[at(to)] = Some((dir, (col, row)));
+                        queue.push(to);
+                    }
+                }
+                next += 1;
+                assert!(next < queue.len(), "map {m} seat {who}: no floor tile outside the blast can be walked to");
+            }
+            let mut way = Vec::new();
+            let mut cell = queue[next];
+            while let Some((dir, back)) = from[at(cell)] {
+                way.push(dir);
+                cell = back;
+            }
+
+            let mut arena = Arena::new(map, 4);
+            run(&mut arena, 1, plant);
+            for dir in way.into_iter().rev() {
+                run(&mut arena, 5, seat(who, dir, false));
+            }
+            let events = run(&mut arena, FUSE_TICKS + BEAM_TICKS, IDLE);
+            assert!(events.iter().any(|e| matches!(e, Event::Beam { .. })) && arena.seats[who].alive, "map {m} seat {who}: {events:?}");
+        }
     }
 }
 

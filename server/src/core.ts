@@ -2,7 +2,7 @@ import coreWasm from "./core.wasm";
 import { ARENA_LOG_MAX } from "./gen/proto";
 
 /** The interface version this file speaks; crates/core-wasm ABI_VERSION. */
-export const ABI = 16;
+export const ABI = 17;
 
 /** What the server's one WebAssembly module (crates/core-wasm) exports. */
 export interface Exports {
@@ -42,7 +42,7 @@ export interface Exports {
   ar_in_ptr(len: number): number;
   ar_judge(sealed: number): number;
   ar_points(ranks: number, own: number): number;
-  ar_new(players: number): number;
+  ar_new(players: number, map: number): number;
   ar_free(h: number): void;
   ar_step(h: number, codes: number, random: number): number;
   ar_state(h: number): number;
@@ -152,11 +152,14 @@ export class ArenaRound {
   private h: number;
   private readonly generation: number;
 
-  /** A round of `players` seats from seat 0: 2 to 4. */
-  constructor(readonly players: number) {
+  /** A round of `players` seats from seat 0, 2 to 4, on map `map`, below `ARENA_MAPS`. */
+  constructor(
+    readonly players: number,
+    readonly map: number,
+  ) {
     if (rounds >= ARENA_ROUNDS_MOST) lose();
-    const h = guarded(() => core().ar_new(players)) >>> 0;
-    if (h === 0xffffffff) throw new RangeError(`not 2 to 4 seats: ${players}`);
+    const h = guarded(() => core().ar_new(players, map)) >>> 0;
+    if (h === 0xffffffff) throw new RangeError(`not 2 to 4 seats on a map there is: ${players} on ${map}`);
     this.h = h;
     this.generation = generation;
     rounds += 1;

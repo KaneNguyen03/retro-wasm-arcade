@@ -690,7 +690,8 @@ measured their CPU. So:
   whole-log `replay` is then needed only when the room has lost that
   arena, and an eviction voids the round anyway (ADR 0011). The stepping
   interface is built (interface 16: `ar_new`, `ar_step`, `ar_state`,
-  `ar_free`; `ArenaRound` in `server/src/core.ts`). It is the judge's own
+  `ar_free`; `ArenaRound` in `server/src/core.ts`; since interface 17
+  `ar_new` takes the round's map too). It is the judge's own
   steps (`arcade_core::arena::Round`, which `judge` and `replay` now play
   a log with), so the room's arena cannot differ from the judge's. A tick
   a log may not hold is refused and changes nothing. A trap loses every
@@ -968,7 +969,7 @@ release of its promise, and the room one: three.
 
 - **Each admit counts 8** (`TABLE_LIMITS.arenaAdmitRequests`), whatever
   the room answers: its requests (the lobby's check, the room's admit and
-  the release a 404 costs: 3), and enough more that the storage writes an
+  the release a 404 or a new room's `old_page` costs: 3), and enough more that the storage writes an
   admit may cost, 4 at most for a new room (the lobby's promise, the
   room's record, ticket and alarm), are half a write a unit of the line
   (5 for 9 with a refused socket's spent ticket).
@@ -1056,12 +1057,13 @@ the room reads as no answer.
 
 | | What the room does |
 | --- | --- |
-| Seats | By one-use ticket: the platform asks `/admit` (account, nickname, key hash, address hash or `null` for a linked account, the room's code, and `create` for its host), and the page opens `/socket` with the ticket within 60 s. An account holds one ticket, a room eight at most (429 past that). Before the socket opens the room asks `revoked`, and refuses it if the key is revoked (401) or the platform does not answer (503). Four seats. The host is worked out from the open sockets each time it is asked: the account that made the room while it sits, else the first seated, so a socket that vanished with no event leaves no room without a host. A ticket is a storage write. A room is not closed while a ticket still waits; one nobody entered is forgotten when its last ticket has run out, on an alarm |
-| Asleep | No timer in the waiting room or on the results: the sockets hibernate, and a call to the platform is cut after 10 s (`open` after 4 s) and leaves no timer behind. A sitting may send 10 messages between two rounds, then its socket is closed (4008): only a start means anything there. Leaving and sitting again buys ten more at the price of a ticket, which the platform's admit limits: 150 an hour an address key, and the day's count ("The day's count outside a round") |
+| Seats | By one-use ticket: the platform asks `/admit` (account, nickname, key hash, address hash or `null` for a linked account, the room's code, `create` for its host, and `v`, the page's wire as it came or `null`), and the page opens `/socket` with the ticket within 60 s. A page of another wire than the room's (`proto::ARENA_WIRE_VERSION`, or none) is refused `old_page` (409) before anything is stored, and the platform passes that on; for a new room it gives the lobby's promise back, as for a code no room has, and for a join it keeps it, since an earlier join of the same room may hold a ticket that promise counts. The page says to reload it. A ticket carries the wire it was given for, and a ticket with none (given before the room read wires) seats nobody (403), so the page asks again and the admit says why. An account holds one ticket, a room eight at most (429 past that). Before the socket opens the room asks `revoked`, and refuses it if the key is revoked (401) or the platform does not answer (503). Four seats. The host is worked out from the open sockets each time it is asked: the account that made the room while it sits, else the first seated, so a socket that vanished with no event leaves no room without a host. A ticket is a storage write. A room is not closed while a ticket still waits; one nobody entered is forgotten when its last ticket has run out, on an alarm |
+| Asleep | No timer in the waiting room or on the results: the sockets hibernate, and a call to the platform is cut after 10 s (`open` after 4 s) and leaves no timer behind. A sitting may send 10 messages between two rounds, then its socket is closed (4008): only a start and the host's pick of map mean anything there, and the page leaves one of the ten for the start. Leaving and sitting again buys ten more at the price of a ticket, which the platform's admit limits: 150 an hour an address key, and the day's count ("The day's count outside a round") |
 | Start | The host's `{"t":"start","bots":n}`: the seated people in seat order, then `n` bots, 2 to 4 seats, counted before the layout is built. The room sends `open` with that layout (a bot is `null`) and counts from there. `revoked` and `daily_hands` close the seats named (4003, 4005), the host among them; `daily_limit` and no answer are told to the room, which waits. **An `open` that got no answer** (it failed, or was cut at 4 s) is not sent again by the room: the seats are told `busy`, and the round key is saved. The host's next start with the same seats sends the same `open` again, so the platform holds that round once, whatever was lost. Other seats, another UTC day, or the day's last 130 s (where the platform's own guard must decide) get a new key. With two results unsent the room starts no round (`busy`) |
 | The wait after `ok` | `open` is cut 4 s after the room sent it, the countdown is 60 ticks (3 s), a round 120 s at most: the last tick comes at most 127 s after the room sent the `open` that was answered. An `ok` that comes later than 4 s is never seen: the seats are told `busy`, and the next start sends the same `open` (Start, above). An eviction voids the round, so the wait has no longer path. The room stays awake a little longer than the last tick: 2 s for the end messages, then the `result` call |
 | The clock | A timer in memory, a tick every 50 ms. Each tick: each seat's code, a random number, the packet to every socket, the log in memory (8 bytes a tick), and one step of the room's own arena (`ArenaRound`, the judge's steps) |
-| Messages | Besides the tick, the room sends `room` (`{"t":"room","code","host","you","seats":[{"seat","name"}],"playing"}`, to each seat after every seat report and after a round), `count` (`ms` until tick 0, `players`, and to each seat its own `index`), `step` (`k`, Out of step below), `over` (`n`, the ticks played), `end` (`ranks`, each round seat's place from round seat 0), `void` and `refused` (`reason`: `busy` or `open`'s answer), and reads the host's `start` (`bots`). Each is defined once in proto (`ArenaRoomMsg`, `ArenaStart`), carried in `server/test/fixtures/arena-wire.json`, and read by `services/arena/src/wire.ts` (`readRoomMsg`, `readStart`) only as its writer writes it: a key more or one less is not read. Two numberings: `you` and `seats` are room seats, taken at sitting and kept, so they can have gaps; `index`, `players`, `ranks` and a tick's codes are round seats, the people seated at the start in room-seat order, then the bots. A seat's place is `ranks[index]` |
+| Maps | The host picks the round's map in the waiting room (`{"t":"pick","map":n}`): one of `proto::ARENA_MAPS` (`arena::MAPS`, the Assembly Hall first) or `ARENA_RANDOM_MAP`. A pick from anyone else, or of a map there is not, does nothing. The room keeps the pick in its record (a storage write each pick that changes it, so at most ten a sitting between two rounds, the messages a sitting may send there), tells every seat (`room`), and keeps it for the rounds after, until the host picks again. When `open` answers `ok` the room draws a map for Random from `crypto.getRandomValues`, sends it in `count`, and steps its own arena on it (`ArenaRound(players, map)`, the log's map byte), so every client and the judge play the same beach |
+| Messages | Besides the tick, the room sends `room` (`{"t":"room","code","host","you","seats":[{"seat","name"}],"playing","map"}`, to each seat after every seat report, after the host's pick and after a round), `count` (`ms` until tick 0, `players`, to each seat its own `index`, and the round's `map`), `step` (`k`, Out of step below), `over` (`n`, the ticks played), `end` (`ranks`, each round seat's place from round seat 0), `void` and `refused` (`reason`: `busy` or `open`'s answer), and reads the host's `start` (`bots`) and `pick` (`map`). Each is defined once in proto (`ArenaRoomMsg`, `ArenaStart`, `ArenaPick`), carried in `server/test/fixtures/arena-wire.json`, and read by `services/arena/src/wire.ts` (`readRoomMsg`, `readStart`, `readPick`) only as its writer writes it: a key more or one less is not read. Two numberings: `you` and `seats` are room seats, taken at sitting and kept, so they can have gaps; `index`, `players`, `ranks` and a tick's codes are round seats, the people seated at the start in room-seat order, then the bots. A seat's place is `ranks[index]` |
 | Inputs | Read by `services/arena/src/wire.ts`, exactly as proto's writer writes them, or not at all. A message's codes play one a tick from the next tick, and no sooner than one window after the previous message's began; the last code holds between messages, without its plant: a plant is played on its own tick only, and the sender remembers the same (`proto::ArenaSender`), so a plant held over a window is sent again |
 | The cap | A seat's message past 600 closes its socket (4008); once the seat has sent 600, it plays code 0 after its last codes, never its last code. After the round's last tick one end message is let through and does not count: the hash report whose `k` is the round's last tick. Any other report after the end counts as a message and is dropped |
 | A dropped seat | A bot takes it from the next tick (code 50 + its level), for the rest of the round: from tick 0 if the seat left in the countdown or while `open` was in flight. Only a seat no open socket holds is dropped: the late close of a socket its account replaced takes nothing. **A round nobody of its layout watches any more is played to its end at once** (PR 8d): once no person of the layout has an open socket, the room first gives every person's seat that no open socket holds to a bot, as it does a seat that left, then plays the remaining ticks 50 a turn with no clock between them (`UNWATCHED_TICKS`), skips what is left of the countdown and, if the round ends in that play, the wait for the end messages, and reports the result as any round's. The places are its own arena's on the whole log, so a person knocked out before leaving keeps that place, and a seat a bot took has `own` false and earns nothing; the platform charges the time from `open` to that `result`. A round nobody of its layout sits in when `ok` comes does not begin, and the room reports it with an empty result (`ranks` `[]`, the round's key, what the sitting cost), saved before it is sent and sent again as any result is, so the platform gives the hold back. A comeback during the round is refused: the person sits again for the next round. `own` is false if the bot played while the seat's robot stood (the judge's mask) |
@@ -1073,7 +1075,7 @@ the room reads as no answer.
 | A socket the page closes | The room answers the close at once, in `webSocketClose`, before it settles the seat: with the page's own code and reason when the code is one that may be sent (1000 to 4999 but 1004, 1005, 1006 and 1015), with no code otherwise or when that reply is refused. A hibernating socket's close is not answered by the runtime: without the answer the page waited about 10 s and saw 1006 (the PoC's QA, before PR 8a). A socket the room closed itself and marked gone (4002, 4003, 4005, 4008, 4009) is not answered again; one it replaced (4001) gets a second call, which the runtime ignores. Either way the room's code reaches the page unchanged |
 | A socket the room closed | Settled at once, not when its close comes back: the host passes on, the seats are reported, and mid-round a bot takes the seat (not after the cap: a capped seat plays code 0). What the socket still sends is counted and dropped: the edge keeps delivering it while the peer never answers the Close ("The PoC measurement of 2026-12-26"), so at the ninth such message (`AFTER_CLOSE_MOST` and one) the room resets itself (`ctx.abort`), once for that socket: it first saves the round it holds, with its count (its real places once its last tick is played, else void: a round in play, or one whose `open` is in flight), syncs storage, and then resets even if that save failed, so the next alarm reports the round and its holds go back. The reset ends every socket the room holds and keeps its record and code (PR 11). The count is kept on the socket before the reset, so a socket that still sends after it resets nothing again |
 | Alarms | One function says what the room must wake for: each unsent result at its time, the next seat report while anyone sits, and the closing of a room nobody sits in, at its last ticket's end. A room that plays or opens with nobody seated wakes for no ticket: its one alarm is set for 130 s after its `open`, when the round is over or lost, so a room evicted mid-round with nobody seated is still closed. No alarm is set sooner than 10 s from now, whatever is due, so an alarm that set itself again could not run away |
-| Test-only state | The test clock, the hold on the two waits and the counter of arenas made again live in one object that exists only under the tests' `TEST_HOOKS` binding, as `/test` answers only under it; `TICK_MS` is read only with it. The service's config can set neither: the config test refuses any vars, and the guardrail names both |
+| Test-only state | The test clock, the hold on the two waits and the counter of arenas made again live in one object that exists only under the tests' `TEST_HOOKS` binding, as `/test` answers only under it; `TICK_MS` is read only with it; under it `/test?unwire` takes the wire off the tickets waiting, as a room before the beach maps stored them. The service's config can set neither: the config test refuses any vars, and the guardrail names both |
 
 `server/test/arena-room.test.ts` runs the room in its own Worker beside
 the platform's test Worker (two Workers in one suite), against a fake
@@ -1099,7 +1101,8 @@ local page with `?api=`. Before PR 11 the live site took none.
 - The wasm joins with `bomb_factory:` (open a room, kind 2) or
   `bomb_factory:<CODE>` (join it, kinds 3 and 4). The page posts
   `/v1/arena/rooms` with the key alone, or `/v1/arena/join` with the
-  code (proto's `ARENA_ROOMS_PATH` and `ARENA_JOIN_PATH`), and opens the
+  code (proto's `ARENA_ROOMS_PATH` and `ARENA_JOIN_PATH`), each with
+  `v`, its wire (`ARENA_WIRE_VERSION`), and opens the
   answer's `socket` path with its `ticket`: it never builds that path, and
   refuses one that does not start with `/`. The table is
   `bomb_factory:<room>`. The share link is the answer's `link` when it has
@@ -1156,7 +1159,12 @@ local page with `?api=`. Before PR 11 the live site took none.
   deleted when it closes. About ten for one person's first round, not
   few. A start that never begins cost none of a round's writes before
   PR 8c; it now costs its empty result saved, that record's delete and
-  two alarm sets. A later PR registers them.
+  two alarm sets. Since the beach maps the host's pick of map costs one
+  write each time it changes the map the room keeps (a pick of the same
+  map writes nothing): at most ten a sitting between two rounds, the
+  messages a sitting may send there, and ten more for each time the host
+  leaves and sits again, at the price of a ticket. A later PR registers
+  them.
 - **What `seats` costs the lobby** is a request and a storage write a
   call. A sitting's two reports, on sitting and on leaving, are requests
   inside a sitting's 26 ("The day's count outside a round"). Nothing
@@ -1165,7 +1173,8 @@ local page with `?api=`. Before PR 11 the live site took none.
   any of the lobby's storage writes.
 - **The lobby's promised seats are storage writes nothing counts**
   (PR 8b): one for each admit that passes the lobby's check, and one
-  more when a code no room has gives the promise back. None when a
+  more when a code no room has, or a new room's page of an old wire
+  (`old_page`), gives the promise back. None when a
   promise runs out and none at a seat report, which ends no promise.
 - **The sum of the lobby's unmetered writes for the arena.** One admit
   costs the lobby at most three storage writes: the promise, and then
@@ -1194,7 +1203,8 @@ local page with `?api=`. Before PR 11 the live site took none.
   is credited (`server/test/arena-room.test.ts`, through the platform's
   real `result`).
 - **Done in PR 7a: the room's messages defined once in proto**
-  (`ArenaRoomMsg`, `ArenaStart`; "The arena's room", Messages, above).
+  (`ArenaRoomMsg`, `ArenaStart`, and since the beach maps `ArenaPick`;
+  "The arena's room", Messages, above).
 - **Decided in PR 7b: the client keeps no ticks and `step` stays
   `{t, k}`.** A client told it is out of step says so in one line and
   plays on; the room's places count. It does not step again, so the
@@ -1871,3 +1881,28 @@ past 8 messages from a socket it closed, which voids a round in play as an
 eviction does. Production binds the arena. The platform's migration `0017`
 only adds a counter and is applied before its code; the room deploys
 first ("Deploying the switch-on").
+
+Amended 2026-12-27 (beach maps), still v2: none of the room's calls to
+the platform (`open`, `seats`, `result`, `revoked`) changes. The
+platform's admit to the room does: it passes the page's wire (`v`), and
+passes on the room's new refusal, `old_page`, giving the lobby's promise
+back for a new room. The room refuses any wire but its own, keeps the host's pick of
+map, draws Random, and logs the map. The messages grow: `room` and
+`count` gain `"map":n` (8 bytes each), and the host's `pick` is a message
+of 20 bytes, under the 200 the room reads; a pick counts against the ten
+messages a sitting may send between rounds like any other, so the room's
+budget and its meter are as they were.
+
+**This change is the exception to the rule above**: it cannot deploy on
+its own. The room refuses every admit without the wire, so the platform
+must forward `v` first, and every page open across the room's deploy is
+refused until it reloads. **Deploy in this order:** the platform first
+(it forwards `v` and knows `old_page`; with the old room it changes
+nothing), then the arena room, then merge, which deploys the page.
+Between the room and the page every open page is refused `old_page`:
+pages from before this change have no words for it and say "Something
+went wrong" (the page shows only the code's own line, and no line of
+theirs says to reload), and a reload once the site is live seats them.
+A room deployed before the platform would refuse every admit, since the
+old platform sends no `v`, and the old platform turns that 409 into a
+500.

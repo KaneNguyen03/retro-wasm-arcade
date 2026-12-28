@@ -14,6 +14,7 @@
 //!   `?auto=<n>`   with `?seed=`: Bomb Factory's round `n`, a bot on the player's seat;
 //!                 local pages only, and such a run takes no ticket
 //!   `?replay=<n>` with `?seed=`: Bomb Factory's probe gives the golden round's hash
+//!   `?map=<n>`    Bomb Factory's beach `n` (`arena::MAPS`, or their count for Random)
 //! and, while running, `window.arcade.speed`: game updates per frame (1..=64),
 //! so a test can fast-forward through a wait.
 //!

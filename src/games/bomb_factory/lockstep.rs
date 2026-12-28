@@ -73,7 +73,7 @@ fn decode(arena: &Arena, tick: &ArenaTick, bots: &mut [Option<Bot>; SEATS]) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arena::ASSEMBLY_HALL;
+    use arena::{ASSEMBLY_HALL, MAPS};
     use proto::{ArenaLog, ARENA_ROUND_TICKS};
 
     fn fixture() -> String {
@@ -100,19 +100,23 @@ mod tests {
         (log.players, log.hash, log.ticks().collect())
     }
 
+    fn map_of(bytes: &[u8]) -> usize {
+        usize::from(ArenaLog::parse(bytes).unwrap().map)
+    }
+
     fn end_of(events: &[Event]) -> Option<[u8; SEATS]> {
         events.iter().find_map(|e| if let Event::End { ranks } = e { Some(*ranks) } else { None })
     }
 
     #[test]
-    fn the_six_logs_step_to_their_sealed_hash_and_the_places_of_their_last_state() {
+    fn the_seven_logs_step_to_their_sealed_hash_and_the_places_of_their_last_state_each_on_its_map() {
         let text = fixture();
         let logs = logs(&text);
-        assert_eq!(logs.len(), 6);
+        assert_eq!((logs.len(), logs.iter().map(|l| map_of(l)).max()), (7, Some(MAPS.len() - 1)));
         assert!(logs.iter().any(|l| [50, 51, 52].iter().all(|c| ticks(l).2.iter().any(|t| t.codes.contains(c)))), "a bot of each level takes a seat, and a person takes one back");
         for (round, bytes) in logs.iter().enumerate() {
             let (players, sealed, ticks) = ticks(bytes);
-            let (states, mut arena, mut lock) = (states(&text, round), Arena::new(&ASSEMBLY_HALL, players), Lockstep::new());
+            let (states, mut arena, mut lock) = (states(&text, round), Arena::new(&MAPS[map_of(bytes)], players), Lockstep::new());
             let (mut events, mut ranks) = (Vec::new(), None);
             for tick in &ticks {
                 events.clear();

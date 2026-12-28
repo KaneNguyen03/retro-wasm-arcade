@@ -323,5 +323,6 @@
   "BfResult": "Round over: getting the result…",
   "BfNewHost": "The host left: you are the host now",
   "BfHostTag": "Host",
-  "BfNeedTwo": "Add a bot or invite a friend: 2 players to start"
+  "BfNeedTwo": "Add a bot or invite a friend: 2 players to start",
+  "BfOldPage": "This page is out of date: reload it to play online"
 }

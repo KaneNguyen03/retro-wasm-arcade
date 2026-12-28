@@ -1,4 +1,4 @@
-import { ARENA_BOT_TAKES, ARENA_INPUT_CODES, ARENA_ROUND_TICKS, ARENA_SEATS, ARENA_SEND_WINDOW, ARENA_TICK_CODES } from "../../../server/src/gen/proto";
+import { ARENA_BOT_TAKES, ARENA_INPUT_CODES, ARENA_MAPS, ARENA_RANDOM_MAP, ARENA_ROUND_TICKS, ARENA_SEATS, ARENA_SEND_WINDOW, ARENA_TICK_CODES } from "../../../server/src/gen/proto";
 
 /** What a seat's client sends (proto `ArenaInput`): its codes for one send window, its hash at a tick, or both. */
 export interface ArenaInput {
@@ -15,10 +15,10 @@ export interface ArenaTick {
 
 /** What a room sends its seats besides the tick (proto `ArenaRoomMsg`), with the wire's keys in the wire's order. */
 export type RoomMsg =
-  | { t: "room"; code: string; host: boolean; you: number; seats: { seat: number; name: string }[]; playing: boolean }
+  | { t: "room"; code: string; host: boolean; you: number; seats: { seat: number; name: string }[]; playing: boolean; map: number }
   | { t: "step"; k: number }
   | { t: "refused"; reason: string }
-  | { t: "count"; ms: number; players: number; index: number }
+  | { t: "count"; ms: number; players: number; index: number; map: number }
   | { t: "over"; n: number }
   | { t: "void" }
   | { t: "end"; ranks: number[] };
@@ -92,6 +92,12 @@ export function readTick(raw: string): ArenaTick | null {
 
 const whole = (x: unknown, least: number, most: number) => Number.isInteger(x) && (x as number) >= least && (x as number) <= most;
 
+/** The host's pick of map (proto `ArenaPick`): a map below `ARENA_MAPS` or `ARENA_RANDOM_MAP`, only as its writer writes it; anything else, an unknown map among it, is null. */
+export function readPick(raw: string): { map: number } | null {
+  const m = parsed(raw);
+  return m && m.t === "pick" && whole(m.map, 0, ARENA_RANDOM_MAP) && `{"t":"pick","map":${m.map}}` === raw ? { map: m.map as number } : null;
+}
+
 /** The host's start (proto `ArenaStart`), only as its writer writes it; anything else is null. */
 export function readStart(raw: string): { bots: number } | null {
   const m = parsed(raw);
@@ -106,15 +112,17 @@ function roomMsgOf(m: Record<string, unknown>): RoomMsg | null {
   switch (m.t) {
     case "room": {
       const seated = seats.length > 0 && seats.every((s, i) => whole(s.seat, i > 0 ? seats[i - 1].seat + 1 : 0, ARENA_SEATS - 1) && typeof s.name === "string" && s.name.length <= 24);
-      const ok = seated && flags && text(m.code, /^[A-Za-z0-9_-]{1,40}$/) && whole(m.you, 0, ARENA_SEATS - 1);
-      return ok ? { t: "room", code: m.code as string, host: m.host as boolean, you: m.you as number, seats, playing: m.playing as boolean } : null;
+      const ok = seated && flags && text(m.code, /^[A-Za-z0-9_-]{1,40}$/) && whole(m.you, 0, ARENA_SEATS - 1) && whole(m.map, 0, ARENA_RANDOM_MAP);
+      return ok ? { t: "room", code: m.code as string, host: m.host as boolean, you: m.you as number, seats, playing: m.playing as boolean, map: m.map as number } : null;
     }
     case "step":
       return whole(m.k, 1, ARENA_ROUND_TICKS) ? { t: "step", k: m.k as number } : null;
     case "refused":
       return text(m.reason, /^[a-z_]{1,32}$/) ? { t: "refused", reason: m.reason as string } : null;
     case "count":
-      return whole(m.ms, 0, 0xffffffff) && whole(m.players, 2, ARENA_SEATS) && whole(m.index, 0, (m.players as number) - 1) ? { t: "count", ms: m.ms as number, players: m.players as number, index: m.index as number } : null;
+      return whole(m.ms, 0, 0xffffffff) && whole(m.players, 2, ARENA_SEATS) && whole(m.index, 0, (m.players as number) - 1) && whole(m.map, 0, ARENA_MAPS - 1)
+        ? { t: "count", ms: m.ms as number, players: m.players as number, index: m.index as number, map: m.map as number }
+        : null;
     case "over":
       return whole(m.n, 1, ARENA_ROUND_TICKS) ? { t: "over", n: m.n as number } : null;
     case "void":

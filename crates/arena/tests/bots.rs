@@ -65,6 +65,23 @@ fn a_normal_bot_alone_is_never_caught_by_its_own_canisters() {
 }
 
 #[test]
+fn on_every_map_a_normal_bot_alone_ends_on_the_middle_tiles_and_a_round_of_four_ends() {
+    let mut lost = Vec::new();
+    for (m, map) in MAPS.iter().enumerate() {
+        for seed in 0..20 {
+            let (arena, _) = play(Arena::new(map, 1), &[Some(NORMAL)], seed);
+            let p = arena.seats[0];
+            if !p.alive || shutdown_tick((p.x / TILE, p.y / TILE)) != NEVER {
+                lost.push((m, seed, p.out, (p.x / TILE, p.y / TILE)));
+            }
+            let (four, events) = play(Arena::new(map, 4), &[Some(NORMAL), Some(EASY), Some(NORMAL), Some(EASY)], seed);
+            assert!(four.over && matches!(events.last(), Some(Event::End { .. })), "map {m} seed {seed}");
+        }
+    }
+    assert!(lost.is_empty(), "out, or off the middle tiles at time up (map, seed, tick out, tile): {lost:?}");
+}
+
+#[test]
 fn a_bot_reaches_and_knocks_out_a_seat_that_does_nothing() {
     for (name, level, floor) in [("Normal", NORMAL, 95), ("Easy", EASY, 35)] {
         let rounds = 100;

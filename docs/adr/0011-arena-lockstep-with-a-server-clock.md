@@ -222,3 +222,12 @@ not bind an object, and the room's way of stepping the arena a tick at a
 time stays for its own sake. A round's room is awake from its `open` to
 its `result` and 0.1 s more; one nobody watched 2.6 to 2.9 s more, the
 countdown's timer.
+
+Amended 2026-12-27 (beach maps). A round is played on one of
+`arena::MAPS`, by number, which the room names in `count` and writes in
+the log (`proto::ArenaLog`, version 2: a map byte after the seats). The
+host picks it, or Random, which the room draws from its own numbers when
+`open` answers, so no client chooses the map it plays and every client,
+the room's arena and the judge build the same board from the number. A
+page of another wire is refused before it sits (`old_page`), so no client
+that cannot read the map reaches a round.

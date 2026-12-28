@@ -49,6 +49,18 @@ pub const ARENA_ROUND_AWAKE_MS: u32 = ARENA_ROUND_TICKS * ARENA_TICK_MS + 10_000
 /// of; `points_for` turns it into points, with the win bonus for a first
 /// place nobody shares (`arcade_core::hand_points::arena`).
 pub const ARENA_BEAT_SCORE: [u32; ARENA_SEATS] = [0, 60, 150, 300];
+/// The maps a round may be played on (`arena::MAPS`): a round's map is a
+/// number below this.
+pub const ARENA_MAPS: u8 = 6;
+/// The host's pick that leaves the map to the room: when the round starts
+/// the room draws one of the [`ARENA_MAPS`] from its own random numbers.
+pub const ARENA_RANDOM_MAP: u8 = ARENA_MAPS;
+/// The wire a page and a room speak. The page sends it with every admit
+/// (`ARENA_ROOMS_PATH`, `ARENA_JOIN_PATH`, as `"v"`), and a room admits no
+/// other: an older page is refused `old_page` before it sits, never left
+/// to read a round it cannot draw. 2: the map in `room`, `count`, `pick`
+/// and the log.
+pub const ARENA_WIRE_VERSION: u8 = 2;
 
 /// A client's codes are below this: the direction it pressed last (0 to 4,
 /// as `arena::Input::dir`), 5 times the one it still holds on the other
@@ -224,23 +236,26 @@ impl ArenaTick {
 /// the order of their room seats, then the bots.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArenaRoomMsg {
-    /// `{"t":"room","code":"ab-12","host":true,"you":1,"seats":[{"seat":0,"name":"Lan"},{"seat":1,"name":"Minh"}],"playing":false}`,
-    /// to each seat after every seat report and after a round: the room's
-    /// code (1 to 40 of `A-Z`, `a-z`, `0-9`, `_` and `-`), whether this
-    /// seat hosts, this socket's room seat, every room seat taken in order
-    /// with its name (at most 24 UTF-16 units), and whether a round runs.
-    Room { code: String, host: bool, you: u8, seats: Vec<(u8, String)>, playing: bool },
+    /// `{"t":"room","code":"ab-12","host":true,"you":1,"seats":[{"seat":0,"name":"Lan"},{"seat":1,"name":"Minh"}],"playing":false,"map":0}`,
+    /// to each seat after every seat report, after the host's pick and
+    /// after a round: the room's code (1 to 40 of `A-Z`, `a-z`, `0-9`, `_`
+    /// and `-`), whether this seat hosts, this socket's room seat, every
+    /// room seat taken in order with its name (at most 24 UTF-16 units),
+    /// whether a round runs, and the host's pick of map
+    /// ([`ARENA_RANDOM_MAP`] for the room's draw).
+    Room { code: String, host: bool, you: u8, seats: Vec<(u8, String)>, playing: bool, map: u8 },
     /// `{"t":"step","k":100}`: the room's arena had another hash at this
     /// tick. The seat plays on.
     Step { tick: u32 },
     /// `{"t":"refused","reason":"busy"}`: the host's start began no round:
     /// `busy`, or what the platform answered `open` (`docs/game-services.md`).
     Refused { reason: String },
-    /// `{"t":"count","ms":3000,"players":3,"index":1}`, to each seat of
-    /// the round: a round of `players` round seats opened, its tick 0
-    /// comes `ms` later, and this socket plays round seat `index`, below
-    /// `players`.
-    Count { ms: u32, players: u8, index: u8 },
+    /// `{"t":"count","ms":3000,"players":3,"index":1,"map":5}`, to each
+    /// seat of the round: a round of `players` round seats opened on `map`,
+    /// below [`ARENA_MAPS`] (the room has drawn it if the pick left it to
+    /// the room), its tick 0 comes `ms` later, and this socket plays round
+    /// seat `index`, below `players`.
+    Count { ms: u32, players: u8, index: u8, map: u8 },
     /// `{"t":"over","n":1234}`: the room's arena ended the round after this
     /// many ticks.
     Over { ticks: u32 },
@@ -270,7 +285,7 @@ impl ArenaRoomMsg {
             out.push_str(if on { "true" } else { "false" });
         };
         match self {
-            Room { code, host, you, seats, playing } => {
+            Room { code, host, you, seats, playing, map } => {
                 key(out, "code");
                 out.push_str(&json_string(code));
                 flag(out, "host", *host);
@@ -286,16 +301,18 @@ impl ArenaRoomMsg {
                 }
                 out.push(']');
                 flag(out, "playing", *playing);
+                number(out, "map", (*map).into());
             }
             Step { tick } => number(out, "k", (*tick).into()),
             Refused { reason } => {
                 key(out, "reason");
                 out.push_str(&json_string(reason));
             }
-            Count { ms, players, index } => {
+            Count { ms, players, index, map } => {
                 number(out, "ms", (*ms).into());
                 number(out, "players", (*players).into());
                 number(out, "index", (*index).into());
+                number(out, "map", (*map).into());
             }
             Over { ticks } => number(out, "n", (*ticks).into()),
             Void => {}
@@ -326,18 +343,20 @@ impl ArenaRoomMsg {
         let last = ARENA_SEATS as u32 - 1;
         let (msg, keys) = match f.str("t")? {
             "room" => {
-                let n = f.count().saturating_sub(5) / 2;
+                let n = f.count().saturating_sub(6) / 2;
                 let seat = |i| Some((num(&nth("seats.", i, ".seat"), 0, last)? as u8, f.str(&nth("seats.", i, ".name")).filter(|s| s.encode_utf16().count() <= 24)?.into()));
                 let ascending = |s: &Vec<(u8, String)>| s.windows(2).all(|w| w[0].0 < w[1].0);
                 let seats = (1..=ARENA_SEATS).contains(&n).then(|| (0..n).map(seat).collect()).flatten().filter(ascending)?;
                 let code = text("code", 40, |b| b.is_ascii_alphanumeric() || b"_-".contains(b))?;
-                (Room { code, host: flag("host")?, you: num("you", 0, last)? as u8, seats, playing: flag("playing")? }, 5 + 2 * n)
+                let map = num("map", 0, ARENA_RANDOM_MAP.into())? as u8;
+                (Room { code, host: flag("host")?, you: num("you", 0, last)? as u8, seats, playing: flag("playing")?, map }, 6 + 2 * n)
             }
             "step" => (Step { tick: num("k", 1, ARENA_ROUND_TICKS)? }, 2),
             "refused" => (Refused { reason: text("reason", 32, |b| b.is_ascii_lowercase() || *b == b'_')? }, 2),
             "count" => {
                 let players = num("players", 2, ARENA_SEATS as u32)?;
-                (Count { ms: num("ms", 0, u32::MAX)?, players: players as u8, index: num("index", 0, players - 1)? as u8 }, 4)
+                let map = num("map", 0, u32::from(ARENA_MAPS) - 1)? as u8;
+                (Count { ms: num("ms", 0, u32::MAX)?, players: players as u8, index: num("index", 0, players - 1)? as u8, map }, 5)
             }
             "over" => (Over { ticks: num("n", 1, ARENA_ROUND_TICKS)? }, 2),
             "void" => (Void, 1),
@@ -370,6 +389,28 @@ impl ArenaStart {
     pub fn from_fields(f: &Fields) -> Option<ArenaStart> {
         let bots = whole(f.str("bots")?).filter(|b| *b < ARENA_SEATS as u32)?;
         (f.str("t")? == "start" && f.count() == 2).then_some(ArenaStart { bots: bots as u8 })
+    }
+}
+
+/// The host's pick of map in the waiting room, `{"t":"pick","map":2}`: a
+/// map below [`ARENA_MAPS`], or [`ARENA_RANDOM_MAP`]. The room keeps it
+/// for its next rounds and tells every seat (`room`). What
+/// [`ArenaPick::write_json`] does not write is not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArenaPick {
+    pub map: u8,
+}
+
+impl ArenaPick {
+    pub fn write_json(&self, out: &mut String) {
+        out.push_str("{\"t\":\"pick\"");
+        number(out, "map", self.map.into());
+        out.push('}');
+    }
+
+    pub fn from_fields(f: &Fields) -> Option<ArenaPick> {
+        let map = whole(f.str("map")?).filter(|m| *m <= u32::from(ARENA_RANDOM_MAP))?;
+        (f.str("t")? == "pick" && f.count() == 2).then_some(ArenaPick { map: map as u8 })
     }
 }
 
@@ -432,10 +473,10 @@ impl ArenaSender {
     }
 }
 
-const LOG_HEAD: usize = 10;
+const LOG_HEAD: usize = 11;
 const LOG_TICK: usize = 7;
 /// The first byte of a round's log.
-pub const ARENA_LOG_VERSION: u8 = 1;
+pub const ARENA_LOG_VERSION: u8 = 2;
 /// The longest log, in bytes: a round that runs to the clock.
 pub const ARENA_LOG_MAX: usize = LOG_HEAD + LOG_TICK * ARENA_ROUND_TICKS as usize;
 
@@ -446,8 +487,9 @@ pub enum ArenaLogError {
 }
 
 /// A round as its room logs it and its judge replays it: the version, the
-/// seats that play (2 to 4, from seat 0), the hash of the state the round
-/// is said to end in (8 bytes, little-endian), then 7 bytes a tick in
+/// seats that play (2 to 4, from seat 0), the map (below [`ARENA_MAPS`]),
+/// the hash of the state the round is said to end in (8 bytes,
+/// little-endian), then 7 bytes a tick in
 /// order: the four codes in 6 bits each from seat 0, 3 bytes
 /// little-endian, and the tick's random number, 4. A bot that takes a
 /// seat, and the person who takes it back, are codes of their tick
@@ -455,15 +497,16 @@ pub enum ArenaLogError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ArenaLog<'a> {
     pub players: u8,
+    pub map: u8,
     pub hash: u64,
     ticks: &'a [u8],
 }
 
 impl<'a> ArenaLog<'a> {
     /// A log of no ticks, for [`ArenaLog::push`].
-    pub fn start(players: u8) -> Vec<u8> {
+    pub fn start(players: u8, map: u8) -> Vec<u8> {
         let mut log = Vec::with_capacity(ARENA_LOG_MAX);
-        log.extend([ARENA_LOG_VERSION, players]);
+        log.extend([ARENA_LOG_VERSION, players, map]);
         log.extend([0; 8]);
         log
     }
@@ -481,21 +524,21 @@ impl<'a> ArenaLog<'a> {
     /// client's upload, a replay kept where others can write) would need a
     /// signature as well (`docs/adr/0011`, amended 2026-12-22).
     pub fn seal(log: &mut [u8], hash: u64) {
-        if let Some(slot) = log.get_mut(2..LOG_HEAD) {
+        if let Some(slot) = log.get_mut(3..LOG_HEAD) {
             slot.copy_from_slice(&hash.to_le_bytes());
         }
     }
 
-    /// The log, if it is one: no code out of range, and none but 0 for a
-    /// seat that does not play.
+    /// The log, if it is one: a map there is, no code out of range, and
+    /// none but 0 for a seat that does not play.
     pub fn parse(bytes: &'a [u8]) -> Result<ArenaLog<'a>, ArenaLogError> {
         if bytes.len() > ARENA_LOG_MAX {
             return Err(ArenaLogError::TooLong);
         }
-        let Some((&[ARENA_LOG_VERSION, players, hash @ ..], ticks)) = bytes.split_first_chunk::<LOG_HEAD>() else { return Err(ArenaLogError::Malformed) };
-        let log = ArenaLog { players, hash: u64::from_le_bytes(hash), ticks };
+        let Some((&[ARENA_LOG_VERSION, players, map, hash @ ..], ticks)) = bytes.split_first_chunk::<LOG_HEAD>() else { return Err(ArenaLogError::Malformed) };
+        let log = ArenaLog { players, map, hash: u64::from_le_bytes(hash), ticks };
         let seated = |tick: ArenaTick| tick.codes.iter().zip(0u8..).all(|(code, seat)| if seat < players { arena_is_tick_code(*code) } else { *code == 0 });
-        if !(2..=ARENA_SEATS as u8).contains(&players) || ticks.len() % LOG_TICK != 0 || !log.ticks().all(seated) {
+        if !(2..=ARENA_SEATS as u8).contains(&players) || map >= ARENA_MAPS || ticks.len() % LOG_TICK != 0 || !log.ticks().all(seated) {
             return Err(ArenaLogError::Malformed);
         }
         Ok(log)

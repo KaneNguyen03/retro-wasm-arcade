@@ -10,6 +10,7 @@ const REPO = path.resolve(__dirname, "../..");
 const ROOM = fs.readFileSync(path.join(REPO, "services", "arena", "src", "room.ts"), "utf8");
 const AFTER_CLOSE_MOST = Number(/AFTER_CLOSE_MOST = (\d+)/.exec(ROOM)[1]);
 const WAITING = Number(/WAITING_MESSAGES = (\d+)/.exec(ROOM)[1]);
+const WIRE = Number(/ARENA_WIRE_VERSION: (\d+),/.exec(fs.readFileSync(path.join(REPO, "web", "arcade_proto.js"), "utf8"))[1]);
 
 const USAGE = `usage: node tools/harness/arena-closed-socket.js [api-base]
 
@@ -39,7 +40,7 @@ async function main() {
   const account = await post("/v1/accounts", {});
   if (account.status !== 201) return say("no guest account:", account.status), 2;
   await post("/v1/me/nickname", { key: account.data.key, nickname: "Probe" });
-  const room = await post("/v1/arena/rooms", { key: account.data.key });
+  const room = await post("/v1/arena/rooms", { key: account.data.key, v: WIRE });
   if (room.status !== 200) return say("no room:", room.status, room.data && room.data.error), 2;
   say("admitted to a new room");
 

@@ -372,7 +372,7 @@
     var room = requested === "tien_len" ? arg : parts[1];
     if (arena) {
       path = kind === 2 ? ARCADE_PROTO.ARENA_ROOMS_PATH : ARCADE_PROTO.ARENA_JOIN_PATH;
-      body = kind === 2 ? {} : { code: room };
+      body = kind === 2 ? { v: ARCADE_PROTO.ARENA_WIRE_VERSION } : { code: room, v: ARCADE_PROTO.ARENA_WIRE_VERSION };
     } else if (kind === 1) {
       path = "/v1/tables/quick";
       body = { room: room, game: requested };

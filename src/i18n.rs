@@ -385,6 +385,14 @@ strings! {
     BombTimeUp => "Time's up: {} of {} rivals still standing", "Hết giờ: còn {} trên {} đối thủ trụ lại";
     BombCanister => "Water balloon", "Bóng nước";
     BombLevel => "Level", "Mức";
+    BombMap => "Map", "Bản đồ";
+    BombMap0 => "Sandy bay", "Bãi cát";
+    BombMap1 => "Harbour", "Bến cảng";
+    BombMap2 => "Reef", "Rạn san hô";
+    BombMap3 => "Palm isle", "Đảo dừa";
+    BombMap4 => "Village", "Làng chài";
+    BombMap5 => "Canal", "Kênh đào";
+    BombRandom => "Random", "Ngẫu nhiên";
     BombSession => "Wins this session", "Thắng trong phiên";
     BombRotate => "Turn the screen sideways for a bigger beach", "Xoay ngang màn hình để bãi biển rộng hơn";
     TurnSideways => "Turn your phone sideways to play", "Xoay ngang điện thoại để chơi";
@@ -429,7 +437,7 @@ strings! {
     XdDealer XdPoints XdBust XdFive XdAceTen XdTwoAces XdWon XdTie XdLost XdNeed XdWhy XdWhyBroke XdIntro XdAceOne XdHands
     XdDealerBust XdDealerAceTen XdDealerTwoAces XdDealerFive XdRunWon XdRunLost XdRunEven
     BfNotOpen BfPlaying BfOutOfStep BfVoid BfRoundLost BfLive
-    BfDailyLimit BfIdle BfRoomGone BfFull BfBusy BfClosed BfOtherTab BfSignedOut BfSeatClosed BfNoRounds BfBadCode BfTooMany BfLeftRoom BfNoName BfDropped BfLeave BfLeaveAsk BfLeaveBody BfReconnecting BfPlayers BfResult BfNewHost BfHostTag BfNeedTwo
+    BfDailyLimit BfIdle BfRoomGone BfFull BfBusy BfClosed BfOtherTab BfSignedOut BfSeatClosed BfNoRounds BfBadCode BfTooMany BfLeftRoom BfNoName BfDropped BfLeave BfLeaveAsk BfLeaveBody BfReconnecting BfPlayers BfResult BfNewHost BfHostTag BfNeedTwo BfOldPage
 }
 
 /// An amount as the card screens write it: thousands grouped the current
