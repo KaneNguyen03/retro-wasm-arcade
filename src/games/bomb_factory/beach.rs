@@ -103,16 +103,16 @@ pub(super) fn block(c: Vec2, tile: Tile, look: u8, variant: f32, k: f32) -> bool
     true
 }
 
-pub(super) fn balloon(c: Vec2, ring: Color, left: f32, blink: bool, t: f32, k: f32) -> bool {
+pub(super) fn balloon(c: Vec2, ring: Color, left: f32, blink: bool, t: f32, k: f32, a: f32) -> bool {
     let Some(tex) = pic(BALLOON) else { return false };
     let urgent = 1.0 - left;
     let swell = 1.0 + 0.12 * urgent + 0.04 * (t * (5.0 + 10.0 * urgent)).sin();
     let foot = c + vec2(0.0, 22.0 * k);
     let shadow = art::Frame::at(foot);
-    shadow.ellipse(0.0, 0.0, 19.0 * k, 6.5 * k, alpha(DARK, 0.55));
-    shadow.ellipse(0.0, 0.0, 16.0 * k, 4.5 * k, ring);
+    shadow.ellipse(0.0, 0.0, 19.0 * k, 6.5 * k, alpha(DARK, 0.55 * a));
+    shadow.ellipse(0.0, 0.0, 16.0 * k, 4.5 * k, alpha(ring, a));
     let flash = left < 1.0 / 3.0 && !blink;
-    stand(&tex, foot, 47.0 * k * swell, false, if flash { Color::new(1.0, 0.78, 0.74, 1.0) } else { WHITE });
+    stand(&tex, foot, 47.0 * k * swell, false, alpha(if flash { Color::new(1.0, 0.78, 0.74, 1.0) } else { WHITE }, a));
     true
 }
 

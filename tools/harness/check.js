@@ -52,6 +52,15 @@ const ROBOTS_APART = 60;
 const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "map_back", "map", "start"];
 const SMALL_TILE = 36;
 const EDGE_BY = 1800;
+const HUD_OVER = (a) => {
+  const p = a.probe ? JSON.parse(a.probe) : {};
+  const f = a.targets.field;
+  if (a.status !== "running" || !p.me || !p.seen || !p.seats || !f) return "";
+  const k = f.w / p.seen[2];
+  const [x, y] = [f.x + (p.seats[0][0] - p.seen[0]) * k, f.y + (p.seats[0][1] - p.seen[1]) * k];
+  const on = (r) => r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  return ["status", "menu", "pause", "action"].find((n) => on(a.targets[n])) || "";
+};
 const MAP_STILL_TICK = 160;
 const LEFT = 3;
 
@@ -84,7 +93,7 @@ const VIEWPORTS = [
 const IGNORED_CONSOLE = [];
 
 // Targets that are not buttons: no minimum size.
-const NOT_BUTTONS = new Set(["field", "stick", "ring", "action", "status", "combo", "reason", "turn"]);
+const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "combo", "reason", "turn"]);
 // Smallest side of a touch target, in CSS pixels.
 const MIN_TARGET = 44;
 // The nickname the check types into the page's nickname sheet: Vietnamese,
@@ -1001,6 +1010,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       }
       if (panel && field && table) {
         check("the table's status line is inside the field", inside(panel, field), JSON.stringify({ panel, field }));
+      } else if (panel && field && shown.targets.stick && viewport.width > viewport.height && viewport.height < 480) {
+        check("on a phone on its side with the pad, the status panel is small in the top left", panel.x + panel.w <= viewport.width / 2 && panel.y + panel.h <= 100, JSON.stringify({ panel, field }));
       } else if (panel && field) {
         check("the status panel is clear of the field", !overlaps(panel, field), JSON.stringify({ panel, field }));
       }
@@ -1149,7 +1160,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const live = ["menu", "pause"].filter((n) => st.targets[n]);
           check("the HUD's back and pause are off behind the card", live.length === 0, `still live: ${live.join(", ")}`);
           if (touchPad) {
-            const pad = ["stick", "ring", "action"].filter((n) => st.targets[n]);
+            const pad = ["stick", "action"].filter((n) => st.targets[n]);
             check("the touch pad, shown in play, is gone behind the card", pad.length === 0, `still there: ${pad.join(", ")}`);
           }
           const problems = targetProblems(st.targets, viewport);
@@ -1196,10 +1207,18 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const round = (s) => (s.probe ? JSON.parse(s.probe) : { tick: 0, me: false, apart: 0, broke: 9999 });
       const zoomed = viewport.touch && viewport.width > viewport.height && viewport.height < 480;
       const tileLine = (p) => `tiles ${p.tile} px, ${p.cols} x ${p.rows} in view, ${p.marked} rivals and ${p.threats} balloons or splashes marked on its edge`;
-      const clearOfMap = (s, what) => {
+      const clearOfMap = (s, what, [width, height] = [viewport.width, viewport.height]) => {
         const field = s.targets.field;
-        const over = ["ring", "action", "status", "menu", "pause"].filter((n) => s.targets[n] && field && overlaps(s.targets[n], field));
-        check(`${what}: no control, ring or HUD over the map`, field && over.length === 0, over.length ? `${over.join(", ")} over ${JSON.stringify(field)}` : JSON.stringify(field));
+        const hud = ["action", "status", "menu", "pause"].filter((n) => s.targets[n]);
+        if (width > height && height < 480) {
+          const fills = field && field.x <= 0.5 && field.y <= 0.5 && field.x + field.w >= width - 0.5 && field.y + field.h >= height - 0.5;
+          const clash = hud.flatMap((a, i) => hud.slice(i + 1).filter((b) => overlaps(s.targets[a], s.targets[b])).map((b) => `${a}+${b}`));
+          const button = s.targets.action;
+          check(`${what}: the map fills the screen, the HUD small over it, the button at least 80 px`, fills && clash.length === 0 && button && button.w >= 79.5, `field ${JSON.stringify(field)}; overlapping: ${clash.join(", ") || "none"}; button ${button ? button.w.toFixed(0) : "none"} px`);
+        } else {
+          const over = hud.filter((n) => field && overlaps(s.targets[n], field));
+          check(`${what}: no control or HUD over the map`, field && over.length === 0, over.length ? `${over.join(", ")} over ${JSON.stringify(field)}` : JSON.stringify(field));
+        }
         note(`${what}: ${tileLine(round(s))}`);
       };
       if (upright) {
@@ -1219,8 +1238,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         check("turned on its side, the round runs at once with the pad (probe tick goes on)", !st.targets.turn && st.targets.field && st.targets.stick && round(st).tick > from, `${Object.keys(st.targets).join(", ")}; tick ${from} then ${round(st).tick}`);
         await d.frames(20);
         st = await d.state();
-        clearOfMap(st, `turned on its side at ${viewport.height}x${viewport.width}`);
-        await shot("sideways", `turned on its side: the round under way, the map zoomed in on the animal (${tileLine(round(st))}) between the columns, the stick's ring resting in the left one, the water-balloon button in the right`);
+        clearOfMap(st, `turned on its side at ${viewport.height}x${viewport.width}`, [viewport.height, viewport.width]);
+        await shot("sideways", `turned on its side: the round under way, the map zoomed in on the animal (${tileLine(round(st))}) filling the screen, the HUD small in the top corners, the see-through water-balloon button bottom right, no stick drawn at rest`);
         await sideways(false);
         await d.frames(3);
         const paused = round(await d.state()).tick;
@@ -1265,7 +1284,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
                 const [sx, sy, sw, sh] = p.seen;
                 const [mx, my] = p.seats[0];
                 const out = p.seats.slice(1).filter(([x, y, alive]) => alive && (x < sx - 30 || x > sx + sw + 30 || y < sy - 30 || y > sy + sh + 30)).length;
-                check("on a phone on its side the map is zoomed in on the player's animal (probe tile, cols, rows)", p.tile > 55 && p.cols < 11 && p.rows < 7.5, tileLine(p));
+                check("on a phone on its side the map is zoomed in on the player's animal (probe tile, rows)", p.tile > 55 && p.rows < 7, tileLine(p));
                 check("the camera follows: the player's animal is in view, the view inside the map (probe seen, seats)", mx >= sx && mx <= sx + sw && my >= sy && my <= sy + sh && sx >= 0 && sy >= 0 && sx + sw <= 780.5 && sy + sh <= 540.5, `seen ${p.seen}, animal at ${mx},${my}`);
                 check("each rival out of view by half a tile or more is marked on the view's edge (probe marked)", out === 0 || p.marked > 0, `${out} rivals out of view, ${p.marked} marked`);
                 await d.speed(2);
@@ -1312,6 +1331,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
 
       if (viewport.name === "phone-landscape") {
         const maps = await d.page.evaluate(() => window.ARCADE_PROTO.ARENA_MAPS);
+        let faded = "";
         for (let map = 0; map < maps; map++) {
           await d.open(baseUrl, query({ game: BOMB, auto: AUTO_ROUNDS.first, map }));
           await awake();
@@ -1321,6 +1341,19 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const p = round(st);
           check(`map ${map}: ?map= plays the round on it (probe map and pick)`, st.status === "running" && p.map === map && p.pick === map, st.probe);
           await shot(`map-${map}`, `map ${map} in play at tick ${p.tick} (?auto=${AUTO_ROUNDS.first}&map=${map}): ${tileLine(p)}`);
+          if (!faded) {
+            await d.speed(4);
+            await d.until(new Function("a", `const over = (${HUD_OVER})(a); if (over) a.speed = 1; return Boolean(over) || a.status !== "running" || !a.probe || JSON.parse(a.probe).tick >= ${EDGE_BY};`), 3000);
+            await d.speed(1);
+            st = await d.state();
+            faded = HUD_OVER(st);
+            if (faded) {
+              await shot("fade", `map ${map} at tick ${round(st).tick}: the player's animal under the HUD's ${faded}, which fades so the animal shows through`);
+            }
+          }
+        }
+        if (!faded) {
+          note("no -fade still: in these rounds the player's animal never went under the HUD");
         }
       }
 
@@ -1346,8 +1379,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const release = await d.thumb(-1, 0);
         await d.frames(4);
         const steered = round(await d.state());
-        check("the thumb put down low in the stick's zone and slid left steers the animal left (probe dir 3, x falls)", steered.dir === LEFT && steered.x < walked.x, `x ${walked.x} then ${steered.x}, dir ${steered.dir}`);
-        await shot("controls", "a round under way, steered left with the stick: its ring under the thumb as far as its column allows, the left arrow lit, the knob leaning left; the water-balloon button on the right");
+        check("the thumb put down in the stick's zone and slid left steers the animal left (probe dir 3, x falls)", steered.dir === LEFT && steered.x < walked.x, `x ${walked.x} then ${steered.x}, dir ${steered.dir}`);
+        await shot("controls", zoomed ? "a round under way, steered left with the stick: only a faint dot where the thumb came down and an arrow pointing left; the see-through water-balloon button bottom right" : "a round under way, steered left with the stick: its ring under the thumb, the left arrow lit, the knob leaning left; the water-balloon button on the right");
         await release();
         await d.frames(1);
       } else {

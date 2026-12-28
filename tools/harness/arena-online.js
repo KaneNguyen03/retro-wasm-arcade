@@ -96,9 +96,10 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     if (SIDEWAYS.some((v) => v.name === as)) {
       await p.d.frames(20);
       const { targets: t } = await p.d.state();
-      const over = ["ring", "action", "status", "menu", "pause"].filter((n) => t[n] && t.field && t[n].x < t.field.x + t.field.w - 0.5 && t.field.x < t[n].x + t[n].w - 0.5 && t[n].y < t.field.y + t.field.h - 0.5 && t.field.y < t[n].y + t[n].h - 0.5);
+      const view = SIDEWAYS.find((v) => v.name === as);
+      const fills = t.field && t.field.x <= 0.5 && t.field.y <= 0.5 && t.field.x + t.field.w >= view.width - 0.5 && t.field.y + t.field.h >= view.height - 0.5;
       const q = await probe(p);
-      check(`${as} round: the map zoomed in on B's animal (probe tile), no control, ring or HUD over it`, t.field && over.length === 0 && (!q.me || q.tile > 50), `tiles ${q.tile} px, ${q.cols} x ${q.rows} in view, alive ${q.me}; over the map: ${over.join(", ") || "nothing"}`);
+      check(`${as} round: the map fills the screen, zoomed in on B's animal (probe tile)`, fills && (!q.me || q.tile > 50), `tiles ${q.tile} px, ${q.cols} x ${q.rows} in view, alive ${q.me}; field ${JSON.stringify(t.field)}`);
     }
     await shot(p, "round", as, false);
   };

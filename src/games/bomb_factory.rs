@@ -52,6 +52,7 @@ const STEEL: Color = PAL.text_low;
 const TAPE: Color = PAL.face_edge;
 const DARK: Color = theme::BUMPER_EDGE;
 const STRIP: f32 = 0.88;
+const LULL: u8 = 8;
 const BOARD: f32 = 0.45;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +87,8 @@ pub struct BombFactory {
     dir: u8,
     carry: u8,
     plant: bool,
+    assist: bool,
+    lull: u8,
     score: u32,
     status: Status,
     events: Vec<Event>,
@@ -401,6 +404,8 @@ impl BombFactory {
             dir: 0,
             carry: 0,
             plant: false,
+            assist: false,
+            lull: u8::MAX,
             score: 0,
             status: Status::Running,
             events: Vec::new(),
@@ -449,24 +454,62 @@ impl BombFactory {
         let alone = |(x, y): (i32, i32)| (x == 0) != (y == 0);
         let horizontal = |d: u8| matches!(d, LEFT | RIGHT);
         let facing = self.arena.seats.get(usize::from(self.me)).map_or(0, |p| p.facing);
+        let lull = dir == 0 && self.lull < LULL;
         self.carry = match self.carry {
+            _ if lull && self.dir != 0 => self.dir,
+            carry if lull => carry,
             _ if alone(axis) && alone(self.axis) && horizontal(self.dir) != horizontal(dir) => self.dir,
             _ if dir == 0 || facing == dir || horizontal(self.carry) == horizontal(dir) => 0,
             carry => carry,
         };
         (self.dir, self.axis) = (dir, axis);
         self.plant |= input.action_pressed;
+        self.assist = input.stick;
+        self.lull = if input.stick { 0 } else { self.lull.saturating_add(1) };
     }
 
     fn held(&self) -> u8 {
         let (x, y) = self.axis;
-        match self.dir {
+        let held = match self.dir {
             _ if x == 0 || y == 0 => self.carry,
             LEFT | RIGHT if y < 0 => UP,
             LEFT | RIGHT => DOWN,
             _ if x < 0 => LEFT,
             _ => RIGHT,
+        };
+        let stuck = |dir: u8| dir == 0 || !self.arena.moves(self.me, dir);
+        match self.assist && self.dir != 0 && stuck(self.dir) && stuck(held) {
+            true => self.opening(self.dir).unwrap_or(held),
+            false => held,
         }
+    }
+
+    fn opening(&self, want: u8) -> Option<u8> {
+        let p = self.arena.seats.get(usize::from(self.me))?;
+        let (dx, dy) = match want {
+            UP => (0, -1),
+            DOWN => (0, 1),
+            LEFT => (-1, 0),
+            RIGHT => (1, 0),
+            _ => return None,
+        };
+        let (col, row) = (p.x.div_euclid(TILE), p.y.div_euclid(TILE));
+        let free = |at: Cell| !matches!(self.arena.tile(at), Tile::Pillar | Tile::Crate | Tile::Shut) && !self.arena.is_hot(at) && self.arena.canisters.iter().all(|c| c.at != at);
+        let mut ways = [-1, 1].map(|o| {
+            let side = if dx == 0 { (col + o, row) } else { (col, row + o) };
+            let gap = if dx == 0 { side.0 * TILE + TILE / 2 - p.x } else { side.1 * TILE + TILE / 2 - p.y };
+            (gap.abs(), o, side)
+        });
+        if ways[1].0 < ways[0].0 {
+            ways.swap(0, 1);
+        }
+        let (_, o, _) = ways.into_iter().find(|&(_, _, side)| free(side) && free((side.0 + dx, side.1 + dy)))?;
+        Some(match (dx == 0, o < 0) {
+            (true, true) => LEFT,
+            (true, false) => RIGHT,
+            (false, true) => UP,
+            (false, false) => DOWN,
+        })
     }
 
     fn heading(&self) -> u8 {
@@ -811,7 +854,7 @@ impl BombFactory {
             (drawn[threats], threats, held) = (p, threats + 1, held + u8::from(balloon.is_some()));
             art::disc(p, r, alpha(DARK, 0.7));
             match balloon {
-                Some(c) if beach::balloon(p, on_floor(seat, sand), self.fuse_left(c), true, t, r / 30.0) => {}
+                Some(c) if beach::balloon(p, on_floor(seat, sand), self.fuse_left(c), true, t, r / 30.0, 1.0) => {}
                 Some(c) => canister(&Frame::new(p, 0.0, r / 36.0), hue(seat), self.fuse_left(c), true),
                 None => art::Frame::at(p).arc(0.0, 0.0, r * 0.62, 2.5 * px, 0.0, std::f32::consts::TAU, hue(seat)),
             }
@@ -886,11 +929,11 @@ impl ArcadeGame for BombFactory {
         }
     }
 
-    fn action_icon(&self, c: Vec2, r: f32) -> bool {
+    fn action_icon(&self, c: Vec2, r: f32, a: f32) -> bool {
         if self.phase == Phase::Choose {
             return false;
         }
-        if !beach::balloon(c - vec2(0.0, r * 0.05), hue(self.me), 1.0, true, 0.0, r / 34.0) {
+        if !beach::balloon(c - vec2(0.0, r * 0.05), hue(self.me), 1.0, true, 0.0, r / 34.0, a) && a >= 1.0 {
             canister(&Frame::new(c + vec2(0.0, r * 0.08), 0.0, r / 42.0), hue(self.me), 1.0, true);
         }
         true
@@ -1071,7 +1114,7 @@ impl ArcadeGame for BombFactory {
         }
         for c in &self.arena.canisters {
             let (left, blink) = (self.fuse_left(c), calm || tick / 4 % 2 == 0);
-            if !beach::balloon(center(c.at), on_floor(c.owner, sand), left, blink, t, 1.0) {
+            if !beach::balloon(center(c.at), on_floor(c.owner, sand), left, blink, t, 1.0, 1.0) {
                 canister(&Frame::at(center(c.at)), hue(c.owner), left, blink);
             }
         }
@@ -1152,7 +1195,7 @@ impl ArcadeGame for BombFactory {
             let drawn = match tile {
                 b'#' => beach::block(c, Tile::Pillar, b'#', 0.0, k),
                 b'+' => beach::block(c, Tile::Crate, b'+', (i as f32 * 0.29).fract(), k),
-                b'o' => beach::balloon(c, on_floor(1, sand), left, true, t, k),
+                b'o' => beach::balloon(c, on_floor(1, sand), left, true, t, k, 1.0),
                 _ => true,
             };
             match tile {
@@ -1617,7 +1660,6 @@ mod tests {
         let mut line = String::new();
         stats(&game)[1].write(&mut line);
         assert_eq!(line, format!("{} 2", tr(S::BombRivals)), "as a line of the HUD bar, the count standing");
-        assert!([stats(&game).len(), stats(&BombFactory::new()).len()].iter().all(|&n| n <= crate::hud::PAD_STATS), "no more stats than the pad's column keeps room for");
     }
 
     #[test]
@@ -2091,4 +2133,91 @@ mod tests {
         let p = game.arena.seats[0];
         assert_eq!((p.x, p.y, game.held()), (6 * TILE + TILE / 2, TILE / 2, 0), "the corner taken, it stops at the top and never turns right again");
     }
+
+    const CORRIDOR: arena::Map = ["#############", "#############", "#############", "######.######", "1.......#####", "#############", "#############", "#############", "2############"];
+
+    fn thumb(dx: i32, dy: i32) -> Input {
+        Input { dx, dy, stick: true, ..Input::default() }
+    }
+
+    fn in_corridor(col: i32) -> BombFactory {
+        let mut game = game(1, 0);
+        game.bots.clear();
+        game.arena = Arena::new(&CORRIDOR, 2);
+        game.arena.seats[0].x = col * TILE + TILE / 2;
+        game
+    }
+
+    fn walk_to(game: &mut BombFactory, x: i32) {
+        for _ in 0..80 {
+            if game.arena.seats[0].x >= x {
+                break;
+            }
+            step(game, thumb(1, 0));
+        }
+    }
+
+    fn ask(game: &mut BombFactory, input: Input, ticks: usize) -> &'static str {
+        let start = (game.arena.seats[0].x, game.arena.seats[0].y);
+        for _ in 0..ticks {
+            step(game, input);
+        }
+        let p = &game.arena.seats[0];
+        match (p.y < 4 * TILE, (p.x, p.y) == start) {
+            (true, _) => "turned up",
+            (false, true) => "stood",
+            (false, false) => "walked on",
+        }
+    }
+
+    #[test]
+    fn a_turn_asked_with_the_stick_near_an_opening_is_taken_there() {
+        let up = thumb(0, -1);
+        let cases: [(&str, &str, &dyn Fn() -> &'static str); 9] = [
+            ("moving right, up asked 2 tiles before the opening", "turned up", &|| {
+                let mut g = in_corridor(1);
+                walk_to(&mut g, 4 * TILE + TILE / 2);
+                ask(&mut g, up, 40)
+            }),
+            ("moving right, up asked 1 tile before it", "turned up", &|| {
+                let mut g = in_corridor(1);
+                walk_to(&mut g, 5 * TILE + TILE / 2);
+                ask(&mut g, up, 40)
+            }),
+            ("stopped a tile left of the opening, up asked", "turned up", &|| ask(&mut in_corridor(5), up, 40)),
+            ("stopped a tile right of the opening, up asked", "turned up", &|| ask(&mut in_corridor(7), up, 40)),
+            ("moving right, the thumb lifted a frame, up asked 1.5 tiles before", "turned up", &|| {
+                let mut g = in_corridor(1);
+                walk_to(&mut g, 4 * TILE + TILE);
+                step(&mut g, Input::default());
+                ask(&mut g, up, 40)
+            }),
+            ("moving right, a tick with no direction, up asked 2 tiles before", "turned up", &|| {
+                let mut g = in_corridor(1);
+                walk_to(&mut g, 4 * TILE + TILE / 2);
+                step(&mut g, Input::default());
+                ask(&mut g, up, 40)
+            }),
+            ("ran into the corridor's end, the opening a tile back, up asked", "turned up", &|| {
+                let mut g = in_corridor(4);
+                walk_to(&mut g, 7 * TILE + TILE / 2);
+                for _ in 0..5 {
+                    step(&mut g, thumb(1, 0));
+                }
+                ask(&mut g, up, 40)
+            }),
+            ("stopped, down asked, no opening near", "stood", &|| ask(&mut in_corridor(3), thumb(0, 1), 40)),
+            ("keys: up alone beside the opening (unchanged)", "stood", &|| ask(&mut in_corridor(5), Input { dy: -1, ..Input::default() }, 40)),
+        ];
+        let mut missed = Vec::new();
+        for (name, want, run) in cases {
+            let got = run();
+            println!("  {name:66} wants {want:9} got {got}");
+            if got != want {
+                missed.push(name);
+            }
+        }
+        assert!(missed.is_empty(), "{missed:?}");
+    }
+
 }

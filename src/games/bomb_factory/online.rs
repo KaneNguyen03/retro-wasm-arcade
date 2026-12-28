@@ -1385,22 +1385,6 @@ mod tests {
     }
 
     #[test]
-    fn the_waiting_room_and_the_round_give_no_more_stats_than_the_pad_s_column_keeps_room_for() {
-        let (mut game, conn) = room(Start::Create);
-        say(&conn, seated(true, 0, &[(0, "Lan"), (1, "Mai")]));
-        frames(&mut game, 1);
-        let count = |game: &BombFactory| {
-            let mut out = Vec::new();
-            game.hud_stats(&mut out);
-            out.len()
-        };
-        assert_eq!(game.screen(), Screen::Waiting);
-        assert!(count(&game) <= crate::hud::PAD_STATS);
-        counted(&mut game, &conn, 2, 0);
-        assert!(count(&game) <= crate::hud::PAD_STATS);
-    }
-
-    #[test]
     fn leaving_for_the_lobby_closes_the_room_and_sends_nothing() {
         let (mut game, conn) = room(Start::Create);
         counted(&mut game, &conn, 2, 0);

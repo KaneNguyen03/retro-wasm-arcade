@@ -97,6 +97,8 @@ pub struct Input {
     pub pointer: Vec2,
     pub pointer_pressed: bool,
     pub pointer_down: bool,
+    /// The direction comes from the touch pad's stick.
+    pub stick: bool,
 }
 
 pub trait ArcadeGame {
@@ -118,8 +120,9 @@ pub trait ArcadeGame {
         false
     }
     /// Draws an icon on the pad's action button, centred at `c` with radius
-    /// `r`, in place of `action_label`; returns false to show the label.
-    fn action_icon(&self, _c: Vec2, _r: f32) -> bool {
+    /// `r` and opacity `a`, in place of `action_label`; returns false to show
+    /// the label.
+    fn action_icon(&self, _c: Vec2, _r: f32, _a: f32) -> bool {
         false
     }
 
