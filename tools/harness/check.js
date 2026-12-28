@@ -1285,7 +1285,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
                 const [sx, sy, sw, sh] = p.seen;
                 const [mx, my] = p.seats[0];
                 const out = p.seats.slice(1).filter(([x, y, alive]) => alive && (x < sx - 30 || x > sx + sw + 30 || y < sy - 30 || y > sy + sh + 30)).length;
-                check("on a phone on its side the map is zoomed in on the player's animal (probe tile, rows)", p.tile > 55 && p.rows < 7, tileLine(p));
+                check("on a phone on its side the map is zoomed in on the player's animal (probe tile, rows)", p.tile > 70 && p.rows < 5.5, tileLine(p));
                 check("the camera follows: the player's animal is in view, the view inside the map (probe seen, seats)", mx >= sx && mx <= sx + sw && my >= sy && my <= sy + sh && sx >= 0 && sy >= 0 && sx + sw <= 780.5 && sy + sh <= 540.5, `seen ${p.seen}, animal at ${mx},${my}`);
                 check("each rival out of view by half a tile or more is marked on the view's edge (probe marked)", out === 0 || p.marked > 0, `${out} rivals out of view, ${p.marked} marked`);
                 await d.speed(2);
@@ -1430,14 +1430,18 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   }
 
   if (viewport.name === "phone-landscape" && (!opts.games || opts.games.includes(BOMB))) {
-    await record("pace", async ({ note }) => {
+    await record("pace", async ({ check, note }) => {
       const { step, ...real } = query({ game: BOMB, auto: AUTO_ROUNDS.first });
       for (const [dpr, slow] of [[1, 1], [2, 4], [3, 4]]) {
         await emulate(cdp, { ...viewport, dpr, slow });
         await d.open(baseUrl, real);
         await awake();
         await page.waitForTimeout(1000);
-        note(line(`one player, DPR ${dpr}, CPU ${slow}x slower`, pace(await sample(page, 8000))));
+        const p = pace(await sample(page, 8000));
+        note(line(`one player, DPR ${dpr}, CPU ${slow}x slower`, p));
+        const [w, h] = [viewport.width, viewport.height].map((side) => side * Math.min(dpr, 2));
+        check(`DPR ${dpr}: a phone's canvas has at most 2 pixels per CSS pixel`, p.canvas[0] === w && p.canvas[1] === h, p.canvas.join("x"));
+        check(`DPR ${dpr}: a walking animal moves on nine drawn frames in ten or more`, p.still * 10 <= p.walking, `still in ${p.still} of ${p.walking}`);
       }
       await emulate(cdp, { ...viewport, slow: 1 });
     });

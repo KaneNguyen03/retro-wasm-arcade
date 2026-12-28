@@ -4,7 +4,7 @@ const WINDOW_MS = 75;
 const LONG_MS = 33.4;
 
 async function emulate(cdp, { width, height, dpr, slow }) {
-  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: true });
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: true, screenWidth: width, screenHeight: height });
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: slow });
 }
 
@@ -13,13 +13,13 @@ function sample(page, ms) {
     (span) =>
       new Promise((resolve) => {
         const plain = wasm_exports;
-        const { drawElements, bufferSubData } = gl;
+        const { drawElementsInstanced, bufferSubData } = gl;
         const out = [];
         let draws = 0;
         let bytes = 0;
-        gl.drawElements = function (...a) {
+        gl.drawElementsInstanced = function (...a) {
           draws += 1;
-          return drawElements.apply(gl, a);
+          return drawElementsInstanced.apply(gl, a);
         };
         gl.bufferSubData = function (...a) {
           bytes += a[2].byteLength;
@@ -34,7 +34,7 @@ function sample(page, ms) {
             out.push({ at, cpu: performance.now() - at, draws, bytes, heap: performance.memory ? performance.memory.usedJSHeapSize : 0, probe: window.arcade.probe });
             if (at - started < span) return;
             wasm_exports = plain;
-            delete gl.drawElements;
+            delete gl.drawElementsInstanced;
             delete gl.bufferSubData;
             resolve({ frames: out, canvas: [canvas.width, canvas.height] });
           },

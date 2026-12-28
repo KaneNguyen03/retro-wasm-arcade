@@ -170,7 +170,7 @@ outer ring dark and the next one warned (`-shutdown`), and the results card
 with its reason line (`-results`). At the round under way, on a tablet no
 control or HUD target may overlap the field's; on a phone on its side the
 map must fill the screen, the HUD's parts keep clear of each other, and
-the map be zoomed in on the animal (probe `tile` over 55 px, fewer than 7
+the map be zoomed in on the animal (probe `tile` over 70 px, fewer than 5.5
 rows in view); the round then goes on
 until a balloon is marked on the view's edge (probe `balloons`, by tick
 `EDGE_BY`) for `-edge`. The probe's `seen` (the part in view) and `seats`
@@ -206,7 +206,8 @@ in `src/main.rs` is the cover.
 (`lib/pace.js`). Its notes give the time between frames (p50, p95, how many
 over 33 ms), the time in the wasm and its JS, draw calls and bytes uploaded a
 frame, and how a walking animal is drawn: in how many frames it stood still,
-and its steps in CSS px. The renderer is software, so the times compare
+and its steps in CSS px. The canvas must have at most 2 pixels per CSS
+pixel, and a walking animal must move on nine drawn frames in ten. The renderer is software, so the times compare
 builds and pixel counts; they are not a phone's.
 
 **Solitaire** (`solitaire`). It must be in `window.arcade.games`, its card

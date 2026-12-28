@@ -88,6 +88,7 @@ fn panel_listens(paused: bool, shown: f32) -> bool {
 }
 
 fn conf() -> macroquad::conf::Conf {
+    device::phone_canvas(hud::SHORT);
     // Every field is spelled out: miniquad's `Conf::default()` carries a
     // 21.5 KB window icon that the web build never reads
     // (https://docs.rs/miniquad/0.4.11/src/miniquad/conf.rs.html).

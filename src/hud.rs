@@ -38,7 +38,7 @@ pub const GAP: f32 = 10.0;
 const COLUMN: f32 = 124.0;
 /// A window whose short side is under this is a phone's: on its side it gets
 /// side columns, not a bar ([`phone`]).
-const SHORT: f32 = 480.0;
+pub const SHORT: f32 = 480.0;
 
 /// How far the thumb must lead on the other axis before the stick turns to
 /// it (about 49 degrees from the axis held), so a thumb on the line between
@@ -242,9 +242,9 @@ impl Pad {
 
 /// How much larger than the whole field fits the [`Camera`] draws it, zoomed
 /// in, at least: as much more as it takes for the field to cover the view
-/// (Bomb Factory's tiles from 43.3 to 64.9 CSS px at 844x390, all 13 of its
-/// columns by 6 of its 9 rows).
-pub const ZOOM: f32 = 1.4;
+/// (Bomb Factory's tiles from 43.3 to 78 CSS px at 844x390, 5 of its 9 rows
+/// in view: the animal's and the two its first splashes reach each way).
+pub const ZOOM: f32 = 1.8;
 const FOLLOW: f32 = 12.0;
 const ZOOM_SECONDS: f32 = 0.35;
 
@@ -1060,7 +1060,7 @@ mod tests {
 
     #[test]
     fn zoomed_in_on_a_phone_on_its_side_the_field_covers_the_screen_all_13_columns_by_about_6_rows() {
-        for (w, h, whole, zoomed) in [(844.0, 390.0, 43.3, 64.9), (780.0, 360.0, 40.0, 60.0), (932.0, 430.0, 47.8, 71.7), (740.0, 300.0, 33.3, 56.9)] {
+        for (w, h, whole, zoomed) in [(844.0, 390.0, 43.3, 78.0), (740.0, 360.0, 40.0, 72.0), (667.0, 375.0, 41.7, 75.0), (780.0, 360.0, 40.0, 72.0), (932.0, 430.0, 47.8, 86.0), (740.0, 300.0, 33.3, 60.0)] {
             let view = Layout::new(w, h, Insets::default(), true).area;
             let mut camera = Camera::default();
             let tile = |c: &Camera| c.place(ARENA, view).w / 13.0;
@@ -1069,7 +1069,7 @@ mod tests {
             let k = tile(&camera);
             assert!((k - zoomed).abs() < 0.05, "{w}x{h}: zoomed, tile {k}");
             let (cols, rows) = (view.w / k, view.h / k);
-            assert!((cols - 13.0).abs() < 0.05 && (5.2..=6.5).contains(&rows), "{w}x{h}: {cols:.1} x {rows:.1} tiles in view");
+            assert!((8.8..=12.4).contains(&cols) && (rows - 5.0).abs() < 0.05, "{w}x{h}: {cols:.1} x {rows:.1} tiles in view");
         }
     }
 
@@ -1098,7 +1098,7 @@ mod tests {
         }
         let f = camera.place(ARENA, view);
         let behind = view.center().y - (f.y + walk.y * f.h / ARENA.y);
-        assert!(behind.abs() < 25.0, "walking four tiles a second, the player {behind} px from the middle");
+        assert!(behind.abs() < 30.0, "walking four tiles a second, the player {behind} px from the middle");
         for _ in 0..30 {
             camera.follow(None, ARENA, view, 1.0 / 60.0, false);
         }

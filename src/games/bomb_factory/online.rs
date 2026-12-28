@@ -408,7 +408,7 @@ impl BombFactory {
     fn step(&mut self, n: &mut Net, tick: &ArenaTick, live: bool, quiet: bool) {
         let now = n.now();
         let Some(r) = n.round.as_mut() else { return };
-        let before = self.arena.tick;
+        let (before, from) = (self.arena.tick, self.arena.seats);
         let mut events = std::mem::take(&mut self.events);
         events.clear();
         let code = arena_code(self.dir, self.held(), self.plant);
@@ -419,6 +419,7 @@ impl BombFactory {
             }
             (r.heard, r.lost, self.phase) = (now, false, Phase::Play);
             self.plant &= !live;
+            self.lag_behind(&from);
             self.stepped_through(&events, quiet);
         }
         self.events = events;

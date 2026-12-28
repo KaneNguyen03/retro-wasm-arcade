@@ -10,7 +10,7 @@ mod js {
     /// `web/arcade_device.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_device_crate_version() -> u32 {
-        6
+        7
     }
 
     #[link(wasm_import_module = "env")]
@@ -30,6 +30,7 @@ mod js {
         pub fn arcade_device_can_vibrate() -> u32;
         pub fn arcade_device_vibrate(on: u32, gap: u32, again: u32);
         pub fn arcade_device_screen(side: u32) -> f32;
+        pub fn arcade_device_phone_canvas(side: f32);
         pub fn arcade_device_can_turn() -> u32;
         pub fn arcade_device_turn(on: u32);
     }
@@ -56,6 +57,19 @@ pub fn screen() -> [f32; 2] {
     return [0, 1].map(|side| unsafe { js::arcade_device_screen(side) });
     #[cfg(not(target_arch = "wasm32"))]
     [0.0; 2]
+}
+
+/// On a screen whose short side is under `side` CSS pixels, draws at most 2
+/// pixels per CSS pixel: a third one costs 2.25 times the pixels to fill.
+/// Call it before the window opens, which sizes the canvas.
+pub fn phone_canvas(side: f32) {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: a plain number.
+    unsafe {
+        js::arcade_device_phone_canvas(side);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = side;
 }
 
 /// Whether the page can go full screen and lock the screen on its side

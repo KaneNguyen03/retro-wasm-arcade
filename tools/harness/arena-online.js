@@ -330,10 +330,10 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     for (let i = 0; i < 3; i++) await c.d.press("slot_3");
     await c.d.press("start");
     await wait(c, () => count(c, "tick") >= 20, "ticks", 20_000, []);
-    for (const [dpr, slow] of [[1, 1], [3, 4]]) {
-      await emulate(await c.context.newCDPSession(c.page), { ...LANDSCAPE, dpr, slow });
+    for (const slow of [1, 4]) {
+      await emulate(await c.context.newCDPSession(c.page), { ...LANDSCAPE, dpr: 1, slow });
       await c.page.waitForTimeout(500);
-      paced.notes.push(line(`one person and three bots online, DPR ${dpr}, CPU ${slow}x slower`, pace(await sample(c.page, 6000))));
+      paced.notes.push(line(`one person and three bots online, DPR 1, CPU ${slow}x slower`, pace(await sample(c.page, 6000))));
     }
     await wait(c, () => count(c, "end") === 1, "the paced round's end", 150_000, []);
   } catch (error) {
