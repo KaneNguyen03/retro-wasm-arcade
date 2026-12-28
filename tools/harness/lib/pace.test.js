@@ -1,0 +1,35 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert");
+const { pace } = require("./pace");
+
+const walk = (drawn) => {
+  const frames = [];
+  for (let i = 0; i <= 60; i++) {
+    const tick = Math.floor(i / 3);
+    const probe = { tick, tile: 60, seats: [[100 + tick * 12, 30, true], [500, 30, true]], drawn: [[drawn(i, tick), 300], [5000, 300]] };
+    frames.push({ at: (i * 50) / 3, cpu: 4, draws: 10, bytes: 2048, heap: 0, probe: JSON.stringify(probe) });
+  }
+  return { frames, canvas: [844, 390] };
+};
+
+test("an animal drawn at its tick's place stands still in two frames of three", () => {
+  const p = pace(walk((i, tick) => 1000 + tick * 120));
+  assert.ok(p.walking > 40 && Math.abs(p.still / p.walking - 2 / 3) < 0.05, `${p.still} of ${p.walking}`);
+  assert.strictEqual(p.most, 12);
+  assert.deepStrictEqual([p.draws, p.kb, p.long, p.bursts], [10, 2, 0, 0]);
+  assert.ok(Math.abs(p.tickGap[0] - 50) < 0.1);
+});
+
+test("one drawn between its ticks never does, and a seat that never moves is not counted", () => {
+  const p = pace(walk((i) => 1000 + i * 40));
+  assert.deepStrictEqual([p.still, p.most], [0, 4]);
+});
+
+test("a frame over 33 ms counts as long, and one that takes two ticks as a burst", () => {
+  const run = walk((i) => 1000 + i * 40);
+  run.frames.splice(20, 5);
+  const p = pace(run);
+  assert.deepStrictEqual([p.long, p.bursts], [1, 1]);
+});

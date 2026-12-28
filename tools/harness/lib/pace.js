@@ -1,0 +1,115 @@
+"use strict";
+
+const WINDOW_MS = 75;
+const LONG_MS = 33.4;
+
+async function emulate(cdp, { width, height, dpr, slow }) {
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: true });
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: slow });
+}
+
+function sample(page, ms) {
+  return page.evaluate(
+    (span) =>
+      new Promise((resolve) => {
+        const plain = wasm_exports;
+        const { drawElements, bufferSubData } = gl;
+        const out = [];
+        let draws = 0;
+        let bytes = 0;
+        gl.drawElements = function (...a) {
+          draws += 1;
+          return drawElements.apply(gl, a);
+        };
+        gl.bufferSubData = function (...a) {
+          bytes += a[2].byteLength;
+          return bufferSubData.apply(gl, a);
+        };
+        const started = performance.now();
+        wasm_exports = Object.assign({}, plain, {
+          frame() {
+            const at = performance.now();
+            [draws, bytes] = [0, 0];
+            plain.frame();
+            out.push({ at, cpu: performance.now() - at, draws, bytes, heap: performance.memory ? performance.memory.usedJSHeapSize : 0, probe: window.arcade.probe });
+            if (at - started < span) return;
+            wasm_exports = plain;
+            delete gl.drawElements;
+            delete gl.bufferSubData;
+            resolve({ frames: out, canvas: [canvas.width, canvas.height] });
+          },
+        });
+      }),
+    ms
+  );
+}
+
+const at = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))];
+
+function motion(frames) {
+  const seen = frames.map((f) => ({ at: f.at, ...JSON.parse(f.probe) }));
+  const moved = (a, b) => a[0] !== b[0] || a[1] !== b[1];
+  let walking = 0;
+  let still = 0;
+  const steps = [];
+  for (let s = 0; seen.length && s < seen[0].seats.length; s++) {
+    const changes = seen.filter((f, i) => i > 0 && moved(f.seats[s], seen[i - 1].seats[s])).map((f) => f.at);
+    for (let i = 1; i < seen.length; i++) {
+      const now = seen[i].at;
+      if (!seen[i].seats[s][2] || !changes.some((c) => c <= now && now - c < WINDOW_MS) || !changes.some((c) => c > now && c - now < WINDOW_MS)) continue;
+      const [a, b] = [seen[i - 1].drawn[s], seen[i].drawn[s]];
+      const step = (Math.hypot(b[0] - a[0], b[1] - a[1]) / 600) * seen[i].tile;
+      walking += 1;
+      still += step === 0 ? 1 : 0;
+      steps.push(step);
+    }
+  }
+  steps.sort((a, b) => a - b);
+  const mean = steps.reduce((n, s) => n + s, 0) / (steps.length || 1);
+  const gaps = [];
+  let last = 0;
+  let bursts = 0;
+  for (let i = 1; i < seen.length; i++) {
+    const n = seen[i].tick - seen[i - 1].tick;
+    if (n > 1) bursts += 1;
+    if (n > 0) {
+      if (last) gaps.push(seen[i].at - last);
+      last = seen[i].at;
+    }
+  }
+  gaps.sort((a, b) => a - b);
+  return { walking, still, mean, stepP95: at(steps, 0.95) || 0, most: steps[steps.length - 1] || 0, bursts, tickGap: [0.5, 0.95, 1].map((q) => at(gaps, q) || 0) };
+}
+
+function pace({ frames, canvas }) {
+  const sorted = (list) => [...list].sort((a, b) => a - b);
+  const gaps = sorted(frames.slice(1).map((f, i) => f.at - frames[i].at));
+  const cpu = sorted(frames.map((f) => f.cpu));
+  const drops = frames.slice(1).filter((f, i) => f.heap < frames[i].heap).length;
+  return {
+    canvas,
+    frames: gaps.length,
+    p50: at(gaps, 0.5),
+    p95: at(gaps, 0.95),
+    long: gaps.filter((g) => g > LONG_MS).length,
+    cpu50: at(cpu, 0.5),
+    cpu95: at(cpu, 0.95),
+    draws: at(sorted(frames.map((f) => f.draws)), 0.5),
+    kb: at(sorted(frames.map((f) => f.bytes)), 0.5) / 1024,
+    drops,
+    ...motion(frames),
+  };
+}
+
+function line(what, p) {
+  const n = (v) => v.toFixed(1);
+  return [
+    `${what}: canvas ${p.canvas.join("x")}, ${p.frames} frames`,
+    `frame p50 ${n(p.p50)} ms, p95 ${n(p.p95)} ms, ${p.long} over 33 ms`,
+    `wasm and JS p50 ${n(p.cpu50)} ms, p95 ${n(p.cpu95)} ms; ${p.draws} draw calls, ${n(p.kb)} KB uploaded a frame; the JS heap shrank ${p.drops} times`,
+    `an animal walking: drawn still in ${p.still} of ${p.walking} frames, step mean ${n(p.mean)}, p95 ${n(p.stepP95)}, most ${n(p.most)} CSS px`,
+    `ticks ${p.tickGap.map(n).join(" / ")} ms apart (p50, p95, most), ${p.bursts} frames with two or more`,
+  ].join("; ");
+}
+
+module.exports = { emulate, sample, pace, line };

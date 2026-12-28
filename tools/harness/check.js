@@ -30,6 +30,7 @@ const { serve } = require("./lib/server");
 const { Driver, mash, OPEN_FRAMES } = require("./lib/driver");
 const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport } = require("./lib/report");
+const { emulate, sample, pace, line } = require("./lib/pace");
 
 const REPO = path.resolve(__dirname, "../..");
 const STORAGE_PREFIX = "retro-wasm-arcade:best.";
@@ -1425,6 +1426,20 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const cancelled = round(await d.state());
         check("a cancelled touch lets the stick go: left while held, no direction after touchcancel (probe dir)", held.dir === LEFT && cancelled.dir === 0, `held ${held.dir}, after the cancel ${cancelled.dir}`);
       }
+    });
+  }
+
+  if (viewport.name === "phone-landscape" && (!opts.games || opts.games.includes(BOMB))) {
+    await record("pace", async ({ note }) => {
+      const { step, ...real } = query({ game: BOMB, auto: AUTO_ROUNDS.first });
+      for (const [dpr, slow] of [[1, 1], [2, 4], [3, 4]]) {
+        await emulate(cdp, { ...viewport, dpr, slow });
+        await d.open(baseUrl, real);
+        await awake();
+        await page.waitForTimeout(1000);
+        note(line(`one player, DPR ${dpr}, CPU ${slow}x slower`, pace(await sample(page, 8000))));
+      }
+      await emulate(cdp, { ...viewport, slow: 1 });
     });
   }
 

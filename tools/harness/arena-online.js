@@ -6,6 +6,7 @@ const { Driver, OPEN_FRAMES } = require("./lib/driver");
 const { printRecord } = require("./lib/report");
 const { nameFirst } = require("./lib/table");
 const { SOCKETS } = require("./lib/sockets");
+const { emulate, sample, pace, line } = require("./lib/pace");
 
 const REPO = path.resolve(__dirname, "../..");
 const BOT_TAKES = Number(/ARENA_BOT_TAKES = (\d+)/.exec(fs.readFileSync(path.join(REPO, "server", "src", "gen", "proto.ts"), "utf8"))[1]);
@@ -20,9 +21,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /**
  * Two pages in one real Bomb Factory room, against the platform and the arena
  * Worker in one local session (`startApi({ arena: true })` in online.js).
- * Returns two records: online-arena (the join, a round and its result) and
+ * Returns three records: online-arena (the join, a round and its result) and
  * online-arena-drop (a drop, the bot that takes the seat, the way back by
- * the link).
+ * the link) and online-arena-pace (a round with bots in real time, its frame
+ * and motion figures as notes).
  */
 module.exports = async function runArena(browser, site, api, opts, viewports, targetProblems) {
   const blank = (screen) => ({ viewport: "desktop+phone", screen, checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null });
@@ -311,14 +313,41 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     }
   }
   drop.seconds = (Date.now() - dropped) / 1000;
+
+  const paced = blank("online-arena-pace");
+  const begun = Date.now();
+  rec = paced;
+  try {
+    const c = await open({ ...LANDSCAPE, dpr: 1, touch: true }, "Vy");
+    const { step, hold, ...real } = query;
+    await c.d.open(site.url, { ...real, game: "bomb_factory" }, 180_000);
+    await until(c, "friends", "Bomb Factory's chooser");
+    await c.d.press("friends");
+    await until(c, "create", "the friends screen");
+    await c.d.press("create");
+    await nameFirst(c.page, c.name);
+    await until(c, "start", "the waiting room");
+    for (let i = 0; i < 3; i++) await c.d.press("slot_3");
+    await c.d.press("start");
+    await wait(c, () => count(c, "tick") >= 20, "ticks", 20_000, []);
+    for (const [dpr, slow] of [[1, 1], [3, 4]]) {
+      await emulate(await c.context.newCDPSession(c.page), { ...LANDSCAPE, dpr, slow });
+      await c.page.waitForTimeout(500);
+      paced.notes.push(line(`one person and three bots online, DPR ${dpr}, CPU ${slow}x slower`, pace(await sample(c.page, 6000))));
+    }
+    await wait(c, () => count(c, "end") === 1, "the paced round's end", 150_000, []);
+  } catch (error) {
+    paced.issues.push({ kind: "arena", text: String(error) });
+  }
+  paced.seconds = (Date.now() - begun) / 1000;
   for (const p of players) await p.context.close().catch(() => {});
   rec = round;
   check("the wrong code's 404 is the one browser error the join logs (console)", expected[404] === 1, `${expected[404]} seen`);
   rec = drop;
   if (!drop.issues.length) check("the refused comeback's 409 is the one browser error the drop logs (console)", expected[409] === 1, `${expected[409]} seen`);
-  for (const r of [round, drop]) {
+  for (const r of [round, drop, paced]) {
     r.ok = !r.issues.length && r.checks.every((c) => c.ok);
     printRecord(r);
   }
-  return [round, drop];
+  return [round, drop, paced];
 };

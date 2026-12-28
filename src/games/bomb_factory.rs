@@ -832,7 +832,7 @@ impl BombFactory {
         let mut rivals = 0;
         let half = Rect::new(seen.x - CELL / 2.0, seen.y - CELL / 2.0, seen.w + CELL, seen.h + CELL);
         for (seat, p) in self.arena.seats.iter().enumerate().take(usize::from(self.arena.players)) {
-            let (seat, at) = (seat as u8, vec2(p.x as f32, p.y as f32));
+            let (seat, at) = (seat as u8, self.stands(seat as u8));
             let Some((at, way)) = common::edge(seen, at, 16.0 * px).filter(|_| p.alive && seat != self.me && !half.contains(at)) else { continue };
             let f = Frame::new(at, way.y.atan2(way.x), px);
             f.tri((17.0, 0.0), (8.0, -7.0), (8.0, 7.0), hue(seat));
@@ -871,13 +871,18 @@ impl BombFactory {
         due != NEVER && !self.arena.is_hot(at) && !matches!(self.arena.tile(at), Tile::Pillar | Tile::Shut)
     }
 
+    fn stands(&self, seat: u8) -> Vec2 {
+        let p = &self.arena.seats[usize::from(seat)];
+        vec2(p.x as f32, p.y as f32)
+    }
+
     fn spots(&self) -> impl Iterator<Item = (Vec2, u8, f32)> + '_ {
         let now = self.clock as f32;
         let calm = common::calm();
         let shown = move |seat: u8| {
             let p = self.arena.seats[usize::from(seat)];
             let gone = if p.alive { 0.0 } else if calm { 1.0 } else { (now - self.left_at[usize::from(seat)]) / LEAVE_SECONDS };
-            (vec2(p.x as f32, p.y as f32), gone)
+            (self.stands(seat), gone)
         };
         let players = if self.waits_online() { 0 } else { self.arena.players };
         (0..players).filter_map(move |seat| {
@@ -1173,7 +1178,7 @@ impl ArcadeGame for BombFactory {
 
     fn focus(&self) -> Option<Vec2> {
         let p = &self.arena.seats[usize::from(self.me)];
-        (self.phase == Phase::Play && self.status == Status::Running && p.alive && !self.waits_online()).then(|| vec2(p.x as f32, p.y as f32))
+        (self.phase == Phase::Play && self.status == Status::Running && p.alive && !self.waits_online()).then(|| self.stands(self.me))
     }
 
     fn preview_height(&self) -> f32 {
@@ -1320,6 +1325,11 @@ impl ArcadeGame for BombFactory {
         out.push_str(",\"seats\":[");
         for (i, p) in seats.enumerate() {
             let _ = write!(out, "{}[{},{},{}]", if i > 0 { "," } else { "" }, p.x, p.y, p.alive);
+        }
+        out.push_str("],\"drawn\":[");
+        for seat in 0..self.arena.players {
+            let at = (self.stands(seat) * 10.0).round().as_ivec2();
+            let _ = write!(out, "{}[{},{}]", if seat > 0 { "," } else { "" }, at.x, at.y);
         }
         out.push(']');
         if crate::harness::param("replay").is_some() {
