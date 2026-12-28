@@ -111,7 +111,9 @@ bar, and the probe's fractions are of that.
 
 **Every game**, opened with `?game=<id>`: it starts in the `running` state;
 the field is not blank; on the phones the status panel (`status`
-target) is shown and clear of the field (at other sizes a missing panel is
+target) is shown and clear of the field, or, on a phone on its side with
+the touch pad, small in the top left over the field that fills the screen
+(at other sizes a missing panel is
 a note: the status is then in the HUD line); at a card table
 (`window.arcade.chrome` is `"table"`, from `ArcadeGame::chrome`) there is
 no panel, and the `status` target is the game's own status line
@@ -178,7 +180,10 @@ golden round of bots (`arena::bot::golden_round`) in the browser build, and
 its state hash must equal the one the native tests pin. At phone-landscape
 each beach (`arena::MAPS`) is then played by bots with `?map=` to tick
 `MAP_STILL_TICK`, the probe's `map` and `pick` saying which, for `-map-0` to
-`-map-5`. Last, a round is
+`-map-5`; the first of those rounds in which the player's animal walks
+under a part of the HUD (`HUD_OVER`: the status, back, pause or the
+button) gives `-fade`, that part faded so the animal shows (a note if none
+does). Last, a round is
 played through the controls: the rival chooser (one Easy rival, tapped or
 clicked, and its beach row; `-chooser`), the countdown, a few steps with the stick or the keys
 (`-controls`, on a touch screen taken with the thumb still on the stick:

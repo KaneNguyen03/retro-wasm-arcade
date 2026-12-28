@@ -52,6 +52,15 @@ const ROBOTS_APART = 60;
 const CHOOSER = ["rivals_1", "rivals_2", "rivals_3", "level_easy", "level_normal", "map_back", "map", "start"];
 const SMALL_TILE = 36;
 const EDGE_BY = 1800;
+const HUD_OVER = (a) => {
+  const p = a.probe ? JSON.parse(a.probe) : {};
+  const f = a.targets.field;
+  if (a.status !== "running" || !p.me || !p.seen || !p.seats || !f) return "";
+  const k = f.w / p.seen[2];
+  const [x, y] = [f.x + (p.seats[0][0] - p.seen[0]) * k, f.y + (p.seats[0][1] - p.seen[1]) * k];
+  const on = (r) => r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  return ["status", "menu", "pause", "action"].find((n) => on(a.targets[n])) || "";
+};
 const MAP_STILL_TICK = 160;
 const LEFT = 3;
 
@@ -1001,6 +1010,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       }
       if (panel && field && table) {
         check("the table's status line is inside the field", inside(panel, field), JSON.stringify({ panel, field }));
+      } else if (panel && field && touchPad && viewport.width > viewport.height && viewport.height < 480) {
+        check("on a phone on its side with the pad, the status panel is small in the top left", panel.x + panel.w <= viewport.width / 2 && panel.y + panel.h <= 100, JSON.stringify({ panel, field }));
       } else if (panel && field) {
         check("the status panel is clear of the field", !overlaps(panel, field), JSON.stringify({ panel, field }));
       }
@@ -1320,6 +1331,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
 
       if (viewport.name === "phone-landscape") {
         const maps = await d.page.evaluate(() => window.ARCADE_PROTO.ARENA_MAPS);
+        let faded = "";
         for (let map = 0; map < maps; map++) {
           await d.open(baseUrl, query({ game: BOMB, auto: AUTO_ROUNDS.first, map }));
           await awake();
@@ -1329,6 +1341,19 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const p = round(st);
           check(`map ${map}: ?map= plays the round on it (probe map and pick)`, st.status === "running" && p.map === map && p.pick === map, st.probe);
           await shot(`map-${map}`, `map ${map} in play at tick ${p.tick} (?auto=${AUTO_ROUNDS.first}&map=${map}): ${tileLine(p)}`);
+          if (!faded) {
+            await d.speed(4);
+            await d.until(new Function("a", `const over = (${HUD_OVER})(a); if (over) a.speed = 1; return Boolean(over) || a.status !== "running" || !a.probe || JSON.parse(a.probe).tick >= ${EDGE_BY};`), 3000);
+            await d.speed(1);
+            st = await d.state();
+            faded = HUD_OVER(st);
+            if (faded) {
+              await shot("fade", `map ${map} at tick ${round(st).tick}: the player's animal under the HUD's ${faded}, which fades so the animal shows through`);
+            }
+          }
+        }
+        if (!faded) {
+          note("no -fade still: in these rounds the player's animal never went under the HUD");
         }
       }
 
@@ -1354,8 +1379,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const release = await d.thumb(-1, 0);
         await d.frames(4);
         const steered = round(await d.state());
-        check("the thumb put down low in the stick's zone and slid left steers the animal left (probe dir 3, x falls)", steered.dir === LEFT && steered.x < walked.x, `x ${walked.x} then ${steered.x}, dir ${steered.dir}`);
-        await shot("controls", "a round under way, steered left with the stick: its ring under the thumb as far as its column allows, the left arrow lit, the knob leaning left; the water-balloon button on the right");
+        check("the thumb put down in the stick's zone and slid left steers the animal left (probe dir 3, x falls)", steered.dir === LEFT && steered.x < walked.x, `x ${walked.x} then ${steered.x}, dir ${steered.dir}`);
+        await shot("controls", zoomed ? "a round under way, steered left with the stick: only a faint dot where the thumb came down and an arrow pointing left; the see-through water-balloon button bottom right" : "a round under way, steered left with the stick: its ring under the thumb, the left arrow lit, the knob leaning left; the water-balloon button on the right");
         await release();
         await d.frames(1);
       } else {
