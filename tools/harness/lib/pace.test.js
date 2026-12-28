@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
-const { pace } = require("./pace");
+const { pace, sample, within } = require("./pace");
 
 const walk = (drawn) => {
   const frames = [];
@@ -32,4 +32,12 @@ test("a frame over 33 ms counts as long, and one that takes two ticks as a burst
   run.frames.splice(20, 5);
   const p = pace(run);
   assert.deepStrictEqual([p.long, p.bursts], [1, 1]);
+});
+
+test("a page that stops drawing or answering fails by name instead of holding the run", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const stuck = sample({ evaluate: () => new Promise(() => {}) }, 6000);
+  t.mock.timers.tick(36_000);
+  await assert.rejects(stuck, /6 s of frames: not done within 36 s/);
+  assert.strictEqual(await within(1000, "work", Promise.resolve(7)), 7);
 });

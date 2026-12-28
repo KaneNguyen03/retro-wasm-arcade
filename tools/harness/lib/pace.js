@@ -2,14 +2,21 @@
 
 const WINDOW_MS = 75;
 const LONG_MS = 33.4;
+const SPARE_MS = 30_000;
 
 async function emulate(cdp, { width, height, dpr, slow }) {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: true, screenWidth: width, screenHeight: height });
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: slow });
 }
 
+function within(ms, what, work) {
+  let timer;
+  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${what}: not done within ${ms / 1000} s`)), ms)));
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 function sample(page, ms) {
-  return page.evaluate(
+  const work = page.evaluate(
     (span) =>
       new Promise((resolve) => {
         const plain = wasm_exports;
@@ -42,6 +49,7 @@ function sample(page, ms) {
       }),
     ms
   );
+  return within(ms + SPARE_MS, `${ms / 1000} s of frames`, work);
 }
 
 const at = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))];
@@ -112,4 +120,4 @@ function line(what, p) {
   ].join("; ");
 }
 
-module.exports = { emulate, sample, pace, line };
+module.exports = { emulate, within, sample, pace, line };

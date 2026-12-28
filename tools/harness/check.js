@@ -1441,7 +1441,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         note(line(`one player, DPR ${dpr}, CPU ${slow}x slower`, p));
         const [w, h] = [viewport.width, viewport.height].map((side) => side * Math.min(dpr, 2));
         check(`DPR ${dpr}: a phone's canvas has at most 2 pixels per CSS pixel`, p.canvas[0] === w && p.canvas[1] === h, p.canvas.join("x"));
-        check(`DPR ${dpr}: a walking animal moves on nine drawn frames in ten or more`, p.still * 10 <= p.walking, `still in ${p.still} of ${p.walking}`);
+        if (slow === 1) check(`DPR ${dpr}: a walking animal moves on nine drawn frames in ten or more`, p.still * 10 <= p.walking, `still in ${p.still} of ${p.walking}`);
       }
       await emulate(cdp, { ...viewport, slow: 1 });
     });

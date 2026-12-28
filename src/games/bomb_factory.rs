@@ -1687,6 +1687,7 @@ mod tests {
             for g in [&mut smooth, &mut plain] {
                 (g.arena.seats[0].x, g.arena.seats[0].y) = (TILE / 2, 4 * TILE + TILE / 2);
                 g.arena.tiles = [Tile::Floor; arena::CELLS];
+                g.rng = Rng::new(1);
             }
             let mut steps = Vec::new();
             let mut seconds = 0.0;
