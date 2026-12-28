@@ -170,7 +170,7 @@ outer ring dark and the next one warned (`-shutdown`), and the results card
 with its reason line (`-results`). At the round under way, on a tablet no
 control or HUD target may overlap the field's; on a phone on its side the
 map must fill the screen, the HUD's parts keep clear of each other, and
-the map be zoomed in on the animal (probe `tile` over 55 px, fewer than 7
+the map be zoomed in on the animal (probe `tile` over 70 px, fewer than 5.5
 rows in view); the round then goes on
 until a balloon is marked on the view's edge (probe `balloons`, by tick
 `EDGE_BY`) for `-edge`. The probe's `seen` (the part in view) and `seats`
@@ -200,6 +200,19 @@ plays asks no server for a ticket and reports no run is not checked here
 (the check runs with no server at all):
 `a_round_a_tests_bot_plays_in_a_listed_game_takes_no_ticket_and_reports_no_run`
 in `src/main.rs` is the cover.
+
+**Pace** (`pace`, phone-landscape only). A round of bots in real time (no
+`?step=`) at DPR 1, then at DPR 2 and 3 with the CPU slowed 4 times
+(`lib/pace.js`). Its notes give the time between frames (p50, p95, how many
+over 33 ms), the time in the wasm and its JS, draw calls, the bytes of
+vertices and indices a frame, texture uploads, and how a walking animal is
+drawn: in how many frames it stood still, its steps in CSS px, and
+how many ticks it was behind its place at the last tick. The canvas
+must have at most 2 pixels per CSS pixel, and at DPR 1 a walking animal must
+move on nine drawn frames in ten. Slowed 4 times a frame is longer than a
+tick, so motion is not judged there. The renderer is software, so the times
+compare builds and pixel counts; they are not a phone's, and none has a
+limit.
 
 **Solitaire** (`solitaire`). It must be in `window.arcade.games`, its card
 must show in the lobby (photographed: `-lobby`), and its link without
@@ -511,7 +524,8 @@ failed, code, waiting-alone, waiting, waiting-pick, count, round, result, end) a
 at 390x844 and turned to 844x390, its waiting room and round also at
 780x360 and 932x430; at each of those three sizes the round's map must be
 zoomed in on the phone's animal while it stands (probe `tile`) and fill
-the screen. The 44 px check does
+the screen. `online-arena-pace` is a round with three bots in real time, its
+figures as in `pace` above. The 44 px check does
 not count on `count`, `round`, `result` and `reconnecting` (a round has no
 room buttons) or `code` (its buttons are the page's). The wrong code's 404
 and the refused comeback's 409 are the only browser errors allowed. Its own
@@ -681,6 +695,8 @@ lib/server.js     static file server for dist/
 lib/image.js      PNG reader and the blank measure
 lib/report.js     contact sheet
 lib/table.js      online table helpers: probe, scripted move, name sheet
+lib/pace.js       frame times and motion of a round in real time
+lib/pace.test.js
 lib/sockets.js    the page's sockets, watched: freeze, flap, and a gate that holds messages back
 lib/sockets.test.js
                   the gate and the freeze against a stub socket in node:vm;

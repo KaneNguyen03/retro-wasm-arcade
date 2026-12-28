@@ -29,6 +29,10 @@
 //                                   `again` ms (0: once)
 //   arcade_device_screen(side)      the screen's width (0) or height (1) in CSS
 //                                   px, whatever the window's size
+//   arcade_device_phone_canvas(side)
+//                                   on a screen whose short side is under `side`
+//                                   CSS px the canvas has at most 2 pixels per
+//                                   CSS px; called once, before it is sized
 //   arcade_device_can_turn()        1 when the page can go full screen and
 //                                   lock the screen on its side
 //   arcade_device_turn(on)          1 (from a tap): full screen, locked on its
@@ -65,6 +69,8 @@
   var probe = null;
   var locked = false;
   var entered = false;
+  var phoneSide = 0;
+  var fullScale = dpi_scale;
   var GUARD = "neon-arcade-guard";
   // How many of our entries are on top (the state survives a reload).
   var depth = (window.history.state && Number(window.history.state[GUARD])) || 0;
@@ -90,6 +96,11 @@
     } catch (e) {
       return false;
     }
+  }
+
+  function canvasScale() {
+    var phone = Math.min(window.screen.width, window.screen.height) < phoneSide;
+    return phone ? Math.min(fullScale(), 2) : fullScale();
   }
 
   function readInsets() {
@@ -158,6 +169,10 @@
   }
 
   function register_plugin(importObject) {
+    dpi_scale = importObject.env.dpi_scale = canvasScale;
+    importObject.env.arcade_device_phone_canvas = function (side) {
+      phoneSide = side;
+    };
     importObject.env.arcade_device_lang = function () {
       var langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""]);
       var zone = "";
@@ -336,5 +351,5 @@
 
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_device_crate_version` (src/device.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 6 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 7 });
 })();

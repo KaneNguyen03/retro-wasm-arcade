@@ -171,7 +171,10 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   when the short side passes 820 px), so sizes are real: buttons are at
   least `ui::MIN_TARGET` (44), body text 15 to 19, titles 22 to 34 (every
   size still goes through `TEXT_SCALE`). Safe-area insets come from
-  `web/arcade_device.js` (`env(safe-area-inset-*)`) as `ui::Insets`.
+  `web/arcade_device.js` (`env(safe-area-inset-*)`) as `ui::Insets`. The
+  canvas has the screen's own pixels, but on a phone (short side under
+  `hud::SHORT`) at most 2 per CSS pixel (`device::phone_canvas`): filling is
+  what a frame costs, and 3 would be 2.25 times as many.
 - **Calm hub** (Bàn Êm PR9, "Sảnh dịu"): one background, `theme::BG`
   (#121628) with a soft light (`theme::HEADER_GLOW`) behind the header, no
   skyline or grid (`ui::backdrop`). Tiles, cards and rows are flat
@@ -238,19 +241,26 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   game's marks on the view's edge (`common::edge`) step out from under
   them. There the hub's camera (`hud::Camera`)
   zooms the field in while the game gives it a point to follow
-  (`ArcadeGame::focus`): `hud::ZOOM` (1.4) times the whole field's size,
+  (`ArcadeGame::focus`): `hud::ZOOM` (1.8) times the whole field's size,
   or more where that is what it takes for the field to cover the screen, so
   no edge of the screen is empty. Bomb Factory's tiles go from 43.3 px to
-  64.9 at 844x390, 40 to 60 at 780x360, 47.8 to 71.7 at 932x430 (all 13
-  columns by 6 rows of its 13 by 9 in view) and 33.3 to 56.9 at 740x300
-  (13 by 5.3). It keeps the player's animal near the middle, a
+  78 at 844x390, 40 to 72 at 780x360 and 740x360, 41.7 to 75 at 667x375,
+  47.8 to 86 at 932x430 and 33.3 to 60 at 740x300: 5 of its 9 rows in view,
+  the animal's and the two its first splashes reach each way, by 9 to 12 of
+  its 13 columns. It keeps the player's animal near the middle, a
   twelfth of a second behind, never showing past the field's edges, and
   zooms in or out in 0.35 s; under reduced motion it cuts instead, the
   zoom at once and the view only once the animal is a quarter of a view
-  off its middle. The chooser, the countdown, the player knocked out
+  off its middle. The round steps 20 times a second; between ticks each
+  animal glides to its place at the last tick over one tick, so it is never
+  drawn more than one behind (`BombFactory::stands`); online, a tick that
+  comes late holds it in place until it does,
+  and the camera follows the drawn place. That is drawing only: the arena,
+  its hash and the inputs sent never see it. The chooser, the countdown, the player knocked out
   (offline and online alike) and the end show the whole field. A balloon or
-  a splash up to two tiles out of view gets a small mark on the field's
-  edge (the balloon on a dark disc, a splash as a ring in its planter's
+  a splash up to two tiles out of view, and a balloon further off in line
+  with the view whose splash can come into it, gets a small mark on the
+  field's edge (the balloon on a dark disc, a splash as a ring in its planter's
   colour), and each rival standing out of view its face with a pointer.
   Tablets and desktops show the whole field as before. The game's status
   (`ArcadeGame::hud_stats`) is drawn large in the status panel: under the

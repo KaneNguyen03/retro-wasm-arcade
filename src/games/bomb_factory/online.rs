@@ -408,7 +408,7 @@ impl BombFactory {
     fn step(&mut self, n: &mut Net, tick: &ArenaTick, live: bool, quiet: bool) {
         let now = n.now();
         let Some(r) = n.round.as_mut() else { return };
-        let before = self.arena.tick;
+        let (before, from) = (self.arena.tick, self.arena.seats);
         let mut events = std::mem::take(&mut self.events);
         events.clear();
         let code = arena_code(self.dir, self.held(), self.plant);
@@ -419,6 +419,7 @@ impl BombFactory {
             }
             (r.heard, r.lost, self.phase) = (now, false, Phase::Play);
             self.plant &= !live;
+            self.lag_behind(&from, 0.0);
             self.stepped_through(&events, quiet);
         }
         self.events = events;
@@ -434,7 +435,7 @@ impl BombFactory {
                 n.bots = n.bots.min(SEATS as u8 - seats.len() as u8);
                 n.pending = n.pending.filter(|p| p.0 != map);
                 if let Some(board) = MAPS.get(usize::from(map)).filter(|_| n.round.is_none() && self.map != map) {
-                    (self.map, self.arena) = (map, Arena::new(board, self.arena.players));
+                    (self.map, self.arena, self.lag) = (map, Arena::new(board, self.arena.players), [Vec2::ZERO; SEATS]);
                     self.starts = self.arena.seats.map(|p| (p.x / TILE, p.y / TILE));
                 }
                 n.room = Some(Room { code, host, you, seats, map });
@@ -1319,8 +1320,11 @@ mod tests {
         tap(&mut game, "map");
         tap(&mut game, "map");
         assert_eq!((sent(&conn), shown(&game)), (vec![r#"{"t":"pick","map":1}"#.to_string()], 0), "a tap asks the room for the next map, and until the room answers, or 2 s pass, a tap asks nothing more");
+        game.lag = [vec2(12.0, 0.0); SEATS];
+        game.glide = 9.0;
         say(&conn, on(1, seated(true, 0, &[(0, "Lan"), (1, "Mai")])));
         frames(&mut game, 1);
+        assert_eq!(game.lag, [Vec2::ZERO; SEATS], "nobody glides in from the last beach");
         assert_eq!((shown(&game), game.map, game.arena.tiles), (1, 1, Arena::new(&MAPS[1], game.arena.players).tiles), "the room's word is shown, and the beach behind the room is it");
         tap(&mut game, "map_back");
         assert_eq!(sent(&conn).last().map(String::as_str), Some(r#"{"t":"pick","map":0}"#), "the left half steps back");
