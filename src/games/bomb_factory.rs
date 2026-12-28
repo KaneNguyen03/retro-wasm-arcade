@@ -854,7 +854,7 @@ impl BombFactory {
             (drawn[threats], threats, held) = (p, threats + 1, held + u8::from(balloon.is_some()));
             art::disc(p, r, alpha(DARK, 0.7));
             match balloon {
-                Some(c) if beach::balloon(p, on_floor(seat, sand), self.fuse_left(c), true, t, r / 30.0) => {}
+                Some(c) if beach::balloon(p, on_floor(seat, sand), self.fuse_left(c), true, t, r / 30.0, 1.0) => {}
                 Some(c) => canister(&Frame::new(p, 0.0, r / 36.0), hue(seat), self.fuse_left(c), true),
                 None => art::Frame::at(p).arc(0.0, 0.0, r * 0.62, 2.5 * px, 0.0, std::f32::consts::TAU, hue(seat)),
             }
@@ -929,11 +929,11 @@ impl ArcadeGame for BombFactory {
         }
     }
 
-    fn action_icon(&self, c: Vec2, r: f32) -> bool {
+    fn action_icon(&self, c: Vec2, r: f32, a: f32) -> bool {
         if self.phase == Phase::Choose {
             return false;
         }
-        if !beach::balloon(c - vec2(0.0, r * 0.05), hue(self.me), 1.0, true, 0.0, r / 34.0) {
+        if !beach::balloon(c - vec2(0.0, r * 0.05), hue(self.me), 1.0, true, 0.0, r / 34.0, a) && a >= 1.0 {
             canister(&Frame::new(c + vec2(0.0, r * 0.08), 0.0, r / 42.0), hue(self.me), 1.0, true);
         }
         true
@@ -1114,7 +1114,7 @@ impl ArcadeGame for BombFactory {
         }
         for c in &self.arena.canisters {
             let (left, blink) = (self.fuse_left(c), calm || tick / 4 % 2 == 0);
-            if !beach::balloon(center(c.at), on_floor(c.owner, sand), left, blink, t, 1.0) {
+            if !beach::balloon(center(c.at), on_floor(c.owner, sand), left, blink, t, 1.0, 1.0) {
                 canister(&Frame::at(center(c.at)), hue(c.owner), left, blink);
             }
         }
@@ -1195,7 +1195,7 @@ impl ArcadeGame for BombFactory {
             let drawn = match tile {
                 b'#' => beach::block(c, Tile::Pillar, b'#', 0.0, k),
                 b'+' => beach::block(c, Tile::Crate, b'+', (i as f32 * 0.29).fract(), k),
-                b'o' => beach::balloon(c, on_floor(1, sand), left, true, t, k),
+                b'o' => beach::balloon(c, on_floor(1, sand), left, true, t, k, 1.0),
                 _ => true,
             };
             match tile {

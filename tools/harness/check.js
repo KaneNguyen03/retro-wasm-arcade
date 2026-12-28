@@ -1010,7 +1010,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       }
       if (panel && field && table) {
         check("the table's status line is inside the field", inside(panel, field), JSON.stringify({ panel, field }));
-      } else if (panel && field && touchPad && viewport.width > viewport.height && viewport.height < 480) {
+      } else if (panel && field && shown.targets.stick && viewport.width > viewport.height && viewport.height < 480) {
         check("on a phone on its side with the pad, the status panel is small in the top left", panel.x + panel.w <= viewport.width / 2 && panel.y + panel.h <= 100, JSON.stringify({ panel, field }));
       } else if (panel && field) {
         check("the status panel is clear of the field", !overlaps(panel, field), JSON.stringify({ panel, field }));

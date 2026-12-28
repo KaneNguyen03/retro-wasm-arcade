@@ -191,10 +191,10 @@ impl Pad {
     /// its ring, the arrow for the direction held lit and its knob leaning
     /// as far as the thumb leads, or, `faint`, a small dot and the arrow;
     /// and the action button, lit while `action` is held, with `icon`'s
-    /// drawing (given its centre and radius; false if it drew nothing) or
+    /// drawing (given its centre, radius and opacity; false if it drew nothing) or
     /// else `label`; `faint`, a see-through disc with a rim, fainter still
     /// while `dim` (something the player must see is under it).
-    pub fn draw(&self, stick: &Stick, action: bool, label: &str, dim: bool, icon: impl Fn(Vec2, f32) -> bool) {
+    pub fn draw(&self, stick: &Stick, action: bool, label: &str, dim: bool, icon: impl Fn(Vec2, f32, f32) -> bool) {
         let p = CHROME;
         let (c, r) = (stick.centre, self.stick_radius);
         match (stick.touch, self.faint) {
@@ -221,7 +221,7 @@ impl Pad {
                 art::disc(c, r - if action { 2.0 } else { 1.0 }, if action { p.accent_soft } else { alpha(if label.is_empty() { p.s1 } else { p.s2 }, 0.8) });
             }
         }
-        if !icon(c, r) {
+        if !icon(c, r, if dim && !action { 0.25 } else { 1.0 }) {
             kit::label(label, c.x, c.y + ty::BODY * 0.36, ty::BODY, r * 1.6, ty::META, p.text_hi, 0.5);
         }
     }

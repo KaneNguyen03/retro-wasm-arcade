@@ -713,7 +713,7 @@ impl Hub {
         }
 
         if let Some(pad) = pad {
-            pad.draw(&stick, held_action, game.action_label(), action.is_some_and(under), |c, r| game.action_icon(c, r));
+            pad.draw(&stick, held_action, game.action_label(), action.is_some_and(under), |c, r, a| game.action_icon(c, r, a));
         }
 
         // Pause sheet, or the results card.
