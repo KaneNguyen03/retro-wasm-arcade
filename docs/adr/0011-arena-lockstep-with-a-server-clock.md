@@ -231,3 +231,13 @@ host picks it, or Random, which the room draws from its own numbers when
 the room's arena and the judge build the same board from the number. A
 page of another wire is refused before it sits (`old_page`), so no client
 that cannot read the map reaches a round.
+
+Amended 2026-12-28 (sending at once when idle). The owner found the game
+slow to answer a press. The page no longer holds every code for a window:
+after a window with nothing sent, a change goes out on its own tick, its
+direction held for the message's four codes, and only a change inside the
+window that message opens waits for its end. A press from standing or from
+a straight walk reaches the simulation 3 ticks, 150 ms, sooner; none is
+later than before. The window, the wire, the room and its cap are as they
+were. The cost is a few more messages, and that a tap shorter than the
+window walks 4 ticks (`docs/game-services.md`, "The registered round").

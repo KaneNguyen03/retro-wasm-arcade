@@ -577,8 +577,9 @@ phone trial can still move them:
 
 - **the send window, 4 ticks** (`ARENA_SEND_WINDOW`): a client sends at
   most one message every 4 ticks, with a code for each, and the room
-  plays them one a tick from the message's arrival. Every input reaches
-  the simulation 150 ms later than if it were sent at once;
+  plays them one a tick from the message's arrival. A change after a
+  quiet window goes out on its own tick; one inside a window waits for
+  its end, 150 ms at most (`proto::ArenaSender`);
 - **a seat's cap, 600 messages a round** (`ARENA_SEAT_MESSAGES`): the
   window's own ceiling, one a window, so it never binds an honest client
   however a person plays. The hash of the round's end goes in one message
@@ -591,8 +592,8 @@ phone trial can still move them:
   round; the last place and a round all drew earn nothing. A bot that
   plays a seat only after its robot is out does not take `own` away.
 
-What a seat's client sends when it holds its codes for a window and sends
-them together, hash reports included, over 3,000 rounds of the bots
+What a seat's client sends, at once when idle and else once a window,
+hash reports included, over 3,000 rounds of the bots
 (`crates/core/tests/arena.rs`, which `scripts/check.sh` runs):
 
 | | Mean | Most |
@@ -610,13 +611,21 @@ phone with a 100 ms round trip (ADR 0011 links here):
 | A client sends | Typical | Worst | Tiles walked first, at speed 4 / 7 |
 | --- | --- | --- | --- |
 | each change | about 160 ms | about 270 ms | 0.6 / 1.1 |
-| **every 4 ticks (registered)** | **about 310 ms** | **about 420 ms** | **1.2 / 2.2** |
+| **at once when idle, else every 4 ticks (registered)** | **about 160 ms after a quiet window** | **about 420 ms** | **0.6 / 1.1** |
+| every 4 ticks, always (until the owner found it slow, 2026-12-28) | about 310 ms | about 420 ms | 1.2 / 2.2 |
 | every 8 ticks | about 510 ms | about 620 ms | 2.0 / 3.6 |
 
 At 8 ticks a dodge from another seat's canister in overtime, with one
 range pickup, lands about 1.63 s after it was planted, past its 1.6 s
 fuse; at 4 ticks, about 1.43 s. So the window is 4 and the budget is kept
 by the meter below, not by a longer window.
+
+**What sending at once changes for a tap.** The message that goes out on
+the press has to fill its four codes, and fills them with the direction
+pressed, so a tap shorter than the window walks 4 ticks: 0.8 of a tile at
+speed 4. A direction pressed and let go inside a window already open is
+played for one tick at its end. A plant is never lost: it goes on the
+first tick of the next message.
 
 **A code** is the direction pressed last and the one still held across
 it; `Arena::heading` chooses between them on the state of the tick, the
@@ -635,11 +644,9 @@ Cloudflare counts every incoming message, used or not. So the room
   through past the cap: a seat that used all 600 sends it as its 601st;
 - paces each seat to one message a window: a message's codes start no
   sooner than one window after the previous message's started, so
-  sending more often than once a window buys nothing. **That does not
-  make clients equal.** The honest client waits for its window, and a
-  modified one that sends a change at once after a quiet window plays it
-  up to 3 ticks sooner. PR 7 closes that from the honest side ("Still
-  open");
+  sending more often than once a window buys nothing. The page itself
+  sends a change at once after a quiet window, so a modified client gains
+  nothing on it there;
 - past the cap plays the seat's code 0, not its last code: a held
   direction walks a robot onto floor that is switched off, where the last
   seconds are played.
@@ -1394,11 +1401,9 @@ local page with `?api=`. Before PR 11 the live site took none.
   racing copy still calls `bank()`, which tallies 1 and 4 for each seat
   that earned, written or not: 13 a copy at most, so about 1,900 copies
   still fill the line. `bank()` and its tally are not touched here.
-- **For PR 7:** a modified client that sends each change at once is up
-  to 3 ticks ahead of the honest one, which waits for its window. The
-  honest client must send at once when it has been quiet for a window
-  ("Sending at once when idle", below), and the messages a seat then
-  sends must be counted again against the cap of 600.
+- **Done, for PR 7:** the page sends at once when it has been quiet for a
+  window, as a modified client could, and the messages a seat then sends
+  are counted again against the cap of 600 ("The registered round").
 - **A round opened and never played: what still keeps its whole hold**
   to the end of its UTC day, requests and 130 s, on the day, on each
   account and on each guest's address. Done in PR 8c: a round whose seats
@@ -1462,13 +1467,6 @@ local page with `?api=`. Before PR 11 the live site took none.
 - **A Durable Object's CPU limit on the Free plan**, above.
 - **A client that predicts its own robot** hides the delay: ADR 0011's
   fallback, for after the phone trial.
-- **Sending at once when idle, the window as a ceiling**: a client that
-  has sent nothing for a window sends a change at once, and otherwise
-  waits for the window. Over the same 3,000 rounds a seat would send 222
-  messages on average and 472 at most, and a round of four 857; a change
-  would wait 1.5 ticks on average before it is sent and play on arrival,
-  against exactly 3 ticks with the window. Measured once, with a test not
-  kept; nothing registered changes.
 
 ### What the switch-on closed, and what it leaves
 
@@ -1532,9 +1530,6 @@ Left, with what each risks:
 - **the ticket's address** is not compared with the socket's. The admit
   counted its own address; a socket from another address spends that
   other address's hourly upgrades and day's part;
-- **a modified client** that sends a change at once after a quiet window
-  plays it up to 3 ticks sooner than the honest one, which waits for its
-  window ("Sending at once when idle");
 - **no ping in a room:** a socket that dies silently between rounds is
   found only by the 20-minute report or the next start, and in a round by
   the page's own 2 s with no tick. A ping would cost a message each time,

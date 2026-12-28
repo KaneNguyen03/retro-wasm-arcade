@@ -12,10 +12,11 @@ pub const ARENA_SEATS: usize = 4;
 pub const ARENA_TICK_MS: u32 = 50;
 pub const ARENA_ROUND_TICKS: u32 = 2_400;
 /// The send window: a client sends at most one message every this many
-/// ticks, with its code for each of them, and the room plays them one a
-/// tick from the message's arrival. So every input reaches the
-/// simulation this many ticks less one late, 150 ms, besides the trip to
-/// the room and back (`docs/game-services.md`, "The registered round").
+/// ticks, with a code for each of them, and the room plays them one a tick
+/// from the message's arrival. A change after a quiet window goes out on
+/// its own tick ([`ArenaSender`]); one inside a window waits for its end,
+/// 150 ms at most, besides the trip to the room and back
+/// (`docs/game-services.md`, "The registered round").
 pub const ARENA_SEND_WINDOW: usize = 4;
 /// A client reports the hash of its state every this many ticks, and once
 /// when the round ends.
@@ -28,7 +29,7 @@ pub const ARENA_HASH_EVERY: u32 = 100;
 /// round's end ([`ArenaSender::end`]), and limits its comebacks; it
 /// paces a seat to one message a window (a message's codes start no sooner
 /// than one window after the previous message's started, so a client that
-/// sends each change at once gains no lead); and past the cap it plays the
+/// sends more often gains no lead); and past the cap it plays the
 /// seat's code 0, not its last code, since a held direction walks a robot
 /// onto floor that is switched off. Over 3,000 rounds of the bots a seat
 /// sends 441 at most (`crates/core/tests/arena.rs`).
@@ -414,14 +415,18 @@ impl ArenaPick {
     }
 }
 
-/// A client's side of the send window: one code a tick in, and at the end
-/// of each window the message to send, if a code in it differs from the
-/// last one sent or a hash waits to be reported. It stops at its cap,
-/// which one message a window cannot reach in a round.
+/// A client's side of the send window: one code a tick in, and out the
+/// message to send. After a window with nothing sent, a change goes out on
+/// its own tick, its direction held for all of the message's codes. Inside
+/// the window that message opens, nothing is sent; at its end what changed
+/// goes out, with a direction pressed and let go or a plant made meanwhile
+/// on the message's first tick, so neither is lost. A hash to report goes
+/// with the next message, or alone. It stops at its cap, which one message
+/// a window cannot pass in a round.
 #[derive(Clone, Debug)]
 pub struct ArenaSender {
-    window: [u8; ARENA_SEND_WINDOW],
-    filled: usize,
+    wait: usize,
+    missed: u8,
     held: u8,
     hash: Option<(u32, u64)>,
     sent: u32,
@@ -437,7 +442,7 @@ impl Default for ArenaSender {
 impl ArenaSender {
     /// A sender that stops after `cap` messages.
     pub fn with_cap(cap: u32) -> ArenaSender {
-        ArenaSender { window: [0; ARENA_SEND_WINDOW], filled: 0, held: 0, hash: None, sent: 0, cap }
+        ArenaSender { wait: 0, missed: 0, held: 0, hash: None, sent: 0, cap }
     }
 
     /// A hash to report with the next message: `tick` from 1 to a round's.
@@ -454,22 +459,27 @@ impl ArenaSender {
     }
 
     pub fn tick(&mut self, code: u8) -> Option<ArenaInput> {
-        if let Some(slot) = self.window.get_mut(self.filled) {
-            *slot = if arena_is_input(code) { code } else { 0 };
-        }
-        self.filled += 1;
-        if self.filled < ARENA_SEND_WINDOW {
+        let code = if arena_is_input(code) { code } else { 0 };
+        let (way, plant) = (code % 25, code.max(self.missed) >= 25);
+        let missed = self.missed % 25;
+        self.wait = self.wait.saturating_sub(1);
+        if self.wait > 0 {
+            let latest = if way != 0 && way != self.held { way } else { missed };
+            self.missed = latest + if plant { 25 } else { 0 };
             return None;
         }
-        self.filled = 0;
-        let changed = self.window.iter().any(|c| *c != self.held);
-        self.held = self.window[ARENA_SEND_WINDOW - 1] % 25;
-        let hash = self.hash.take();
-        if (!changed && hash.is_none()) || self.sent >= self.cap {
+        self.missed = 0;
+        let first = if missed != 0 { missed } else { way };
+        let mut codes = [way; ARENA_SEND_WINDOW];
+        codes[0] = first + if plant { 25 } else { 0 };
+        let changed = codes.iter().any(|c| *c != self.held);
+        if (!changed && self.hash.is_none()) || self.sent >= self.cap {
             return None;
         }
+        self.held = way;
+        self.wait = ARENA_SEND_WINDOW;
         self.sent += 1;
-        Some(ArenaInput { codes: changed.then_some(self.window), hash })
+        Some(ArenaInput { codes: changed.then_some(codes), hash: self.hash.take() })
     }
 }
 

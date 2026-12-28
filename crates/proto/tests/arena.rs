@@ -83,39 +83,86 @@ fn a_code_holds_a_direction_the_one_held_across_it_and_a_plant_and_what_is_no_co
     assert_eq!(ArenaLog::parse(&log).unwrap().ticks().next().map(|t| t.codes), Some([0, 0, 52, 1]));
 }
 
-#[test]
-fn the_sender_remembers_what_the_room_holds_the_last_code_without_its_plant() {
-    let mut sender = ArenaSender::default();
-    let mut window = |code: u8| (0..ARENA_SEND_WINDOW).filter_map(|_| sender.tick(code)).count();
-    assert_eq!([window(26), window(26), window(1), window(26)], [1, 1, 0, 1], "a plant window is sent each time; the code the room holds, 1, needs no message");
+fn sent(sender: &mut ArenaSender, codes: &[u8]) -> Vec<(usize, Option<[u8; ARENA_SEND_WINDOW]>)> {
+    codes.iter().enumerate().filter_map(|(t, c)| sender.tick(*c).map(|m| (t, m.codes))).collect()
 }
 
 #[test]
-fn the_sender_sends_a_window_only_when_it_changed_or_a_hash_waits_and_stops_at_its_cap() {
+fn a_change_after_a_quiet_window_is_sent_on_its_own_tick_and_one_inside_a_window_at_its_end() {
+    let of = |codes: &[u8]| sent(&mut ArenaSender::default(), codes);
+    assert_eq!(of(&[4, 4, 4, 4, 4, 4]), [(0, Some([4; 4]))], "on a round's first tick; held on, it needs no other");
+    assert_eq!(of(&[0, 4, 4, 1, 1, 1, 1]), [(1, Some([4; 4])), (5, Some([1; 4]))], "a turn two ticks after a press goes at the window's end");
+    assert_eq!(of(&[4, 4, 4, 4, 4, 4, 3]), [(0, Some([4; 4])), (6, Some([3; 4]))], "a turn after a longer walk at once");
+    assert_eq!(of(&[4, 0, 0, 0, 0, 0]), [(0, Some([4; 4])), (4, Some([0; 4]))], "a tap shorter than the window walks the window");
+    assert_eq!(of(&[4, 1, 4, 4, 4, 4]), [(0, Some([4; 4])), (4, Some([1, 4, 4, 4]))], "a press let go inside the window is played for a tick");
+    assert_eq!(of(&[4, 0, 4, 4, 4, 4]), [(0, Some([4; 4]))], "a moment with nothing pressed is not");
+    assert!(of(&[0, 77, 24, 0]).is_empty(), "no codes: read as 0, nothing changed");
+}
+
+#[test]
+fn a_plant_is_sent_once_wherever_it_falls_and_the_room_holds_the_code_without_it() {
+    let of = |codes: &[u8]| sent(&mut ArenaSender::default(), codes);
+    assert_eq!(of(&[0, 25, 0, 0, 0, 0]), [(1, Some([25, 0, 0, 0]))]);
+    assert_eq!(of(&[1, 1, 26, 1, 1, 1]), [(0, Some([1; 4])), (4, Some([26, 1, 1, 1]))], "inside a window, at its end");
+    assert_eq!(of(&[1, 4, 29, 1, 1, 1]), [(0, Some([1; 4])), (4, Some([29, 1, 1, 1]))], "with the direction it was pressed in");
+    assert_eq!(of(&[26, 1, 1, 1, 26, 1, 1, 1, 1]), [(0, Some([26, 1, 1, 1])), (4, Some([26, 1, 1, 1]))], "the same plant again is sent again");
+}
+
+#[test]
+fn a_hash_goes_with_the_next_message_or_alone_and_the_sender_stops_at_its_cap() {
     let mut sender = ArenaSender::default();
-    let mut sent = Vec::new();
-    let windows = [[0; 4], [0, 4, 4, 4], [4; 4], [4, 4, 4, 0], [0; 4], [0; 4], [0, 0, 0, 77]];
-    for (w, window) in windows.iter().enumerate() {
-        if w == 5 {
-            sender.report(40, 7);
-        }
-        for (i, code) in window.iter().enumerate() {
-            let msg = sender.tick(*code);
-            assert!(msg.is_none() || i + 1 == ARENA_SEND_WINDOW, "a message only as a window ends");
-            sent.extend(msg.map(|m| (w, m)));
-        }
-    }
-    let codes = |c| ArenaInput { codes: Some(c), hash: None };
-    assert_eq!(sent, [(1, codes([0, 4, 4, 4])), (3, codes([4, 4, 4, 0])), (5, ArenaInput { codes: None, hash: Some((40, 7)) })], "77 is no code: read as 0, nothing changed");
+    assert!(sender.tick(4).is_some());
+    sender.report(40, 7);
+    assert_eq!((0..3).filter_map(|_| sender.tick(4)).count(), 0, "not inside a window");
+    assert_eq!(sender.tick(4), Some(ArenaInput { codes: None, hash: Some((40, 7)) }));
+    sender.report(41, 8);
+    assert_eq!((0..4).filter_map(|_| sender.tick(3)).collect::<Vec<_>>(), [ArenaInput { codes: Some([3; 4]), hash: Some((41, 8)) }]);
 
     let mut capped = ArenaSender::with_cap(3);
-    let messages = (0..400u32).filter(|t| capped.tick((t / 4 % 5) as u8).is_some()).count();
+    assert_eq!((0..400u32).filter(|t| capped.tick((t / 4 % 5) as u8).is_some()).count(), 3);
     capped.report(100, 1);
-    assert_eq!((messages, (0..8).filter(|t| capped.tick(*t as u8).is_some()).count()), (3, 0), "three messages, then nothing");
+    assert_eq!((0..8).filter(|t| capped.tick(*t as u8).is_some()).count(), 0, "three messages, then nothing");
     let mut early = ArenaSender::default();
     early.report(0, 1);
     early.report(ARENA_ROUND_TICKS + 1, 1);
-    assert_eq!((0..4).filter_map(|_| early.tick(0)).count(), 0, "a hash of no tick is not reported");
+    assert_eq!((0..8).filter_map(|_| early.tick(0)).count(), 0, "a hash of no tick is not reported");
+}
+
+#[test]
+fn whatever_is_pressed_messages_are_a_window_apart_and_the_room_plays_each_as_it_comes_with_every_plant() {
+    for seed in 1..=200u32 {
+        let mut x = seed;
+        let mut next = |n: u32| {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (x >> 16) % n
+        };
+        let pace = 1 + seed % 9;
+        let (mut sender, mut code) = (ArenaSender::default(), 0);
+        let (mut free, mut messages, mut waiting) = (0, 0, None);
+        for tick in 0..ARENA_ROUND_TICKS {
+            if next(pace) == 0 {
+                code = next(5) as u8;
+            }
+            let plant = next(pace * 2) == 0;
+            if plant {
+                waiting = waiting.or(Some(tick));
+            }
+            if tick % 100 == 99 {
+                sender.report(tick + 1, 1);
+            }
+            let Some(message) = sender.tick(arena_code(code, 0, plant)) else {
+                assert!(waiting.is_none_or(|since| tick - since < ARENA_SEND_WINDOW as u32), "seed {seed}: a plant waits a window at most");
+                continue;
+            };
+            assert!(tick >= free, "seed {seed}: a message at {tick}, before the room is free at {free}");
+            free = tick + ARENA_SEND_WINDOW as u32;
+            messages += 1;
+            let codes = message.codes.unwrap_or([code; ARENA_SEND_WINDOW]);
+            assert!(codes.iter().all(|c| arena_is_input(*c)) && codes[1..].iter().all(|c| *c == code), "seed {seed}: {codes:?}, {code} held");
+            assert_eq!(codes[0] >= 25, waiting.take().is_some(), "seed {seed}, tick {tick}");
+        }
+        assert!(messages <= ARENA_SEAT_MESSAGES, "seed {seed}: {messages}");
+    }
 }
 
 #[test]
