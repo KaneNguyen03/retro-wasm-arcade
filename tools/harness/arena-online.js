@@ -7,6 +7,7 @@ const { printRecord } = require("./lib/report");
 const { nameFirst } = require("./lib/table");
 const { SOCKETS } = require("./lib/sockets");
 const { within, sample, pace, line } = require("./lib/pace");
+const { presses, pressLine } = require("./lib/press");
 
 const REPO = path.resolve(__dirname, "../..");
 const BOT_TAKES = Number(/ARENA_BOT_TAKES = (\d+)/.exec(fs.readFileSync(path.join(REPO, "server", "src", "gen", "proto.ts"), "utf8"))[1]);
@@ -334,6 +335,9 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     for (let i = 0; i < 3; i++) await c.d.press("slot_3");
     await c.d.press("start");
     await wait(c, () => count(c, "tick") >= 20, "ticks", 20_000, []);
+    step = "time the presses";
+    const zone = (await c.d.state()).targets.stick;
+    paced.notes.push(pressLine("one person and three bots online, by thumb", await presses(c.page, { stick: { x: zone.x + zone.w / 2, y: zone.y + zone.h / 2 }, most: 14 })));
     for (const slow of [1, 4]) {
       step = `measure with the CPU ${slow}x slower`;
       await c.d.cdp.send("Emulation.setCPUThrottlingRate", { rate: slow });
