@@ -2,6 +2,7 @@
 
 const WINDOW_MS = 75;
 const LONG_MS = 33.4;
+const WALKED = 50;
 const SPARE_MS = 30_000;
 
 async function emulate(cdp, { width, height, dpr, slow }) {
@@ -20,29 +21,34 @@ function sample(page, ms) {
     (span) =>
       new Promise((resolve) => {
         const plain = wasm_exports;
-        const { drawElementsInstanced, bufferSubData } = gl;
         const out = [];
         let draws = 0;
         let bytes = 0;
-        gl.drawElementsInstanced = function (...a) {
-          draws += 1;
-          return drawElementsInstanced.apply(gl, a);
+        let textures = 0;
+        const tap = (name, count) => {
+          const call = gl[name];
+          gl[name] = (...a) => {
+            count(a);
+            return call.apply(gl, a);
+          };
+          return () => (gl[name] = call);
         };
-        gl.bufferSubData = function (...a) {
-          bytes += a[2].byteLength;
-          return bufferSubData.apply(gl, a);
-        };
+        const untap = [
+          tap("drawElementsInstanced", () => (draws += 1)),
+          tap("bufferSubData", (a) => (bytes += a[2].byteLength)),
+          tap("texImage2D", () => (textures += 1)),
+          tap("texSubImage2D", () => (textures += 1)),
+        ];
         const started = performance.now();
         wasm_exports = Object.assign({}, plain, {
           frame() {
             const at = performance.now();
-            [draws, bytes] = [0, 0];
+            [draws, bytes, textures] = [0, 0, 0];
             plain.frame();
-            out.push({ at, cpu: performance.now() - at, draws, bytes, heap: performance.memory ? performance.memory.usedJSHeapSize : 0, probe: window.arcade.probe });
+            out.push({ at, cpu: performance.now() - at, draws, bytes, textures, heap: performance.memory ? performance.memory.usedJSHeapSize : 0, probe: window.arcade.probe });
             if (at - started < span) return;
             wasm_exports = plain;
-            delete gl.drawElementsInstanced;
-            delete gl.bufferSubData;
+            for (const back of untap) back();
             resolve({ frames: out, canvas: [canvas.width, canvas.height] });
           },
         });
@@ -104,6 +110,7 @@ function pace({ frames, canvas }) {
     cpu95: at(cpu, 0.95),
     draws: at(sorted(frames.map((f) => f.draws)), 0.5),
     kb: at(sorted(frames.map((f) => f.bytes)), 0.5) / 1024,
+    textures: frames.reduce((n, f) => n + (f.textures || 0), 0),
     drops,
     ...motion(frames),
   };
@@ -114,8 +121,8 @@ function line(what, p) {
   return [
     `${what}: canvas ${p.canvas.join("x")}, ${p.frames} frames`,
     `frame p50 ${n(p.p50)} ms, p95 ${n(p.p95)} ms, ${p.long} over 33 ms`,
-    `wasm and JS p50 ${n(p.cpu50)} ms, p95 ${n(p.cpu95)} ms; ${p.draws} draw calls, ${n(p.kb)} KB uploaded a frame; the JS heap shrank ${p.drops} times`,
-    `an animal walking: drawn still in ${p.still} of ${p.walking} frames, step mean ${n(p.mean)}, p95 ${n(p.stepP95)}, most ${n(p.most)} CSS px`,
+    `wasm and JS p50 ${n(p.cpu50)} ms, p95 ${n(p.cpu95)} ms; ${p.draws} draw calls, ${n(p.kb)} KB of vertices and indices a frame, ${p.textures} texture uploads in all; the JS heap shrank ${p.drops} times`,
+    p.walking < WALKED ? `motion not judged: ${p.walking} frames of a walking animal` : `an animal walking: drawn still in ${p.still} of ${p.walking} frames, step mean ${n(p.mean)}, p95 ${n(p.stepP95)}, most ${n(p.most)} CSS px`,
     `ticks ${p.tickGap.map(n).join(" / ")} ms apart (p50, p95, most), ${p.bursts} frames with two or more`,
   ].join("; ");
 }

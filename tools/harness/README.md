@@ -204,11 +204,14 @@ in `src/main.rs` is the cover.
 **Pace** (`pace`, phone-landscape only). A round of bots in real time (no
 `?step=`) at DPR 1, then at DPR 2 and 3 with the CPU slowed 4 times
 (`lib/pace.js`). Its notes give the time between frames (p50, p95, how many
-over 33 ms), the time in the wasm and its JS, draw calls and bytes uploaded a
-frame, and how a walking animal is drawn: in how many frames it stood still,
-and its steps in CSS px. The canvas must have at most 2 pixels per CSS
-pixel, and a walking animal must move on nine drawn frames in ten. The renderer is software, so the times compare
-builds and pixel counts; they are not a phone's.
+over 33 ms), the time in the wasm and its JS, draw calls, the bytes of
+vertices and indices a frame, texture uploads, and how a walking animal is
+drawn: in how many frames it stood still, and its steps in CSS px. The canvas
+must have at most 2 pixels per CSS pixel, and at DPR 1 a walking animal must
+move on nine drawn frames in ten. Slowed 4 times a frame is longer than a
+tick, so motion is not judged there. The renderer is software, so the times
+compare builds and pixel counts; they are not a phone's, and none has a
+limit.
 
 **Solitaire** (`solitaire`). It must be in `window.arcade.games`, its card
 must show in the lobby (photographed: `-lobby`), and its link without

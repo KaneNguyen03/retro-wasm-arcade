@@ -41,3 +41,30 @@ test("a page that stops drawing or answering fails by name instead of holding th
   await assert.rejects(stuck, /6 s of frames: not done within 36 s/);
   assert.strictEqual(await within(1000, "work", Promise.resolve(7)), 7);
 });
+
+test("a sample leaves the page drawing: a second one counts the same calls", async () => {
+  const calls = { drawElementsInstanced: 0 };
+  class Context {
+    bufferSubData() {}
+    texSubImage2D() {}
+    texImage2D() {}
+  }
+  const gl = new Context();
+  gl.drawElementsInstanced = () => (calls.drawElementsInstanced += 1);
+  const frame = () => {
+    gl.bufferSubData(0, 0, new Uint8Array(2048));
+    gl.texSubImage2D();
+    gl.drawElementsInstanced();
+    gl.drawElementsInstanced();
+  };
+  Object.assign(globalThis, { gl, wasm_exports: { frame }, canvas: { width: 844, height: 390 }, window: { arcade: { probe: "{}" } } });
+  const page = { evaluate: async (run, arg) => run(arg) };
+  for (const n of [1, 2]) {
+    const taken = sample(page, 0);
+    wasm_exports.frame();
+    const { frames } = await taken;
+    assert.deepStrictEqual([frames.length, frames[0].draws, frames[0].bytes, frames[0].textures], [1, 2, 2048, 1], `sample ${n}`);
+  }
+  wasm_exports.frame();
+  assert.strictEqual(calls.drawElementsInstanced, 6);
+});
