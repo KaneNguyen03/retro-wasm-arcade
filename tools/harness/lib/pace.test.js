@@ -25,6 +25,8 @@ test("an animal drawn at its tick's place stands still in two frames of three", 
 test("one drawn between its ticks never does, and a seat that never moves is not counted", () => {
   const p = pace(walk((i) => 1000 + i * 40));
   assert.deepStrictEqual([p.still, p.most], [0, 4]);
+  const late = pace(walk((i) => 880 + i * 40));
+  assert.ok(Math.abs(late.behind - 2 / 3) < 0.02 && Math.abs(late.behindMost - 1) < 0.001, `${late.behind}, ${late.behindMost} ticks behind`);
 });
 
 test("a frame over 33 ms counts as long, and one that takes two ticks as a burst", () => {
@@ -67,4 +69,5 @@ test("a sample leaves the page drawing: a second one counts the same calls", asy
   }
   wasm_exports.frame();
   assert.strictEqual(calls.drawElementsInstanced, 6);
+  assert.deepStrictEqual(Object.keys(gl), ["drawElementsInstanced"], "nothing is left on the context");
 });

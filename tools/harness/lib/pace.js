@@ -26,12 +26,13 @@ function sample(page, ms) {
         let bytes = 0;
         let textures = 0;
         const tap = (name, count) => {
+          const own = Object.hasOwn(gl, name);
           const call = gl[name];
           gl[name] = (...a) => {
             count(a);
             return call.apply(gl, a);
           };
-          return () => (gl[name] = call);
+          return () => (own ? (gl[name] = call) : delete gl[name]);
         };
         const untap = [
           tap("drawElementsInstanced", () => (draws += 1)),
@@ -66,16 +67,21 @@ function motion(frames) {
   let walking = 0;
   let still = 0;
   const steps = [];
+  const behind = [];
   for (let s = 0; seen.length && s < seen[0].seats.length; s++) {
     const changes = seen.filter((f, i) => i > 0 && moved(f.seats[s], seen[i - 1].seats[s])).map((f) => f.at);
+    let tickMove = 0;
     for (let i = 1; i < seen.length; i++) {
       const now = seen[i].at;
+      const [was, is] = [seen[i - 1].seats[s], seen[i].seats[s]];
+      if (moved(was, is)) tickMove = Math.hypot(is[0] - was[0], is[1] - was[1]) / Math.max(1, seen[i].tick - seen[i - 1].tick);
       if (!seen[i].seats[s][2] || !changes.some((c) => c <= now && now - c < WINDOW_MS) || !changes.some((c) => c > now && c - now < WINDOW_MS)) continue;
       const [a, b] = [seen[i - 1].drawn[s], seen[i].drawn[s]];
       const step = (Math.hypot(b[0] - a[0], b[1] - a[1]) / 600) * seen[i].tile;
       walking += 1;
       still += step === 0 ? 1 : 0;
       steps.push(step);
+      behind.push(Math.hypot(is[0] - b[0] / 10, is[1] - b[1] / 10) / tickMove);
     }
   }
   steps.sort((a, b) => a - b);
@@ -92,7 +98,7 @@ function motion(frames) {
     }
   }
   gaps.sort((a, b) => a - b);
-  return { walking, still, mean, stepP95: at(steps, 0.95) || 0, most: steps[steps.length - 1] || 0, bursts, tickGap: [0.5, 0.95, 1].map((q) => at(gaps, q) || 0) };
+  return { walking, still, mean, stepP95: at(steps, 0.95) || 0, most: steps[steps.length - 1] || 0, behind: behind.reduce((n, b) => n + b, 0) / (behind.length || 1), behindMost: behind.reduce((n, b) => Math.max(n, b), 0), bursts, tickGap: [0.5, 0.95, 1].map((q) => at(gaps, q) || 0) };
 }
 
 function pace({ frames, canvas }) {
@@ -122,7 +128,7 @@ function line(what, p) {
     `${what}: canvas ${p.canvas.join("x")}, ${p.frames} frames`,
     `frame p50 ${n(p.p50)} ms, p95 ${n(p.p95)} ms, ${p.long} over 33 ms`,
     `wasm and JS p50 ${n(p.cpu50)} ms, p95 ${n(p.cpu95)} ms; ${p.draws} draw calls, ${n(p.kb)} KB of vertices and indices a frame, ${p.textures} texture uploads in all; the JS heap shrank ${p.drops} times`,
-    p.walking < WALKED ? `motion not judged: ${p.walking} frames of a walking animal` : `an animal walking: drawn still in ${p.still} of ${p.walking} frames, step mean ${n(p.mean)}, p95 ${n(p.stepP95)}, most ${n(p.most)} CSS px`,
+    p.walking < WALKED ? `motion not judged: ${p.walking} frames of a walking animal` : `an animal walking: drawn still in ${p.still} of ${p.walking} frames, step mean ${n(p.mean)}, p95 ${n(p.stepP95)}, most ${n(p.most)} CSS px, behind its place at the tick by ${p.behind.toFixed(2)} ticks on average, ${p.behindMost.toFixed(2)} at most`,
     `ticks ${p.tickGap.map(n).join(" / ")} ms apart (p50, p95, most), ${p.bursts} frames with two or more`,
   ].join("; ");
 }

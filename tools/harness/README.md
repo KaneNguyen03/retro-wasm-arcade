@@ -206,7 +206,8 @@ in `src/main.rs` is the cover.
 (`lib/pace.js`). Its notes give the time between frames (p50, p95, how many
 over 33 ms), the time in the wasm and its JS, draw calls, the bytes of
 vertices and indices a frame, texture uploads, and how a walking animal is
-drawn: in how many frames it stood still, and its steps in CSS px. The canvas
+drawn: in how many frames it stood still, its steps in CSS px, and
+how many ticks it was behind its place at the last tick. The canvas
 must have at most 2 pixels per CSS pixel, and at DPR 1 a walking animal must
 move on nine drawn frames in ten. Slowed 4 times a frame is longer than a
 tick, so motion is not judged there. The renderer is software, so the times

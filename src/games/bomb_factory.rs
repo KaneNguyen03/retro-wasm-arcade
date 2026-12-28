@@ -37,7 +37,7 @@ const CELL: f32 = TILE as f32;
 const LEVELS: [Level; 2] = [EASY, NORMAL];
 const LEVEL_NAMES: [S; 2] = [S::BombEasy, S::BombNormal];
 const PLAY_OUT_TICKS: u32 = 200;
-const GLIDE_SECONDS: f32 = 0.075;
+const GLIDE_SECONDS: f32 = 1.0 / TICKS_PER_SECOND as f32;
 const LEAVE_SECONDS: f32 = 0.6;
 const BANNER_SECONDS: f32 = 3.5;
 const TAG_MOST: f32 = 2.0 * CELL;
@@ -153,6 +153,11 @@ fn turned(mut flipped: [bool; SEATS], seats: &[arena::Seat]) -> [bool; SEATS] {
         };
     }
     flipped
+}
+
+fn threatens(seen: Rect, at: Vec2, range: u8) -> bool {
+    let (half, far) = (CELL / 2.0, (f32::from(range) + 0.5) * CELL);
+    [(2.0 * CELL, 2.0 * CELL), (far, half), (half, far)].iter().any(|&(x, y)| Rect::new(seen.x - x, seen.y - y, seen.w + 2.0 * x, seen.h + 2.0 * y).contains(at))
 }
 
 fn walking(p: &arena::Seat) -> bool {
@@ -572,6 +577,7 @@ impl BombFactory {
 
     fn prepare(&mut self) {
         self.flipped.set([false; SEATS]);
+        self.lag = [Vec2::ZERO; SEATS];
         self.map = if self.pick == RANDOM { self.rng.below(MAPS.len()) as u8 } else { self.pick };
         self.arena = Arena::new(MAPS.get(usize::from(self.map)).unwrap_or(&ASSEMBLY_HALL), 1 + self.rivals);
         self.bots = vec![Bot::new(LEVELS[self.level]); usize::from(self.rivals)];
@@ -750,7 +756,8 @@ impl BombFactory {
         events.clear();
         let from = self.arena.seats;
         self.arena.step(&inputs, random, &mut events);
-        self.lag_behind(&from);
+        let since = (self.clock - f64::from(self.stepped) / f64::from(TICKS_PER_SECOND)).max(0.0);
+        self.lag_behind(&from, since as f32);
         let (worth, take_part) = if self.auto.is_some() { (0, 0) } else { (proto::BOMB_BOT_SCORE[self.level], proto::BOMB_TAKE_PART) };
         self.stepped_through(&events, quiet);
         for &event in &events {
@@ -833,9 +840,8 @@ impl BombFactory {
         if !some || (seen.w >= FIELD.x && seen.h >= FIELD.y) {
             return;
         }
-        let near = Rect::new(seen.x - 2.0 * CELL, seen.y - 2.0 * CELL, seen.w + 4.0 * CELL, seen.h + 4.0 * CELL);
         let (r, tick) = (11.0 * px, self.arena.tick);
-        let mark = |at: Vec2| common::edge(seen, at, 16.0 * px).filter(|_| near.contains(at));
+        let mark = |at: Vec2, range: u8| common::edge(seen, at, 16.0 * px).filter(|_| threatens(seen, at, range));
         let mut rivals = 0;
         let half = Rect::new(seen.x - CELL / 2.0, seen.y - CELL / 2.0, seen.w + CELL, seen.h + CELL);
         for (seat, p) in self.arena.seats.iter().enumerate().take(usize::from(self.arena.players)) {
@@ -854,7 +860,7 @@ impl BombFactory {
         let mut drawn = [Vec2::ZERO; 8];
         let (mut threats, mut held) = (0, 0);
         for (at, balloon, seat) in balloons.chain(splashes) {
-            let Some((p, _)) = mark(center(at)) else { continue };
+            let Some((p, _)) = mark(center(at), balloon.map_or(0, |c| c.range)) else { continue };
             if threats == drawn.len() || drawn[..threats].iter().any(|d| d.distance(p) < r * 2.0) {
                 continue;
             }
@@ -883,14 +889,14 @@ impl BombFactory {
         vec2(p.x as f32, p.y as f32) + self.lag[usize::from(seat)]
     }
 
-    fn lag_behind(&mut self, from: &[arena::Seat; SEATS]) {
+    fn lag_behind(&mut self, from: &[arena::Seat; SEATS], since: f32) {
         for ((lag, a), b) in self.lag.iter_mut().zip(from).zip(&self.arena.seats) {
-            *lag += vec2((a.x - b.x) as f32, (a.y - b.y) as f32);
-            if lag.length() > CELL {
-                *lag = Vec2::ZERO;
-            }
+            let back = vec2((a.x - b.x) as f32, (a.y - b.y) as f32);
+            let most = if back.length() > CELL { 0.0 } else { back.length() };
+            *lag = (*lag + back).clamp_length_max(most);
         }
         self.glide = GLIDE_SECONDS;
+        self.catch_up(since);
     }
 
     fn catch_up(&mut self, dt: f32) {
@@ -1682,7 +1688,7 @@ mod tests {
     #[test]
     fn an_animal_glides_between_ticks_and_the_round_steps_as_if_it_did_not() {
         let right = Input { dx: 1, ..Input::default() };
-        for frames in [[1.0 / 60.0; 4], [1.0 / 90.0; 4], [0.012, 0.021, 0.017, 0.030]] {
+        for frames in [[1.0 / 60.0; 4], [1.0 / 90.0; 4], [1.0 / 24.0; 4], [0.012, 0.021, 0.017, 0.030]] {
             let (mut smooth, mut plain) = (game(1, 0), game(1, 0));
             for g in [&mut smooth, &mut plain] {
                 (g.arena.seats[0].x, g.arena.seats[0].y) = (TILE / 2, 4 * TILE + TILE / 2);
@@ -1697,6 +1703,8 @@ mod tests {
                 seconds += dt;
                 if seconds > 0.2 {
                     steps.push((smooth.stands(0).x - before.x) / dt);
+                    let behind = smooth.arena.seats[0].x as f32 - smooth.stands(0).x;
+                    assert!((-0.01..=12.01).contains(&behind), "{frames:?}: {behind} units behind, a tick is 12");
                 }
                 if seconds > 1.5 {
                     break;
@@ -1707,29 +1715,42 @@ mod tests {
             }
             assert_eq!(smooth.arena.hash(), plain.arena.hash(), "{frames:?}: the drawing leaves the round alone");
             let (least, most) = steps.iter().fold((f32::MAX, 0.0f32), |(a, b), s| (a.min(*s), b.max(*s)));
-            assert!(least > 150.0 && most < 330.0, "{frames:?}: 240 units a second, drawn at {least:.0} to {most:.0}");
+            assert!(least > 235.0 && most < 245.0, "{frames:?}: 240 units a second, drawn at {least:.0} to {most:.0}");
         }
     }
 
     #[test]
-    fn a_late_tick_stops_no_animal_and_one_that_stops_is_drawn_in_its_place() {
+    fn whenever_ticks_come_an_animal_is_drawn_at_most_one_tick_behind_and_a_jump_is_taken_at_once() {
         let mut game = game(1, 0);
-        for late in [0.0, 0.02, -0.02, 0.01] {
+        let walk = |game: &mut BombFactory, units: i32| {
             let before = game.arena.seats;
-            game.arena.seats[0].x += 12;
-            game.lag_behind(&before);
-            for _ in 0..3 {
-                let at = game.stands(0).x;
-                game.catch_up((0.05 + late) / 3.0);
-                assert!(game.stands(0).x > at + 1.0, "still walking {late} s late");
-            }
+            game.arena.seats[0].x += units;
+            game.lag_behind(&before, 0.0);
+            game.arena.seats[0].x as f32 - game.stands(0).x
+        };
+        for wait in [0.05, 0.03, 0.07, 0.0, 0.0, 0.05] {
+            let behind = walk(&mut game, 12);
+            assert!((behind - 12.0).abs() < 0.01, "{behind} units behind");
+            game.catch_up(wait);
         }
-        game.catch_up(GLIDE_SECONDS);
-        assert_eq!(game.stands(0).x, game.arena.seats[0].x as f32);
-        let before = game.arena.seats;
-        game.arena.seats[0].x += 3 * TILE;
-        game.lag_behind(&before);
-        assert_eq!(game.stands(0).x, game.arena.seats[0].x as f32, "a new round's place is taken at once");
+        walk(&mut game, 12);
+        game.catch_up(0.02);
+        assert_eq!(walk(&mut game, 0), 0.0, "one that stops is drawn in its place");
+        assert_eq!(walk(&mut game, TILE + 1), 0.0, "no slide over more than a tile");
+        walk(&mut game, 12);
+        game.prepare();
+        assert_eq!(game.lag, [Vec2::ZERO; SEATS], "a new round starts in its place");
+    }
+
+    #[test]
+    fn a_balloon_out_of_view_is_a_threat_near_it_or_where_its_splash_comes_into_it() {
+        let seen = Rect::new(250.0, 120.0, 500.0, 300.0);
+        let cases = [((5, 0), 1, true), ((5, 8), 2, true), ((0, 4), 3, false), ((0, 4), 4, true), ((1, 0), 7, false)];
+        let tall = Rect::new(250.0, 490.0, 500.0, 50.0);
+        for (at, range, want) in cases {
+            assert_eq!(threatens(seen, center(at), range), want, "{at:?} reaching {range}");
+        }
+        assert!(!threatens(tall, center((5, 2)), 5) && threatens(tall, center((5, 2)), 6), "six rows away it takes a splash of six");
     }
 
     #[test]

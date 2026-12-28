@@ -252,13 +252,15 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   zooms in or out in 0.35 s; under reduced motion it cuts instead, the
   zoom at once and the view only once the animal is a quarter of a view
   off its middle. The round steps 20 times a second; between ticks each
-  animal glides from where it was drawn to its place at the tick
-  (`BombFactory::stands`, 75 ms, so a tick up to 25 ms late stops nobody),
+  animal glides to its place at the last tick over one tick, so it is never
+  drawn more than one behind (`BombFactory::stands`); online, a tick that
+  comes late holds it in place until it does,
   and the camera follows the drawn place. That is drawing only: the arena,
   its hash and the inputs sent never see it. The chooser, the countdown, the player knocked out
   (offline and online alike) and the end show the whole field. A balloon or
-  a splash up to two tiles out of view gets a small mark on the field's
-  edge (the balloon on a dark disc, a splash as a ring in its planter's
+  a splash up to two tiles out of view, and a balloon further off in line
+  with the view whose splash can come into it, gets a small mark on the
+  field's edge (the balloon on a dark disc, a splash as a ring in its planter's
   colour), and each rival standing out of view its face with a pointer.
   Tablets and desktops show the whole field as before. The game's status
   (`ArcadeGame::hud_stats`) is drawn large in the status panel: under the
