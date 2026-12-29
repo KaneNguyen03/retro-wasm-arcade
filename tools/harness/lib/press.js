@@ -11,7 +11,8 @@ function presses(page, { stick, most }) {
         const [LEFT, RIGHT] = [3, 4];
         const plain = wasm_exports;
         const { send } = WebSocket.prototype;
-        const out = { tries: [], blocked: 0, ended: "time", frames: 0 };
+        const out = { tries: [], blocked: 0, ended: "time", gaps: [] };
+        let before = null;
         const started = performance.now();
         let want = RIGHT;
         let one = null;
@@ -36,15 +37,15 @@ function presses(page, { stick, most }) {
           clearTimeout(next);
           release();
           out.ended = why;
-          out.seconds = (performance.now() - started) / 1000;
           resolve(out);
         };
         wasm_exports = Object.assign({}, plain, {
           frame() {
             const begun = performance.now();
+            if (before !== null) out.gaps.push(begun - before);
+            before = begun;
             plain.frame();
             const now = performance.now();
-            out.frames += 1;
             const p = JSON.parse(window.arcade.probe || "{}");
             if (p.phase !== "Play" || !p.seats[0][2]) return stop("the round or the player");
             if (now - started > span) return stop("time");
@@ -53,9 +54,10 @@ function presses(page, { stick, most }) {
             was = { sim, drawn };
             if (one) {
               if (one.read === null && p.dir === want) one.read = begun - one.at;
+              else if (one.read !== null) one.waited += 1;
               if (one.stepped === null && stepped) one.stepped = now - one.at;
               if (moved) {
-                out.tries.push({ read: one.read, sent: one.sent, stepped: one.stepped, drawn: now - one.at });
+                out.tries.push({ read: one.read, sent: one.sent, stepped: one.stepped, drawn: now - one.at, waited: one.waited });
               } else if (now - one.at < 1500) return;
               else out.blocked += 1;
               release();
@@ -68,7 +70,7 @@ function presses(page, { stick, most }) {
               rest();
               next = setTimeout(() => {
                 next = null;
-                one = { at: performance.now(), read: null, sent: null, stepped: null };
+                one = { at: performance.now(), read: null, sent: null, stepped: null, waited: 0 };
                 press();
               }, 120 + Math.random() * 200);
             }
@@ -80,14 +82,58 @@ function presses(page, { stick, most }) {
   return within(SPAN_MS * 2, "the timed presses", work);
 }
 
-function pressLine(what, r) {
-  const stage = (name) => {
-    const list = r.tries.map((t) => t[name]).filter((v) => v !== null).sort((a, b) => a - b);
-    if (!list.length) return `${name} -`;
-    const mean = list.reduce((n, v) => n + v, 0) / list.length;
-    return `${name} ${mean.toFixed(0)} (${list[0].toFixed(0)} to ${list[list.length - 1].toFixed(0)})`;
-  };
-  return `${what}: ${r.tries.length} presses that moved the animal, ${r.blocked} into a wall, ended by ${r.ended}; ms from the press, mean (least to most): ${["read", "sent", "stepped", "drawn"].map(stage).join(", ")}; a frame every ${((r.seconds * 1000) / r.frames).toFixed(1)} ms`;
+function plant(page, at) {
+  const work = page.evaluate(
+    (spot) =>
+      new Promise((resolve) => {
+        const plain = wasm_exports;
+        const out = { gaps: [], tries: [] };
+        let before = null;
+        let one = null;
+        const finger = (kind) => {
+          const touch = new Touch({ identifier: 78, target: canvas, clientX: spot.x, clientY: spot.y });
+          canvas.dispatchEvent(new TouchEvent(kind, { changedTouches: [touch], touches: kind === "touchend" ? [] : [touch], bubbles: true, cancelable: true }));
+        };
+        setTimeout(() => {
+          one = { at: performance.now(), read: null, stepped: null, waited: -1 };
+          finger("touchstart");
+        }, 300 + Math.random() * 200);
+        wasm_exports = Object.assign({}, plain, {
+          frame() {
+            const begun = performance.now();
+            if (before !== null) out.gaps.push(begun - before);
+            before = begun;
+            plain.frame();
+            if (!one) return;
+            const now = performance.now();
+            const p = JSON.parse(window.arcade.probe);
+            if (one.read === null) one.read = begun - one.at;
+            one.waited += 1;
+            if (one.stepped === null && p.mine > 0) one.stepped = now - one.at;
+            if (p.laid === 0 && now - one.at < 5000) return;
+            if (p.laid > 0) out.tries.push({ read: one.read, stepped: one.stepped, drawn: now - one.at, waited: one.waited });
+            wasm_exports = plain;
+            finger("touchend");
+            resolve(out);
+          },
+        });
+      }),
+    at
+  );
+  return within(SPAN_MS, "the timed plant", work);
 }
 
-module.exports = { presses, pressLine };
+const sorted = (list) => [...list].sort((a, b) => a - b);
+const spread = (list) => {
+  const s = sorted(list);
+  const at = (q) => s[Math.min(s.length - 1, Math.floor(s.length * q))].toFixed(0);
+  return s.length ? `${(s.reduce((n, v) => n + v, 0) / s.length).toFixed(0)} / ${at(0.95)} / ${at(1)}` : "-";
+};
+
+function pressLine(what, r) {
+  const stage = (name) => `${name} ${spread(r.tries.map((t) => t[name]).filter((v) => v !== null && v !== undefined))}`;
+  const missed = r.blocked === undefined ? "" : `, ${r.blocked} into a wall, ended by ${r.ended}`;
+  return `${what}: ${r.tries.length} presses drawn${missed}; ms from the press, mean / p95 / most: ${["read", "sent", "stepped", "drawn"].map(stage).join(", ")}; frames ${spread(r.gaps)} ms apart`;
+}
+
+module.exports = { presses, plant, pressLine };

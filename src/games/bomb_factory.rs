@@ -39,6 +39,9 @@ const LEVEL_NAMES: [S; 2] = [S::BombEasy, S::BombNormal];
 const PLAY_OUT_TICKS: u32 = 200;
 const GLIDE_SECONDS: f32 = 1.0 / TICKS_PER_SECOND as f32;
 const LEAVE_SECONDS: f32 = 0.6;
+const LONGEST_FRAME: f32 = 0.1;
+const CHASE: f32 = 3.0;
+const STARTED: f32 = 0.01;
 const BANNER_SECONDS: f32 = 3.5;
 const TAG_MOST: f32 = 2.0 * CELL;
 const SMALL_TILE: f32 = 36.0;
@@ -101,6 +104,7 @@ pub struct BombFactory {
     lull: u8,
     lane: Option<Lane>,
     asked_at: i32,
+    shown: u8,
     score: u32,
     status: Status,
     events: Vec<Event>,
@@ -122,6 +126,7 @@ pub struct BombFactory {
     // Presentation only.
     lag: [Vec2; SEATS],
     glide: f32,
+    ahead: Option<(Vec2, arena::Seat)>,
     flipped: std::cell::Cell<[bool; SEATS]>,
     marks: std::cell::Cell<(u8, u8, u8)>,
 }
@@ -427,6 +432,7 @@ impl BombFactory {
             lull: u8::MAX,
             lane: None,
             asked_at: 0,
+            shown: 0,
             score: 0,
             status: Status::Running,
             events: Vec::new(),
@@ -447,6 +453,7 @@ impl BombFactory {
             botted: 0,
             lag: [Vec2::ZERO; SEATS],
             glide: 0.0,
+            ahead: None,
             flipped: std::cell::Cell::new([false; SEATS]),
             marks: std::cell::Cell::new((0, 0, 0)),
         };
@@ -567,6 +574,42 @@ impl BombFactory {
         self.arena.heading(0, self.dir, self.held())
     }
 
+    fn going(&self) -> u8 {
+        match self.heading() {
+            0 => self.shown,
+            dir => dir,
+        }
+    }
+
+    fn lead(&mut self, dt: f32) {
+        let me = usize::from(self.me);
+        let p = self.arena.seats[me];
+        let stood = vec2(p.x as f32, p.y as f32);
+        if self.net.is_some() || self.auto.is_some() || self.status != Status::Running || !p.alive || crate::harness::param("old").is_some_and(|o| o & 1 != 0) {
+            self.shown = 0;
+            if let Some((at, _)) = self.ahead.take() {
+                self.lag[me] = at - stood;
+            }
+            return;
+        }
+        self.aim();
+        let part = (self.clock * f64::from(TICKS_PER_SECOND) - f64::from(self.stepped)).clamp(0.0, 1.0) as f32;
+        self.shown = if part > STARTED { self.going() } else { 0 };
+        let next = self.arena.walked(p, self.going());
+        let gap = stood + (vec2(next.x as f32, next.y as f32) - stood) * part - self.stands(self.me);
+        let most = CHASE * CELL * f32::from(p.speed) * dt;
+        let left = if gap.length() > CELL { Vec2::ZERO } else { gap - gap.clamp_length_max(most) };
+        self.ahead = Some((self.stands(self.me) + gap - left, next));
+    }
+
+    fn planting(&self) -> Option<Canister> {
+        let (_, next) = self.ahead.filter(|_| self.plant)?;
+        let at = (next.x.div_euclid(TILE), next.y.div_euclid(TILE));
+        let out = self.arena.canisters.iter().filter(|c| c.owner == self.me).count();
+        let free = !self.arena.is_hot(at) && !matches!(self.arena.tile(at), Tile::Pillar | Tile::Crate | Tile::Shut) && self.arena.canisters.iter().all(|c| c.at != at);
+        (free && out < usize::from(next.stock)).then(|| Canister { at, owner: self.me, range: next.range, due: self.arena.tick + FUSE_TICKS })
+    }
+
     fn name_of(&self, seat: u8) -> &str {
         if seat == self.me {
             &self.name
@@ -619,7 +662,7 @@ impl BombFactory {
     fn prepare(&mut self) {
         self.flipped.set([false; SEATS]);
         self.lag = [Vec2::ZERO; SEATS];
-        self.lane = None;
+        (self.lane, self.ahead, self.shown) = (None, None, 0);
         self.map = if self.pick == RANDOM { self.rng.below(MAPS.len()) as u8 } else { self.pick };
         self.arena = Arena::new(MAPS.get(usize::from(self.map)).unwrap_or(&ASSEMBLY_HALL), 1 + self.rivals);
         self.bots = vec![Bot::new(LEVELS[self.level]); usize::from(self.rivals)];
@@ -786,7 +829,8 @@ impl BombFactory {
         let random = self.rng.next_u64() as u32;
         let mut inputs = [arena::Input::default(); SEATS];
         self.aim();
-        let dir = self.heading();
+        let dir = self.going();
+        self.shown = 0;
         inputs[0] = match &mut self.auto {
             Some(bot) => bot.input(&self.arena, 0, random),
             None => arena::Input { dir, plant: self.plant },
@@ -929,7 +973,10 @@ impl BombFactory {
 
     fn stands(&self, seat: u8) -> Vec2 {
         let p = &self.arena.seats[usize::from(seat)];
-        vec2(p.x as f32, p.y as f32) + self.lag[usize::from(seat)]
+        match self.ahead {
+            Some((at, _)) if seat == self.me => at,
+            _ => vec2(p.x as f32, p.y as f32) + self.lag[usize::from(seat)],
+        }
     }
 
     fn lag_behind(&mut self, from: &[arena::Seat; SEATS], since: f32) {
@@ -1082,6 +1129,7 @@ impl ArcadeGame for BombFactory {
     }
 
     fn update(&mut self, dt: f32, input: &Input) {
+        let dt = if crate::harness::param("old").is_some_and(|o| o & 2 != 0) { dt } else { dt.max(common::real_dt().min(LONGEST_FRAME)) };
         self.clock += f64::from(dt);
         self.banner.0 += dt;
         self.fx.update(dt);
@@ -1115,6 +1163,7 @@ impl ArcadeGame for BombFactory {
             let left = !self.arena.seats[0].alive && self.clock as f32 - self.left_at[0] >= LEAVE_SECONDS;
             self.tick(left);
         }
+        self.lead(dt);
         if self.clock as f32 - self.left_at[0] < LEAVE_SECONDS {
             return;
         }
@@ -1130,8 +1179,14 @@ impl ArcadeGame for BombFactory {
         let (calm, tick) = (common::calm(), self.arena.tick);
         let t = if calm { 0.0 } else { self.clock as f32 };
         beach::poll();
-        art::rect(0.0, 0.0, FIELD.x, FIELD.y, PAL.s1);
+        let old = crate::harness::param("old").is_some_and(|o| o & 4 != 0);
+        if old {
+            art::rect(0.0, 0.0, FIELD.x, FIELD.y, PAL.s1);
+        }
         let sand = beach::sand(Rect::new(0.0, 0.0, FIELD.x, FIELD.y));
+        if !sand && !old {
+            art::rect(0.0, 0.0, FIELD.x, FIELD.y, PAL.s1);
+        }
         let danger = self.arena.danger();
         let inside = |at: Cell| (0..COLS).contains(&at.0) && (0..ROWS).contains(&at.1);
         let flooded = |at: Cell| self.arena.tile(at) == Tile::Shut || tick > arena::shutdown_tick(at);
@@ -1190,7 +1245,7 @@ impl ArcadeGame for BombFactory {
             let hot = |dx, dy| self.arena.is_hot((at.0 + dx, at.1 + dy));
             beach::water(center(at), (h.until - tick) as f32 / BEAM_TICKS as f32, [hot(-1, 0), hot(1, 0), hot(0, -1), hot(0, 1)], tick);
         }
-        for c in &self.arena.canisters {
+        for c in self.arena.canisters.iter().chain(&self.planting()) {
             let (left, blink) = (self.fuse_left(c), calm || tick / 4 % 2 == 0);
             if !beach::balloon(center(c.at), on_floor(c.owner, sand), left, blink, t, 1.0, 1.0) {
                 canister(&Frame::at(center(c.at)), hue(c.owner), left, blink);
@@ -1202,10 +1257,14 @@ impl ArcadeGame for BombFactory {
             (spots[n], n) = (spot, n + 1);
         }
         let lean = step_of(self.dir) * 4.0;
-        let flipped = turned(self.flipped.get(), &self.arena.seats);
+        let mut seats = self.arena.seats;
+        if let Some((_, next)) = self.ahead {
+            seats[usize::from(self.me)] = next;
+        }
+        let flipped = turned(self.flipped.get(), &seats);
         self.flipped.set(flipped);
         for &(at, seat, gone) in spots[..n].iter().rev() {
-            let p = &self.arena.seats[usize::from(seat)];
+            let p = &seats[usize::from(seat)];
             if !beach::animal(at, seat, on_floor(seat, sand), gone, flipped[usize::from(seat)], walking(p), t, 1.0) {
                 robot(at - vec2(0.0, 24.0 * gone), seat, seat == self.me, 1.0 - gone, t, if seat == self.me { lean } else { Vec2::ZERO });
             }
@@ -1404,7 +1463,7 @@ impl ArcadeGame for BombFactory {
             let at = (self.stands(seat) * 10.0).round().as_ivec2();
             let _ = write!(out, "{}[{},{}]", if seat > 0 { "," } else { "" }, at.x, at.y);
         }
-        out.push(']');
+        let _ = write!(out, "],\"laid\":{}", self.arena.canisters.iter().chain(&self.planting()).filter(|c| c.owner == self.me).count());
         if let (Some((least, most)), Some((_, r))) = (self.ping(), self.ping_plate()) {
             let _ = write!(out, ",\"ping\":[{least},{most}],\"plate\":[{},{},{},{}]", r.x as i32, r.y as i32, r.w as i32, r.h as i32);
         }
@@ -1750,7 +1809,7 @@ mod tests {
                 if seconds > 0.2 {
                     steps.push((smooth.stands(0).x - before.x) / dt);
                     let behind = smooth.arena.seats[0].x as f32 - smooth.stands(0).x;
-                    assert!((-0.01..=12.01).contains(&behind), "{frames:?}: {behind} units behind, a tick is 12");
+                    assert!((-12.01..=0.01).contains(&behind), "{frames:?}: {behind} units behind, a tick is 12: it is drawn on its way to the next one");
                 }
                 if seconds > 1.5 {
                     break;
@@ -1763,6 +1822,67 @@ mod tests {
             let (least, most) = steps.iter().fold((f32::MAX, 0.0f32), |(a, b), s| (a.min(*s), b.max(*s)));
             assert!(least > 235.0 && most < 245.0, "{frames:?}: 240 units a second, drawn at {least:.0} to {most:.0}");
         }
+    }
+
+    #[test]
+    fn a_press_moves_the_animal_on_the_frame_that_reads_it_and_a_release_never_draws_it_back() {
+        for (frame, fps) in (0..12).flat_map(|frame| [30.0f32, 60.0, 144.0].map(|fps| (frame, fps))) {
+            let mut g = in_corridor(2);
+            let go = |g: &mut BombFactory, input: Input| {
+                g.update(1.0 / fps, &input);
+                g.stands(0).x
+            };
+            for _ in 0..frame {
+                go(&mut g, Input::default());
+            }
+            let from = g.stands(0).x;
+            let mut last = go(&mut g, thumb(1, 0));
+            assert!(last > from + 0.5, "{fps} frames a second, pressed on frame {frame}: drawn at {last}, from {from}");
+            for i in 0..fps as u32 {
+                let x = go(&mut g, if i < fps as u32 / 8 { thumb(1, 0) } else { Input::default() });
+                assert!(x > last - 0.05, "{fps} frames a second, pressed on frame {frame}: from {last} back to {x}");
+                last = x;
+            }
+            assert!((last - g.arena.seats[0].x as f32).abs() < 0.05, "it stops where the round has it: {last}");
+        }
+    }
+
+    #[test]
+    fn a_balloon_is_drawn_on_the_frame_of_its_press_and_stays_where_it_was_drawn() {
+        for frame in 0..6 {
+            let mut g = in_corridor(2);
+            for _ in 0..frame {
+                g.update(1.0 / 60.0, &thumb(1, 0));
+            }
+            let laid = |g: &BombFactory| g.arena.canisters.iter().chain(&g.planting()).map(|c| c.at).collect::<Vec<_>>();
+            g.update(1.0 / 60.0, &Input { action_pressed: true, ..thumb(1, 0) });
+            let at = laid(&g);
+            assert_eq!(at.len(), 1, "pressed on frame {frame}");
+            for _ in 0..4 {
+                g.update(1.0 / 60.0, &thumb(1, 0));
+                assert_eq!(laid(&g), at, "pressed on frame {frame}");
+            }
+            assert_eq!(g.arena.canisters.len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_round_keeps_time_on_a_page_that_draws_ten_frames_a_second() {
+        let mut g = in_corridor(2);
+        common::set_real_dt(0.1);
+        for _ in 0..30 {
+            g.update(1.0 / 30.0, &Input::default());
+        }
+        common::set_real_dt(0.0);
+        assert_eq!(g.arena.tick, 60, "3 s");
+    }
+
+    #[test]
+    fn the_view_stops_following_once_the_arena_is_over() {
+        let mut g = in_corridor(2);
+        assert!(g.focus().is_some());
+        g.arena.over = true;
+        assert_eq!(g.focus(), None);
     }
 
     #[test]

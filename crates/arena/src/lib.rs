@@ -391,10 +391,16 @@ impl Arena {
     /// false where a pillar, a crate or a canister stops it.
     pub fn moves(&self, seat: u8, dir: u8) -> bool {
         self.seats.get(usize::from(seat)).is_some_and(|p| {
-            let mut next = *p;
-            self.walk(&mut next, dir);
+            let next = self.walked(*p, dir);
             (next.x, next.y) != (p.x, p.y)
         })
+    }
+
+    /// `p` once it has walked `dir` for a tick on the arena as it is now,
+    /// with nothing taken, planted or burnt.
+    pub fn walked(&self, mut p: Seat, dir: u8) -> Seat {
+        self.walk(&mut p, dir);
+        p
     }
 
     /// The direction the robot on `seat` walks when the one pressed last is

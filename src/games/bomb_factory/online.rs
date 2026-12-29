@@ -952,6 +952,21 @@ mod tests {
     }
 
     #[test]
+    fn a_round_trip_timed_over_ten_seconds_ago_is_no_longer_shown() {
+        let mut ping = Ping::default();
+        let reads: Vec<bool> = (0..=230u32)
+            .map(|tick| {
+                ping.heard(f64::from(tick) / 20.0, if tick >= 12 { 3 } else { 0 });
+                if tick == 9 {
+                    ping.sent(f64::from(tick) / 20.0, 3);
+                }
+                ping.ms().is_some()
+            })
+            .collect();
+        assert_eq!((reads[11], reads[12], reads[200], reads[230]), (false, true, true, false));
+    }
+
+    #[test]
     fn a_plant_is_one_tick_s_code_on_the_live_tick_after_the_press() {
         let (mut game, conn) = room(Start::Create);
         let all = whole_round(2).0;
