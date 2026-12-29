@@ -2425,7 +2425,6 @@ mod tests {
 
     #[test]
     fn a_turn_asked_early_or_late_in_a_delayed_room_never_hunts_nor_loses_one_the_old_steering_took() {
-        use std::io::Write;
         let (mut asks, mut hunts, mut lost, mut missed, mut old_missed, mut most) = (0, 0, 0, 0, 0, 0);
         for gaps in [&[4][..], &[4, 6], &[4, 7], &[4, 8], &[4, 9], &[4, 10]] {
             for speed in [4, 5, 7] {
@@ -2443,21 +2442,20 @@ mod tests {
                 }
             }
         }
-        let mut out = format!("ONLINE {asks} asks: {hunts} hunt, {lost} lost that the old steering took, {missed} never turn (old steering {old_missed}), {most} messages at most\n");
+        let mut out = format!("{asks} asks: {hunts} hunt, {lost} lost that the old steering took, {missed} never turn (old steering {old_missed}), {most} messages at most\n");
         for (ms, trip) in ROUND_TRIPS {
             for late in [0, 24, 48, 60, 72, 84] {
                 let took = |steers| asked_online(&[4], late, 4, trip, steers, None).ticks.map_or("never".to_string(), |t| t.to_string());
-                out += &format!("ONLINE {ms} ms, one opening, {:.1} tiles late: {} ticks, old steering {}\n", late as f32 / TILE as f32, took(true), took(false));
+                out += &format!("{ms} ms, one opening, {:.1} tiles late: {} ticks, old steering {}\n", late as f32 / TILE as f32, took(true), took(false));
             }
         }
-        std::io::stderr().write_all(out.as_bytes()).unwrap();
+        println!("{out}");
         assert_eq!((hunts, lost), (0, 0));
         assert!(most <= 3, "{most} messages for one turn");
     }
 
     #[test]
     fn an_opening_that_shuts_and_opens_again_does_not_swing_the_animal() {
-        use std::io::Write;
         let (mut reversals, mut messages, mut never) = (0, 0, 0);
         for every in [10, 14, 20, 48] {
             for col in [4, 8] {
@@ -2470,7 +2468,7 @@ mod tests {
                 }
             }
         }
-        std::io::stderr().write_all(format!("ONLINE a blocker every 10 to 48 ticks: {reversals} reversals and {messages} messages at most, {never} never turn\n").as_bytes()).unwrap();
+        println!("a blocker every 10 to 48 ticks: {reversals} reversals and {messages} messages at most, {never} never turn");
         assert!(reversals <= 2 && messages <= 4 && never == 0, "{reversals} reversals, {messages} messages, {never} never turned");
     }
 
