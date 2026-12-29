@@ -941,6 +941,43 @@ mod tests {
     }
 
     #[test]
+    fn what_a_turn_a_reversal_and_a_short_second_swipe_take_and_where_the_thumb_covers_the_animal() {
+        use std::io::Write;
+        let pad = Layout::new(844.0, 390.0, Insets::default(), true).pad.unwrap();
+        let from = pad.zone.center();
+        let lean = |far: i32| {
+            let mut stick = Stick::default();
+            for x in 0..=far {
+                pad.read(&[finger(7, from + vec2(x as f32, 0.0), x == 0)], &mut stick, |_| true);
+            }
+            stick
+        };
+        let mut out = String::new();
+        for far in [20, 30, 60, 300] {
+            let (turn, back) = (slide_until(&pad, lean(far), vec2(0.0, -1.0), (0, -1)), slide_until(&pad, lean(far), vec2(-1.0, 0.0), (-1, 0)));
+            out += &format!("CONTROLS after {far} px right: a turn {turn} px, a reversal {back} px\n");
+        }
+        for px in [16, 20, 24, 28, 32] {
+            let mut stick = lean(60);
+            for y in 1..=px {
+                pad.read(&[finger(7, from + vec2(60.0, -y as f32), false)], &mut stick, |_| true);
+            }
+            out += &format!("CONTROLS after 60 px right, {px} px up: {:?}\n", stick.dir);
+        }
+        let view = Layout::new(844.0, 390.0, Insets::default(), true).area;
+        let covered = (0..13 * 9).filter(|i| {
+            let at = vec2((i % 13) as f32 * 60.0 + 30.0, (i / 13) as f32 * 60.0 + 30.0);
+            let mut camera = Camera::default();
+            camera.follow(Some(at), ARENA, view, 1.0, true);
+            let f = camera.place(ARENA, view);
+            let on = f.point() + at * (f.w / ARENA.x);
+            on.x < 230.0 && on.y > 170.0
+        });
+        out += &format!("CONTROLS the animal under the thumb's corner on {} of 117 tiles\n", covered.count());
+        std::io::stderr().write_all(out.as_bytes()).unwrap();
+    }
+
+    #[test]
     fn a_phone_is_a_short_side_under_480_upright_or_on_its_side() {
         for (w, h) in [(390.0, 844.0), (844.0, 390.0), (360.0, 780.0), (932.0, 430.0), (667.0, 375.0)] {
             assert!(phone(w, h), "{w}x{h}");

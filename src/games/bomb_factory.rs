@@ -2279,6 +2279,24 @@ mod tests {
     }
 
     #[test]
+    fn what_a_turn_near_an_opening_takes() {
+        use std::io::Write;
+        let up = thumb(0, -1);
+        let mut out = String::new();
+        for units in [-240, -150, -120, -60, -24, 0, 24, 48, 60, 72, 84] {
+            let mut g = in_corridor(1);
+            g.arena.tiles[4 * COLS as usize..][..COLS as usize].fill(Tile::Floor);
+            walk_to(&mut g, 6 * TILE + TILE / 2 + units);
+            let took = (1..=60).find(|_| {
+                step(&mut g, up);
+                g.arena.seats[0].y < 4 * TILE
+            });
+            out += &format!("CONTROLS up asked {:.1} tiles from the opening: {}\n", units as f32 / TILE as f32, took.map_or_else(|| format!("never, it ends {:.1} tiles from it", (g.arena.seats[0].x - 6 * TILE - TILE / 2) as f32 / TILE as f32), |t| format!("{t} ticks")));
+        }
+        std::io::stderr().write_all(out.as_bytes()).unwrap();
+    }
+
+    #[test]
     fn a_turn_asked_with_the_stick_near_an_opening_is_taken_there() {
         let up = thumb(0, -1);
         let cases: [(&str, &str, &dyn Fn() -> &'static str); 9] = [
