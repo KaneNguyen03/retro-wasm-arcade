@@ -93,6 +93,7 @@ ${rows}
 function printRecord(record) {
   console.log(`${record.ok ? "PASS" : "FAIL"}  ${record.viewport} / ${record.screen}  (${record.seconds.toFixed(0)} s)`);
   for (const n of record.notes) console.log(`      - ${n}`);
+  for (const i of record.issues) console.log(`      x ${i.kind}: ${i.text}`);
   for (const c of record.checks.filter((c) => !c.ok)) console.log(`      x ${c.name}${c.detail ? ": " + c.detail : ""}`);
 }
 

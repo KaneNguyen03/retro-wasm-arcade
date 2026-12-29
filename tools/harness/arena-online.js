@@ -338,6 +338,9 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     step = "time the presses";
     const zone = (await c.d.state()).targets.stick;
     paced.notes.push(pressLine("one person and three bots online, by thumb", await presses(c.page, { stick: { x: zone.x + zone.w / 2, y: zone.y + zone.h / 2 }, most: 14 })));
+    step = "take the ping's stills";
+    await c.page.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : null));
+    await c.d.frames(2);
     for (const view of [{ name: "phone-landscape-small", width: 667, height: 375 }, LANDSCAPE]) {
       await turn(c, view);
       await c.d.frames(4);
