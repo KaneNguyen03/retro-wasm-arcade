@@ -628,15 +628,20 @@ fuse; at 4 ticks, about 1.43 s. So the window is 4 and the budget is kept
 by the meter below, not by a longer window.
 
 **The ping in the round** (`Ping` in `src/games/bomb_factory/online.rs`),
-such as "Ping 100-150 ms", costs no message, and is two figures because no
+such as "100-150 ms" in the status panel, costs no message, and is two figures because no
 better can be had for nothing. An input sent after 8 quiet ticks is played
 on the room's first tick after it arrives, so the round trip is longer
 than the tick before that one says and no longer than the tick that plays
 it: a tick, 50 ms, apart. Inputs go out as a tick comes in, so more of them
-do not narrow it: 101 and 149 ms both read 100-150, give or take a frame.
+do not narrow it: 101 and 149 ms both read 100-150. The page hears a tick
+only on its next frame, so each figure can also be a frame high: 17 ms at
+60 frames a second, 33 at 30. The upper one is therefore over the true
+round trip by up to about 95 ms at either rate, about 110 on a link up to
+20 ms late: read it as "at most", not as the delay.
 It is the median of the last 8, so a spike does not stay in it, without
 those whose two ticks were handled together or over 100 ms apart, as after
-a spell in the background. It is hidden once the round is lost or over.
+a spell in the background. One over 10 s old is dropped, and with none the
+row reads "—", as for a player who stands still. It is hidden once the round is lost or over.
 
 **What sending at once changes for a tap.** The message that goes out on
 the press has to fill its four codes, and fills them with the direction

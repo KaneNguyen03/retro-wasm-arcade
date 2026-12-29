@@ -321,8 +321,10 @@ impl Camera {
     /// (`calm`) it cuts instead: the zoom at once, and the view along an
     /// axis only once `focus` is a quarter of a view off its place, which is
     /// `AIM` views off the middle, right of it and above, clear of the left
-    /// thumb.
+    /// thumb. On a slow page it takes the frame's real time
+    /// (`common::slow_dt`), as the round it follows does.
     pub fn follow(&mut self, focus: Option<Vec2>, size: Vec2, view: Rect, dt: f32, calm: bool) {
+        let dt = crate::common::slow_dt(dt);
         let fit = fit(size, view);
         if !fit.is_finite() || fit <= 0.0 {
             return;
@@ -586,6 +588,7 @@ fn stat_name(stat: &Stat) -> &'static str {
         Stat::Lives(_) => tr(S::Lives),
         Stat::Time { .. } => tr(S::Time),
         Stat::Goal { .. } => tr(S::Goal),
+        Stat::Ping(_) => tr(S::BfPing),
     }
 }
 
@@ -646,7 +649,7 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
     // A short row (a small phone on its side): the name, then the value on
     // the same line.
     let inline = column && c.h < 48.0;
-    let split = room * 0.58;
+    let split = room * if matches!(stat, Stat::Ping(_)) { 0.34 } else { 0.58 };
     let name_room = if inline { split - 4.0 } else { room };
     let (name, label_size) = ui::fitted(name, size::LABEL, name_room);
     let label_y = if inline { c.center().y + 5.0 } else { c.y + if column { 19.0 } else { 22.0 } };
@@ -700,6 +703,13 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
         }
         Stat::Stage(_, n) | Stat::Count(_, n) => {
             label(format_args!("{n}"), |s| text(s, lx, vy, ui::fit_number(s, vs, room), p.text_hi));
+        }
+        Stat::Ping(ms) => {
+            let line = |s: &str| text(s, lx, vy, ui::fit_number(s, vs, room), p.text_hi);
+            match ms {
+                Some((least, most)) => label(format_args!("{least}-{most} ms"), line),
+                None => line("—"),
+            };
         }
         Stat::Robots { count, out, .. } if inline => {
             let standing = (1..=count).filter(|s| out & 1 << s == 0).count();
@@ -1236,6 +1246,22 @@ mod tests {
         let f = camera.place(ARENA, view);
         let inside = f.x >= view.x - 0.01 && f.y >= view.y - 0.01 && f.right() <= view.right() + 0.01 && f.bottom() <= view.bottom() + 0.01;
         assert!(camera.zoom == 0.0 && inside, "out again, the whole field in view: {f:?}");
+    }
+
+    #[test]
+    fn at_ten_frames_a_second_the_view_trails_a_walking_animal_by_under_a_third_of_a_tile() {
+        let view = Layout::new(844.0, 390.0, Insets::default(), true).area;
+        let mut camera = Camera::default();
+        let mut walk = vec2(390.0, 130.0);
+        crate::common::set_real_dt(0.1);
+        for frame in 0..28 {
+            walk.y += if frame < 20 { 0.0 } else { 24.0 };
+            camera.follow(Some(walk), ARENA, view, 1.0 / 30.0, false);
+        }
+        crate::common::set_real_dt(0.0);
+        let aimed = walk.y - (view.size() / zoomed(ARENA, view)).y * AIM.y;
+        let behind = aimed - camera.centre.y;
+        assert!((0.0..20.0).contains(&behind), "{behind} units behind, a tile is 60");
     }
 
     #[test]

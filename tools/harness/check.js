@@ -31,7 +31,7 @@ const { Driver, mash, OPEN_FRAMES } = require("./lib/driver");
 const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport } = require("./lib/report");
 const { emulate, sample, pace, line } = require("./lib/pace");
-const { presses, pressLine } = require("./lib/press");
+const { presses, plant, pressLine } = require("./lib/press");
 
 const REPO = path.resolve(__dirname, "../..");
 const STORAGE_PREFIX = "retro-wasm-arcade:best.";
@@ -96,7 +96,7 @@ const VIEWPORTS = [
 const IGNORED_CONSOLE = [];
 
 // Targets that are not buttons: no minimum size.
-const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "combo", "reason", "turn"]);
+const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "score", "combo", "reason", "turn"]);
 // Smallest side of a touch target, in CSS pixels.
 const MIN_TARGET = 44;
 // The nickname the check types into the page's nickname sheet: Vietnamese,
@@ -810,7 +810,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(4);
         const st = await d.state();
         check(`${id}: the wake tap picks nothing`, JSON.parse(st.probe).phase === "rooms", JSON.parse(st.probe).phase);
-        const own = Object.fromEntries(Object.entries(st.targets).filter(([n]) => !["field", "menu", "pause", "status"].includes(n)));
+        const own = Object.fromEntries(Object.entries(st.targets).filter(([n]) => !["field", "menu", "pause", "status", "score"].includes(n)));
         const names = Object.keys(own);
         check(`${id}: the entry reports its buttons`, names.length >= (id === "tien_len" ? 3 : 1), names.join(", "));
         const problems = targetProblems(own, viewport);
@@ -1526,17 +1526,49 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   if (viewport.name === "phone-landscape" && (!opts.games || opts.games.includes(BOMB))) {
     await record("press", async ({ check, note }) => {
       const { step, ...real } = query({ game: BOMB });
-      for (const by of ["key", "thumb"]) {
+      const start = async () => {
+        await d.until((a) => a.targets.start, 100);
+        await d.press("start");
+        await d.speed(4);
+        await d.until((a) => a.probe && JSON.parse(a.probe).phase === "Play", 600);
+        await d.speed(1);
+        return (await d.state()).targets;
+      };
+      const time = async (what, by, at, most, plants) => {
+        await emulate(cdp, { ...viewport, slow: 1, ...at });
         await d.open(baseUrl, real);
         await d.press("rivals_1");
         await d.press("level_easy");
-        await d.press("start");
-        await d.until((a) => a.probe && JSON.parse(a.probe).phase === "Play", 600);
-        const zone = (await d.state()).targets.stick;
+        const { stick: zone } = await start();
         const stick = by === "thumb" && { x: zone.x + zone.w / 2, y: zone.y + zone.h / 2 };
-        const r = await presses(page, { stick, most: 14 });
-        note(pressLine(`one player, by ${by}`, r));
-        check(`by ${by}: presses move the animal`, r.tries.length >= 5, `${r.tries.length} moved it, ${r.blocked} did not, ended by ${r.ended}`);
+        const r = await presses(page, { stick, most });
+        note(pressLine(`${what}, by ${by}`, r));
+        check(`${what}, by ${by}: presses move the animal`, r.tries.length >= Math.min(5, most), `${r.tries.length} moved it, ${r.blocked} did not, ended by ${r.ended}`);
+        check(`${what}, by ${by}: the animal is drawn moved on the frame that reads the press`, r.tries.every((t) => t.waited === 0), `frames waited: ${r.tries.map((t) => t.waited)}`);
+        const all = { tries: [], gaps: [] };
+        for (let i = 0; i < plants; i++) {
+          await d.speed(16);
+          await d.until((a) => a.targets.again, 600);
+          await d.frames(3);
+          await d.speed(1);
+          await d.press("again");
+          const { action } = await start();
+          const one = await plant(page, { x: action.x + action.w / 2, y: action.y + action.h / 2 });
+          all.tries.push(...one.tries);
+          all.gaps.push(...one.gaps);
+        }
+        if (plants) {
+          note(pressLine(`${what}, the balloon button`, all));
+          check(`${what}: a balloon is drawn on the frame that reads its press`, all.tries.length > 0 && all.tries.every((t) => t.waited === 0), `frames waited: ${all.tries.map((t) => t.waited)}`);
+        }
+        await page.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : null));
+      };
+      try {
+        await time("DPR 1", "key", viewport, 14, 0);
+        await time("DPR 1", "thumb", viewport, 14, 0);
+        await time("667x375, DPR 2, CPU 4x slower", "thumb", { width: 667, height: 375, dpr: 2, slow: 4 }, 10, 4);
+      } finally {
+        await emulate(cdp, { ...viewport, dpr: opts.dpr || viewport.dpr, slow: 1 });
       }
     });
   }

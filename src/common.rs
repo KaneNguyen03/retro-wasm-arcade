@@ -45,6 +45,12 @@ pub fn real_dt() -> f32 {
     REAL_DT.with(Cell::get)
 }
 
+/// `dt`, or the real length of a frame that took longer than the 1/30 s
+/// games are given, up to 0.1 s: for what keeps time on a slow page.
+pub fn slow_dt(dt: f32) -> f32 {
+    dt.max(real_dt().min(0.1))
+}
+
 /// Sets what `real_dt` gives, once a frame.
 pub fn set_real_dt(dt: f32) {
     REAL_DT.with(|c| c.set(dt));

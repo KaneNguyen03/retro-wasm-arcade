@@ -62,6 +62,9 @@ pub enum Stat {
     /// colour from `table_ui`; bit `seat` of `out` is set for each one
     /// knocked out.
     Robots { name: S, count: u8, out: u8 },
+    /// The least and most a message takes to the server and back, in ms;
+    /// `None` while there is nothing timed to go by.
+    Ping(Option<(u32, u32)>),
 }
 
 impl Stat {
@@ -73,6 +76,8 @@ impl Stat {
             Stat::Lives(n) => write!(out, "{} {n}", tr(S::Lives)),
             Stat::Time { secs, .. } => write!(out, "{}s", fixed(secs.max(0.0).ceil(), 0)),
             Stat::Goal { target, .. } => write!(out, "{} {target}", tr(S::Goal)),
+            Stat::Ping(Some((least, most))) => write!(out, "{} {least}-{most} ms", tr(S::BfPing)),
+            Stat::Ping(None) => write!(out, "{} —", tr(S::BfPing)),
             Stat::Robots { name, count, out: gone } => write!(out, "{} {}", tr(name), (1..=count).filter(|s| gone & 1 << s == 0).count()),
         };
     }

@@ -190,7 +190,7 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     check("only the host has the map picker (the targets)", ta.map && ta.map_back && !tb.map && !tb.map_back, `host ${Boolean(ta.map)}, guest ${Boolean(tb.map)}`);
     await a.d.press("map");
     await wait(b, () => b.wire.findLast((m) => m.t === "room")?.map === 1, "the host's pick in a room frame on the guest's socket", 10_000, [a, b]);
-    await a.d.frames(2);
+    for (const p of [a, b]) await wait(p, async () => (await probe(p)).pick === 1, "frame with the host's pick (probe pick 1)", 10_000);
     const [pa, pb] = [await probe(a), await probe(b)];
     check("the host's pick is shown on both pages (probe pick 1)", pa.pick === 1 && pb.pick === 1, `host ${pa.pick}, guest ${pb.pick}`);
     await shot(a, "waiting-pick", "desktop", true);
@@ -199,8 +199,7 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     for (const p of [a, b]) await gate(p, { after: "count" });
     await a.d.press("start");
     for (const p of [a, b]) await wait(p, () => count(p, "count") === 1, "count", 10_000, []);
-    await a.d.frames(2);
-    await b.d.frames(2);
+    for (const p of [a, b]) await wait(p, async () => (await probe(p)).phase === "Count", "frame with the count (probe phase Count)", 10_000);
     const [ca, cb] = [await probe(a), await probe(b)];
     check("the count is drawn while the room's ticks wait in the socket hook (probe phase Count, tick 0)", ca.phase === "Count" && cb.phase === "Count" && ca.tick === 0 && cb.tick === 0, `${ca.phase} ${ca.tick} / ${cb.phase} ${cb.tick}`);
     const counted = [a, b].map((p) => p.wire.find((m) => m.t === "count").map);
@@ -245,6 +244,7 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     await shot(a, "end", "desktop", true);
     await turn(b, LANDSCAPE);
     await until(b, "leave", "the waiting room after the round");
+    await b.d.frames(12);
     await shot(b, "end", LANDSCAPE.name, true);
   } catch (error) {
     round.issues.push({ kind: "arena", text: String(error) });
@@ -344,14 +344,12 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     for (const view of [{ name: "phone-landscape-small", width: 667, height: 375 }, LANDSCAPE]) {
       await turn(c, view);
       await c.d.frames(4);
-      const { ping, plate, seen } = await probe(c);
+      const { ping } = await probe(c);
+      const { status, menu, pause, score } = (await c.d.state()).targets;
+      const over = Object.entries({ menu, pause, score }).filter(([, r]) => !r || !status || (status.x < r.x + r.w && r.x < status.x + status.w && status.y < r.y + r.h && r.y < status.y + status.h)).map(([name]) => name);
       check(`${view.name}: the round trip is read from the inputs sent, on a server with no distance to it (probe ping)`, ping && ping[0] <= 50 && ping[1] <= 150, `${ping} ms`);
-      const { field, menu, pause, status } = (await c.d.state()).targets;
-      const k = field.w / seen[2];
-      const on = plate && { x: field.x + (plate[0] - seen[0]) * k, y: field.y + (plate[1] - seen[1]) * k, w: plate[2] * k, h: plate[3] * k };
-      const score = { x: pause.x - 82, y: pause.y, w: 74, h: 44 };
-      const clash = Object.entries({ menu, pause, status, score }).filter(([, r]) => on && r && on.x < r.x + r.w && r.x < on.x + on.w && on.y < r.y + r.h && r.y < on.y + on.h).map(([name]) => name);
-      check(`${view.name}: the ping is on the screen and clear of the HUD (probe plate)`, on && clash.length === 0 && on.x >= 0 && on.y >= 0 && on.x + on.w <= view.width, `${JSON.stringify(on)}; over: ${clash.join(", ") || "none"}`);
+      check(`${view.name}: the status panel has its third row, the ping, and is on the screen`, status && status.h >= 100 && status.x >= 0 && status.y >= 0 && status.x + status.w <= view.width && status.y + status.h <= view.height, JSON.stringify(status));
+      check(`${view.name}: the status panel with the ping is clear of the menu, pause and score (the targets)`, over.length === 0, `over or missing: ${over.join(", ") || "none"}; ${JSON.stringify({ status, menu, pause, score })}`);
       await shot(c, "ping", view.name, false);
     }
     for (const slow of [1, 4]) {

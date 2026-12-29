@@ -601,7 +601,8 @@ impl Hub {
                 device::turn(true);
             }
         } else {
-            if !table {
+            let filled = camera && visible.w >= lay.area.w - 0.5 && visible.h >= lay.area.h - 0.5;
+            if !table && !filled {
                 kit::surface(Rect::new(visible.x - 6.0, visible.y - 6.0, visible.w + 12.0, visible.h + 12.0), 10.0, CHROME.s1, CHROME.line);
                 art::rect(visible.x - 1.0, visible.y - 1.0, visible.w + 2.0, visible.h + 2.0, accent);
             }
@@ -677,6 +678,7 @@ impl Hub {
                     Rect::new(lay.pill.x - pill_w, lay.pill.y, pill_w, lay.pill.h)
                 }
             };
+            harness::target("score", pill, ui.scale);
             art::rrect(pill, 12.0, if lay.overlay { alpha(p.s1, plate(pill)) } else { p.s2 });
             let (score_y, best_y) = if pill.h > 48.0 { (25.0, 42.0) } else { (21.0, 37.0) };
             let (cx, room) = (pill.center().x, pill.w - 12.0);
