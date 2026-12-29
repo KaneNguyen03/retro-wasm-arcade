@@ -627,6 +627,16 @@ range pickup, lands about 1.63 s after it was planted, past its 1.6 s
 fuse; at 4 ticks, about 1.43 s. So the window is 4 and the budget is kept
 by the meter below, not by a longer window.
 
+**Where a room lives.** A room's object is placed when its code is first
+asked for, by the admit that makes it (`arenaRooms` in
+`server/src/services/rooms.ts`), and does not move afterwards. That call
+asks for `apac`, near players in Vietnam; without the wish it is placed
+near where the host's request came in. It is a wish, not a promise. The
+socket goes from Cloudflare's edge straight to the room: the platform's
+Worker passes the upgrade on and is on the path of no message after it. A
+player whose network enters Cloudflare far away (`colo` in
+`/cdn-cgi/trace`) goes there first and then to the room, wherever it is.
+
 **The ping in the round** (`Ping` in `src/games/bomb_factory/online.rs`),
 such as "Ping 100-150 ms", costs no message, and is two figures because no
 better can be had for nothing. An input sent after 8 quiet ticks is played

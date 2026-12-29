@@ -7,6 +7,8 @@ import { sha256 } from "../shared/crypto";
 import { dailyLimitReached, HttpError, json } from "../shared/http";
 
 const GAME = "bomb_factory";
+// Only the first get of an object places it, and the hint is a wish: https://developers.cloudflare.com/durable-objects/reference/data-location/#provide-a-location-hint
+const ROOM_NEAR: DurableObjectLocationHint = "apac";
 const REFUSED: Record<string, string> = { room_full: "this room is full", playing: "a round is being played in this room", room_exists: "a room with this code exists; try again", old_page: "this page is older than the room; reload it" };
 
 function newCode(): string {
@@ -68,7 +70,7 @@ export async function arenaRooms(env: Env, rooms: DurableObjectNamespace, req: R
   const lobby = env.LOBBY.get(env.LOBBY.idFromName("lobby"));
   const cap = (await (await lobby.fetch("https://lobby/check", { method: "POST", body: JSON.stringify({ account: account.id, table: `${GAME}:${code}`, creating: create, hold: true }) })).json()) as { ok: boolean; error?: string };
   if (!cap.ok) throw new HttpError(409, cap.error ?? "too_many_tables", cap.error === "too_many_rooms" ? "you already host two open rooms" : "you are already at two tables");
-  const res = await rooms.get(rooms.idFromName(code)).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: account.id, name: account.nickname, keyHash: await sha256(key), ipKey: guest ? ipKey : null, code, create, v: Number.isInteger(b.v) && (b.v as number) >= 0 && (b.v as number) <= 255 ? b.v : null }) });
+  const res = await rooms.get(rooms.idFromName(code), create ? { locationHint: ROOM_NEAR } : undefined).fetch("https://room/admit", { method: "POST", body: JSON.stringify({ account: account.id, name: account.nickname, keyHash: await sha256(key), ipKey: guest ? ipKey : null, code, create, v: Number.isInteger(b.v) && (b.v as number) >= 0 && (b.v as number) <= 255 ? b.v : null }) });
   const data = (await res.json()) as { ticket?: unknown; error?: unknown };
   if (res.status === 200 && typeof data.ticket === "string" && /^[A-Za-z0-9_-]{24}$/.test(data.ticket)) {
     if (guest) await recordAddress(env.DB, account.id, ipKey, now);
