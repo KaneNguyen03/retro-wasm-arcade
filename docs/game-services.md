@@ -575,11 +575,15 @@ the owner's split of 2026-12-26, "The split at switch-on"). Registered in
 `crates/proto` and generated into `server/src/gen/proto.ts`, where the
 phone trial can still move them:
 
-- **the send window, 4 ticks** (`ARENA_SEND_WINDOW`): a client sends at
-  most one message every 4 ticks, with a code for each, and the room
-  plays them one a tick from the message's arrival. A change after a
-  quiet window goes out on its own tick; one inside a window waits for
-  its end, 150 ms at most (`proto::ArenaSender`);
+- **the send window, 4 ticks** (`ARENA_SEND_WINDOW`): a client's
+  message has a code for each of 4 ticks, and the room plays them one a
+  tick from its arrival. Two messages with codes are at least 4 ticks
+  apart: a change after a quiet window goes out on its own tick, one
+  inside a window waits for its end, 150 ms at most. A hash goes with the
+  next message with codes, or alone on the 7th tick after the last one at
+  the soonest, and a message with codes may follow it on the next tick.
+  Over a round that is never more than a message for every 4 ticks
+  (`proto::ArenaSender`);
 - **a seat's cap, 600 messages a round** (`ARENA_SEAT_MESSAGES`): the
   window's own ceiling, one a window, so it never binds an honest client
   however a person plays. The hash of the round's end goes in one message
