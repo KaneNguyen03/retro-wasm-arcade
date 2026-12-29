@@ -324,5 +324,6 @@
   "BfNewHost": "Chủ phòng đã rời: giờ bạn là chủ phòng",
   "BfHostTag": "Chủ",
   "BfNeedTwo": "Thêm máy hoặc mời bạn: cần 2 người",
-  "BfOldPage": "Trang này đã cũ: tải lại trang để chơi trực tuyến"
+  "BfOldPage": "Trang này đã cũ: tải lại trang để chơi trực tuyến",
+  "BfPing": "Ping"
 }
