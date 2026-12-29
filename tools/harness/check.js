@@ -1549,8 +1549,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         for (let i = 0; i < plants; i++) {
           await d.speed(16);
           await d.until((a) => a.targets.again, 600);
+          await d.frames(3);
           await d.speed(1);
-          await d.frames(2);
           await d.press("again");
           const { action } = await start();
           const one = await plant(page, { x: action.x + action.w / 2, y: action.y + action.h / 2 });

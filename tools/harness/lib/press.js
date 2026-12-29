@@ -126,14 +126,14 @@ function plant(page, at) {
 const sorted = (list) => [...list].sort((a, b) => a - b);
 const spread = (list) => {
   const s = sorted(list);
-  const at = (q) => s[Math.min(s.length - 1, Math.floor(s.length * q))].toFixed(0);
-  return s.length ? `${(s.reduce((n, v) => n + v, 0) / s.length).toFixed(0)} / ${at(0.95)} / ${at(1)}` : "-";
+  const at = (q) => s[Math.max(0, Math.ceil(s.length * q) - 1)].toFixed(0);
+  return s.length ? `${(s.reduce((n, v) => n + v, 0) / s.length).toFixed(0)} / ${at(0.5)} / ${at(0.95)} / ${at(1)}` : "-";
 };
 
 function pressLine(what, r) {
   const stage = (name) => `${name} ${spread(r.tries.map((t) => t[name]).filter((v) => v !== null && v !== undefined))}`;
   const missed = r.blocked === undefined ? "" : `, ${r.blocked} into a wall, ended by ${r.ended}`;
-  return `${what}: ${r.tries.length} presses drawn${missed}; ms from the press, mean / p95 / most: ${["read", "sent", "stepped", "drawn"].map(stage).join(", ")}; frames ${spread(r.gaps)} ms apart`;
+  return `${what}: ${r.tries.length} presses drawn${missed}; ms from the press, mean / median / p95 / most: ${["read", "sent", "stepped", "drawn"].map(stage).join(", ")}; frames ${spread(r.gaps)} ms apart`;
 }
 
 module.exports = { presses, plant, pressLine };
