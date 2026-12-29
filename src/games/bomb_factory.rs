@@ -1362,6 +1362,9 @@ impl ArcadeGame for BombFactory {
             let _ = write!(out, "{}[{},{}]", if seat > 0 { "," } else { "" }, at.x, at.y);
         }
         out.push(']');
+        if let Some(ms) = self.ping() {
+            let _ = write!(out, ",\"ping\":{ms}");
+        }
         if crate::harness::param("replay").is_some() {
             let replay = *self.golden.get_or_init(|| arena::bot::golden_round().hash());
             let _ = write!(out, ",\"replay\":\"{replay:016x}\",\"golden\":\"{:016x}\"", arena::bot::GOLDEN_HASH);

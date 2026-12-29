@@ -338,6 +338,9 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
     step = "time the presses";
     const zone = (await c.d.state()).targets.stick;
     paced.notes.push(pressLine("one person and three bots online, by thumb", await presses(c.page, { stick: { x: zone.x + zone.w / 2, y: zone.y + zone.h / 2 }, most: 14 })));
+    const ping = (await probe(c)).ping;
+    check("the round trip is read from the inputs sent, on a server with no distance to it (probe ping)", ping >= 0 && ping <= 60, `${ping} ms`);
+    await shot(c, "ping", LANDSCAPE.name, false);
     for (const slow of [1, 4]) {
       step = `measure with the CPU ${slow}x slower`;
       await c.d.cdp.send("Emulation.setCPUThrottlingRate", { rate: slow });

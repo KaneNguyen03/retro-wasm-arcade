@@ -7,6 +7,8 @@ const START_WAIT: f32 = 5.0;
 const TICKS_LOST: f64 = 10.0;
 const END_LOST: f32 = 15.0;
 const MOST_TICKS: usize = 200;
+const PING_QUIET: u32 = 2 * proto::ARENA_SEND_WINDOW as u32;
+const PINGS_KEPT: usize = 8;
 const SLOTS: [&str; SEATS] = ["slot_0", "slot_1", "slot_2", "slot_3"];
 const WAITING_MOST: u8 = 9;
 const REJOINS: u8 = 2;
@@ -53,7 +55,41 @@ pub(super) struct Room {
     map: u8,
 }
 
+#[derive(Default)]
+struct Ping {
+    waiting: Option<(f64, u8)>,
+    heard: f64,
+    quiet: u32,
+    taken: Vec<(f64, f64)>,
+}
+
+impl Ping {
+    fn sent(&mut self, now: f64, first: u8) {
+        self.waiting = (self.quiet >= PING_QUIET).then_some((now, first));
+        self.quiet = 0;
+    }
+
+    fn heard(&mut self, now: f64, mine: u8) {
+        if let Some((at, _)) = self.waiting.filter(|w| w.1 == mine) {
+            self.waiting = None;
+            if now > self.heard {
+                self.taken.push(((self.heard - at).max(0.0), now - at));
+                let old = self.taken.len().saturating_sub(PINGS_KEPT);
+                self.taken.drain(..old);
+            }
+        }
+        (self.heard, self.quiet) = (now, self.quiet.saturating_add(1));
+    }
+
+    fn ms(&self) -> Option<u32> {
+        let least = self.taken.iter().map(|t| t.0).reduce(f64::max)?;
+        let most = self.taken.iter().map(|t| t.1).reduce(f64::min)?;
+        Some(((least + most) * 50.0).round() as u32 * 10)
+    }
+}
+
 struct Round {
+    ping: Ping,
     lock: Lockstep,
     players: u8,
     people: u8,
@@ -414,6 +450,10 @@ impl BombFactory {
         let code = arena_code(self.dir, self.held(), self.plant);
         let sent = r.lock.tick(&mut self.arena, tick, code, live, &mut events);
         if self.arena.tick > before {
+            r.ping.heard(now, tick.codes[usize::from(self.me) % SEATS]);
+            if let Some(codes) = sent.as_ref().and_then(|m| m.codes) {
+                r.ping.sent(now, codes[0]);
+            }
             if r.lost {
                 n.line = None;
             }
@@ -450,7 +490,7 @@ impl BombFactory {
                 let named = |s: &(u8, String)| if s.1.is_empty() { tr(S::TlGuest).to_string() } else { s.1.clone() };
                 self.names = (0..usize::from(players)).map(|p| people.get(p).map_or_else(|| seat_name(p as u8).to_string(), named)).collect();
                 (self.phase, self.wait) = (Phase::Count, (COUNT_SECONDS - ms as f32 / 1000.0).max(0.0));
-                n.round = Some(Round { lock: Lockstep::new(), players, people: people.len() as u8, heard: n.now(), over: None, lost: false });
+                n.round = Some(Round { ping: Ping::default(), lock: Lockstep::new(), players, people: people.len() as u8, heard: n.now(), over: None, lost: false });
                 (n.start_wait, n.line, n.out_of_step, n.between) = (0.0, None, false, 0);
                 n.ends = n.now() + f64::from(ms) / 1000.0 + ROUND_SECONDS + 5.0;
                 (n.promoted, n.pending) = (None, None);
@@ -538,6 +578,10 @@ impl BombFactory {
         self.net.as_ref().is_some_and(|n| n.can_start() && n.conn.status() == Link::Connected)
     }
 
+    pub(super) fn ping(&self) -> Option<u32> {
+        self.net.as_ref()?.round.as_ref()?.ping.ms()
+    }
+
     pub(super) fn draw_online(&self, t: f32) {
         let screen = self.screen();
         let u = self.setup_unit();
@@ -554,8 +598,16 @@ impl BombFactory {
             line = Some(tr(S::BfOutOfStep));
         }
         if screen == Screen::Round {
+            let (seen, _) = in_view();
+            if let Some(ms) = self.ping() {
+                let mut text = String::with_capacity(16);
+                Stat::Count(S::BfPing, ms).write(&mut text);
+                text.push_str(" ms");
+                let w = common::text_width(&text, size) + 16.0 * u;
+                art::rrect(Rect::new(seen.center().x - w / 2.0, seen.y + 6.0 * u, w, size * 1.6), 6.0 * u, alpha(DARK, 0.6));
+                kit::label(&text, seen.center().x, seen.y + 6.0 * u + size * 1.16, size, w, 12.0 * u, PAL.text_hi, 0.5);
+            }
             if let Some(text) = line {
-                let (seen, _) = in_view();
                 art::rect(seen.x, seen.bottom() - 12.0 * u - size * 1.2, seen.w, size * 1.7, alpha(DARK, STRIP));
                 kit::label(text, seen.center().x, seen.bottom() - 12.0 * u, size, seen.w - 24.0 * u, 12.0 * u, PAL.text_hi, 0.5);
             }
@@ -808,6 +860,38 @@ mod tests {
         say(&conn, ArenaRoomMsg::End { ranks: vec![1, 2, 3] });
         frames(&mut game, 1);
         assert!(game.net.as_ref().unwrap().can_start(), "a round that ends within 5 s of its start: Start again at once");
+    }
+
+    #[test]
+    fn the_ping_reads_the_round_trip_within_a_tick_and_only_from_an_input_after_a_quiet_spell() {
+        for trip in [20.0, 80.0, 100.0, 180.0, 200.0, 310.0, 450.0] {
+            let (mut ping, mut plays) = (Ping::default(), Vec::<(u32, u8)>::new());
+            assert_eq!(ping.ms(), None);
+            let (mut mine, mut code) = (0, 3);
+            for tick in 0..400u32 {
+                if let Some(at) = plays.iter().find(|p| p.0 == tick) {
+                    mine = at.1;
+                }
+                let frame = f64::from(tick * 7 % 17);
+                let now = f64::from(tick) * 50.0 + trip / 2.0 + frame;
+                ping.heard(now / 1000.0, mine);
+                if tick % 20 == 10 {
+                    code = 7 - code;
+                    ping.sent(now / 1000.0, code);
+                    plays.push((((now + trip / 2.0) / 50.0).ceil() as u32, code));
+                }
+            }
+            let ms = f64::from(ping.ms().unwrap());
+            assert!((ms - trip).abs() <= 40.0 && ms % 10.0 == 0.0, "{trip} ms there and back, it says {ms}");
+        }
+        let mut ping = Ping::default();
+        for tick in 0..12u32 {
+            ping.heard(f64::from(tick) / 20.0, if tick >= 4 { 3 } else { 0 });
+            if tick == 2 {
+                ping.sent(f64::from(tick) / 20.0, 3);
+            }
+        }
+        assert_eq!(ping.ms(), None, "an input soon after another may wait for its window in the room");
     }
 
     #[test]
