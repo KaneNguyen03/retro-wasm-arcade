@@ -1362,8 +1362,8 @@ impl ArcadeGame for BombFactory {
             let _ = write!(out, "{}[{},{}]", if seat > 0 { "," } else { "" }, at.x, at.y);
         }
         out.push(']');
-        if let Some(ms) = self.ping() {
-            let _ = write!(out, ",\"ping\":{ms}");
+        if let (Some((least, most)), Some((_, r))) = (self.ping(), self.ping_plate()) {
+            let _ = write!(out, ",\"ping\":[{least},{most}],\"plate\":[{},{},{},{}]", r.x as i32, r.y as i32, r.w as i32, r.h as i32);
         }
         if crate::harness::param("replay").is_some() {
             let replay = *self.golden.get_or_init(|| arena::bot::golden_round().hash());
