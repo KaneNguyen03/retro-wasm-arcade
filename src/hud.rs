@@ -1483,6 +1483,10 @@ mod tests {
                 for (across, name) in [(24.0, "short re-aim, 24 px across"), (20.0, "short re-aim, 20 px across")] {
                     out.push((name, lean(o).slide(way(side, 0.0), across, 4.0, Some(side), across).hold(20, Some(side)).path, true));
                 }
+                for (across, back, name) in [(22.0, 8.0, "re-aim 22 px, then relax 8"), (20.0, 5.0, "re-aim 20 px, then relax 5")] {
+                    let turned = lean(o).slide(way(side, 0.0), across, 2.0, None, 0.0).hold(3, Some(side));
+                    out.push((name, turned.slide(way(side, 180.0), back, 2.0, None, 0.0).hold(20, Some((0, 0))).path, true));
+                }
                 out.push(("short re-aim, 32 px across", lean(o).slide(way(side, 0.0), 32.0, 4.0, Some(side), 32.0).hold(20, Some(side)).path, true));
             }
         }

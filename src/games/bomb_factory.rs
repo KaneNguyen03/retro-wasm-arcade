@@ -2326,6 +2326,122 @@ mod tests {
         }
     }
 
+    struct Asked {
+        ticks: Option<u32>,
+        reversals: u32,
+        messages: u32,
+    }
+
+    fn page_code(game: &mut BombFactory) -> u8 {
+        proto::arena_code(game.dir, game.held(), false)
+    }
+
+    fn asked_online(gaps: &[i32], late: i32, speed: u8, (up, down): (usize, usize), steers: bool, blocks: Option<(i32, u32)>) -> Asked {
+        let gap = |col: i32| (3 * COLS + col) as usize;
+        let mut room = Arena::new(&CORRIDOR, 2);
+        room.tiles[3 * COLS as usize..][..COLS as usize].fill(Tile::Pillar);
+        room.tiles[4 * COLS as usize..][..COLS as usize].fill(Tile::Floor);
+        for &col in gaps {
+            room.tiles[gap(col)] = Tile::Floor;
+        }
+        (room.seats[0].x, room.seats[0].facing, room.seats[0].speed) = (TILE + TILE / 2, RIGHT, speed);
+        let mut game = in_corridor(1);
+        let (mut past, mut sender, mut inbox) = (vec![room.clone()], proto::ArenaSender::default(), Vec::new());
+        let (mut plan, mut last, mut next) = ([None; 200], proto::arena_code(RIGHT, 0, false), 0);
+        let (mut asked, mut heading, mut out) = (None::<u32>, 0, Asked { ticks: None, reversals: 0, messages: 0 });
+        for n in 0..180usize {
+            for (_, codes) in inbox.iter().filter(|m: &&(usize, [u8; proto::ARENA_SEND_WINDOW])| m.0 == n) {
+                let start = n.max(next);
+                next = start + codes.len();
+                plan[start..next].copy_from_slice(&codes.map(Some));
+            }
+            last = plan[n].unwrap_or(last % 25);
+            let since = asked.map(|at| n as u32 - at);
+            if let (Some((col, every)), Some(since)) = (blocks, since) {
+                room.tiles[gap(col)] = if since / every % 2 == 0 { Tile::Pillar } else { Tile::Floor };
+            }
+            let (newest, also, _) = proto::arena_input(last);
+            let mut inputs = [arena::Input::default(); SEATS];
+            inputs[0].dir = room.heading(0, newest, also);
+            let x = room.seats[0].x;
+            room.step(&inputs, 0, &mut Vec::new());
+            if room.seats[0].y < 4 * TILE {
+                out.ticks = since;
+                return out;
+            }
+            let way = (room.seats[0].x - x).signum();
+            if since.is_some() && way != 0 {
+                out.reversals += u32::from(heading == -way);
+                heading = way;
+            }
+            past.push(room.clone());
+            game.arena = past[past.len() - 1 - down.min(past.len() - 1)].clone();
+            if game.arena.seats[0].x >= gaps[0] * TILE + TILE / 2 + late {
+                asked = asked.or(Some(n as u32));
+            }
+            game.steer(&if asked.is_some() { thumb(0, -1) } else { thumb(1, 0) });
+            let code = if steers || asked.is_none() { page_code(&mut game) } else { proto::arena_code(UP, RIGHT, false) };
+            if let Some(codes) = sender.tick(code).and_then(|m| m.codes) {
+                out.messages += u32::from(asked.is_some());
+                inbox.push((n + 1 + up, codes));
+            }
+        }
+        out
+    }
+
+    const ROUND_TRIPS: [(u32, (usize, usize)); 3] = [(50, (1, 0)), (100, (1, 1)), (150, (2, 1))];
+
+    #[test]
+    fn a_turn_asked_early_or_late_in_a_delayed_room_never_hunts_nor_loses_one_the_old_steering_took() {
+        use std::io::Write;
+        let (mut asks, mut hunts, mut lost, mut missed, mut old_missed, mut most) = (0, 0, 0, 0, 0, 0);
+        for gaps in [&[4][..], &[4, 6], &[4, 7], &[4, 8], &[4, 9], &[4, 10]] {
+            for speed in [4, 5, 7] {
+                for (_, trip) in ROUND_TRIPS {
+                    for late in (-120..=156).step_by(6) {
+                        let old = asked_online(gaps, late, speed, trip, false, None);
+                        let new = asked_online(gaps, late, speed, trip, true, None);
+                        asks += 1;
+                        hunts += u32::from(new.reversals > 1);
+                        lost += u32::from(old.ticks.is_some() && new.ticks.is_none());
+                        missed += u32::from(new.ticks.is_none());
+                        old_missed += u32::from(old.ticks.is_none());
+                        most = most.max(new.messages);
+                    }
+                }
+            }
+        }
+        let mut out = format!("ONLINE {asks} asks: {hunts} hunt, {lost} lost that the old steering took, {missed} never turn (old steering {old_missed}), {most} messages at most\n");
+        for (ms, trip) in ROUND_TRIPS {
+            for late in [0, 24, 48, 60, 72, 84] {
+                let took = |steers| asked_online(&[4], late, 4, trip, steers, None).ticks.map_or("never".to_string(), |t| t.to_string());
+                out += &format!("ONLINE {ms} ms, one opening, {:.1} tiles late: {} ticks, old steering {}\n", late as f32 / TILE as f32, took(true), took(false));
+            }
+        }
+        std::io::stderr().write_all(out.as_bytes()).unwrap();
+        assert_eq!((hunts, lost), (0, 0));
+        assert!(most <= 3, "{most} messages for one turn");
+    }
+
+    #[test]
+    fn an_opening_that_shuts_and_opens_again_does_not_swing_the_animal() {
+        use std::io::Write;
+        let (mut reversals, mut messages, mut never) = (0, 0, 0);
+        for every in [10, 14, 20, 48] {
+            for col in [4, 8] {
+                for (_, trip) in ROUND_TRIPS {
+                    for late in (18..=120).step_by(6) {
+                        let asked = asked_online(&[4, 8], late, 4, trip, true, Some((col, every)));
+                        (reversals, messages) = (reversals.max(asked.reversals), messages.max(asked.messages));
+                        never += u32::from(asked.ticks.is_none());
+                    }
+                }
+            }
+        }
+        std::io::stderr().write_all(format!("ONLINE a blocker every 10 to 48 ticks: {reversals} reversals and {messages} messages at most, {never} never turn\n").as_bytes()).unwrap();
+        assert!(reversals <= 2 && messages <= 4 && never == 0, "{reversals} reversals, {messages} messages, {never} never turned");
+    }
+
     #[test]
     fn a_turn_asked_with_the_stick_near_an_opening_is_taken_there() {
         let up = thumb(0, -1);
