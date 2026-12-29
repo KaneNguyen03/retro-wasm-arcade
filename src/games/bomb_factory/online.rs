@@ -862,6 +862,60 @@ mod tests {
         assert!(game.net.as_ref().unwrap().can_start(), "a round that ends within 5 s of its start: Start again at once");
     }
 
+    fn ping_reads(ping: &Ping) -> Option<(f64, f64)> {
+        ping.ms().map(|ms| (f64::from(ms), f64::from(ms)))
+    }
+
+    fn pings(trip: f64, late: impl Fn(u32) -> f64) -> Vec<(u32, f64, f64)> {
+        let (mut arrives, mut heard) = (0.0f64, 0.0f64);
+        let seen: Vec<f64> = (0..600)
+            .map(|tick| {
+                arrives = arrives.max(f64::from(tick) * 50.0 + trip / 2.0 + late(tick));
+                heard = (heard + 1.0).max((arrives * 0.06).ceil() / 0.06);
+                heard
+            })
+            .collect();
+        let (mut ping, mut plays, mut out) = (Ping::default(), Vec::<(u32, u8)>::new(), Vec::new());
+        let (mut mine, mut code) = (0, 3);
+        for (tick, &now) in (0u32..).zip(&seen) {
+            mine = plays.iter().find(|p| p.0 == tick).map_or(mine, |p| p.1);
+            ping.heard(now / 1000.0, mine);
+            let last_of_frame = seen.get(tick as usize + 1).is_none_or(|next| next - now > 5.0);
+            if tick % 20 == 10 && last_of_frame {
+                code = 7 - code;
+                ping.sent(now / 1000.0, code);
+                plays.push((((now + trip / 2.0 + late(tick)) / 50.0).ceil().max(f64::from(tick + 1)) as u32, code));
+            }
+            out.extend(ping_reads(&ping).map(|(least, most)| (tick, least, most)));
+        }
+        out
+    }
+
+    #[test]
+    fn the_ping_holds_the_round_trip_between_its_two_figures() {
+        let unsteady = |tick: u32| f64::from(tick * 7 % 13);
+        for trip in [20.0, 80.0, 95.0, 101.0, 120.0, 149.0, 180.0, 200.0, 249.0, 310.0, 450.0] {
+            for (what, reads, off) in [("steady", pings(trip, |_| 0.0), 17.0), ("up to 12 ms late", pings(trip, unsteady), 30.0)] {
+                assert!(reads.len() > 500, "{trip} ms, {what}: read from the first input on");
+                for (tick, least, most) in reads {
+                    assert!(least - off <= trip && trip <= most + off && most - least <= 80.0, "{trip} ms, {what}, tick {tick}: {least} to {most}");
+                }
+            }
+        }
+        assert_ne!(pings(101.0, |_| 0.0).last(), pings(95.0, |_| 0.0).last(), "either side of a tick reads otherwise");
+    }
+
+    #[test]
+    fn one_spike_or_a_page_in_the_background_does_not_stay_in_the_ping() {
+        let unsteady = |tick: u32| f64::from(tick * 7 % 13);
+        let spike = pings(80.0, |tick| if (200..212).contains(&tick) { 260.0 } else { unsteady(tick) });
+        let away = pings(80.0, |tick| if (200..260).contains(&tick) { f64::from(260 - tick) * 50.0 } else { 0.0 });
+        for (what, reads) in [("0.6 s at 600 ms", spike), ("3 s in the background", away)] {
+            let high: Vec<_> = reads.iter().filter(|r| r.0 >= 200 && r.2 > 150.0).collect();
+            assert!(high.is_empty(), "{what}: over 150 ms on {} ticks, the first {:?}", high.len(), high.first());
+        }
+    }
+
     #[test]
     fn the_ping_reads_the_round_trip_within_a_tick_and_only_from_an_input_after_a_quiet_spell() {
         for trip in [20.0, 80.0, 100.0, 180.0, 200.0, 310.0, 450.0] {
