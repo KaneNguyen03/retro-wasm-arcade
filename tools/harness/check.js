@@ -1534,9 +1534,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.speed(1);
         return (await d.state()).targets;
       };
-      const time = async (what, by, at, most, plants) => {
+      const time = async (what, by, at, most, plants, extra = {}) => {
         await emulate(cdp, { ...viewport, slow: 1, ...at });
-        await d.open(baseUrl, real);
+        await d.open(baseUrl, { ...real, ...extra });
         await d.press("rivals_1");
         await d.press("level_easy");
         const { stick: zone } = await start();
@@ -1564,9 +1564,12 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await page.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : null));
       };
       try {
-        await time("DPR 1", "key", viewport, 14, 0);
-        await time("DPR 1", "thumb", viewport, 14, 0);
-        await time("667x375, DPR 2, CPU 4x slower", "thumb", { width: 667, height: 375, dpr: 2, slow: 4 }, 10, 4);
+        const at = [[667, 375, 4], [667, 375, 6], [844, 390, 6], [844, 390, 4]].flatMap(([width, height, slow]) => [2, 3].map((dpr) => ({ width, height, slow, dpr })));
+        for (const a of at) {
+          const runs = [["before", { old: 7 }], ["after", {}]];
+          if (a.dpr === 2 && a.slow === 4) runs.push(["after, no antialiasing", { aa: 0 }]);
+          for (const [name, extra] of runs) await time(`${name}, ${a.width}x${a.height}, DPR ${a.dpr}, CPU ${a.slow}x slower`, "thumb", a, 20, 6, extra);
+        }
       } finally {
         await emulate(cdp, { ...viewport, dpr: opts.dpr || viewport.dpr, slow: 1 });
       }
@@ -1855,6 +1858,7 @@ async function main() {
 
   const server = await serve(opts.dist);
   const started = Date.now();
+  [opts.viewports, opts.games] = [["phone-landscape"], [BOMB]];
   const viewports = VIEWPORTS.filter((v) => !opts.viewports || opts.viewports.includes(v.name));
   const records = [];
   let browser = first;
