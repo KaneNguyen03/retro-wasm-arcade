@@ -2460,6 +2460,22 @@ mod tests {
     }
 
     #[test]
+    fn an_animal_that_has_stopped_at_a_wall_goes_on_to_an_opening_within_four_lanes_and_no_further() {
+        let up = thumb(0, -1);
+        for (lanes, want) in [(1, "turned up"), (3, "turned up"), (4, "turned up"), (5, "stood"), (9, "stood")] {
+            for ticks in [1, 100] {
+                let mut g = in_corridor(1);
+                g.arena.tiles[4 * COLS as usize..][..COLS as usize].fill(Tile::Floor);
+                g.arena.tiles[(3 * COLS + 6) as usize] = Tile::Pillar;
+                walk_to(&mut g, 2 * TILE + TILE / 2);
+                assert_eq!(ask(&mut g, up, ticks), "stood");
+                g.arena.tiles[(3 * COLS + 2 + lanes) as usize] = Tile::Floor;
+                assert_eq!(ask(&mut g, up, 60), want, "a crate gone {lanes} lanes ahead after {ticks} ticks");
+            }
+        }
+    }
+
+    #[test]
     fn a_turn_asked_while_its_opening_still_burns_or_is_crated_is_taken_once_it_clears() {
         let at = (3 * COLS + 7) as usize;
         let shut = |arena: &mut Arena, burns: bool, shut: bool| match burns {
