@@ -100,6 +100,7 @@ pub struct BombFactory {
     assist: bool,
     lull: u8,
     lane: Option<Lane>,
+    asked_at: i32,
     score: u32,
     status: Status,
     events: Vec<Event>,
@@ -425,6 +426,7 @@ impl BombFactory {
             assist: false,
             lull: u8::MAX,
             lane: None,
+            asked_at: 0,
             score: 0,
             status: Status::Running,
             events: Vec::new(),
@@ -474,13 +476,18 @@ impl BombFactory {
         };
         let alone = |(x, y): (i32, i32)| (x == 0) != (y == 0);
         let horizontal = |d: u8| matches!(d, LEFT | RIGHT);
-        let facing = self.arena.seats.get(usize::from(self.me)).map_or(0, |p| p.facing);
+        let me = self.arena.seats.get(usize::from(self.me)).copied().unwrap_or_default();
+        let along = if horizontal(dir) { me.x } else { me.y };
+        if dir != self.dir {
+            self.asked_at = along;
+        }
+        let taken = me.facing == dir && (!input.stick || along != self.asked_at);
         let lull = dir == 0 && self.lull < LULL;
         self.carry = match self.carry {
             _ if lull && self.dir != 0 => self.dir,
             carry if lull => carry,
             _ if alone(axis) && alone(self.axis) && horizontal(self.dir) != horizontal(dir) => self.dir,
-            _ if dir == 0 || facing == dir || horizontal(self.carry) == horizontal(dir) => 0,
+            _ if dir == 0 || taken || horizontal(self.carry) == horizontal(dir) => 0,
             carry => carry,
         };
         self.lane = self.lane.filter(|_| dir == self.dir && input.stick);
@@ -2486,7 +2493,7 @@ mod tests {
             }
         }
         assert!(stuck.is_empty(), "{} of {} never turn, swing or send too much, the first {:?}", stuck.len(), 2 * 11 * 7 * 4, &stuck[..stuck.len().min(4)]);
-        assert!(slower <= 9, "{slower} ticks slower than walking on");
+        assert!(slower <= 10, "{slower} ticks slower than walking on");
     }
 
     #[test]

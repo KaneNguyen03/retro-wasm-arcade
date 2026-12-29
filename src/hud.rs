@@ -176,10 +176,10 @@ impl Pad {
     ///
     /// The action button takes a touch that comes down on it or, where
     /// `wide` allows, in [`Pad::wide`], each one a press of its own, and is
-    /// held until the last of them lifts: never the stick's, nor one that
+    /// held until the newest of them lifts: never the stick's, nor one that
     /// came down elsewhere and slid there.
     pub fn read(&self, contacts: &[Contact], stick: &mut Stick, wide: impl Fn(Vec2) -> bool, free: impl Fn(Vec2) -> bool) -> bool {
-        match stick.touch.and_then(|id| contacts.iter().find(|c| c.id == id)) {
+        match stick.touch.and_then(|id| contacts.iter().find(|c| c.id == id && !c.fresh)) {
             Some(c) => {
                 let off = c.at - stick.centre;
                 stick.centre += off - off.clamp_length_max(self.stick_radius * LEASH);

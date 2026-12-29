@@ -129,9 +129,6 @@ struct Session {
     /// Seconds since the pause sheet opened.
     pause_age: f32,
     outcome: Option<Outcome>,
-    /// Whether the touch action button was held last frame (for edge
-    /// detection); true when the session starts, so a touch already on it is
-    /// no press.
     fresh_press: bool,
     online: bool,
     hands: HandRuns,
