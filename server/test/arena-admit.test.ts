@@ -121,8 +121,8 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
     expect(opened.data).toEqual({ room: code, ticket: opened.data.ticket, socket: `${ARENA_ROOMS_PATH}/${code}${ARENA_SOCKET_END}` });
     expect(spy.bodies).toEqual([{ account: host.id, name: host.nickname, keyHash: await sha256(host.key), ipKey: await arenaAddressKey(env, from(ip), NOW), code, create: true, v: ARENA_WIRE_VERSION }]);
     const joined = await join(guest, code.toLowerCase(), { ip: other, env: spy.env });
-    expect(spy.near, "only the call that makes a room says where it should live").toEqual(["apac", null]);
     expect(joined).toMatchObject({ status: 200, data: { ...SHAPE, room: code, socket: `/v1/arena/rooms/${code}/socket` } });
+    expect(spy.near, "only the call that makes a room says where it should live").toEqual(["apac-se", null]);
     const [a, b] = [await sit(code, opened.data.ticket, ip), await sit(code, joined.data.ticket, other)];
     await until(() => b.inbox.some((m) => m.t === "room" && m.seats?.length === 2), "both seated");
     expect([a.inbox.at(-1)!.host, b.inbox.at(-1)!.host, b.inbox.at(-1)!.seats]).toEqual([true, false, [{ seat: 0, name: host.nickname }, { seat: 1, name: guest.nickname }]]);

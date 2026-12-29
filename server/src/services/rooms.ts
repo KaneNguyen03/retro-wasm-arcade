@@ -8,7 +8,7 @@ import { dailyLimitReached, HttpError, json } from "../shared/http";
 
 const GAME = "bomb_factory";
 // Only the first get of an object places it, and the hint is a wish: https://developers.cloudflare.com/durable-objects/reference/data-location/#provide-a-location-hint
-const ROOM_NEAR: DurableObjectLocationHint = "apac";
+const ROOM_NEAR: DurableObjectLocationHint = "apac-se";
 const REFUSED: Record<string, string> = { room_full: "this room is full", playing: "a round is being played in this room", room_exists: "a room with this code exists; try again", old_page: "this page is older than the room; reload it" };
 
 function newCode(): string {

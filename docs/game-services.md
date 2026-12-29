@@ -630,8 +630,9 @@ by the meter below, not by a longer window.
 **Where a room lives.** A room's object is placed when its code is first
 asked for, by the admit that makes it (`arenaRooms` in
 `server/src/services/rooms.ts`), and does not move afterwards. That call
-asks for `apac`, near players in Vietnam; without the wish it is placed
-near where the host's request came in. It is a wish, not a promise. The
+asks for `apac-se`, Southeast Asia, near players in Vietnam (`apac` could
+also be its northeast); without the wish it is placed near where the
+host's request came in. It is a wish, not a promise. The
 socket goes from Cloudflare's edge straight to the room: the platform's
 Worker passes the upgrade on and is on the path of no message after it. A
 player whose network enters Cloudflare far away (`colo` in
