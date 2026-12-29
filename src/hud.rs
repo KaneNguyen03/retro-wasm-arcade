@@ -1061,6 +1061,9 @@ mod tests {
         assert_eq!(read(&[&two, &[two[0], finger(3, right, true)]], true), [false, true], "a thumb of its own while the stick is held");
         assert_eq!(taps(&[&[finger(1, right, true)], &[finger(1, right, false)], &[finger(1, right, false)]]), 1, "a finger that stays down presses once");
         assert_eq!(taps(&[&[finger(1, right, true)], &[finger(1, right, false), finger(2, button, true)], &[finger(1, right, false)], &[finger(1, right, false), finger(3, button, true)]]), 3, "one resting on the right does not block the next taps");
+        let mut stick = Stick::default();
+        pad.read(&[finger(1, left, true)], &mut stick, |_| true, |_| true);
+        assert!(pad.read(&[finger(1, right, true)], &mut stick, |_| true, |_| true) && stick.tapped && stick.touch.is_none(), "a tap that gets the lifted thumb's id is a tap: {stick:?}");
         let lay = Layout::new(844.0, 390.0, Insets::default(), true);
         for miss in [vec2(800.0, 56.0), vec2(787.0, 30.0), vec2(700.0, 30.0)] {
             assert!(!lay.on_hud(miss, None) && lay.near_hud(miss, None), "{miss} is a near miss of pause or the score");
