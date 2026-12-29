@@ -421,11 +421,12 @@ impl ArenaPick {
 /// the window that message opens, nothing is sent; at its end what changed
 /// goes out, with a direction pressed and let go or a plant made meanwhile
 /// on the message's first tick, so neither is lost. A hash to report goes
-/// with the next message, or alone. It stops at its cap, which one message
-/// a window cannot pass in a round.
+/// with the next message, or alone after 7 quiet ticks; alone it opens no
+/// window, so a press right after it is sent at once. A round never needs
+/// more than one message a window, which is its cap.
 #[derive(Clone, Debug)]
 pub struct ArenaSender {
-    wait: usize,
+    since: usize,
     missed: u8,
     held: u8,
     hash: Option<(u32, u64)>,
@@ -442,7 +443,7 @@ impl Default for ArenaSender {
 impl ArenaSender {
     /// A sender that stops after `cap` messages.
     pub fn with_cap(cap: u32) -> ArenaSender {
-        ArenaSender { wait: 0, missed: 0, held: 0, hash: None, sent: 0, cap }
+        ArenaSender { since: ARENA_SEND_WINDOW, missed: 0, held: 0, hash: None, sent: 0, cap }
     }
 
     /// A hash to report with the next message: `tick` from 1 to a round's.
@@ -462,8 +463,8 @@ impl ArenaSender {
         let code = if arena_is_input(code) { code } else { 0 };
         let (way, plant) = (code % 25, code.max(self.missed) >= 25);
         let missed = self.missed % 25;
-        self.wait = self.wait.saturating_sub(1);
-        if self.wait > 0 {
+        self.since = self.since.saturating_add(1);
+        if self.since < ARENA_SEND_WINDOW {
             let latest = if way != 0 && way != self.held { way } else { missed };
             self.missed = latest + if plant { 25 } else { 0 };
             return None;
@@ -473,11 +474,14 @@ impl ArenaSender {
         let mut codes = [way; ARENA_SEND_WINDOW];
         codes[0] = first + if plant { 25 } else { 0 };
         let changed = codes.iter().any(|c| *c != self.held);
-        if (!changed && self.hash.is_none()) || self.sent >= self.cap {
+        let alone = self.hash.is_some() && self.since >= 2 * ARENA_SEND_WINDOW - 1;
+        if !(changed || alone) || self.sent >= self.cap {
             return None;
         }
+        if changed {
+            self.since = 0;
+        }
         self.held = way;
-        self.wait = ARENA_SEND_WINDOW;
         self.sent += 1;
         Some(ArenaInput { codes: changed.then_some(codes), hash: self.hash.take() })
     }

@@ -550,18 +550,21 @@ describe("inputs: stamped, paced, capped", () => {
     const [host, guest] = clients;
     const play = async (seat: Client, other: Client, round: number) => {
       const from = [host, seat].map((c) => c.ticks.length);
-      let messages = 0;
-      let next = 0;
+      let [messages, next, sentAt] = [0, 0, 0];
       const send = () => {
         const n = seat.ticks.length - from[1];
-        if (n < 1 || n <= next || said(seat, "over").length >= round) return;
+        if (n < 1 || n <= next || n > 1_500) return;
+        if (messages === 0) sentAt = n;
         next = n + 3;
         messages += 1;
         const way = messages % 2 ? 3 : 4;
         seat.ws.send(`{"t":"in","i":"${`0${way}`.repeat(4)}"}`);
       };
       seat.ws.addEventListener("message", send);
+      await hook(code, "tick=50");
       start(host, 0);
+      await until(() => host.ticks.slice(from[0]).some((t) => t.codes.some((c) => c === 3)), "the first message played");
+      await hook(code, "tick=1");
       await until(() => said(host, "end").length >= round || said(host, "void").length > 0, "the round's end", 60_000);
       seat.ws.removeEventListener("message", send);
       const index = said(seat, "count").at(-1)!.index as number;
@@ -569,11 +572,10 @@ describe("inputs: stamped, paced, capped", () => {
       const first = codes.findIndex((c) => c !== 0);
       const runs = codes.slice(first).join("").match(/3+|4+|0+/g)!;
       expect([seat.closed, other.closed, said(host, "void").length, said(seat, "step").length]).toEqual([null, null, 0, 0]);
-      expect(first).toBeLessThan(40);
-      expect(runs.every((r, i) => r[0] === (i % 2 ? "4" : "3") && (r.length >= 4 || i === runs.length - 1))).toBe(true);
-      expect(messages).toBeGreaterThan(20);
-      expect(messages).toBeLessThanOrEqual(ARENA_SEAT_MESSAGES);
-      expect(messages - runs.length).toBeLessThan(40);
+      expect(first - sentAt, "ticks from its arrival to the first message's first code").toBeLessThanOrEqual(1);
+      expect(runs.every((r, i) => r[0] === (i % 2 ? "4" : "3") && r.length >= 4)).toBe(true);
+      expect(messages).toBeGreaterThan(300);
+      expect(messages - runs.length, "messages sent and not played").toBe(0);
       return messages;
     };
     const one = await play(guest, host, 1);
@@ -585,6 +587,27 @@ describe("inputs: stamped, paced, capped", () => {
     const back = await join(code, false, guest.account);
     await until(() => said(host, "room").at(-1)?.seats.length === 2, "the guest back");
     await play(back, host, 2);
+  });
+
+  it("plays a message sent after a pause in mid-round from its arrival, and one that comes inside its window right after it: both once, in order, neither refused", async () => {
+    const { code, clients } = await table(2);
+    const [host, guest] = clients;
+    await hook(code, "tick=50");
+    start(host, 0);
+    await until(() => host.ticks.length >= 12, "a pause of twelve ticks");
+    const sentAt = host.ticks.length;
+    guest.ws.send('{"t":"in","i":"28030303"}');
+    guest.ws.send('{"t":"in","i":"29040404"}');
+    await until(() => host.ticks.length >= sentAt + 12, "both windows played");
+    const codes = host.ticks.map((t) => t.codes[1]);
+    const first = codes.indexOf(28);
+    expect(first - sentAt).toBeLessThanOrEqual(1);
+    expect(codes.slice(0, first).every((c) => c === 0)).toBe(true);
+    expect(codes.slice(first, first + 10)).toEqual([28, 3, 3, 3, 29, 4, 4, 4, 4, 4]);
+    guest.ws.send('{"t":"in","i":"03030303"}');
+    await until(() => host.ticks.slice(first + 10).some((t) => t.codes[1] === 3), "a later message played");
+    expect([guest.closed, host.closed, said(guest, "step").length, said(guest, "refused").length]).toEqual([null, null, 0, 0]);
+    await hook(code, "tick=1");
   });
 
   it("refuses a same-axis pair and every message no honest client writes: they play nothing", async () => {

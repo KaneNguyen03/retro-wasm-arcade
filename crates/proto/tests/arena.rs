@@ -113,10 +113,11 @@ fn a_hash_goes_with_the_next_message_or_alone_and_the_sender_stops_at_its_cap() 
     let mut sender = ArenaSender::default();
     assert!(sender.tick(4).is_some());
     sender.report(40, 7);
-    assert_eq!((0..3).filter_map(|_| sender.tick(4)).count(), 0, "not inside a window");
+    assert_eq!((0..6).filter_map(|_| sender.tick(4)).count(), 0, "not inside a window, nor right after it");
     assert_eq!(sender.tick(4), Some(ArenaInput { codes: None, hash: Some((40, 7)) }));
+    assert_eq!(sender.tick(3), Some(ArenaInput { codes: Some([3; 4]), hash: None }), "a press right after it waits for nothing");
     sender.report(41, 8);
-    assert_eq!((0..4).filter_map(|_| sender.tick(3)).collect::<Vec<_>>(), [ArenaInput { codes: Some([3; 4]), hash: Some((41, 8)) }]);
+    assert_eq!((0..4).filter_map(|_| sender.tick(1)).collect::<Vec<_>>(), [ArenaInput { codes: Some([1; 4]), hash: Some((41, 8)) }], "with the next message");
 
     let mut capped = ArenaSender::with_cap(3);
     assert_eq!((0..400u32).filter(|t| capped.tick((t / 4 % 5) as u8).is_some()).count(), 3);
@@ -137,7 +138,7 @@ fn whatever_is_pressed_messages_are_a_window_apart_and_the_room_plays_each_as_it
             (x >> 16) % n
         };
         let pace = 1 + seed % 9;
-        let (mut sender, mut code) = (ArenaSender::default(), 0);
+        let (mut sender, mut code) = (ArenaSender::with_cap(u32::MAX), 0);
         let (mut free, mut messages, mut waiting) = (0, 0, None);
         for tick in 0..ARENA_ROUND_TICKS {
             if next(pace) == 0 {
@@ -154,15 +155,38 @@ fn whatever_is_pressed_messages_are_a_window_apart_and_the_room_plays_each_as_it
                 assert!(waiting.is_none_or(|since| tick - since < ARENA_SEND_WINDOW as u32), "seed {seed}: a plant waits a window at most");
                 continue;
             };
-            assert!(tick >= free, "seed {seed}: a message at {tick}, before the room is free at {free}");
-            free = tick + ARENA_SEND_WINDOW as u32;
             messages += 1;
+            if message.codes.is_some() {
+                assert!(tick >= free, "seed {seed}: a message at {tick}, before the room is free at {free}");
+                free = tick + ARENA_SEND_WINDOW as u32;
+            }
             let codes = message.codes.unwrap_or([code; ARENA_SEND_WINDOW]);
             assert!(codes.iter().all(|c| arena_is_input(*c)) && codes[1..].iter().all(|c| *c == code), "seed {seed}: {codes:?}, {code} held");
             assert_eq!(codes[0] >= 25, waiting.take().is_some(), "seed {seed}, tick {tick}");
         }
         assert!(messages <= ARENA_SEAT_MESSAGES, "seed {seed}: {messages}");
     }
+}
+
+#[test]
+fn a_seat_that_stops_turning_whenever_a_hash_waits_still_needs_no_more_than_its_cap() {
+    let (mut sender, mut messages, mut alone, mut waits) = (ArenaSender::with_cap(u32::MAX), 0, 0, false);
+    let mut code = 1;
+    for tick in 0..ARENA_ROUND_TICKS {
+        if !waits {
+            code = 3 - code;
+        }
+        if let Some(message) = sender.tick(code) {
+            messages += 1;
+            alone += u32::from(message.codes.is_none());
+            waits &= message.hash.is_none();
+        }
+        if tick % 100 == 99 {
+            sender.report(tick + 1, 1);
+            waits = true;
+        }
+    }
+    assert!(messages <= ARENA_SEAT_MESSAGES && alone > 0, "{messages} messages, {alone} of a hash alone");
 }
 
 #[test]
