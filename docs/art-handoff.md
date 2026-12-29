@@ -152,7 +152,8 @@ with the games. The earlier sets are in git history.
 ## Traps
 
 - The hub clamps `dt` to 1/30 s. On a slow renderer the game runs in slow
-  motion, so scripts that wait in wall-clock time see a transition half done.
+  motion (Bomb Factory only under 10 frames a second: it takes the real
+  frame, `common::real_dt`, up to 0.1 s), so scripts that wait in wall-clock time see a transition half done.
 - The first build in this session was killed (exit 137) while the machine was
   loaded. A second run passed unchanged.
 - `Camera2D::from_display_rect` and the font-atlas deletion bug from the
@@ -256,8 +257,13 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   off its middle. The round steps 20 times a second; between ticks each
   animal glides to its place at the last tick over one tick, so it is never
   drawn more than one behind (`BombFactory::stands`); online, a tick that
-  comes late holds it in place until it does,
-  and the camera follows the drawn place. That is drawing only: the arena,
+  comes late holds it in place until it does. Against bots the player's own
+  animal is drawn ahead instead, on its way to where the direction held
+  takes it at the next tick (`BombFactory::lead`), and its balloon from the
+  frame of the press (`planting`): a press shows on the frame that reads
+  it. A direction let go between two ticks still walks the tick it was
+  drawn in, so the animal is never drawn back. The camera follows the drawn
+  place. That is drawing only: the arena,
   its hash and the inputs sent never see it. The chooser, the countdown, the player knocked out
   (offline and online alike) and the end show the whole field. A balloon or
   a splash up to two tiles out of view, and a balloon further off in line

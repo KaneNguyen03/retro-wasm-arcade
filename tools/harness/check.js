@@ -1534,8 +1534,9 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.speed(1);
         return (await d.state()).targets;
       };
-      const time = async (what, by, extra, most, plants) => {
-        await d.open(baseUrl, { ...real, ...extra });
+      const time = async (what, by, at, most, plants) => {
+        await emulate(cdp, { ...viewport, slow: 1, ...at });
+        await d.open(baseUrl, real);
         await d.press("rivals_1");
         await d.press("level_easy");
         const { stick: zone } = await start();
@@ -1543,6 +1544,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const r = await presses(page, { stick, most });
         note(pressLine(`${what}, by ${by}`, r));
         check(`${what}, by ${by}: presses move the animal`, r.tries.length >= Math.min(5, most), `${r.tries.length} moved it, ${r.blocked} did not, ended by ${r.ended}`);
+        check(`${what}, by ${by}: the animal is drawn moved on the frame that reads the press`, r.tries.every((t) => t.waited === 0), `frames waited: ${r.tries.map((t) => t.waited)}`);
         const all = { tries: [], gaps: [] };
         for (let i = 0; i < plants; i++) {
           await d.speed(16);
@@ -1555,21 +1557,16 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           all.tries.push(...one.tries);
           all.gaps.push(...one.gaps);
         }
-        if (plants) note(pressLine(`${what}, the balloon button`, all));
+        if (plants) {
+          note(pressLine(`${what}, the balloon button`, all));
+          check(`${what}: a balloon is drawn on the frame that reads its press`, all.tries.length > 0 && all.tries.every((t) => t.waited === 0), `frames waited: ${all.tries.map((t) => t.waited)}`);
+        }
         await page.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : null));
       };
       try {
-        const sizes = [[844, 390], [667, 375]];
-        const all = sizes.flatMap(([width, height]) => [4, 6].flatMap((slow) => [2, 3].map((dpr) => ({ width, height, slow, dpr }))));
-        const some = [{ width: 844, height: 390, slow: 1, dpr: 1 }, all[0]];
-        const runs = [
-          ...some.flatMap((at) => [["before", { old: 7 }], ["the press drawn at once alone", { old: 6 }], ["the real frame time alone", { old: 5 }], ["fewer layers alone", { old: 3 }], ["before, no antialiasing", { old: 7, aa: 0 }], ["after", {}]].map(([name, extra]) => [name, extra, at])),
-          ...all.slice(1).flatMap((at) => [["before", { old: 7 }, at], ["after", {}, at]]),
-        ];
-        for (const [name, extra, at] of runs) {
-          await emulate(cdp, { ...viewport, ...at });
-          await time(`${name}, ${at.width}x${at.height}, DPR ${at.dpr}, CPU ${at.slow}x slower`, "thumb", extra, 20, 6);
-        }
+        await time("DPR 1", "key", viewport, 14, 0);
+        await time("DPR 1", "thumb", viewport, 14, 0);
+        await time("667x375, DPR 2, CPU 4x slower", "thumb", { width: 667, height: 375, dpr: 2, slow: 4 }, 10, 4);
       } finally {
         await emulate(cdp, { ...viewport, dpr: opts.dpr || viewport.dpr, slow: 1 });
       }
@@ -1858,7 +1855,6 @@ async function main() {
 
   const server = await serve(opts.dist);
   const started = Date.now();
-  [opts.viewports, opts.games] = [["phone-landscape"], [BOMB]];
   const viewports = VIEWPORTS.filter((v) => !opts.viewports || opts.viewports.includes(v.name));
   const records = [];
   let browser = first;

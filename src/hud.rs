@@ -586,6 +586,7 @@ fn stat_name(stat: &Stat) -> &'static str {
         Stat::Lives(_) => tr(S::Lives),
         Stat::Time { .. } => tr(S::Time),
         Stat::Goal { .. } => tr(S::Goal),
+        Stat::Ping(_) => tr(S::BfPing),
     }
 }
 
@@ -646,7 +647,7 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
     // A short row (a small phone on its side): the name, then the value on
     // the same line.
     let inline = column && c.h < 48.0;
-    let split = room * 0.58;
+    let split = room * if matches!(stat, Stat::Ping(_)) { 0.34 } else { 0.58 };
     let name_room = if inline { split - 4.0 } else { room };
     let (name, label_size) = ui::fitted(name, size::LABEL, name_room);
     let label_y = if inline { c.center().y + 5.0 } else { c.y + if column { 19.0 } else { 22.0 } };
@@ -700,6 +701,13 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
         }
         Stat::Stage(_, n) | Stat::Count(_, n) => {
             label(format_args!("{n}"), |s| text(s, lx, vy, ui::fit_number(s, vs, room), p.text_hi));
+        }
+        Stat::Ping(ms) => {
+            let line = |s: &str| text(s, lx, vy, ui::fit_number(s, vs, room), p.text_hi);
+            match ms {
+                Some((least, most)) => label(format_args!("{least}-{most} ms"), line),
+                None => line("—"),
+            };
         }
         Stat::Robots { count, out, .. } if inline => {
             let standing = (1..=count).filter(|s| out & 1 << s == 0).count();

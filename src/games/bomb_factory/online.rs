@@ -9,6 +9,7 @@ const END_LOST: f32 = 15.0;
 const MOST_TICKS: usize = 200;
 const PING_QUIET: u32 = 2 * proto::ARENA_SEND_WINDOW as u32;
 const PINGS_KEPT: usize = 8;
+const PING_LASTS: f64 = 10.0;
 const PING_GAP: std::ops::RangeInclusive<f64> = 0.025..=0.1;
 const SLOTS: [&str; SEATS] = ["slot_0", "slot_1", "slot_2", "slot_3"];
 const WAITING_MOST: u8 = 9;
@@ -61,7 +62,7 @@ struct Ping {
     waiting: Option<(f64, u8)>,
     heard: f64,
     quiet: u32,
-    taken: Vec<(f64, f64)>,
+    taken: Vec<(f64, f64, f64)>,
 }
 
 impl Ping {
@@ -71,10 +72,11 @@ impl Ping {
     }
 
     fn heard(&mut self, now: f64, mine: u8) {
+        self.taken.retain(|t| now - t.2 <= PING_LASTS);
         if let Some((at, _)) = self.waiting.filter(|w| w.1 == mine) {
             self.waiting = None;
             if PING_GAP.contains(&(now - self.heard)) {
-                self.taken.push(((self.heard - at).max(0.0), now - at));
+                self.taken.push(((self.heard - at).max(0.0), now - at, now));
                 let old = self.taken.len().saturating_sub(PINGS_KEPT);
                 self.taken.drain(..old);
             }
@@ -86,7 +88,7 @@ impl Ping {
         let middle = self.taken.len() / 2;
         let under = |most: f64| self.taken.iter().filter(|t| t.1 < most).count();
         let upto = |most: f64| self.taken.iter().filter(|t| t.1 <= most).count();
-        let &(least, most) = self.taken.iter().find(|t| under(t.1) <= middle && upto(t.1) > middle)?;
+        let &(least, most, _) = self.taken.iter().find(|t| under(t.1) <= middle && upto(t.1) > middle)?;
         let ms = |seconds: f64| (seconds * 1000.0).round() as u32;
         Some((ms(least) / 10 * 10, ms(most).div_ceil(10) * 10))
     }
@@ -583,17 +585,8 @@ impl BombFactory {
         self.net.as_ref().is_some_and(|n| n.can_start() && n.conn.status() == Link::Connected)
     }
 
-    pub(super) fn ping(&self) -> Option<(u32, u32)> {
-        self.net.as_ref()?.round.as_ref().filter(|r| !r.lost && r.over.is_none())?.ping.ms()
-    }
-
-    pub(super) fn ping_plate(&self) -> Option<(String, Rect)> {
-        let (least, most) = self.ping()?;
-        let text = format!("{} {least}-{most} ms", tr(S::BfPing));
-        let (seen, u) = (in_view().0, self.setup_unit());
-        let size = ui::size::LABEL * u;
-        let w = common::text_width(&text, size) + 16.0 * u;
-        Some((text, Rect::new(seen.center().x - w / 2.0, seen.y + 6.0 * u, w, size * 1.6)))
+    pub(super) fn ping(&self) -> Option<Option<(u32, u32)>> {
+        Some(self.net.as_ref()?.round.as_ref().filter(|r| !r.lost && r.over.is_none())?.ping.ms())
     }
 
     pub(super) fn draw_online(&self, t: f32) {
@@ -613,10 +606,6 @@ impl BombFactory {
         }
         if screen == Screen::Round {
             let (seen, _) = in_view();
-            if let Some((text, r)) = self.ping_plate() {
-                art::rrect(r, 6.0 * u, alpha(DARK, 0.6));
-                kit::label(&text, r.center().x, r.y + size * 1.16, size, r.w, 12.0 * u, PAL.text_hi, 0.5);
-            }
             if let Some(text) = line {
                 art::rect(seen.x, seen.bottom() - 12.0 * u - size * 1.2, seen.w, size * 1.7, alpha(DARK, STRIP));
                 kit::label(text, seen.center().x, seen.bottom() - 12.0 * u, size, seen.w - 24.0 * u, 12.0 * u, PAL.text_hi, 0.5);
@@ -930,13 +919,13 @@ mod tests {
     fn the_ping_is_shown_while_the_round_plays_and_not_once_it_is_lost_or_over() {
         let (mut game, conn) = room(Start::Create);
         counted(&mut game, &conn, 2, 0);
-        assert_eq!(game.ping(), None, "nothing timed yet");
+        assert_eq!(game.ping(), Some(None), "nothing timed yet: its row in the panel is there from the start");
         let show = |game: &mut BombFactory, lost: bool, over: Option<f32>| {
             let r = game.net.as_mut().unwrap().round.as_mut().unwrap();
-            (r.ping.taken, r.lost, r.over) = (vec![(0.1, 0.15)], lost, over);
+            (r.ping.taken, r.lost, r.over) = (vec![(0.1, 0.15, 0.0)], lost, over);
             game.ping()
         };
-        assert_eq!([show(&mut game, false, None), show(&mut game, true, None), show(&mut game, false, Some(0.0))], [Some((100, 150)), None, None]);
+        assert_eq!([show(&mut game, false, None), show(&mut game, true, None), show(&mut game, false, Some(0.0))], [Some(Some((100, 150))), None, None]);
     }
 
     #[test]

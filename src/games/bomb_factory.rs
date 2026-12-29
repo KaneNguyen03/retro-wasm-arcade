@@ -585,7 +585,7 @@ impl BombFactory {
         let me = usize::from(self.me);
         let p = self.arena.seats[me];
         let stood = vec2(p.x as f32, p.y as f32);
-        if self.net.is_some() || self.auto.is_some() || self.status != Status::Running || !p.alive || crate::harness::param("old").is_some_and(|o| o & 1 != 0) {
+        if self.net.is_some() || self.auto.is_some() || self.status != Status::Running || !p.alive {
             self.shown = 0;
             if let Some((at, _)) = self.ahead.take() {
                 self.lag[me] = at - stood;
@@ -1129,7 +1129,7 @@ impl ArcadeGame for BombFactory {
     }
 
     fn update(&mut self, dt: f32, input: &Input) {
-        let dt = if crate::harness::param("old").is_some_and(|o| o & 2 != 0) { dt } else { dt.max(common::real_dt().min(LONGEST_FRAME)) };
+        let dt = dt.max(common::real_dt().min(LONGEST_FRAME));
         self.clock += f64::from(dt);
         self.banner.0 += dt;
         self.fx.update(dt);
@@ -1179,12 +1179,8 @@ impl ArcadeGame for BombFactory {
         let (calm, tick) = (common::calm(), self.arena.tick);
         let t = if calm { 0.0 } else { self.clock as f32 };
         beach::poll();
-        let old = crate::harness::param("old").is_some_and(|o| o & 4 != 0);
-        if old {
-            art::rect(0.0, 0.0, FIELD.x, FIELD.y, PAL.s1);
-        }
         let sand = beach::sand(Rect::new(0.0, 0.0, FIELD.x, FIELD.y));
-        if !sand && !old {
+        if !sand {
             art::rect(0.0, 0.0, FIELD.x, FIELD.y, PAL.s1);
         }
         let danger = self.arena.danger();
@@ -1310,7 +1306,7 @@ impl ArcadeGame for BombFactory {
 
     fn focus(&self) -> Option<Vec2> {
         let p = &self.arena.seats[usize::from(self.me)];
-        (self.phase == Phase::Play && self.status == Status::Running && p.alive && !self.waits_online()).then(|| self.stands(self.me))
+        (self.phase == Phase::Play && self.status == Status::Running && p.alive && !self.arena.over && !self.waits_online()).then(|| self.stands(self.me))
     }
 
     fn preview_height(&self) -> f32 {
@@ -1374,6 +1370,7 @@ impl ArcadeGame for BombFactory {
         } else {
             out.push(Stat::Count(S::BombRivals, standing));
         }
+        out.extend(self.ping().map(Stat::Ping));
     }
 
     fn end_word(&self) -> S {
@@ -1464,8 +1461,8 @@ impl ArcadeGame for BombFactory {
             let _ = write!(out, "{}[{},{}]", if seat > 0 { "," } else { "" }, at.x, at.y);
         }
         let _ = write!(out, "],\"laid\":{}", self.arena.canisters.iter().chain(&self.planting()).filter(|c| c.owner == self.me).count());
-        if let (Some((least, most)), Some((_, r))) = (self.ping(), self.ping_plate()) {
-            let _ = write!(out, ",\"ping\":[{least},{most}],\"plate\":[{},{},{},{}]", r.x as i32, r.y as i32, r.w as i32, r.h as i32);
+        if let Some(Some((least, most))) = self.ping() {
+            let _ = write!(out, ",\"ping\":[{least},{most}]");
         }
         if crate::harness::param("replay").is_some() {
             let replay = *self.golden.get_or_init(|| arena::bot::golden_round().hash());

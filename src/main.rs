@@ -601,9 +601,8 @@ impl Hub {
                 device::turn(true);
             }
         } else {
-            let old = harness::param("old").is_some_and(|o| o & 4 != 0);
             let filled = camera && visible.w >= lay.area.w - 0.5 && visible.h >= lay.area.h - 0.5;
-            if !table && (!filled || old) {
+            if !table && !filled {
                 kit::surface(Rect::new(visible.x - 6.0, visible.y - 6.0, visible.w + 12.0, visible.h + 12.0), 10.0, CHROME.s1, CHROME.line);
                 art::rect(visible.x - 1.0, visible.y - 1.0, visible.w + 2.0, visible.h + 2.0, accent);
             }
