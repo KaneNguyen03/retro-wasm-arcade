@@ -298,8 +298,10 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   ahead (`BombFactory::opening`), chosen once for the turn and again only
   when that lane is blocked (`aim`): online the page's place for the animal
   is old, and choosing on every tick swung it between two. While no opening
-  is open the animal faces the wall and waits; it goes on when one opens,
-  such as behind a crate just blown up, or when the thumb goes another way. A
+  is open the animal faces the wall and waits; it goes on when one opens
+  within four lanes ahead, such as behind a crate just blown up, or when
+  the thumb goes another way. Let go, by thumb or key, it stops in the
+  middle of the tile it is on (`arena::SETTLE`). A
   press in the stick's zone also reaches the field, so a game's own buttons
   there still work.
 - **At a card table** (`Chrome::Table`, `hud::Layout::bar`): an app bar

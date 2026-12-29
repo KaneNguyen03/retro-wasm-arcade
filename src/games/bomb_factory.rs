@@ -56,7 +56,7 @@ const STRIP: f32 = 0.88;
 const LULL: u8 = 8;
 const TURN_AHEAD_LANES: i32 = 2;
 const TURN_BEHIND_LANES: i32 = 1;
-const TURN_WAITING_LANES: i32 = 4;
+const TURN_WAITING_LANES: i32 = COLS;
 const BOARD: f32 = 0.45;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

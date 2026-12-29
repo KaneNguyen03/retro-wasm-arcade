@@ -1910,3 +1910,20 @@ theirs says to reload), and a reload once the site is live seats them.
 A room deployed before the platform would refuse every admit, since the
 old platform sends no `v`, and the old platform turns that 409 into a
 500.
+
+Amended 2026-12-29 (a released robot settles on its tile), still v2: no
+call, field or answer changes, and no message between the page and the
+room. `ARENA_WIRE_VERSION` is 3, since the same messages play another
+round (ADR 0011). **Deploy in this order:** the arena room, then merge,
+which deploys the page; the platform needs no deploy, since it only passes
+`v` on and never plays a round (its copy of the rules is asked for points
+alone). Between the two every open page is refused `old_page` and says
+"This page is out of date: reload it to play online" (pages since the beach
+maps know the word), but a reload still gives the old page until the site
+is live, so keep the two close together, with no round in play. The other
+way round the new page is refused by the old room in the same words, and
+reloading does not help. A round in play when the room is deployed is lost
+with its object, as at any deploy: void, nobody scores, and nothing is
+banked, since only a room's own verdict is. A round against bots is played
+and scored in the page and never replayed: the server judges its score and
+time only, so an open page finishes it on the old rule.

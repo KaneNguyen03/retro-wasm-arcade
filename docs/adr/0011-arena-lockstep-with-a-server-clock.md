@@ -244,3 +244,15 @@ were. The cost is 5.4% more messages a seat (over 3,000 rounds of the bots
 213 on average, from 202, and 459 at most, from 441; 5.6% more requests a
 round of four), and that a tap shorter than the window walks 4 ticks
 (`docs/game-services.md`, "The registered round").
+
+Amended 2026-12-29 (a released robot settles). The owner could not stop on
+a tile: a robot let go stood where its last tick left it, up to half a tile
+off. A person's robot with no direction now goes to the centre of the tile
+it is on, three ticks at most from the starting speed up, and never onto
+another tile, so no beam finds it elsewhere for it. `Arena::heading`
+answers `SETTLE` for no direction, so it is one rule for the page alone,
+every client of a room, the room and the judge. A bot that stands still
+gives no direction itself and stands where it is: the bots, their golden
+round and their strength are as they were. The messages do not change, but
+the same messages now play another round, so the wire is 3: a page of 2 is
+refused before it sits (`old_page`) rather than falling out of step.
