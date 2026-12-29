@@ -113,7 +113,8 @@ yet (`docs/game-services.md`, "The registered round").
   (`proto::ARENA_SEAT_MESSAGES`), so a round holds 2,430 requests
   (`ARENA_ROUND_REQUESTS`) until its result gives back what it did not
   use. Over 3,000 rounds of the bots a seat sent 202 on average and 441
-  at most (`crates/core/tests/arena.rs`, which `scripts/check.sh` runs).
+  at most (`crates/core/tests/arena.rs`, which `scripts/check.sh` runs);
+  since 2026-12-28 it sends a little more (the last amendment).
 - **The two-key assist is the simulation's** (`Arena::heading`): a code
   carries the direction pressed last and the one still held, and the
   heading is chosen on the state of the tick it is played in, the same
