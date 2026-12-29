@@ -65,6 +65,7 @@ const HUD_OVER = (a) => {
 };
 const MAP_STILL_TICK = 160;
 const LEFT = 3;
+const DOWN = 2;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
 // about 6 times slower at pixel ratio 2 than at 1), so only the phone in
@@ -1437,7 +1438,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           return round(await d.state());
         };
         const { width: w, height: h } = viewport;
-        await d.open(baseUrl, query({ game: BOMB }));
+        await d.open(baseUrl, query({ game: BOMB, hold: OPEN_FRAMES }));
         await d.press("rivals_1");
         await d.press("level_easy");
         check("in the chooser a tap beside its panel, right of the middle, starts and plants nothing (probe phase)", (await tap(w * 0.8, h * 0.45)).phase === "Choose", (await d.state()).probe);
@@ -1483,16 +1484,19 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.speed(1);
         await walked(0, -1, (a) => JSON.parse(a.probe).y <= 30);
         await lean(1, 0);
-        const past = await d.until((a) => JSON.parse(a.probe).x >= 516, 60);
-        const late = round(await d.state());
+        await d.until((a) => JSON.parse(a.probe).x >= 510, 60);
+        let [asked, before] = [0, round(await d.state()).x];
         for (let y = 5.5; y <= 22; y += 5.5) {
           await touch("touchMove", [[cx + 40, cy + y, 0]]);
           await d.frames(1);
+          const p = round(await d.state());
+          asked = asked || (p.dir === DOWN ? before : 0);
+          before = p.x;
         }
         const turned = await d.until((a) => JSON.parse(a.probe).y > 60, 40);
         const into = round(await d.state());
-        check("walking right past an opening, 22 px down more than a tile later turns the animal back into it (probe x, y)", past && turned && into.x === 450, `asked at x ${late.x}, the opening at 450; then at ${into.seats[0]}`);
-        await shot("gap", `a turn at a gap: 22 px down after 40 px right, asked at x ${late.x}, more than a tile past the opening, and the animal is in it at ${into.seats[0].slice(0, 2)}`);
+        check("walking right past an opening, 22 px down more than a tile later turns the animal back into it (probe x, y)", asked > 510 && asked < 540 && turned && into.x === 450, `down read at x ${asked}, the opening at 450, one lane behind up to 540; then at ${into.seats[0]}`);
+        await shot("gap", `a turn at a gap: 22 px down after 40 px right, read at x ${asked}, more than a tile past the opening, and the animal is in it at ${into.seats[0].slice(0, 2)}`);
         await lift();
       }
     });
