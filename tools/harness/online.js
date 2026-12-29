@@ -39,7 +39,7 @@ const WRANGLER = path.join(SERVER_DIR, "node_modules", ".bin", "wrangler");
 const STEP_MS = 33;
 const MIN_RUN_MS = 3000;
 const MIN_TARGET = 44;
-const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "combo", "reason"]);
+const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "score", "combo", "reason"]);
 const ACCOUNT_KEY = "retro-wasm-arcade:net.account";
 const ARENA_SPEND_MOST = 250;
 // Players already on the board, so the podium and the rows have names.

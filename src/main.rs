@@ -678,6 +678,7 @@ impl Hub {
                     Rect::new(lay.pill.x - pill_w, lay.pill.y, pill_w, lay.pill.h)
                 }
             };
+            harness::target("score", pill, ui.scale);
             art::rrect(pill, 12.0, if lay.overlay { alpha(p.s1, plate(pill)) } else { p.s2 });
             let (score_y, best_y) = if pill.h > 48.0 { (25.0, 42.0) } else { (21.0, 37.0) };
             let (cx, room) = (pill.center().x, pill.w - 12.0);

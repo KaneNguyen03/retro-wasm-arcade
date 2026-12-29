@@ -49,7 +49,7 @@ function presses(page, { stick, most }) {
             const p = JSON.parse(window.arcade.probe || "{}");
             if (p.phase !== "Play" || !p.seats[0][2]) return stop("the round or the player");
             if (now - started > span) return stop("time");
-            const [sim, drawn] = [p.seats[0].slice(0, 2).join(), p.drawn[0].join()];
+            const [sim, drawn] = [p.seats[0].slice(0, 2).join(), p.at.join()];
             const [stepped, moved] = [was && sim !== was.sim, was && drawn !== was.drawn];
             was = { sim, drawn };
             if (one) {

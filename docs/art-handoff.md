@@ -261,10 +261,15 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   animal is drawn ahead instead, on its way to where the direction held
   takes it at the next tick (`BombFactory::lead`), and its balloon from the
   frame of the press (`planting`): a press shows on the frame that reads
-  it. A direction let go between two ticks still walks the tick it was
-  drawn in, so the animal is never drawn back. The camera follows the drawn
-  place. That is drawing only: the arena,
-  its hash and the inputs sent never see it. The chooser, the countdown, the player knocked out
+  it. This one drawing reaches the round: a direction let go between two
+  ticks is still that seat's input for the tick it was drawn in, so letting
+  go never pulls the animal back, and a tap shorter than a tick walks one
+  tick against bots where online it walks none. The animal is pulled back
+  up to a tick's walk (a fifth of a tile at the starting speed) in two
+  cases: a bot plants, earlier in the same tick, on the tile being entered,
+  or the direction is reversed just before a tick. Online nothing of this
+  applies: the drawing never reaches the arena, its hash or the inputs
+  sent. The camera follows the drawn place. The chooser, the countdown, the player knocked out
   (offline and online alike) and the end show the whole field. A balloon or
   a splash up to two tiles out of view, and a balloon further off in line
   with the view whose splash can come into it, gets a small mark on the

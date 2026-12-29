@@ -226,7 +226,8 @@ page itself sends a key press, then a thumb's slide, from standing
 (`lib/press.js`), and times it to the frame that read it, the message that
 sent it (online), the tick that moved the animal and the first frame that
 drew it moved, each as mean, median, p95 and most. Against bots that frame must be
-the one that read the press. A third pass, at 667x375 and DPR 2 with the CPU
+the one that read the press (probe `at`, the drawn place in thousandths of a
+unit, so the least lead shows). A third pass, at 667x375 and DPR 2 with the CPU
 slowed 4 times, also times the balloon button, one press a round. The online check does the same in `online-arena-pace`, on a
 server with no distance to it: a real round trip comes on top.
 

@@ -321,8 +321,10 @@ impl Camera {
     /// (`calm`) it cuts instead: the zoom at once, and the view along an
     /// axis only once `focus` is a quarter of a view off its place, which is
     /// `AIM` views off the middle, right of it and above, clear of the left
-    /// thumb.
+    /// thumb. On a slow page it takes the frame's real time
+    /// (`common::slow_dt`), as the round it follows does.
     pub fn follow(&mut self, focus: Option<Vec2>, size: Vec2, view: Rect, dt: f32, calm: bool) {
+        let dt = crate::common::slow_dt(dt);
         let fit = fit(size, view);
         if !fit.is_finite() || fit <= 0.0 {
             return;
@@ -1244,6 +1246,22 @@ mod tests {
         let f = camera.place(ARENA, view);
         let inside = f.x >= view.x - 0.01 && f.y >= view.y - 0.01 && f.right() <= view.right() + 0.01 && f.bottom() <= view.bottom() + 0.01;
         assert!(camera.zoom == 0.0 && inside, "out again, the whole field in view: {f:?}");
+    }
+
+    #[test]
+    fn at_ten_frames_a_second_the_view_trails_a_walking_animal_by_under_a_third_of_a_tile() {
+        let view = Layout::new(844.0, 390.0, Insets::default(), true).area;
+        let mut camera = Camera::default();
+        let mut walk = vec2(390.0, 130.0);
+        crate::common::set_real_dt(0.1);
+        for frame in 0..28 {
+            walk.y += if frame < 20 { 0.0 } else { 24.0 };
+            camera.follow(Some(walk), ARENA, view, 1.0 / 30.0, false);
+        }
+        crate::common::set_real_dt(0.0);
+        let aimed = walk.y - (view.size() / zoomed(ARENA, view)).y * AIM.y;
+        let behind = aimed - camera.centre.y;
+        assert!((0.0..20.0).contains(&behind), "{behind} units behind, a tile is 60");
     }
 
     #[test]

@@ -345,9 +345,11 @@ module.exports = async function runArena(browser, site, api, opts, viewports, ta
       await turn(c, view);
       await c.d.frames(4);
       const { ping } = await probe(c);
-      const { status } = (await c.d.state()).targets;
+      const { status, menu, pause, score } = (await c.d.state()).targets;
+      const over = Object.entries({ menu, pause, score }).filter(([, r]) => !r || !status || (status.x < r.x + r.w && r.x < status.x + status.w && status.y < r.y + r.h && r.y < status.y + status.h)).map(([name]) => name);
       check(`${view.name}: the round trip is read from the inputs sent, on a server with no distance to it (probe ping)`, ping && ping[0] <= 50 && ping[1] <= 150, `${ping} ms`);
       check(`${view.name}: the status panel has its third row, the ping, and is on the screen`, status && status.h >= 100 && status.x >= 0 && status.y >= 0 && status.x + status.w <= view.width && status.y + status.h <= view.height, JSON.stringify(status));
+      check(`${view.name}: the status panel with the ping is clear of the menu, pause and score (the targets)`, over.length === 0, `over or missing: ${over.join(", ") || "none"}; ${JSON.stringify({ status, menu, pause, score })}`);
       await shot(c, "ping", view.name, false);
     }
     for (const slow of [1, 4]) {

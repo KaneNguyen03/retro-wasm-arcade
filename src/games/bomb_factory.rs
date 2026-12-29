@@ -39,7 +39,6 @@ const LEVEL_NAMES: [S; 2] = [S::BombEasy, S::BombNormal];
 const PLAY_OUT_TICKS: u32 = 200;
 const GLIDE_SECONDS: f32 = 1.0 / TICKS_PER_SECOND as f32;
 const LEAVE_SECONDS: f32 = 0.6;
-const LONGEST_FRAME: f32 = 0.1;
 const CHASE: f32 = 3.0;
 const STARTED: f32 = 0.01;
 const BANNER_SECONDS: f32 = 3.5;
@@ -592,10 +591,12 @@ impl BombFactory {
             }
             return;
         }
+        let chosen = self.lane;
         self.aim();
         let part = (self.clock * f64::from(TICKS_PER_SECOND) - f64::from(self.stepped)).clamp(0.0, 1.0) as f32;
         self.shown = if part > STARTED { self.going() } else { 0 };
         let next = self.arena.walked(p, self.going());
+        self.lane = chosen;
         let gap = stood + (vec2(next.x as f32, next.y as f32) - stood) * part - self.stands(self.me);
         let most = CHASE * CELL * f32::from(p.speed) * dt;
         let left = if gap.length() > CELL { Vec2::ZERO } else { gap - gap.clamp_length_max(most) };
@@ -1129,7 +1130,7 @@ impl ArcadeGame for BombFactory {
     }
 
     fn update(&mut self, dt: f32, input: &Input) {
-        let dt = dt.max(common::real_dt().min(LONGEST_FRAME));
+        let dt = common::slow_dt(dt);
         self.clock += f64::from(dt);
         self.banner.0 += dt;
         self.fx.update(dt);
@@ -1460,7 +1461,8 @@ impl ArcadeGame for BombFactory {
             let at = (self.stands(seat) * 10.0).round().as_ivec2();
             let _ = write!(out, "{}[{},{}]", if seat > 0 { "," } else { "" }, at.x, at.y);
         }
-        let _ = write!(out, "],\"laid\":{}", self.arena.canisters.iter().chain(&self.planting()).filter(|c| c.owner == self.me).count());
+        let at = (self.stands(self.me) * 1000.0).round().as_ivec2();
+        let _ = write!(out, "],\"at\":[{},{}],\"laid\":{}", at.x, at.y, self.arena.canisters.iter().chain(&self.planting()).filter(|c| c.owner == self.me).count());
         if let Some(Some((least, most))) = self.ping() {
             let _ = write!(out, ",\"ping\":[{least},{most}]");
         }
@@ -1841,6 +1843,25 @@ mod tests {
                 last = x;
             }
             assert!((last - g.arena.seats[0].x as f32).abs() < 0.05, "it stops where the round has it: {last}");
+        }
+    }
+
+    #[test]
+    fn the_lane_of_a_turn_is_chosen_at_the_tick_whatever_the_frame_rate() {
+        for fps in [20.0f32, 30.0, 60.0, 144.0] {
+            let mut g = in_corridor(4);
+            g.arena.tiles[(3 * COLS + 3) as usize] = Tile::Floor;
+            g.arena.seats[0].y += 5;
+            if fps > TICKS_PER_SECOND as f32 {
+                g.update(1.0 / fps, &thumb(1, 0));
+            }
+            let mut lanes = Vec::new();
+            for _ in 0..fps as u32 {
+                g.update(1.0 / fps, &thumb(0, -1));
+                lanes.extend(g.lane.map(|lane| lane.to));
+            }
+            lanes.dedup();
+            assert_eq!((lanes, g.arena.seats[0].x / TILE), (vec![3], 3), "{fps} frames a second: the nearest opening, not the one two lanes on the way walked before");
         }
     }
 

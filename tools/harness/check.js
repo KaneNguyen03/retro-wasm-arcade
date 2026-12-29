@@ -96,7 +96,7 @@ const VIEWPORTS = [
 const IGNORED_CONSOLE = [];
 
 // Targets that are not buttons: no minimum size.
-const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "combo", "reason", "turn"]);
+const NOT_BUTTONS = new Set(["field", "stick", "action", "status", "score", "combo", "reason", "turn"]);
 // Smallest side of a touch target, in CSS pixels.
 const MIN_TARGET = 44;
 // The nickname the check types into the page's nickname sheet: Vietnamese,
@@ -810,7 +810,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(4);
         const st = await d.state();
         check(`${id}: the wake tap picks nothing`, JSON.parse(st.probe).phase === "rooms", JSON.parse(st.probe).phase);
-        const own = Object.fromEntries(Object.entries(st.targets).filter(([n]) => !["field", "menu", "pause", "status"].includes(n)));
+        const own = Object.fromEntries(Object.entries(st.targets).filter(([n]) => !["field", "menu", "pause", "status", "score"].includes(n)));
         const names = Object.keys(own);
         check(`${id}: the entry reports its buttons`, names.length >= (id === "tien_len" ? 3 : 1), names.join(", "));
         const problems = targetProblems(own, viewport);
