@@ -289,14 +289,17 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   phone on its side), the action button at least 80 px (92 on a phone on
   its side) and it answers 1.4 times its radius out. On a phone on its side,
   while the game gives the camera a point to follow, a finger coming down
-  anywhere right of the middle, off the HUD and the screen's edge, presses
-  it too (`Pad::wide`): once for each touch, never the stick's finger or
+  anywhere right of the middle, 12 px clear of the HUD and off the screen's
+  edge, presses it too (`Pad::wide`): once for each touch, never the stick's finger or
   one that came down on the left. The stick reads a turn from the thumb's
   last 18 px (`NEAR_LEASH`), a reversal and a stop from its last 30
-  (`LEASH`). With the stick, a turn asked where a wall is goes to the
-  nearest opening up to two lanes ahead or a tile and a half behind
-  (`BombFactory::opening`); with none in reach the animal faces the wall
-  and waits there for another way or a new opening. A
+  (`LEASH`). With the stick, a turn asked where a wall is goes to an
+  opening up to two lanes ahead, else one lane behind, else the next one
+  ahead (`BombFactory::opening`), chosen once for the turn and again only
+  when that lane is blocked (`aim`): online the page's place for the animal
+  is old, and choosing on every tick swung it between two. With no opening
+  ahead the animal faces the wall and waits there for another way or a new
+  opening. A
   press in the stick's zone also reaches the field, so a game's own buttons
   there still work.
 - **At a card table** (`Chrome::Table`, `hud::Layout::bar`): an app bar

@@ -203,10 +203,10 @@ in `src/main.rs` is the cover.
 
 On a phone on its side a last round tries the thumbs: a tap beside the
 chooser's panel must start nothing; a second finger that came down on the
-left and slid right must plant nothing (probe `mine`); 22 px down after
-40 px right must turn the animal into the opening it has just passed
-(`-gap`); and a tap right of the middle, away from the button, must plant
-one balloon (`-tap`).
+left and slid right must plant nothing (probe `mine`); a tap right of the
+middle, away from the button, must plant one balloon (`-tap`); and once
+that has cleared the crate beyond, 22 px down after 40 px right, asked more
+than a tile past an opening, must turn the animal back into it (`-gap`).
 
 **Pace** (`pace`, phone-landscape only). A round of bots in real time (no
 `?step=`) at DPR 1, then at DPR 2 and 3 with the CPU slowed 4 times

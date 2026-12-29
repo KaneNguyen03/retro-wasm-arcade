@@ -1456,24 +1456,44 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(2);
         const none = round(await d.state());
         check("a second finger that came down on the left and slid to the right half plants nothing (probe mine)", none.mine === 0, `own balloons ${none.mine}`);
-        await touch("touchStart", [[cx, cy, 0]]);
-        await d.frames(1);
-        await touch("touchMove", [[cx + 40, cy, 0]]);
-        await d.until((a) => JSON.parse(a.probe).x >= 490, 60);
+        const lean = async (dx, dy) => {
+          await touch("touchStart", [[cx, cy, 0]]);
+          await d.frames(1);
+          await touch("touchMove", [[cx + 40 * dx, cy + 40 * dy, 0]]);
+        };
+        const lift = async () => {
+          await touch("touchEnd", []);
+          await d.frames(2);
+        };
+        const walked = async (dx, dy, there) => {
+          await lean(dx, dy);
+          const ok = await d.until(there, 60);
+          await lift();
+          return ok;
+        };
+        await walked(1, 0, (a) => JSON.parse(a.probe).x >= 510);
+        const planted = await tap(w * 0.6, h * 0.5);
+        check("a tap right of the middle, away from the button, plants one water balloon (probe mine)", planted.mine === 1, `own balloons ${planted.mine}, at ${planted.seats[0]}`);
+        await shot("tap", "a water balloon planted by a tap right of the middle, away from the button");
+        await walked(-1, 0, (a) => JSON.parse(a.probe).x <= 390);
+        await walked(0, 1, (a) => JSON.parse(a.probe).y >= 90);
+        await d.speed(4);
+        await d.until((a) => JSON.parse(a.probe).mine === 0, 60);
+        await d.frames(8);
+        await d.speed(1);
+        await walked(0, -1, (a) => JSON.parse(a.probe).y <= 30);
+        await lean(1, 0);
+        const past = await d.until((a) => JSON.parse(a.probe).x >= 516, 60);
         const late = round(await d.state());
         for (let y = 5.5; y <= 22; y += 5.5) {
           await touch("touchMove", [[cx + 40, cy + y, 0]]);
           await d.frames(1);
         }
-        const turned = await d.until((a) => JSON.parse(a.probe).seats[0][1] > 60, 40);
+        const turned = await d.until((a) => JSON.parse(a.probe).y > 60, 40);
         const into = round(await d.state());
-        check("walking right, 22 px down turns the animal into the opening it has just passed (probe x, y)", turned && into.x === 450, `asked at x ${late.x}, the opening at 450; then at ${into.seats[0]}`);
-        await shot("gap", `a turn at a gap: 22 px down after 40 px right, asked at x ${late.x}, two thirds of a tile past the opening, and the animal is in it at ${into.seats[0].slice(0, 2)}`);
-        await touch("touchEnd", []);
-        await d.frames(2);
-        const planted = await tap(w * 0.6, h * 0.5);
-        check("a tap right of the middle, away from the button, plants one water balloon (probe mine)", planted.mine === 1, `own balloons ${planted.mine}`);
-        await shot("tap", "a water balloon planted by a tap right of the middle, away from the button");
+        check("walking right past an opening, 22 px down more than a tile later turns the animal back into it (probe x, y)", past && turned && into.x === 450, `asked at x ${late.x}, the opening at 450; then at ${into.seats[0]}`);
+        await shot("gap", `a turn at a gap: 22 px down after 40 px right, asked at x ${late.x}, more than a tile past the opening, and the animal is in it at ${into.seats[0].slice(0, 2)}`);
+        await lift();
       }
     });
   }

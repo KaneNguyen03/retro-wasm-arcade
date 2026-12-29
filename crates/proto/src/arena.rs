@@ -68,9 +68,11 @@ pub const ARENA_WIRE_VERSION: u8 = 2;
 /// axis (0 for none), and 25 more when it plants. A pair on one axis, or a
 /// direction held with none pressed, is no code: 26 of the 50 are codes
 /// ([`arena_is_input`]). `arena::Arena::heading` turns the two directions
-/// into the one it walks, on the state of that tick. An online client
-/// sends this raw pair, never a direction resolved on its own state, which
-/// is ticks behind the room's.
+/// into the one it walks, on the state of that tick. An online client's
+/// first direction is always the one pressed, never one resolved on its own
+/// state, which is ticks behind the room's. The one held may be the page's
+/// choice of the lane to turn in, made once for a turn asked: the room still
+/// decides on which tick the turn opens.
 pub const ARENA_INPUT_CODES: u8 = 50;
 /// In a room's tick and its log, a seat's code may also be this plus a
 /// bot's level (`arena::bot::LEVELS`): from this tick that bot plays the
