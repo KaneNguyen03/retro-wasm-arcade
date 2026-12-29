@@ -129,10 +129,6 @@ struct Session {
     /// Seconds since the pause sheet opened.
     pause_age: f32,
     outcome: Option<Outcome>,
-    /// Whether the touch action button was held last frame (for edge
-    /// detection); true when the session starts, so a touch already on it is
-    /// no press.
-    action_held: bool,
     fresh_press: bool,
     online: bool,
     hands: HandRuns,
@@ -239,7 +235,6 @@ impl Hub {
             leave_sheet: false,
             pause_age: 0.0,
             outcome: None,
-            action_held: true,
             fresh_press: false,
             online: false,
             hands: HandRuns::default(),
@@ -272,7 +267,7 @@ impl Hub {
         self.contacts.extend(touches.iter().filter(|t| t.phase != TouchPhase::Cancelled).map(|t| hud::Contact {
             id: t.id,
             at: ui.to_world(t.position / dpi),
-            fresh: !self.seen.contains(&t.id),
+            fresh: t.phase == TouchPhase::Started || !self.seen.contains(&t.id),
         }));
         if !touches.is_empty() {
             self.touch_seen = true;
@@ -480,16 +475,16 @@ impl Hub {
         let mut steered = false;
         match (pad, busy) {
             (Some(pad), false) => {
-                held_action = pad.read(&self.contacts, &mut session.stick, |p| !lay.on_hud(p, status.map(|s| s.0)));
+                let playing = game.focus().is_some();
+                held_action = pad.read(&self.contacts, &mut session.stick, |p| playing && !lay.near_hud(p, status.map(|s| s.0)), |p| !lay.on_hud(p, status.map(|s| s.0)));
                 if session.stick.dir != (0, 0) {
                     (dx, dy) = session.stick.dir;
                     steered = true;
                 }
-                action_pressed |= held_action && !session.action_held;
+                action_pressed |= session.stick.tapped;
             }
             _ => session.stick = hud::Stick::default(),
         }
-        session.action_held = held_action;
         let stick = session.stick;
         let on_hud = lay.on_hud(taps.pos, status.map(|s| s.0));
         let on_pad = pad.is_some_and(|p| p.on_button(taps.pos));

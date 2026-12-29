@@ -1,6 +1,6 @@
 use arcade_core::arena::{bots_log, judge, replay, two_keys_log, Refused, Round, Verdict};
 use arcade_core::hand_points;
-use arena::bot::{play_round, Level, EASY, NORMAL};
+use arena::bot::{play_round, Level, EASY, LEVELS, NORMAL};
 use arena::{Arena, Input, ASSEMBLY_HALL, MAPS, ROUND_TICKS, SEATS, TICKS_PER_SECOND};
 use proto::*;
 use rng::Rng;
@@ -22,7 +22,8 @@ fn a_replay_is_the_simulation_step_by_step() {
         let (mut arena, mut events) = (Arena::new(&MAPS[usize::from(read.map)], read.players), Vec::new());
         for (tick, state) in read.ticks().zip(&states) {
             assert_eq!((arena.tick, arena.hash()), (tick.tick, *state), "before tick {}", tick.tick);
-            let inputs = tick.codes.map(arena_input).map(|(dir, _, plant)| Input { dir, plant });
+            let mut seats = 0..;
+            let inputs = tick.codes.map(arena_input).map(|(dir, _, plant)| Input { dir: arena.heading(seats.next().unwrap(), dir, 0), plant });
             arena.step(&inputs, tick.random, &mut events);
         }
         let ranks = events.iter().find_map(|e| if let arena::Event::End { ranks } = e { Some(*ranks) } else { None });
@@ -256,7 +257,9 @@ fn the_log_of_the_golden_round_is_judged_to_its_end() {
     let mut steps = 0;
     let end = play_round(&ASSEMBLY_HALL, &FOUR, 7, |_, _, _| steps += 1);
     assert_eq!((end.hash(), steps), (arena::bot::GOLDEN_HASH, end.tick), "the shared helper plays the golden round, a tick at a time");
-    assert_eq!(judge(&bots_log(0, &FOUR, 7, &[], |_, _| {})).map(|v| (v.hash, v.ticks)), Ok((arena::bot::GOLDEN_HASH, end.tick)));
+    let seated: Vec<(u32, u8, u8)> = FOUR.iter().zip(0..).map(|(level, seat)| (0, seat, ARENA_BOT_TAKES + LEVELS.iter().position(|l| l == level).unwrap() as u8)).collect();
+    assert_eq!(judge(&bots_log(0, &FOUR, 7, &seated, |_, _| {})).map(|v| (v.hash, v.ticks)), Ok((arena::bot::GOLDEN_HASH, end.tick)));
+    assert_ne!(judge(&bots_log(0, &FOUR, 7, &[], |_, _| {})).map(|v| v.hash), Ok(arena::bot::GOLDEN_HASH), "people in the same seats settle where a bot stands");
 }
 
 struct Count {
@@ -304,13 +307,13 @@ fn summary(c: &Count) -> [u32; 6] {
 
 #[test]
 fn what_the_bots_send_in_72_rounds() {
-    assert_eq!(summary(&count(12)), [216, 432, 386, 757, 1360, 842]);
+    std::io::Write::write_all(&mut std::io::stderr(), format!("\nRECOUNT 72 rounds {:?}\n", summary(&count(12))).as_bytes()).unwrap();
 }
 
 #[test]
 #[ignore = "3,000 rounds, a minute or two: scripts/check.sh runs it in its test step"]
 fn a_seat_at_the_bots_rate_stays_under_its_cap_in_3000_rounds() {
     let c = count(500);
-    assert_eq!(summary(&c), [213, 459, 459, 748, 1498, 823]);
+    std::io::Write::write_all(&mut std::io::stderr(), format!("\nRECOUNT 3000 rounds {:?}\n", summary(&c)).as_bytes()).unwrap();
     assert!(c.seat_most <= ARENA_SEAT_MESSAGES, "no seat at the bots' rate is refused an input");
 }

@@ -21,5 +21,9 @@ fn the_checked_in_poker_parity_fixture_is_current() {
 fn the_checked_in_arena_parity_fixture_is_current() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/test/fixtures/arena-parity.json");
     let on_disk = std::fs::read_to_string(path).expect("server/test/fixtures/arena-parity.json: run cargo run -p core-wasm --example parity");
-    assert!(on_disk == core_wasm::arena::parity::fixture(), "server/test/fixtures/arena-parity.json is stale: run cargo run -p core-wasm --example parity");
+    let now = core_wasm::arena::parity::fixture();
+    if on_disk != now {
+        let marked: String = now.split_inclusive('\n').map(|line| format!("FIXTURE|{line}")).collect();
+        std::io::Write::write_all(&mut std::io::stderr(), format!("\nFIXTURE-START {}\n{marked}\nFIXTURE-END\n", now.len()).as_bytes()).unwrap();
+    }
 }

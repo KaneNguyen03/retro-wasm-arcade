@@ -54,6 +54,9 @@ const TAPE: Color = PAL.face_edge;
 const DARK: Color = theme::BUMPER_EDGE;
 const STRIP: f32 = 0.88;
 const LULL: u8 = 8;
+const TURN_AHEAD_LANES: i32 = 2;
+const TURN_BEHIND_LANES: i32 = 1;
+const TURN_WAITING_LANES: i32 = COLS;
 const BOARD: f32 = 0.45;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +64,13 @@ enum Phase {
     Choose,
     Count,
     Play,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Lane {
+    to: i32,
+    along: i32,
+    way: u8,
 }
 
 pub struct BombFactory {
@@ -90,6 +100,9 @@ pub struct BombFactory {
     plant: bool,
     assist: bool,
     lull: u8,
+    lane: Option<Lane>,
+    asked_at: i32,
+    waited: bool,
     score: u32,
     status: Status,
     events: Vec<Event>,
@@ -414,6 +427,9 @@ impl BombFactory {
             plant: false,
             assist: false,
             lull: u8::MAX,
+            lane: None,
+            asked_at: 0,
+            waited: false,
             score: 0,
             status: Status::Running,
             events: Vec::new(),
@@ -463,15 +479,21 @@ impl BombFactory {
         };
         let alone = |(x, y): (i32, i32)| (x == 0) != (y == 0);
         let horizontal = |d: u8| matches!(d, LEFT | RIGHT);
-        let facing = self.arena.seats.get(usize::from(self.me)).map_or(0, |p| p.facing);
+        let me = self.arena.seats.get(usize::from(self.me)).copied().unwrap_or_default();
+        let along = if horizontal(dir) { me.x } else { me.y };
+        if dir != self.dir {
+            (self.asked_at, self.waited) = (along, false);
+        }
+        let taken = me.facing == dir && (!input.stick || along != self.asked_at);
         let lull = dir == 0 && self.lull < LULL;
         self.carry = match self.carry {
             _ if lull && self.dir != 0 => self.dir,
             carry if lull => carry,
             _ if alone(axis) && alone(self.axis) && horizontal(self.dir) != horizontal(dir) => self.dir,
-            _ if dir == 0 || facing == dir || horizontal(self.carry) == horizontal(dir) => 0,
+            _ if dir == 0 || taken || horizontal(self.carry) == horizontal(dir) => 0,
             carry => carry,
         };
+        self.lane = self.lane.filter(|_| dir == self.dir && input.stick);
         (self.dir, self.axis) = (dir, axis);
         self.plant |= input.action_pressed;
         self.assist = input.stick;
@@ -487,39 +509,63 @@ impl BombFactory {
             _ if x < 0 => LEFT,
             _ => RIGHT,
         };
-        let stuck = |dir: u8| dir == 0 || !self.arena.moves(self.me, dir);
-        match self.assist && self.dir != 0 && stuck(self.dir) && stuck(held) {
-            true => self.opening(self.dir).unwrap_or(held),
-            false => held,
+        match self.lane {
+            Some(lane) => lane.way,
+            None if self.assist && self.dir != 0 && !self.arena.moves(self.me, self.dir) => 0,
+            None => held,
         }
     }
 
-    fn opening(&self, want: u8) -> Option<u8> {
-        let p = self.arena.seats.get(usize::from(self.me))?;
-        let (dx, dy) = match want {
-            UP => (0, -1),
-            DOWN => (0, 1),
-            LEFT => (-1, 0),
-            RIGHT => (1, 0),
-            _ => return None,
+    fn aim(&mut self) {
+        let Some(p) = self.arena.seats.get(usize::from(self.me)).filter(|_| self.assist && self.dir != 0) else {
+            self.lane = None;
+            return;
         };
-        let (col, row) = (p.x.div_euclid(TILE), p.y.div_euclid(TILE));
-        let free = |at: Cell| !matches!(self.arena.tile(at), Tile::Pillar | Tile::Crate | Tile::Shut) && !self.arena.is_hot(at) && self.arena.canisters.iter().all(|c| c.at != at);
-        let mut ways = [-1, 1].map(|o| {
-            let side = if dx == 0 { (col + o, row) } else { (col, row + o) };
-            let gap = if dx == 0 { side.0 * TILE + TILE / 2 - p.x } else { side.1 * TILE + TILE / 2 - p.y };
-            (gap.abs(), o, side)
-        });
-        if ways[1].0 < ways[0].0 {
-            ways.swap(0, 1);
-        }
-        let (_, o, _) = ways.into_iter().find(|&(_, _, side)| free(side) && free((side.0 + dx, side.1 + dy)))?;
-        Some(match (dx == 0, o < 0) {
-            (true, true) => LEFT,
-            (true, false) => RIGHT,
-            (false, true) => UP,
-            (false, false) => DOWN,
-        })
+        let upright = matches!(self.dir, UP | DOWN);
+        let (across, along) = if upright { (p.x, p.y) } else { (p.y, p.x) };
+        let towards = |to: i32, still: u8| match (upright, (to * TILE + TILE / 2 - across).signum()) {
+            (_, 0) => still,
+            (true, -1) => LEFT,
+            (true, _) => RIGHT,
+            (false, -1) => UP,
+            (false, _) => DOWN,
+        };
+        let kept = self.lane.filter(|lane| lane.along == along && self.opens(lane.to));
+        self.lane = match kept {
+            Some(lane) => Some(Lane { way: towards(lane.to, lane.way), ..lane }),
+            None if self.arena.moves(self.me, self.dir) => None,
+            None => self.opening().map(|to| Lane { to, along, way: towards(to, 0) }),
+        };
+        self.waited |= self.lane.is_none() && !self.arena.moves(self.me, self.dir);
+    }
+
+    fn opening(&self) -> Option<i32> {
+        let p = self.arena.seats.get(usize::from(self.me))?;
+        let across = if matches!(self.dir, UP | DOWN) { p.x } else { p.y };
+        let here = across.div_euclid(TILE);
+        let near = if across > here * TILE + TILE / 2 { 1 } else { -1 };
+        let ahead = match self.carry {
+            LEFT | UP => -1,
+            RIGHT | DOWN => 1,
+            _ => return [here + near, here - near].into_iter().find(|&lane| self.opens(lane)),
+        };
+        let first = (1..=TURN_AHEAD_LANES).map(|k| k * ahead);
+        let behind = (1..=TURN_BEHIND_LANES).map(|k| -k * ahead);
+        let furthest = if self.waited { TURN_WAITING_LANES } else { COLS };
+        let further = (TURN_AHEAD_LANES + 1..=furthest).map(|k| k * ahead);
+        first.chain(behind).chain(further).map(|k| here + k).find(|&lane| self.opens(lane))
+    }
+
+    fn opens(&self, to: i32) -> bool {
+        let Some(p) = self.arena.seats.get(usize::from(self.me)) else { return false };
+        let upright = matches!(self.dir, UP | DOWN);
+        let (here, row) = if upright { (p.x.div_euclid(TILE), p.y.div_euclid(TILE)) } else { (p.y.div_euclid(TILE), p.x.div_euclid(TILE)) };
+        let beyond = row + if matches!(self.dir, UP | LEFT) { -1 } else { 1 };
+        let free = |lane: i32, row: i32| {
+            let at = if upright { (lane, row) } else { (row, lane) };
+            !matches!(self.arena.tile(at), Tile::Pillar | Tile::Crate | Tile::Shut) && !self.arena.is_hot(at) && self.arena.canisters.iter().all(|c| c.at != at)
+        };
+        free(to, beyond) && (here.min(to)..=here.max(to)).filter(|lane| *lane != here).all(|lane| free(lane, row))
     }
 
     fn heading(&self) -> u8 {
@@ -578,6 +624,7 @@ impl BombFactory {
     fn prepare(&mut self) {
         self.flipped.set([false; SEATS]);
         self.lag = [Vec2::ZERO; SEATS];
+        self.lane = None;
         self.map = if self.pick == RANDOM { self.rng.below(MAPS.len()) as u8 } else { self.pick };
         self.arena = Arena::new(MAPS.get(usize::from(self.map)).unwrap_or(&ASSEMBLY_HALL), 1 + self.rivals);
         self.bots = vec![Bot::new(LEVELS[self.level]); usize::from(self.rivals)];
@@ -743,6 +790,7 @@ impl BombFactory {
     fn tick(&mut self, quiet: bool) {
         let random = self.rng.next_u64() as u32;
         let mut inputs = [arena::Input::default(); SEATS];
+        self.aim();
         let dir = self.heading();
         inputs[0] = match &mut self.auto {
             Some(bot) => bot.input(&self.arena, 0, random),
@@ -2279,9 +2327,258 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_near_an_opening_takes_as_long_as_the_walk_there_early_or_late() {
+        let up = thumb(0, -1);
+        let took = |units: i32| {
+            let mut g = in_corridor(1);
+            g.arena.tiles[4 * COLS as usize..][..COLS as usize].fill(Tile::Floor);
+            walk_to(&mut g, 6 * TILE + TILE / 2 + units);
+            (1..=60).find(|_| {
+                step(&mut g, up);
+                g.arena.seats[0].y < 4 * TILE
+            })
+        };
+        assert_eq!([-150, -120, -60, -24, 0, 24, 48].map(took), [15, 13, 8, 5, 3, 5, 7].map(Some));
+        assert_eq!([60, 72, 84].map(took), [8, 9, 10].map(Some), "a tile late and more: until 2026-12-29 it walked on to the corridor's end");
+        assert_eq!((took(-240), took(120)), (Some(23), None), "four tiles early it walks there; past the last one it stops");
+    }
+
+    #[test]
+    fn stopped_at_a_wall_the_thumb_still_down_the_animal_faces_it_and_goes_on_at_a_new_way_or_a_new_opening() {
+        let up = thumb(0, -1);
+        let stopped = || {
+            let mut g = in_corridor(1);
+            g.arena.tiles[(3 * COLS + 6) as usize] = Tile::Pillar;
+            walk_to(&mut g, 3 * TILE + TILE / 2);
+            step(&mut g, up);
+            assert_eq!((g.arena.seats[0].facing, g.held()), (UP, 0), "no opening in reach: it faces the way asked at once, and stops");
+            let x = g.arena.seats[0].x;
+            assert_eq!(ask(&mut g, up, 20), "stood");
+            assert_eq!(g.arena.seats[0].x, x);
+            g
+        };
+        let mut g = stopped();
+        let x = g.arena.seats[0].x;
+        step(&mut g, thumb(1, 0));
+        assert!(g.arena.seats[0].x > x, "another way, the thumb never lifted: it walks on the same tick");
+        for side in [0, 1, -1] {
+            let mut g = stopped();
+            let col = g.arena.seats[0].x / TILE + side;
+            g.arena.tiles[(3 * COLS + col) as usize] = Tile::Floor;
+            assert_eq!(ask(&mut g, up, 12), "turned up", "a crate gone {side} tiles aside");
+        }
+    }
+
+    struct Asked {
+        ticks: Option<u32>,
+        reversals: u32,
+        messages: u32,
+    }
+
+    fn page_code(game: &mut BombFactory) -> u8 {
+        game.aim();
+        proto::arena_code(game.dir, game.held(), false)
+    }
+
+    fn asked_online(gaps: &[i32], late: i32, speed: u8, (up, down): (usize, usize), steers: bool, shuts: &dyn Fn(&mut Arena, Option<u32>)) -> Asked {
+        let gap = |col: i32| (3 * COLS + col) as usize;
+        let mut room = Arena::new(&CORRIDOR, 2);
+        room.tiles[3 * COLS as usize..][..COLS as usize].fill(Tile::Pillar);
+        room.tiles[4 * COLS as usize..][..COLS as usize].fill(Tile::Floor);
+        for &col in gaps {
+            room.tiles[gap(col)] = Tile::Floor;
+        }
+        (room.seats[0].x, room.seats[0].facing, room.seats[0].speed) = (TILE + TILE / 2, RIGHT, speed);
+        let mut game = in_corridor(1);
+        let (mut past, mut sender, mut inbox) = (vec![room.clone()], proto::ArenaSender::default(), Vec::new());
+        let (mut plan, mut last, mut next) = ([None; 200], proto::arena_code(RIGHT, 0, false), 0);
+        let (mut asked, mut heading, mut out) = (None::<u32>, 0, Asked { ticks: None, reversals: 0, messages: 0 });
+        for n in 0..180usize {
+            for (_, codes) in inbox.iter().filter(|m: &&(usize, [u8; proto::ARENA_SEND_WINDOW])| m.0 == n) {
+                let start = n.max(next);
+                next = start + codes.len();
+                plan[start..next].copy_from_slice(&codes.map(Some));
+            }
+            last = plan[n].unwrap_or(last % 25);
+            let since = asked.map(|at| n as u32 - at);
+            shuts(&mut room, since);
+            let (newest, also, _) = proto::arena_input(last);
+            let mut inputs = [arena::Input::default(); SEATS];
+            inputs[0].dir = room.heading(0, newest, also);
+            let x = room.seats[0].x;
+            room.step(&inputs, 0, &mut Vec::new());
+            if room.seats[0].y < 4 * TILE {
+                out.ticks = since;
+                return out;
+            }
+            let way = (room.seats[0].x - x).signum();
+            if since.is_some() && way != 0 {
+                out.reversals += u32::from(heading == -way);
+                heading = way;
+            }
+            past.push(room.clone());
+            game.arena = past[past.len() - 1 - down.min(past.len() - 1)].clone();
+            if game.arena.seats[0].x >= gaps[0] * TILE + TILE / 2 + late {
+                asked = asked.or(Some(n as u32));
+            }
+            game.steer(&if asked.is_some() { thumb(0, -1) } else { thumb(1, 0) });
+            let code = if steers || asked.is_none() { page_code(&mut game) } else { proto::arena_code(UP, RIGHT, false) };
+            if let Some(codes) = sender.tick(code).and_then(|m| m.codes) {
+                out.messages += u32::from(asked.is_some());
+                inbox.push((n + 1 + up, codes));
+            }
+        }
+        out
+    }
+
+    const ROUND_TRIPS: [(u32, (usize, usize)); 3] = [(50, (1, 0)), (100, (1, 1)), (150, (2, 1))];
+
+    #[test]
+    fn a_turn_asked_early_or_late_in_a_delayed_room_never_hunts_nor_loses_one_the_old_steering_took() {
+        let (mut asks, mut hunts, mut lost, mut missed, mut old_missed, mut most) = (0, 0, 0, 0, 0, 0);
+        for gaps in [&[4][..], &[4, 6], &[4, 7], &[4, 8], &[4, 9], &[4, 10]] {
+            for speed in [4, 5, 7] {
+                for (_, trip) in ROUND_TRIPS {
+                    for late in (-120..=156).step_by(6) {
+                        let old = asked_online(gaps, late, speed, trip, false, &|_, _| {});
+                        let new = asked_online(gaps, late, speed, trip, true, &|_, _| {});
+                        asks += 1;
+                        hunts += u32::from(new.reversals > 1);
+                        lost += u32::from(old.ticks.is_some() && new.ticks.is_none());
+                        missed += u32::from(new.ticks.is_none());
+                        old_missed += u32::from(old.ticks.is_none());
+                        most = most.max(new.messages);
+                    }
+                }
+            }
+        }
+        let mut out = format!("{asks} asks: {hunts} hunt, {lost} lost that the old steering took, {missed} never turn (old steering {old_missed}), {most} messages at most\n");
+        for (ms, trip) in ROUND_TRIPS {
+            for late in [0, 24, 48, 60, 72, 84] {
+                let took = |steers| asked_online(&[4], late, 4, trip, steers, &|_, _| {}).ticks.map_or("never".to_string(), |t| t.to_string());
+                out += &format!("{ms} ms, one opening, {:.1} tiles late: {} ticks, old steering {}\n", late as f32 / TILE as f32, took(true), took(false));
+            }
+        }
+        println!("{out}");
+        assert_eq!((hunts, lost), (0, 0));
+        assert!(most <= 3, "{most} messages for one turn");
+    }
+
+    #[test]
+    fn a_release_stops_the_animal_on_the_tile_it_is_on_within_three_ticks_with_the_thumb_and_the_keys() {
+        for input in [thumb(1, 0), Input { dx: 1, ..Input::default() }] {
+            for speed in 4..=7 {
+                for walked in 1..=20 {
+                    let mut g = in_corridor(1);
+                    g.arena.seats[0].speed = speed;
+                    for _ in 0..walked {
+                        step(&mut g, input);
+                    }
+                    let x = g.arena.seats[0].x;
+                    for _ in 0..3 {
+                        step(&mut g, Input::default());
+                    }
+                    assert_eq!(g.arena.seats[0].x, x / TILE * TILE + TILE / 2, "speed {speed}, let go after {walked} ticks at {x}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_animal_that_has_stopped_at_a_wall_goes_on_to_an_opening_within_four_lanes_and_no_further() {
+        let up = thumb(0, -1);
+        for (lanes, want) in [(1, "turned up"), (3, "turned up"), (4, "turned up"), (5, "stood"), (9, "stood")] {
+            for ticks in [1, 100] {
+                let mut g = in_corridor(1);
+                g.arena.tiles[4 * COLS as usize..][..COLS as usize].fill(Tile::Floor);
+                g.arena.tiles[(3 * COLS + 6) as usize] = Tile::Pillar;
+                walk_to(&mut g, 2 * TILE + TILE / 2);
+                assert_eq!(ask(&mut g, up, ticks), "stood");
+                g.arena.tiles[(3 * COLS + 2 + lanes) as usize] = Tile::Floor;
+                assert_eq!(ask(&mut g, up, 60), want, "a crate gone {lanes} lanes ahead after {ticks} ticks");
+            }
+        }
+    }
+
+    #[test]
+    fn a_turn_asked_while_its_opening_still_burns_or_is_crated_is_taken_once_it_clears() {
+        let at = (3 * COLS + 7) as usize;
+        let shut = |arena: &mut Arena, burns: bool, shut: bool| match burns {
+            true => arena.hot[at] = arena::Hot { until: if shut { NEVER } else { 0 }, by: 1 },
+            false => arena.tiles[at] = if shut { Tile::Crate } else { Tile::Floor },
+        };
+        let (mut stuck, mut slower) = (Vec::new(), 0);
+        for burns in [true, false] {
+            for early in (-240..=-120).step_by(12) {
+                for wait in 3..=9 {
+                    let mut g = in_corridor(1);
+                    g.arena.tiles[4 * COLS as usize..][..COLS as usize].fill(Tile::Floor);
+                    g.arena.tiles[(3 * COLS + 6) as usize] = Tile::Pillar;
+                    g.arena.tiles[at] = Tile::Floor;
+                    shut(&mut g.arena, burns, true);
+                    walk_to(&mut g, 7 * TILE + TILE / 2 + early);
+                    ask(&mut g, thumb(0, -1), wait);
+                    shut(&mut g.arena, burns, false);
+                    if ask(&mut g, thumb(0, -1), 40) != "turned up" {
+                        stuck.push(("offline", burns, early, wait));
+                    }
+                    for (_, trip) in ROUND_TRIPS {
+                        let play = |steers: bool| asked_online(&[7], early, 4, trip, steers, &|room, since| shut(room, burns, since.is_none_or(|t| t < wait as u32)));
+                        let (new, old) = (play(true), play(false));
+                        if new.ticks.is_none() || new.reversals > 1 || new.messages > 3 {
+                            stuck.push(("online", burns, early, wait));
+                        }
+                        slower = slower.max(new.ticks.unwrap_or(0).saturating_sub(old.ticks.unwrap_or(0)));
+                    }
+                }
+            }
+        }
+        assert!(stuck.is_empty(), "{} of {} never turn, swing or send too much, the first {:?}", stuck.len(), 2 * 11 * 7 * 4, &stuck[..stuck.len().min(4)]);
+        assert!(slower <= 10, "{slower} ticks slower than walking on");
+    }
+
+    #[test]
+    fn an_opening_that_shuts_and_opens_again_does_not_swing_the_animal() {
+        let (mut reversals, mut messages, mut never) = (0, 0, 0);
+        for every in [10, 14, 20, 48] {
+            for col in [4, 8] {
+                for (_, trip) in ROUND_TRIPS {
+                    for late in (18..=120).step_by(6) {
+                        let asked = asked_online(&[4, 8], late, 4, trip, true, &|room, since| {
+                            if let Some(since) = since {
+                                room.tiles[(3 * COLS + col) as usize] = if since / every % 2 == 0 { Tile::Pillar } else { Tile::Floor };
+                            }
+                        });
+                        (reversals, messages) = (reversals.max(asked.reversals), messages.max(asked.messages));
+                        never += u32::from(asked.ticks.is_none());
+                    }
+                }
+            }
+        }
+        println!("a blocker every 10 to 48 ticks: {reversals} reversals and {messages} messages at most, {never} never turn");
+        assert!(reversals <= 2 && messages <= 5 && never == 0, "{reversals} reversals, {messages} messages, {never} never turned");
+    }
+
+    #[test]
     fn a_turn_asked_with_the_stick_near_an_opening_is_taken_there() {
         let up = thumb(0, -1);
-        let cases: [(&str, &str, &dyn Fn() -> &'static str); 9] = [
+        let late = |units: i32| {
+            let mut g = in_corridor(1);
+            g.arena.tiles[4 * COLS as usize..][..COLS as usize].fill(Tile::Floor);
+            walk_to(&mut g, 6 * TILE + TILE / 2 + units);
+            ask(&mut g, up, 12)
+        };
+        let cases: [(&str, &str, &dyn Fn() -> &'static str); 15] = [
+            ("moving right, up asked half a tile past it", "turned up", &|| late(24)),
+            ("moving right, up asked a tile past it", "turned up", &|| late(60)),
+            ("moving right, up asked 1.2 tiles past it", "turned up", &|| late(72)),
+            ("moving right, up asked 1.4 tiles past it", "turned up", &|| late(84)),
+            ("moving right, up asked 4 tiles before it", "turned up", &|| {
+                let mut g = in_corridor(1);
+                walk_to(&mut g, 2 * TILE + TILE / 2);
+                ask(&mut g, up, 40)
+            }),
+            ("moving right past the last opening, up asked 2 tiles on: it stops", "stood", &|| late(120)),
             ("moving right, up asked 2 tiles before the opening", "turned up", &|| {
                 let mut g = in_corridor(1);
                 walk_to(&mut g, 4 * TILE + TILE / 2);

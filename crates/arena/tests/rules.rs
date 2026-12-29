@@ -594,6 +594,48 @@ fn the_shutdown_takes_crates_pickups_and_canisters_with_it_and_stops_beams() {
 }
 
 #[test]
+fn with_no_direction_a_person_s_robot_settles_on_the_tile_it_is_on_and_a_bot_s_stands() {
+    let mut arena = Arena::new(&ASSEMBLY_HALL, 2);
+    assert_eq!(arena.heading(0, 0, 0), SETTLE);
+    let start = (5, 4);
+    for (speed, off) in (1..=MAX_SPEED).flat_map(|speed| (-30i32..30).map(move |off| (speed, off))) {
+        for upright in [false, true] {
+            stand(&mut arena, 0, start);
+            let p = &mut arena.seats[0];
+            (p.speed, p.facing) = (speed, LEFT);
+            *(if upright { &mut p.y } else { &mut p.x }) += off;
+            let from = spot(&arena, 0);
+            assert_eq!((from.0 / TILE, from.1 / TILE), start);
+            let mut bot = arena.clone();
+            run(&mut bot, 1, IDLE);
+            assert_eq!(spot(&bot, 0), from, "0 stops it where it is");
+            let mut settles = arena.clone();
+            let needs = off.unsigned_abs().div_ceil(3 * u32::from(speed));
+            for tick in 1..=needs + 2 {
+                let before = spot(&settles, 0);
+                run(&mut settles, 1, seat(0, SETTLE, false));
+                let now = spot(&settles, 0);
+                assert_eq!((now.0 / TILE, now.1 / TILE), start, "never onto another tile");
+                assert_eq!(now == centre(start), tick >= needs, "speed {speed}, {off} off, tick {tick}: from {before:?} to {now:?}");
+            }
+            assert_eq!(settles.seats[0].facing, LEFT, "it faces the way it walked");
+        }
+    }
+}
+
+#[test]
+fn a_robot_settles_on_a_tile_with_its_own_canister_and_starts_from_there() {
+    let mut arena = Arena::new(&ASSEMBLY_HALL, 2);
+    stand(&mut arena, 0, (5, 4));
+    run(&mut arena, 1, seat(0, RIGHT, true));
+    assert_eq!((spot(&arena, 0), arena.canisters.len()), ((342, 270), 1));
+    run(&mut arena, 1, seat(0, SETTLE, false));
+    assert_eq!(spot(&arena, 0), centre((5, 4)));
+    run(&mut arena, 5, seat(0, RIGHT, false));
+    assert_eq!(spot(&arena, 0), centre((6, 4)), "and walks off it");
+}
+
+#[test]
 fn the_heading_takes_the_key_held_across_where_the_key_pressed_last_is_blocked() {
     let arena = Arena::new(&ASSEMBLY_HALL, 2);
     assert_eq!(arena.seats[0].y / TILE, 0, "seat 0 starts on the top edge: up is blocked");
