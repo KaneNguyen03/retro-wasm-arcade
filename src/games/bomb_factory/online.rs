@@ -7,6 +7,9 @@ const START_WAIT: f32 = 5.0;
 const TICKS_LOST: f64 = 10.0;
 const END_LOST: f32 = 15.0;
 const MOST_TICKS: usize = 200;
+const PING_QUIET: u32 = 2 * proto::ARENA_SEND_WINDOW as u32;
+const PINGS_KEPT: usize = 8;
+const PING_GAP: std::ops::RangeInclusive<f64> = 0.025..=0.1;
 const SLOTS: [&str; SEATS] = ["slot_0", "slot_1", "slot_2", "slot_3"];
 const WAITING_MOST: u8 = 9;
 const REJOINS: u8 = 2;
@@ -53,7 +56,44 @@ pub(super) struct Room {
     map: u8,
 }
 
+#[derive(Default)]
+struct Ping {
+    waiting: Option<(f64, u8)>,
+    heard: f64,
+    quiet: u32,
+    taken: Vec<(f64, f64)>,
+}
+
+impl Ping {
+    fn sent(&mut self, now: f64, first: u8) {
+        self.waiting = (self.quiet >= PING_QUIET).then_some((now, first));
+        self.quiet = 0;
+    }
+
+    fn heard(&mut self, now: f64, mine: u8) {
+        if let Some((at, _)) = self.waiting.filter(|w| w.1 == mine) {
+            self.waiting = None;
+            if PING_GAP.contains(&(now - self.heard)) {
+                self.taken.push(((self.heard - at).max(0.0), now - at));
+                let old = self.taken.len().saturating_sub(PINGS_KEPT);
+                self.taken.drain(..old);
+            }
+        }
+        (self.heard, self.quiet) = (now, self.quiet.saturating_add(1));
+    }
+
+    fn ms(&self) -> Option<(u32, u32)> {
+        let middle = self.taken.len() / 2;
+        let under = |most: f64| self.taken.iter().filter(|t| t.1 < most).count();
+        let upto = |most: f64| self.taken.iter().filter(|t| t.1 <= most).count();
+        let &(least, most) = self.taken.iter().find(|t| under(t.1) <= middle && upto(t.1) > middle)?;
+        let ms = |seconds: f64| (seconds * 1000.0).round() as u32;
+        Some((ms(least) / 10 * 10, ms(most).div_ceil(10) * 10))
+    }
+}
+
 struct Round {
+    ping: Ping,
     lock: Lockstep,
     players: u8,
     people: u8,
@@ -415,6 +455,10 @@ impl BombFactory {
         let code = arena_code(self.dir, self.held(), self.plant);
         let sent = r.lock.tick(&mut self.arena, tick, code, live, &mut events);
         if self.arena.tick > before {
+            r.ping.heard(now, tick.codes[usize::from(self.me) % SEATS]);
+            if let Some(codes) = sent.as_ref().and_then(|m| m.codes) {
+                r.ping.sent(now, codes[0]);
+            }
             if r.lost {
                 n.line = None;
             }
@@ -451,7 +495,7 @@ impl BombFactory {
                 let named = |s: &(u8, String)| if s.1.is_empty() { tr(S::TlGuest).to_string() } else { s.1.clone() };
                 self.names = (0..usize::from(players)).map(|p| people.get(p).map_or_else(|| seat_name(p as u8).to_string(), named)).collect();
                 (self.phase, self.wait) = (Phase::Count, (COUNT_SECONDS - ms as f32 / 1000.0).max(0.0));
-                n.round = Some(Round { lock: Lockstep::new(), players, people: people.len() as u8, heard: n.now(), over: None, lost: false });
+                n.round = Some(Round { ping: Ping::default(), lock: Lockstep::new(), players, people: people.len() as u8, heard: n.now(), over: None, lost: false });
                 (n.start_wait, n.line, n.out_of_step, n.between) = (0.0, None, false, 0);
                 n.ends = n.now() + f64::from(ms) / 1000.0 + ROUND_SECONDS + 5.0;
                 (n.promoted, n.pending) = (None, None);
@@ -539,6 +583,19 @@ impl BombFactory {
         self.net.as_ref().is_some_and(|n| n.can_start() && n.conn.status() == Link::Connected)
     }
 
+    pub(super) fn ping(&self) -> Option<(u32, u32)> {
+        self.net.as_ref()?.round.as_ref().filter(|r| !r.lost && r.over.is_none())?.ping.ms()
+    }
+
+    pub(super) fn ping_plate(&self) -> Option<(String, Rect)> {
+        let (least, most) = self.ping()?;
+        let text = format!("{} {least}-{most} ms", tr(S::BfPing));
+        let (seen, u) = (in_view().0, self.setup_unit());
+        let size = ui::size::LABEL * u;
+        let w = common::text_width(&text, size) + 16.0 * u;
+        Some((text, Rect::new(seen.center().x - w / 2.0, seen.y + 6.0 * u, w, size * 1.6)))
+    }
+
     pub(super) fn draw_online(&self, t: f32) {
         let screen = self.screen();
         let u = self.setup_unit();
@@ -555,8 +612,12 @@ impl BombFactory {
             line = Some(tr(S::BfOutOfStep));
         }
         if screen == Screen::Round {
+            let (seen, _) = in_view();
+            if let Some((text, r)) = self.ping_plate() {
+                art::rrect(r, 6.0 * u, alpha(DARK, 0.6));
+                kit::label(&text, r.center().x, r.y + size * 1.16, size, r.w, 12.0 * u, PAL.text_hi, 0.5);
+            }
             if let Some(text) = line {
-                let (seen, _) = in_view();
                 art::rect(seen.x, seen.bottom() - 12.0 * u - size * 1.2, seen.w, size * 1.7, alpha(DARK, STRIP));
                 kit::label(text, seen.center().x, seen.bottom() - 12.0 * u, size, seen.w - 24.0 * u, 12.0 * u, PAL.text_hi, 0.5);
             }
@@ -809,6 +870,85 @@ mod tests {
         say(&conn, ArenaRoomMsg::End { ranks: vec![1, 2, 3] });
         frames(&mut game, 1);
         assert!(game.net.as_ref().unwrap().can_start(), "a round that ends within 5 s of its start: Start again at once");
+    }
+
+    fn ping_reads(ping: &Ping) -> Option<(f64, f64)> {
+        ping.ms().map(|(least, most)| (f64::from(least), f64::from(most)))
+    }
+
+    fn pings(trip: f64, late: impl Fn(u32) -> f64) -> Vec<(u32, f64, f64)> {
+        let (mut arrives, mut heard) = (0.0f64, 0.0f64);
+        let seen: Vec<f64> = (0..600)
+            .map(|tick| {
+                arrives = arrives.max(f64::from(tick) * 50.0 + trip / 2.0 + late(tick));
+                heard = (heard + 1.0).max((arrives * 0.06).ceil() / 0.06);
+                heard
+            })
+            .collect();
+        let (mut ping, mut plays, mut out) = (Ping::default(), Vec::<(u32, u8)>::new(), Vec::new());
+        let (mut mine, mut code) = (0, 3);
+        for (tick, &now) in (0u32..).zip(&seen) {
+            mine = plays.iter().find(|p| p.0 == tick).map_or(mine, |p| p.1);
+            ping.heard(now / 1000.0, mine);
+            let last_of_frame = seen.get(tick as usize + 1).is_none_or(|next| next - now > 5.0);
+            if tick % 20 == 10 && last_of_frame {
+                code = 7 - code;
+                ping.sent(now / 1000.0, code);
+                plays.push((((now + trip / 2.0 + late(tick)) / 50.0).ceil().max(f64::from(tick + 1)) as u32, code));
+            }
+            out.extend(ping_reads(&ping).map(|(least, most)| (tick, least, most)));
+        }
+        out
+    }
+
+    #[test]
+    fn the_ping_holds_the_round_trip_between_its_two_figures() {
+        let unsteady = |tick: u32| f64::from(tick * 7 % 13);
+        for trip in [20.0, 80.0, 95.0, 101.0, 120.0, 149.0, 180.0, 200.0, 249.0, 310.0, 450.0] {
+            for (what, reads, off) in [("steady", pings(trip, |_| 0.0), 17.0), ("up to 12 ms late", pings(trip, unsteady), 30.0)] {
+                assert!(reads.len() > 500, "{trip} ms, {what}: read from the first input on");
+                for (tick, least, most) in reads {
+                    assert!(least - off <= trip && trip <= most + off && most - least <= 80.0, "{trip} ms, {what}, tick {tick}: {least} to {most}");
+                }
+            }
+        }
+        assert_ne!(pings(101.0, |_| 0.0).last(), pings(95.0, |_| 0.0).last(), "either side of a tick reads otherwise");
+    }
+
+    #[test]
+    fn one_spike_or_a_page_in_the_background_does_not_stay_in_the_ping() {
+        let unsteady = |tick: u32| f64::from(tick * 7 % 13);
+        let spike = pings(80.0, |tick| if (200..212).contains(&tick) { 260.0 } else { unsteady(tick) });
+        let away = pings(80.0, |tick| if (200..260).contains(&tick) { f64::from(260 - tick) * 50.0 } else { 0.0 });
+        for (what, reads) in [("0.6 s at 600 ms", spike), ("3 s in the background", away)] {
+            let high: Vec<_> = reads.iter().filter(|r| r.0 >= 200 && r.2 > 150.0).collect();
+            assert!(high.is_empty(), "{what}: over 150 ms on {} ticks, the first {:?}", high.len(), high.first());
+        }
+    }
+
+    #[test]
+    fn the_ping_is_shown_while_the_round_plays_and_not_once_it_is_lost_or_over() {
+        let (mut game, conn) = room(Start::Create);
+        counted(&mut game, &conn, 2, 0);
+        assert_eq!(game.ping(), None, "nothing timed yet");
+        let show = |game: &mut BombFactory, lost: bool, over: Option<f32>| {
+            let r = game.net.as_mut().unwrap().round.as_mut().unwrap();
+            (r.ping.taken, r.lost, r.over) = (vec![(0.1, 0.15)], lost, over);
+            game.ping()
+        };
+        assert_eq!([show(&mut game, false, None), show(&mut game, true, None), show(&mut game, false, Some(0.0))], [Some((100, 150)), None, None]);
+    }
+
+    #[test]
+    fn an_input_soon_after_another_is_not_timed_as_it_may_wait_for_its_window_in_the_room() {
+        let mut ping = Ping::default();
+        for tick in 0..12u32 {
+            ping.heard(f64::from(tick) / 20.0, if tick >= 4 { 3 } else { 0 });
+            if tick == 2 {
+                ping.sent(f64::from(tick) / 20.0, 3);
+            }
+        }
+        assert_eq!(ping.ms(), None);
     }
 
     #[test]

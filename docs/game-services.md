@@ -627,6 +627,17 @@ range pickup, lands about 1.63 s after it was planted, past its 1.6 s
 fuse; at 4 ticks, about 1.43 s. So the window is 4 and the budget is kept
 by the meter below, not by a longer window.
 
+**The ping in the round** (`Ping` in `src/games/bomb_factory/online.rs`),
+such as "Ping 100-150 ms", costs no message, and is two figures because no
+better can be had for nothing. An input sent after 8 quiet ticks is played
+on the room's first tick after it arrives, so the round trip is longer
+than the tick before that one says and no longer than the tick that plays
+it: a tick, 50 ms, apart. Inputs go out as a tick comes in, so more of them
+do not narrow it: 101 and 149 ms both read 100-150, give or take a frame.
+It is the median of the last 8, so a spike does not stay in it, without
+those whose two ticks were handled together or over 100 ms apart, as after
+a spell in the background. It is hidden once the round is lost or over.
+
 **What sending at once changes for a tap.** The message that goes out on
 the press has to fill its four codes, and fills them with the direction
 pressed, so a tap shorter than the window walks 4 ticks: 0.8 of a tile at
