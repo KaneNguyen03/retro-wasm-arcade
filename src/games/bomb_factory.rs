@@ -56,6 +56,7 @@ const STRIP: f32 = 0.88;
 const LULL: u8 = 8;
 const TURN_AHEAD_LANES: i32 = 2;
 const TURN_BEHIND_LANES: i32 = 1;
+const TURN_WAITING_LANES: i32 = 4;
 const BOARD: f32 = 0.45;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +102,7 @@ pub struct BombFactory {
     lull: u8,
     lane: Option<Lane>,
     asked_at: i32,
+    waited: bool,
     score: u32,
     status: Status,
     events: Vec<Event>,
@@ -427,6 +429,7 @@ impl BombFactory {
             lull: u8::MAX,
             lane: None,
             asked_at: 0,
+            waited: false,
             score: 0,
             status: Status::Running,
             events: Vec::new(),
@@ -479,7 +482,7 @@ impl BombFactory {
         let me = self.arena.seats.get(usize::from(self.me)).copied().unwrap_or_default();
         let along = if horizontal(dir) { me.x } else { me.y };
         if dir != self.dir {
-            self.asked_at = along;
+            (self.asked_at, self.waited) = (along, false);
         }
         let taken = me.facing == dir && (!input.stick || along != self.asked_at);
         let lull = dir == 0 && self.lull < LULL;
@@ -533,6 +536,7 @@ impl BombFactory {
             None if self.arena.moves(self.me, self.dir) => None,
             None => self.opening().map(|to| Lane { to, along, way: towards(to, 0) }),
         };
+        self.waited |= self.lane.is_none() && !self.arena.moves(self.me, self.dir);
     }
 
     fn opening(&self) -> Option<i32> {
@@ -547,7 +551,8 @@ impl BombFactory {
         };
         let first = (1..=TURN_AHEAD_LANES).map(|k| k * ahead);
         let behind = (1..=TURN_BEHIND_LANES).map(|k| -k * ahead);
-        let further = (TURN_AHEAD_LANES + 1..COLS).map(|k| k * ahead);
+        let furthest = if self.waited { TURN_WAITING_LANES } else { COLS };
+        let further = (TURN_AHEAD_LANES + 1..=furthest).map(|k| k * ahead);
         first.chain(behind).chain(further).map(|k| here + k).find(|&lane| self.opens(lane))
     }
 
@@ -2457,6 +2462,26 @@ mod tests {
         println!("{out}");
         assert_eq!((hunts, lost), (0, 0));
         assert!(most <= 3, "{most} messages for one turn");
+    }
+
+    #[test]
+    fn a_release_stops_the_animal_on_the_tile_it_is_on_within_three_ticks_with_the_thumb_and_the_keys() {
+        for input in [thumb(1, 0), Input { dx: 1, ..Input::default() }] {
+            for speed in 4..=7 {
+                for walked in 1..=20 {
+                    let mut g = in_corridor(1);
+                    g.arena.seats[0].speed = speed;
+                    for _ in 0..walked {
+                        step(&mut g, input);
+                    }
+                    let x = g.arena.seats[0].x;
+                    for _ in 0..3 {
+                        step(&mut g, Input::default());
+                    }
+                    assert_eq!(g.arena.seats[0].x, x / TILE * TILE + TILE / 2, "speed {speed}, let go after {walked} ticks at {x}");
+                }
+            }
+        }
     }
 
     #[test]

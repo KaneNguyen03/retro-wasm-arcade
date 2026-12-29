@@ -31,7 +31,7 @@ var ARCADE_PROTO = Object.freeze({
   ARENA_ROOMS_PATH: "/v1/arena/rooms",
   ARENA_JOIN_PATH: "/v1/arena/join",
   ARENA_SOCKET_END: "/socket",
-  ARENA_WIRE_VERSION: 2,
+  ARENA_WIRE_VERSION: 3,
   ARENA_MAPS: 6,
   ARENA_RANDOM_MAP: 6,
   CLOSE_NO_TABLE: 4000,

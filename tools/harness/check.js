@@ -1471,6 +1471,15 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await lift();
           return ok;
         };
+        await lean(1, 0);
+        await d.until((a) => JSON.parse(a.probe).x >= 400, 40);
+        await touch("touchEnd", []);
+        await d.frames(1);
+        const letGo = round(await d.state());
+        await d.frames(8);
+        const stopped = round(await d.state());
+        check("let go between two tiles, the animal stops in the middle of the one it is on (probe x)", stopped.x % 60 === 30 && Math.abs(stopped.x - letGo.x) <= 30, `x ${letGo.x} a frame after the release, then ${stopped.x}`);
+        await shot("stop", `the thumb let go while the animal walked: it stands in the middle of a tile (x ${stopped.x}, ${letGo.x} a frame after the release)`);
         await walked(1, 0, (a) => JSON.parse(a.probe).x >= 510);
         const planted = await tap(w * 0.6, h * 0.5);
         check("a tap right of the middle, away from the button, plants one water balloon (probe mine)", planted.mine === 1, `own balloons ${planted.mine}, at ${planted.seats[0]}`);

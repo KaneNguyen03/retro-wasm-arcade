@@ -172,7 +172,8 @@ pub fn judge(log: &[u8]) -> Result<Verdict, Refused> {
 
 /// A whole round of bots at `levels` on map `map` (`arena::bot::play_round`)
 /// as a room would log it, sealed: for the tests, the parity fixture and the count
-/// behind `proto::ARENA_SEAT_MESSAGES`. Each `(tick, seat, code)` of
+/// behind `proto::ARENA_SEAT_MESSAGES`. The bots stand in for people, so one
+/// that stands settles on its tile (`arena::SETTLE`) as a person's robot does. Each `(tick, seat, code)` of
 /// `swaps` puts `code` in the log, `proto::ARENA_BOT_TAKES` plus a level
 /// or `proto::ARENA_PERSON_TAKES`, and has that bot play the seat or gives
 /// it back. `each` is given the arena before every tick and that tick's
@@ -191,6 +192,8 @@ pub fn bots_log(map: u8, levels: &[Level], seed: u64, swaps: &[(u32, u8, u8)], m
             if let Some(bot) = bot {
                 *input = bot.input(arena, seat, random);
                 *code = 0;
+            } else if swap.is_none() {
+                input.dir = arena.heading(seat, input.dir, 0);
             }
             *code = swap.unwrap_or(*code);
         }

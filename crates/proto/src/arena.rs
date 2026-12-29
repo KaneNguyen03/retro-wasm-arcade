@@ -60,8 +60,9 @@ pub const ARENA_RANDOM_MAP: u8 = ARENA_MAPS;
 /// (`ARENA_ROOMS_PATH`, `ARENA_JOIN_PATH`, as `"v"`), and a room admits no
 /// other: an older page is refused `old_page` before it sits, never left
 /// to read a round it cannot draw. 2: the map in `room`, `count`, `pick`
-/// and the log.
-pub const ARENA_WIRE_VERSION: u8 = 2;
+/// and the log. 3: the same messages, but a robot with no direction settles
+/// on its tile (`arena::SETTLE`), so a page of 2 would fall out of step.
+pub const ARENA_WIRE_VERSION: u8 = 3;
 
 /// A client's codes are below this: the direction it pressed last (0 to 4,
 /// as `arena::Input::dir`), 5 times the one it still holds on the other

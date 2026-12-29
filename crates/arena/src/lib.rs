@@ -111,6 +111,10 @@ pub const UP: u8 = 1;
 pub const DOWN: u8 = 2;
 pub const LEFT: u8 = 3;
 pub const RIGHT: u8 = 4;
+/// No direction held by a person ([`Arena::heading`]): the robot goes to the
+/// centre of the tile it is on, never to another tile, and stops there. A
+/// bot that stands gives 0, which stops it where it is.
+pub const SETTLE: u8 = 5;
 
 /// (column, row) of a tile, from the top left.
 pub type Cell = (i32, i32);
@@ -224,7 +228,8 @@ pub enum Tile {
 /// What one seat holds down during one tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Input {
-    /// 0, or [`UP`], [`DOWN`], [`LEFT`], [`RIGHT`]; anything else is 0.
+    /// 0, [`UP`], [`DOWN`], [`LEFT`], [`RIGHT`] or [`SETTLE`]; anything else
+    /// is 0.
     pub dir: u8,
     pub plant: bool,
 }
@@ -402,10 +407,13 @@ impl Arena {
     /// `newest` where it moves, else `also` where that moves, else
     /// `newest`. So a player holding two keys turns at the first junction
     /// either opens. An `also` on the same axis as `newest` is ignored: no
-    /// player holds up and down at once. Asked on the state a tick starts
-    /// from, it plays the same offline, on every client of a room and in
+    /// player holds up and down at once. With neither (`newest` 0) it is
+    /// [`SETTLE`]. Asked on the state a tick starts from, it plays the same offline, on every client of a room and in
     /// its judge.
     pub fn heading(&self, seat: u8, newest: u8, also: u8) -> u8 {
+        if newest == 0 {
+            return SETTLE;
+        }
         let across = |d: u8| matches!(d, LEFT | RIGHT);
         let along = |d: u8| matches!(d, UP | DOWN);
         let crossed = (across(newest) && along(also)) || (along(newest) && across(also));
@@ -419,12 +427,17 @@ impl Arena {
     }
 
     fn walk(&self, p: &mut Seat, dir: u8) {
+        let reach = i32::from(p.speed).wrapping_mul(UNITS_PER_TICK);
+        if dir == SETTLE {
+            let settled = |at: i32| at.wrapping_add(centre(at.div_euclid(TILE)).wrapping_sub(at).max(reach.wrapping_neg()).min(reach));
+            (p.x, p.y) = (settled(p.x), settled(p.y));
+        }
         let Some((dx, dy)) = delta(dir) else { return };
         let forward = matches!(p.facing, DOWN | RIGHT);
         p.facing = dir;
         let (mut along, mut across, sign) = if dx == 0 { (p.y, p.x, dy) } else { (p.x, p.y, dx) };
         let open = |a: i32, c: i32| self.open(if dx == 0 { (c, a) } else { (a, c) });
-        let mut left = i32::from(p.speed).wrapping_mul(UNITS_PER_TICK);
+        let mut left = reach;
 
         let lane = across.div_euclid(TILE);
         let off = across.wrapping_sub(centre(lane));
