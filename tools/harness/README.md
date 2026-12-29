@@ -214,6 +214,13 @@ tick, so motion is not judged there. The renderer is software, so the times
 compare builds and pixel counts; they are not a phone's, and none has a
 limit.
 
+**Press** (`press`, phone-landscape only). Rounds in real time in which the
+page itself sends a key press, then a thumb's slide, from standing
+(`lib/press.js`), and times it to the frame that read it, the message that
+sent it (online), the tick that moved the animal and the first frame that
+drew it moved. The online check does the same in `online-arena-pace`, on a
+server with no distance to it: a real round trip comes on top.
+
 **Solitaire** (`solitaire`). It must be in `window.arcade.games`, its card
 must show in the lobby (photographed: `-lobby`), and its link without
 `?seed=` must open it. Then, in a test run, every pile, Undo, Hint and New deal must be
@@ -697,6 +704,7 @@ lib/report.js     contact sheet
 lib/table.js      online table helpers: probe, scripted move, name sheet
 lib/pace.js       frame times and motion of a round in real time
 lib/pace.test.js
+lib/press.js      from a press to the animal drawn moving, stage by stage
 lib/sockets.js    the page's sockets, watched: freeze, flap, and a gate that holds messages back
 lib/sockets.test.js
                   the gate and the freeze against a stub socket in node:vm;

@@ -577,8 +577,9 @@ phone trial can still move them:
 
 - **the send window, 4 ticks** (`ARENA_SEND_WINDOW`): a client sends at
   most one message every 4 ticks, with a code for each, and the room
-  plays them one a tick from the message's arrival. Every input reaches
-  the simulation 150 ms later than if it were sent at once;
+  plays them one a tick from the message's arrival. A change after a
+  quiet window goes out on its own tick; one inside a window waits for
+  its end, 150 ms at most (`proto::ArenaSender`);
 - **a seat's cap, 600 messages a round** (`ARENA_SEAT_MESSAGES`): the
   window's own ceiling, one a window, so it never binds an honest client
   however a person plays. The hash of the round's end goes in one message
@@ -591,15 +592,18 @@ phone trial can still move them:
   round; the last place and a round all drew earn nothing. A bot that
   plays a seat only after its robot is out does not take `own` away.
 
-What a seat's client sends when it holds its codes for a window and sends
-them together, hash reports included, over 3,000 rounds of the bots
+What a seat's client sends, at once when idle and else once a window,
+hash reports included, over 3,000 rounds of the bots
 (`crates/core/tests/arena.rs`, which `scripts/check.sh` runs):
 
 | | Mean | Most |
 | --- | --- | --- |
-| A seat | 202 | 441 |
-| A round | 707 | 1,413 |
-| A round of four, with its 30 others | 808 | |
+| A seat | 213 | 459 |
+| A round | 748 | 1,498 |
+| A round of four, with its 30 others | 853 | |
+
+Holding every code for a window, as the page did until 2026-12-28, sent
+202 and 441 a seat, 707 and 1,413 a round, and 808 a round of four.
 
 A first count with another stream of tick numbers gave 462 at most at 4
 ticks, 405 at 5, 345 at 6 and 270 at 8.
@@ -610,13 +614,21 @@ phone with a 100 ms round trip (ADR 0011 links here):
 | A client sends | Typical | Worst | Tiles walked first, at speed 4 / 7 |
 | --- | --- | --- | --- |
 | each change | about 160 ms | about 270 ms | 0.6 / 1.1 |
-| **every 4 ticks (registered)** | **about 310 ms** | **about 420 ms** | **1.2 / 2.2** |
+| **at once when idle, else every 4 ticks (registered)** | **about 160 ms after a quiet window** | **about 420 ms** | **0.6 / 1.1** |
+| every 4 ticks, always (until the owner found it slow, 2026-12-28) | about 310 ms | about 420 ms | 1.2 / 2.2 |
 | every 8 ticks | about 510 ms | about 620 ms | 2.0 / 3.6 |
 
 At 8 ticks a dodge from another seat's canister in overtime, with one
 range pickup, lands about 1.63 s after it was planted, past its 1.6 s
 fuse; at 4 ticks, about 1.43 s. So the window is 4 and the budget is kept
 by the meter below, not by a longer window.
+
+**What sending at once changes for a tap.** The message that goes out on
+the press has to fill its four codes, and fills them with the direction
+pressed, so a tap shorter than the window walks 4 ticks: 0.8 of a tile at
+speed 4. A direction pressed and let go inside a window already open is
+played for one tick at its end. A plant is never lost: it goes on the
+first tick of the next message.
 
 **A code** is the direction pressed last and the one still held across
 it; `Arena::heading` chooses between them on the state of the tick, the
@@ -635,11 +647,9 @@ Cloudflare counts every incoming message, used or not. So the room
   through past the cap: a seat that used all 600 sends it as its 601st;
 - paces each seat to one message a window: a message's codes start no
   sooner than one window after the previous message's started, so
-  sending more often than once a window buys nothing. **That does not
-  make clients equal.** The honest client waits for its window, and a
-  modified one that sends a change at once after a quiet window plays it
-  up to 3 ticks sooner. PR 7 closes that from the honest side ("Still
-  open");
+  sending more often than once a window buys nothing. The page itself
+  sends a change at once after a quiet window, so a modified client gains
+  nothing on it there;
 - past the cap plays the seat's code 0, not its last code: a held
   direction walks a robot onto floor that is switched off, where the last
   seconds are played.
@@ -796,13 +806,13 @@ what it did not use, as Lantern Quays' meter does
   hold, as in v1. As built, the hold is in its UTC day's own count from
   `open` on and only a give-back takes any of it off, so nothing has to
   expire.
-- At the mean use of a round of four, about 808 requests, the day holds
-  about **47 rounds of four** one after another (the last ones still need
-  room for a whole hold; 49 by the mean alone); at most 16 can be held at
-  once. An account's share holds 4 rounds of four at once, and about 10 a
+- At the mean use of a round of four, about 853 requests, the day holds
+  about **45 rounds of four** one after another (the last ones still need
+  room for a whole hold; 46 by the mean alone); at most 16 can be held at
+  once. An account's share holds 4 rounds of four at once, and about 9 a
   day at the mean (the last still needs room for a whole hold). A class
   of guests on one address has the same together: 4 rounds of four at
-  once and about 10 a day; signed in with Google, each of them has an
+  once and about 9 a day; signed in with Google, each of them has an
   account's own.
 - **The PoC's round lines** (`[env.poc.vars]`, since PR 11): its
   `ARENA_REQUESTS_DAY` 5,600 and `ARENA_AWAKE_MS_DAY` 5,200,000 lower
@@ -815,9 +825,9 @@ what it did not use, as Lantern Quays' meter does
 
   | Who plays | Hold | Use, about | Rounds a UTC day |
   | --- | --- | --- | --- |
-  | One person and bots | 630 | 207 | 25 |
-  | Two people and bots | 1,230 | 413 | 11; 4 if both send at the cap |
-  | Four people | 2,430 | 808 | 4 |
+  | One person and bots | 630 | 218 | 23 |
+  | Two people and bots | 1,230 | 435 | 11; 4 if both send at the cap |
+  | Four people | 2,430 | 853 | 4 |
 
   Awake: 5,200,000 ms is 40 holds of 130 s, about 666 GB-s at 128 MB, so
   the requests bind first. D1 rows: its own line of 1,000
@@ -900,7 +910,7 @@ production's two lines were 0: every `open` answered `daily_limit`.
     own can hold.
   - **A key's 48:** the awake share already stops an account at 42
     rounds of full length a day, and the request share a guest address
-    at 46 lone rounds (10,000 - 630 over 207, and 1); 48 rounds of 30 s
+    at 43 lone rounds (10,000 - 630 over 218, and 1); 48 rounds of 30 s
     are 24 minutes of play. Before PR 11 a key had 160, so four keys
     filled the day.
   - **At the cap** the day's rounds write 9,120 rows at the very most
@@ -916,8 +926,8 @@ production's two lines were 0: every `open` answered `daily_limit`.
 - Rounds of full length: an account holds 42 a day (42 x 130,000 =
   5,460,000). Four linked accounts: 168, the whole line. That is real
   use.
-- For rounds of four the requests still bind first: about 10 a day an
-  account at the mean of 808.
+- For rounds of four the requests still bind first: about 9 a day an
+  account at the mean of 853.
 - **What a count above the hold can put on the day's row.** One key (an
   account, or an address's guests) holds 15 lone rounds at once; each
   charged twice is 18,900, nearly half the line. The whole day: 16
@@ -1394,11 +1404,9 @@ local page with `?api=`. Before PR 11 the live site took none.
   racing copy still calls `bank()`, which tallies 1 and 4 for each seat
   that earned, written or not: 13 a copy at most, so about 1,900 copies
   still fill the line. `bank()` and its tally are not touched here.
-- **For PR 7:** a modified client that sends each change at once is up
-  to 3 ticks ahead of the honest one, which waits for its window. The
-  honest client must send at once when it has been quiet for a window
-  ("Sending at once when idle", below), and the messages a seat then
-  sends must be counted again against the cap of 600.
+- **Done, for PR 7:** the page sends at once when it has been quiet for a
+  window, as a modified client could, and the messages a seat then sends
+  are counted again against the cap of 600 ("The registered round").
 - **A round opened and never played: what still keeps its whole hold**
   to the end of its UTC day, requests and 130 s, on the day, on each
   account and on each guest's address. Done in PR 8c: a round whose seats
@@ -1462,13 +1470,6 @@ local page with `?api=`. Before PR 11 the live site took none.
 - **A Durable Object's CPU limit on the Free plan**, above.
 - **A client that predicts its own robot** hides the delay: ADR 0011's
   fallback, for after the phone trial.
-- **Sending at once when idle, the window as a ceiling**: a client that
-  has sent nothing for a window sends a change at once, and otherwise
-  waits for the window. Over the same 3,000 rounds a seat would send 222
-  messages on average and 472 at most, and a round of four 857; a change
-  would wait 1.5 ticks on average before it is sent and play on arrival,
-  against exactly 3 ticks with the window. Measured once, with a test not
-  kept; nothing registered changes.
 
 ### What the switch-on closed, and what it leaves
 
@@ -1532,9 +1533,6 @@ Left, with what each risks:
 - **the ticket's address** is not compared with the socket's. The admit
   counted its own address; a socket from another address spends that
   other address's hourly upgrades and day's part;
-- **a modified client** that sends a change at once after a quiet window
-  plays it up to 3 ticks sooner than the honest one, which waits for its
-  window ("Sending at once when idle");
 - **no ping in a room:** a socket that dies silently between rounds is
   found only by the 20-minute report or the next start, and in a round by
   the page's own 2 s with no tick. A ping would cost a message each time,
@@ -1595,7 +1593,7 @@ holds the sum).
   and the card lobbies' own.
 - **What a class of 30 guests on one Wi-Fi address gets:** at the card
   tables about 8 hands each alone with bots or 13 at tables of four; in
-  the arena 61 sittings, 4 rounds of four at once and about 10 a day
+  the arena 61 sittings, 4 rounds of four at once and about 9 a day
   together, 48 rounds opened. Signed in with Google, each player has an
   account's own shares of rounds instead, but still the address key's
   fifth of the count outside rounds and its hourly admits, which guard

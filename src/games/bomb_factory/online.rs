@@ -819,7 +819,7 @@ mod tests {
             ticks(&conn, std::slice::from_ref(tick));
             game.update(0.05, &Input { action_pressed: n == 1, ..Input::default() });
         }
-        assert_eq!(sent(&conn), [r#"{"t":"in","i":"00250000"}"#]);
+        assert_eq!(sent(&conn), [r#"{"t":"in","i":"25000000"}"#]);
     }
 
     #[test]

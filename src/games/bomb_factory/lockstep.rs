@@ -158,7 +158,8 @@ mod tests {
     #[test]
     fn a_live_seat_sends_the_senders_own_messages_a_report_each_100th_tick_and_the_end_once_and_no_reply_to_the_last_tick() {
         let (players, _, logged) = ticks(&logs(&fixture())[1]);
-        let code = |n: usize| if n / 4 % 2 == 0 { 4 } else { 3 };
+        let first = (logged.len() - 1) % 4;
+        let code = |n: usize| if n < first { 0 } else if (n - first) / 4 % 2 == 0 { 4 } else { 3 };
         let mut hashes = Vec::new();
         let (mut quiet, mut quiet_lock) = (Arena::new(&ASSEMBLY_HALL, players), Lockstep::new());
         for tick in &logged {
@@ -181,9 +182,9 @@ mod tests {
                 reference.report(k, h);
             }
         }
-        assert!(withheld.is_some(), "the round's last tick closes a window with a new code: the sender would reply, and the end message is the reply instead");
+        assert!(withheld.is_some(), "the round's last tick has a new code after a window: the sender would reply, and the end message is the reply instead");
         assert_eq!(sent, expected);
-        assert_eq!(sent.len(), logged.len() / 4 - 1, "the code changes every window: one message a window, but for the last");
+        assert_eq!(sent.len(), (logged.len() - 1) / 4, "the code changes every window: one message a window, but for the last");
         assert_eq!(sent.iter().filter_map(|m| m.hash).map(|(k, _)| k).collect::<Vec<_>>(), hashes.iter().map(|(k, _)| *k).filter(|k| *k + 4 < logged.len() as u32).collect::<Vec<_>>(), "each 100th tick reported, in the next message");
         let n = arena.tick;
         assert_eq!((lock.over(&arena, n + 1, true), lock.over(&arena, n, false)), (None, None), "not at the round's tick, nor with something waiting");

@@ -31,6 +31,7 @@ const { Driver, mash, OPEN_FRAMES } = require("./lib/driver");
 const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport } = require("./lib/report");
 const { emulate, sample, pace, line } = require("./lib/pace");
+const { presses, pressLine } = require("./lib/press");
 
 const REPO = path.resolve(__dirname, "../..");
 const STORAGE_PREFIX = "retro-wasm-arcade:best.";
@@ -1446,6 +1447,24 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         }
       } finally {
         await emulate(cdp, { ...viewport, dpr: opts.dpr || viewport.dpr, slow: 1 });
+      }
+    });
+  }
+
+  if (viewport.name === "phone-landscape" && (!opts.games || opts.games.includes(BOMB))) {
+    await record("press", async ({ check, note }) => {
+      const { step, ...real } = query({ game: BOMB });
+      for (const by of ["key", "thumb"]) {
+        await d.open(baseUrl, real);
+        await d.press("rivals_1");
+        await d.press("level_easy");
+        await d.press("start");
+        await d.until((a) => a.probe && JSON.parse(a.probe).phase === "Play", 600);
+        const zone = (await d.state()).targets.stick;
+        const stick = by === "thumb" && { x: zone.x + zone.w / 2, y: zone.y + zone.h / 2 };
+        const r = await presses(page, { stick, most: 14 });
+        note(pressLine(`one player, by ${by}`, r));
+        check(`by ${by}: presses move the animal`, r.tries.length >= 5, `${r.tries.length} moved it, ${r.blocked} did not, ended by ${r.ended}`);
       }
     });
   }
