@@ -239,5 +239,7 @@ direction held for the message's four codes, and only a change inside the
 window that message opens waits for its end. A press from standing or from
 a straight walk reaches the simulation 3 ticks, 150 ms, sooner; none is
 later than before. The window, the wire, the room and its cap are as they
-were. The cost is a few more messages, and that a tap shorter than the
-window walks 4 ticks (`docs/game-services.md`, "The registered round").
+were. The cost is 6% more messages (over 3,000 rounds of the bots a seat
+sends 214 on average, from 202, and 459 at most, from 441), and that a tap
+shorter than the window walks 4 ticks (`docs/game-services.md`, "The
+registered round").

@@ -598,9 +598,12 @@ hash reports included, over 3,000 rounds of the bots
 
 | | Mean | Most |
 | --- | --- | --- |
-| A seat | 202 | 441 |
-| A round | 707 | 1,413 |
-| A round of four, with its 30 others | 808 | |
+| A seat | 214 | 459 |
+| A round | 749 | 1,505 |
+| A round of four, with its 30 others | 855 | |
+
+Holding every code for a window, as the page did until 2026-12-28, sent
+202 and 441 a seat, 707 and 1,413 a round, and 808 a round of four.
 
 A first count with another stream of tick numbers gave 462 at most at 4
 ticks, 405 at 5, 345 at 6 and 270 at 8.
@@ -803,13 +806,13 @@ what it did not use, as Lantern Quays' meter does
   hold, as in v1. As built, the hold is in its UTC day's own count from
   `open` on and only a give-back takes any of it off, so nothing has to
   expire.
-- At the mean use of a round of four, about 808 requests, the day holds
-  about **47 rounds of four** one after another (the last ones still need
-  room for a whole hold; 49 by the mean alone); at most 16 can be held at
-  once. An account's share holds 4 rounds of four at once, and about 10 a
+- At the mean use of a round of four, about 855 requests, the day holds
+  about **44 rounds of four** one after another (the last ones still need
+  room for a whole hold; 46 by the mean alone); at most 16 can be held at
+  once. An account's share holds 4 rounds of four at once, and about 9 a
   day at the mean (the last still needs room for a whole hold). A class
   of guests on one address has the same together: 4 rounds of four at
-  once and about 10 a day; signed in with Google, each of them has an
+  once and about 9 a day; signed in with Google, each of them has an
   account's own.
 - **The PoC's round lines** (`[env.poc.vars]`, since PR 11): its
   `ARENA_REQUESTS_DAY` 5,600 and `ARENA_AWAKE_MS_DAY` 5,200,000 lower
@@ -822,9 +825,9 @@ what it did not use, as Lantern Quays' meter does
 
   | Who plays | Hold | Use, about | Rounds a UTC day |
   | --- | --- | --- | --- |
-  | One person and bots | 630 | 207 | 25 |
-  | Two people and bots | 1,230 | 413 | 11; 4 if both send at the cap |
-  | Four people | 2,430 | 808 | 4 |
+  | One person and bots | 630 | 219 | 23 |
+  | Two people and bots | 1,230 | 437 | 11; 4 if both send at the cap |
+  | Four people | 2,430 | 855 | 4 |
 
   Awake: 5,200,000 ms is 40 holds of 130 s, about 666 GB-s at 128 MB, so
   the requests bind first. D1 rows: its own line of 1,000
@@ -907,7 +910,7 @@ production's two lines were 0: every `open` answered `daily_limit`.
     own can hold.
   - **A key's 48:** the awake share already stops an account at 42
     rounds of full length a day, and the request share a guest address
-    at 46 lone rounds (10,000 - 630 over 207, and 1); 48 rounds of 30 s
+    at 43 lone rounds (10,000 - 630 over 219, and 1); 48 rounds of 30 s
     are 24 minutes of play. Before PR 11 a key had 160, so four keys
     filled the day.
   - **At the cap** the day's rounds write 9,120 rows at the very most
@@ -923,8 +926,8 @@ production's two lines were 0: every `open` answered `daily_limit`.
 - Rounds of full length: an account holds 42 a day (42 x 130,000 =
   5,460,000). Four linked accounts: 168, the whole line. That is real
   use.
-- For rounds of four the requests still bind first: about 10 a day an
-  account at the mean of 808.
+- For rounds of four the requests still bind first: about 9 a day an
+  account at the mean of 855.
 - **What a count above the hold can put on the day's row.** One key (an
   account, or an address's guests) holds 15 lone rounds at once; each
   charged twice is 18,900, nearly half the line. The whole day: 16
@@ -1590,7 +1593,7 @@ holds the sum).
   and the card lobbies' own.
 - **What a class of 30 guests on one Wi-Fi address gets:** at the card
   tables about 8 hands each alone with bots or 13 at tables of four; in
-  the arena 61 sittings, 4 rounds of four at once and about 10 a day
+  the arena 61 sittings, 4 rounds of four at once and about 9 a day
   together, 48 rounds opened. Signed in with Google, each player has an
   account's own shares of rounds instead, but still the address key's
   fifth of the count outside rounds and its hourly admits, which guard

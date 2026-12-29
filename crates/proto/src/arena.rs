@@ -32,7 +32,7 @@ pub const ARENA_HASH_EVERY: u32 = 100;
 /// sends more often gains no lead); and past the cap it plays the
 /// seat's code 0, not its last code, since a held direction walks a robot
 /// onto floor that is switched off. Over 3,000 rounds of the bots a seat
-/// sends 441 at most (`crates/core/tests/arena.rs`).
+/// sends 459 at most (`crates/core/tests/arena.rs`).
 pub const ARENA_SEAT_MESSAGES: u32 = ARENA_ROUND_TICKS / ARENA_SEND_WINDOW as u32;
 /// A round's other requests to its room: each seat's socket opened,
 /// admitted and closed, its start, its hash of the round's end
