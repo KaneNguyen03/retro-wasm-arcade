@@ -480,7 +480,7 @@ impl Hub {
         let mut steered = false;
         match (pad, busy) {
             (Some(pad), false) => {
-                held_action = pad.read(&self.contacts, &mut session.stick, |p| !lay.on_hud(p, status.map(|s| s.0)));
+                held_action = pad.read(&self.contacts, &mut session.stick, game.focus().is_some(), |p| !lay.on_hud(p, status.map(|s| s.0)));
                 if session.stick.dir != (0, 0) {
                     (dx, dy) = session.stick.dir;
                     steered = true;

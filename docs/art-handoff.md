@@ -247,7 +247,9 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   78 at 844x390, 40 to 72 at 780x360 and 740x360, 41.7 to 75 at 667x375,
   47.8 to 86 at 932x430 and 33.3 to 60 at 740x300: 5 of its 9 rows in view,
   the animal's and the two its first splashes reach each way, by 9 to 12 of
-  its 13 columns. It keeps the player's animal near the middle, a
+  its 13 columns. It keeps the player's animal a little right of the
+  view's middle and above it (`AIM` in `src/hud.rs`, 12% and 10% of the
+  view), clear of the left thumb wherever the field's edge allows, a
   twelfth of a second behind, never showing past the field's edges, and
   zooms in or out in 0.35 s; under reduced motion it cuts instead, the
   zoom at once and the view only once the animal is a quarter of a view
@@ -285,7 +287,16 @@ cabinet menu, the old HUD bar, the end panel and the shutter.
   (`hud::Pad::place`, `Pad::columns`) and keeps clear of the safe area: the
   stick's ring at least 104 px across (only a faint dot and arrow on a
   phone on its side), the action button at least 80 px (92 on a phone on
-  its side) and it answers 1.4 times its radius out; a
+  its side) and it answers 1.4 times its radius out. On a phone on its side,
+  while the game gives the camera a point to follow, a finger coming down
+  anywhere right of the middle, off the HUD and the screen's edge, presses
+  it too (`Pad::wide`): once for each touch, never the stick's finger or
+  one that came down on the left. The stick reads a turn from the thumb's
+  last 18 px (`NEAR_LEASH`), a reversal and a stop from its last 30
+  (`LEASH`). With the stick, a turn asked where a wall is goes to the
+  nearest opening up to two lanes ahead or a tile and a half behind
+  (`BombFactory::opening`); with none in reach the animal faces the wall
+  and waits there for another way or a new opening. A
   press in the stick's zone also reaches the field, so a game's own buttons
   there still work.
 - **At a card table** (`Chrome::Table`, `hud::Layout::bar`): an app bar

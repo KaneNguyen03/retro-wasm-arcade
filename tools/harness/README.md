@@ -201,6 +201,13 @@ plays asks no server for a ticket and reports no run is not checked here
 `a_round_a_tests_bot_plays_in_a_listed_game_takes_no_ticket_and_reports_no_run`
 in `src/main.rs` is the cover.
 
+On a phone on its side a last round tries the thumbs: a tap beside the
+chooser's panel must start nothing; a second finger that came down on the
+left and slid right must plant nothing (probe `mine`); 22 px down after
+40 px right must turn the animal into the opening it has just passed
+(`-gap`); and a tap right of the middle, away from the button, must plant
+one balloon (`-tap`).
+
 **Pace** (`pace`, phone-landscape only). A round of bots in real time (no
 `?step=`) at DPR 1, then at DPR 2 and 3 with the CPU slowed 4 times
 (`lib/pace.js`). Its notes give the time between frames (p50, p95, how many
