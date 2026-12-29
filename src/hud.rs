@@ -996,8 +996,7 @@ mod tests {
     }
 
     #[test]
-    fn what_a_turn_a_reversal_and_a_short_second_swipe_take_and_where_the_thumb_covers_the_animal() {
-        use std::io::Write;
+    fn a_turn_takes_19_px_a_reversal_38_and_the_camera_keeps_the_animal_out_of_the_thumb_s_corner_where_it_can() {
         let pad = Layout::new(844.0, 390.0, Insets::default(), true).pad.unwrap();
         let from = pad.zone.center();
         let lean = |far: i32| {
@@ -1007,18 +1006,10 @@ mod tests {
             }
             stick
         };
-        let mut out = String::new();
-        for far in [20, 30, 60, 300] {
-            let (turn, back) = (slide_until(&pad, lean(far), vec2(0.0, -1.0), (0, -1)), slide_until(&pad, lean(far), vec2(-1.0, 0.0), (-1, 0)));
-            out += &format!("CONTROLS after {far} px right: a turn {turn} px, a reversal {back} px\n");
-        }
-        for px in [16, 20, 24, 28, 32] {
-            let mut stick = lean(60);
-            for y in 1..=px {
-                pad.read(&[finger(7, from + vec2(60.0, -y as f32), false)], &mut stick, false, |_| true);
-            }
-            out += &format!("CONTROLS after 60 px right, {px} px up: {:?}\n", stick.dir);
-        }
+        let turn = |far: i32| slide_until(&pad, lean(far), vec2(0.0, -1.0), (0, -1));
+        let back = |far: i32| slide_until(&pad, lean(far), vec2(-1.0, 0.0), (-1, 0));
+        assert_eq!([20, 30, 60, 300].map(turn), [19.0; 4], "until 2026-12-29: 23, 30, 30, 30");
+        assert_eq!([20, 30, 60, 300].map(back), [28.0, 38.0, 38.0, 38.0], "a relaxing thumb goes back up to 20 px");
         let view = Layout::new(844.0, 390.0, Insets::default(), true).area;
         let covered = (0..13 * 9).filter(|i| {
             let at = vec2((i % 13) as f32 * 60.0 + 30.0, (i / 13) as f32 * 60.0 + 30.0);
@@ -1028,8 +1019,7 @@ mod tests {
             let on = f.point() + at * (f.w / ARENA.x);
             on.x < 230.0 && on.y > 170.0
         });
-        out += &format!("CONTROLS the animal under the thumb's corner on {} of 117 tiles\n", covered.count());
-        std::io::stderr().write_all(out.as_bytes()).unwrap();
+        assert_eq!(covered.count(), 9, "tiles of 117, those at the field's left and bottom edge; 21 with the animal in the middle");
     }
 
     #[test]

@@ -2285,21 +2285,20 @@ mod tests {
     }
 
     #[test]
-    fn what_a_turn_near_an_opening_takes() {
-        use std::io::Write;
+    fn a_turn_near_an_opening_takes_as_long_as_the_walk_there_early_or_late() {
         let up = thumb(0, -1);
-        let mut out = String::new();
-        for units in [-240, -150, -120, -60, -24, 0, 24, 48, 60, 72, 84] {
+        let took = |units: i32| {
             let mut g = in_corridor(1);
             g.arena.tiles[4 * COLS as usize..][..COLS as usize].fill(Tile::Floor);
             walk_to(&mut g, 6 * TILE + TILE / 2 + units);
-            let took = (1..=60).find(|_| {
+            (1..=60).find(|_| {
                 step(&mut g, up);
                 g.arena.seats[0].y < 4 * TILE
-            });
-            out += &format!("CONTROLS up asked {:.1} tiles from the opening: {}\n", units as f32 / TILE as f32, took.map_or_else(|| format!("never, it ends {:.1} tiles from it", (g.arena.seats[0].x - 6 * TILE - TILE / 2) as f32 / TILE as f32), |t| format!("{t} ticks")));
-        }
-        std::io::stderr().write_all(out.as_bytes()).unwrap();
+            })
+        };
+        assert_eq!([-150, -120, -60, -24, 0, 24, 48].map(took), [15, 13, 8, 5, 3, 5, 7].map(Some));
+        assert_eq!([60, 72, 84].map(took), [8, 9, 10].map(Some), "a tile late and more: until 2026-12-29 it walked on to the corridor's end");
+        assert_eq!(took(-240), None, "four tiles early it stops and waits");
     }
 
     #[test]
