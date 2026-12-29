@@ -1,6 +1,6 @@
 use arcade_core::arena::{bots_log, judge, replay, two_keys_log, Refused, Round, Verdict};
 use arcade_core::hand_points;
-use arena::bot::{play_round, Level, EASY, NORMAL};
+use arena::bot::{play_round, Level, EASY, LEVELS, NORMAL};
 use arena::{Arena, Input, ASSEMBLY_HALL, MAPS, ROUND_TICKS, SEATS, TICKS_PER_SECOND};
 use proto::*;
 use rng::Rng;
@@ -257,7 +257,9 @@ fn the_log_of_the_golden_round_is_judged_to_its_end() {
     let mut steps = 0;
     let end = play_round(&ASSEMBLY_HALL, &FOUR, 7, |_, _, _| steps += 1);
     assert_eq!((end.hash(), steps), (arena::bot::GOLDEN_HASH, end.tick), "the shared helper plays the golden round, a tick at a time");
-    assert_eq!(judge(&bots_log(0, &FOUR, 7, &[], |_, _| {})).map(|v| (v.hash, v.ticks)), Ok((arena::bot::GOLDEN_HASH, end.tick)));
+    let seated: Vec<(u32, u8, u8)> = FOUR.iter().zip(0..).map(|(level, seat)| (0, seat, ARENA_BOT_TAKES + LEVELS.iter().position(|l| l == level).unwrap() as u8)).collect();
+    assert_eq!(judge(&bots_log(0, &FOUR, 7, &seated, |_, _| {})).map(|v| (v.hash, v.ticks)), Ok((arena::bot::GOLDEN_HASH, end.tick)));
+    assert_ne!(judge(&bots_log(0, &FOUR, 7, &[], |_, _| {})).map(|v| v.hash), Ok(arena::bot::GOLDEN_HASH), "people in the same seats settle where a bot stands");
 }
 
 struct Count {
