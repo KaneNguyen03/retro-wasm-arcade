@@ -2481,7 +2481,7 @@ mod tests {
             walk_to(&mut g, 6 * TILE + TILE / 2 + units);
             ask(&mut g, up, 12)
         };
-        let cases: [(&str, &str, &dyn Fn() -> &'static str); 14] = [
+        let cases: [(&str, &str, &dyn Fn() -> &'static str); 15] = [
             ("moving right, up asked half a tile past it", "turned up", &|| late(24)),
             ("moving right, up asked a tile past it", "turned up", &|| late(60)),
             ("moving right, up asked 1.2 tiles past it", "turned up", &|| late(72)),
