@@ -3,9 +3,11 @@
 # its own, for example as a pre-commit hook.
 #
 #   1. Assets: images are drawn in code, so no image or video file anywhere
-#      outside docs/, but for the pictures the owner allowed Bomb Factory
-#      (docs/adr/0014): still images directly in assets/images/bomb_factory/,
-#      next to the manifest.json that records how each was made. Fonts and
+#      outside docs/, but for two folders of pictures (Bomb Factory's,
+#      docs/adr/0014; the property game's, docs/adr/0015): still images
+#      directly in assets/images/bomb_factory/ or
+#      assets/images/thien_nien_ky_41/, each next to its own manifest.json
+#      that records where the pictures came from. Fonts and
 #      sounds are allowed in one place only,
 #      assets/fonts/ and assets/sounds/, and only next to a licence file
 #      (LICENSE*, OFL*, COPYING* or CC0*) in the same folder. The card
@@ -91,12 +93,20 @@ imatch() {
 # An asset folder's own file: directly inside it, not in a subfolder.
 in_folder() { [[ "$1" == "$2"/* && "${1#"$2"/}" != */* ]]; }
 
-PICTURES=assets/images/bomb_factory
-has_manifest=0
+PICTURES=(assets/images/bomb_factory assets/images/thien_nien_ky_41)
+with_manifest=()
 for f in "${FILES[@]}"; do
-  [[ "$f" == "$PICTURES/manifest.json" ]] && has_manifest=1
+  for d in "${PICTURES[@]}"; do
+    [[ "$f" == "$d/manifest.json" ]] && with_manifest+=("$d")
+  done
 done
-in_pictures() { [[ $has_manifest -eq 1 ]] && in_folder "$1" "$PICTURES"; }
+in_pictures() {
+  local d
+  for d in ${with_manifest[@]+"${with_manifest[@]}"}; do
+    in_folder "$1" "$d" && return 0
+  done
+  return 1
+}
 
 images=() misplaced=() stray=() other=()
 licensed_fonts=0 licensed_sounds=0 has_fonts=0 has_sounds=0
@@ -131,7 +141,7 @@ for f in "${FILES[@]}"; do
     fi
   fi
 done
-report "image or video files outside docs/ and the pictures' folders (draw it in code instead; docs/adr/0014):" ${images[@]+"${images[@]}"}
+report "image or video files outside docs/ and the pictures' folders (draw it in code instead; docs/adr/0014, 0015):" ${images[@]+"${images[@]}"}
 report "font or sound files outside assets/fonts/ or assets/sounds/ (see docs/assets.md):" ${misplaced[@]+"${misplaced[@]}"}
 report "files in assets/ outside assets/fonts/, assets/sounds/, assets/i18n/*.json and the pictures' folders:" ${stray[@]+"${stray[@]}"}
 report "files in assets/fonts/ or assets/sounds/ that are neither fonts, sounds, a licence nor a README:" ${other[@]+"${other[@]}"}
@@ -244,5 +254,5 @@ for f in "${FILES[@]}"; do
 done
 report "the browser's alert, confirm or prompt in web/ (use window.arcadeSheet, web/arcade_sheet.js):" ${dialogs[@]+"${dialogs[@]}"}
 
-[[ $bad -eq 0 ]] && echo "guardrails: no images but Bomb Factory's pictures next to their manifest, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy, no browser dialogs in web/"
+[[ $bad -eq 0 ]] && echo "guardrails: no images but the pictures of the two allowed folders next to their manifests, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy, no browser dialogs in web/"
 exit $bad

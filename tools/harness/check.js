@@ -40,6 +40,7 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 const STEP_MS = 33;
 const BOMB = "bomb_factory";
 const XI_DACH = "xi_dach";
+const PAGE_CARDS = { lantern_quays: "thien_nien_ky_41" };
 const XI_DACH_NATURAL = 4;
 const XI_DACH_FIVE = 100;
 const SOLITAIRE_STALLS = 0;
@@ -338,7 +339,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     return current;
   };
 
-  const cardOf = (id) => (games.length > 0 && id === games[0].id ? "featured_card" : id);
+  const cardOf = (id) => (games.length > 0 && id === games[0].id ? "featured_card" : PAGE_CARDS[id] || id);
+  const startable = (list) => (list.some((g) => !PAGE_CARDS[g.id]) ? list : games).filter((g) => !PAGE_CARDS[g.id]);
 
   const scaled = (r, inset = 0) => ({
     x: (r.x + r.w * inset) * dpr,
@@ -457,6 +459,37 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("EDIT asks for a nickname and keeps it", name === NICKNAME, `stored ${JSON.stringify(name)}`);
     await sectionShot("profile", check, shot, `profile, renamed ${NICKNAME}`);
     rec.frameMs = await d.frameTime(8);
+  });
+  await record("page-card", async ({ check, shot }) => {
+    for (const card of Object.values(PAGE_CARDS)) {
+      await d.open(baseUrl, query({}));
+      await d.frames(4);
+      check(`the ${card} card can be scrolled to`, await d.reveal(card), "never in view");
+      const r = await d.target(card);
+      const at = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+      if (d.touch) await d.touches([at], 2);
+      else {
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await d.frames(2);
+        await page.mouse.up();
+      }
+      await d.grant(2).catch((e) => {
+        if (!/context was destroyed|reading '(hold|frame)'/i.test(e.message)) throw e;
+      });
+      await page.waitForURL(`**/${card}/**`, { timeout: 60000 });
+      await page.waitForSelector("#start:not([hidden]) #cry", { timeout: 120000 });
+      const seen = await page.evaluate(() => ({
+        lang: new URL(location.href).searchParams.get("lang"),
+        title: document.querySelector("#s0").textContent,
+        cry: document.querySelector("#cry").textContent,
+        home: document.querySelector("#home").href,
+      }));
+      check("the card opens the page in the hub's language", seen.lang === "en" || seen.lang === "vi", `lang=${seen.lang}`);
+      check("the page shows its name and cry", seen.title === "Cờ Tỷ Phú: Thiên Niên Kỷ 41" && seen.cry === "For the Emperor!", `${seen.title} / ${seen.cry}`);
+      check("the page links back to the hub", new URL(seen.home).pathname === new URL(baseUrl).pathname, seen.home);
+      await shot(card, `${card}, its start page`);
+    }
   });
   await record("settings", async ({ check, shot, note }) => {
     await d.open(baseUrl, query({}));
@@ -602,7 +635,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   // In a run it pauses first, then leaves for the lobby; with the settings
   // sheet open it closes the sheet. It never leaves the site.
   await record("back", async ({ check, shot }) => {
-    const game = games[index % games.length];
+    const game = startable(games)[index % startable(games).length];
     await d.open(baseUrl, query({}));
     await d.frames(4);
     const home = page.url();
@@ -1815,7 +1848,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         return ok;
       };
       if (viewport.touch) {
-        const game = wanted[index % wanted.length];
+        const game = startable(wanted)[index % startable(wanted).length];
         check(`the ${game.id} card can be scrolled to`, await d.reveal(cardOf(game.id)), "never in view");
         await enter(game, "tapping a card", () => d.press(cardOf(game.id), 2));
       } else {
@@ -1824,7 +1857,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await d.keys(["Escape"], 2);
           await d.until((a) => a.screen === "menu" && !a.moving, 60);
         }
-        const game = wanted[1 % wanted.length];
+        const game = startable(wanted)[1 % startable(wanted).length];
         check(`the ${game.id} card can be scrolled to`, await d.reveal(cardOf(game.id)), "never in view");
         await enter(game, "clicking a card", () => d.press(cardOf(game.id), 2));
       }

@@ -26,3 +26,4 @@ the old one, and updates [../architecture.md](../architecture.md),
 | [0012](0012-private-market-replay.md) | Lantern Quays shares deterministic rules and replays public turns in private rooms | Proposed |
 | [0013](0013-game-hub-platform-and-game-services.md) | A game hub: today's Worker is the platform and the only script with D1; a real-time game gets its own Worker with one Durable Object class and no D1, reached from the platform ([contract v1](../game-services.md)); one credit stays one batch in the platform | Accepted, amended 2026-12-20, 2026-12-21 and 2026-12-22 |
 | [0014](0014-bomb-factory-pictures-as-files.md) | Bomb Factory's beach look: pictures as WebP files next to their manifest, decoded by the page, each with a code-drawn fallback | Accepted |
+| [0015](0015-property-game-as-its-own-page.md) | The property game in 3D is a page of its own (`pages/`), with its pictures as files; its lobby card takes Lantern Quays' place | Proposed |

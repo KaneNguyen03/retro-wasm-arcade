@@ -30,7 +30,8 @@
 #   test     cargo test (game rules, plus the contract every game must meet;
 #            Node.js too, for crates/proto's test of the page's flatten), the
 #            3,000 rounds of bots behind the arena's cap on a seat's messages
-#            (crates/core/tests/arena.rs), scripts/test-deploy.sh,
+#            (crates/core/tests/arena.rs), the property page's rules
+#            (pages/thien_nien_ky_41/rules), scripts/test-deploy.sh,
 #            scripts/test-deploy-api.sh, scripts/test-deploy-arena.sh (the
 #            deploy scripts against a fake wrangler) and
 #            scripts/test-check-live.sh (its header and page reading)
@@ -224,6 +225,7 @@ step_security() {
 step_test() {
   cargo test || return 1
   cargo test -p arcade-core --test arena -- --ignored || return 1
+  cargo test --release --manifest-path pages/thien_nien_ky_41/rules/Cargo.toml || return 1
   # deploy.sh and deploy-api.sh against a fake wrangler: no network,
   # nothing is deployed.
   scripts/test-deploy.sh || return 1

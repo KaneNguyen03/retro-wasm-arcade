@@ -119,6 +119,15 @@ reviews:
         come from ui::size or a named constant, strings outside i18n.rs and assets/i18n/.
         Only common.rs (load_files, over macroquad's file-fetching loaders) and main.rs (its call at start: the font and the card strings, docs/adr/0008) fetch files.
 
+    - path: "pages/**"
+      instructions: |
+        A game that is a page of its own (docs/adr/0015), built into dist/<name>/ by scripts/build-pages.sh. It
+        imports nothing from src/, web/ or crates/ and calls no server: flag a fetch, a WebSocket or an address
+        outside its own site. Its pictures live in assets/images/<name>/ next to manifest.json.
+        pages/thien_nien_ky_41/rules/ and the figure files client/{kit4,marine,classes,suits,heads,crew,parts,
+        legions}.js and client/w1.js to w8.js are kept byte for byte as copied (but for one function name and one
+        comment in crew.js): report a defect there, do not ask for restyling.
+
     - path: "crates/cards/**"
       instructions: |
         The rules engine (Tiến lên, Texas Hold'em, Solitaire, Xì dách, bots), shared by the client and, through core-wasm, the
