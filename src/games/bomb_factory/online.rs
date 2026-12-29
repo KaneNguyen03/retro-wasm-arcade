@@ -411,6 +411,7 @@ impl BombFactory {
         let (before, from) = (self.arena.tick, self.arena.seats);
         let mut events = std::mem::take(&mut self.events);
         events.clear();
+        self.aim();
         let code = arena_code(self.dir, self.held(), self.plant);
         let sent = r.lock.tick(&mut self.arena, tick, code, live, &mut events);
         if self.arena.tick > before {

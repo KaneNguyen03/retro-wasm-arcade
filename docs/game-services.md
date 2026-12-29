@@ -638,7 +638,9 @@ first tick of the next message.
 it; `Arena::heading` chooses between them on the state of the tick, the
 same offline, on every client and in the judge. A direction held on the
 same axis is no code: the reader refuses it and the heading ignores it.
-**The online client (PR 7) sends this raw pair**, never a direction
+**The online client (PR 7) sends this raw pair** (with the touch stick the
+one held may be the lane the page chose for a turn, once for each turn
+asked), never a direction
 resolved on its own state, which is ticks behind the room's: the
 client's `held()` is split from `heading()` for that.
 

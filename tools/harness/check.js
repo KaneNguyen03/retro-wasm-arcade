@@ -65,6 +65,7 @@ const HUD_OVER = (a) => {
 };
 const MAP_STILL_TICK = 160;
 const LEFT = 3;
+const DOWN = 2;
 
 // Software rendering time grows with the pixel count (a 390x844 page draws
 // about 6 times slower at pixel ratio 2 than at 1), so only the phone in
@@ -1426,6 +1427,77 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await d.frames(2);
         const cancelled = round(await d.state());
         check("a cancelled touch lets the stick go: left while held, no direction after touchcancel (probe dir)", held.dir === LEFT && cancelled.dir === 0, `held ${held.dir}, after the cancel ${cancelled.dir}`);
+      }
+      if (zoomed) {
+        const touch = (type, points) => d.cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y, id]) => ({ x: Math.round(x), y: Math.round(y), id })) });
+        const tap = async (x, y) => {
+          await touch("touchStart", [[x, y, 5]]);
+          await d.frames(2);
+          await touch("touchEnd", []);
+          await d.frames(2);
+          return round(await d.state());
+        };
+        const { width: w, height: h } = viewport;
+        await d.open(baseUrl, query({ game: BOMB, hold: OPEN_FRAMES }));
+        await d.press("rivals_1");
+        await d.press("level_easy");
+        check("in the chooser a tap beside its panel, right of the middle, starts and plants nothing (probe phase)", (await tap(w * 0.8, h * 0.45)).phase === "Choose", (await d.state()).probe);
+        await d.press("start");
+        await d.speed(4);
+        await d.until((a) => a.probe && JSON.parse(a.probe).phase === "Play", 200);
+        await d.speed(1);
+        const s = (await d.state()).targets.stick;
+        const [cx, cy] = [s.x + s.w / 2, s.y + s.h / 2];
+        await touch("touchStart", [[cx, cy, 0]]);
+        await touch("touchStart", [[cx, cy, 0], [cx + 60, cy, 1]]);
+        await d.frames(2);
+        await touch("touchMove", [[cx, cy, 0], [w * 0.7, h / 2, 1]]);
+        await d.frames(2);
+        await touch("touchEnd", []);
+        await d.frames(2);
+        const none = round(await d.state());
+        check("a second finger that came down on the left and slid to the right half plants nothing (probe mine)", none.mine === 0, `own balloons ${none.mine}`);
+        const lean = async (dx, dy) => {
+          await touch("touchStart", [[cx, cy, 0]]);
+          await d.frames(1);
+          await touch("touchMove", [[cx + 40 * dx, cy + 40 * dy, 0]]);
+        };
+        const lift = async () => {
+          await touch("touchEnd", []);
+          await d.frames(2);
+        };
+        const walked = async (dx, dy, there) => {
+          await lean(dx, dy);
+          const ok = await d.until(there, 60);
+          await lift();
+          return ok;
+        };
+        await walked(1, 0, (a) => JSON.parse(a.probe).x >= 510);
+        const planted = await tap(w * 0.6, h * 0.5);
+        check("a tap right of the middle, away from the button, plants one water balloon (probe mine)", planted.mine === 1, `own balloons ${planted.mine}, at ${planted.seats[0]}`);
+        await shot("tap", "a water balloon planted by a tap right of the middle, away from the button");
+        await walked(-1, 0, (a) => JSON.parse(a.probe).x <= 390);
+        await walked(0, 1, (a) => JSON.parse(a.probe).y >= 90);
+        await d.speed(4);
+        await d.until((a) => JSON.parse(a.probe).mine === 0, 60);
+        await d.frames(8);
+        await d.speed(1);
+        await walked(0, -1, (a) => JSON.parse(a.probe).y <= 30);
+        await lean(1, 0);
+        await d.until((a) => JSON.parse(a.probe).x >= 510, 60);
+        let [asked, before] = [0, round(await d.state()).x];
+        for (let y = 5.5; y <= 22; y += 5.5) {
+          await touch("touchMove", [[cx + 40, cy + y, 0]]);
+          await d.frames(1);
+          const p = round(await d.state());
+          asked = asked || (p.dir === DOWN ? before : 0);
+          before = p.x;
+        }
+        const turned = await d.until((a) => JSON.parse(a.probe).y > 60, 40);
+        const into = round(await d.state());
+        check("walking right past an opening, 22 px down more than a tile later turns the animal back into it (probe x, y)", asked > 510 && asked < 540 && turned && into.x === 450, `down read at x ${asked}, the opening at 450, one lane behind up to 540; then at ${into.seats[0]}`);
+        await shot("gap", `a turn at a gap: 22 px down after 40 px right, read at x ${asked}, more than a tile past the opening, and the animal is in it at ${into.seats[0].slice(0, 2)}`);
+        await lift();
       }
     });
   }

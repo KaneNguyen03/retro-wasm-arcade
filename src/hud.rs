@@ -49,9 +49,13 @@ const STICK_ZONE: f32 = 0.45;
 const DEAD: f32 = 0.15;
 const FIRST_DEAD: f32 = 0.3;
 const LEASH: f32 = 0.58;
+const NEAR_LEASH: f32 = 0.35;
+const NEAR_MOVE: f32 = 0.27;
+const BACK_LEAD: f32 = 1.6;
 const HOLD_DEAD: f32 = 0.1;
 const REACH: f32 = 1.4;
 const PILL_W: f32 = 74.0;
+const NEAR_MISS: f32 = 12.0;
 // Android's system Back is a swipe in from the screen's side edge:
 // https://developer.android.com/develop/ui/views/touch-and-input/gestures/gesturenav
 const EDGE: f32 = 24.0;
@@ -66,6 +70,9 @@ pub fn phone(w: f32, h: f32) -> bool {
 /// down anywhere in `zone`, and the action button.
 pub struct Pad {
     pub zone: Rect,
+    /// Where a touch coming down also presses the action button, while the
+    /// game takes it ([`Pad::read`]): the right half of a phone on its side.
+    pub wide: Rect,
     pub stick_radius: f32,
     /// Over a field that fills the screen (a phone on its side): the stick
     /// shows only a faint dot where it is measured from and the way it
@@ -86,13 +93,20 @@ pub struct Contact {
 
 /// The stick from frame to frame: the touch holding it, the point the
 /// thumb's lean is measured from (where it came down, until the thumb goes
-/// far), where the thumb is, and the direction they give.
+/// far), a second one closer behind it that a turn is read from, where the
+/// thumb is, the direction they give and the one held before the last turn;
+/// and the touch pressing the action button.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stick {
     pub touch: Option<u64>,
     pub centre: Vec2,
+    pub near: Vec2,
     pub thumb: Vec2,
     pub dir: (i32, i32),
+    pub before: (i32, i32),
+    pub action: Option<u64>,
+    /// Whether a touch pressed the action button this frame.
+    pub tapped: bool,
     /// Whether it has given a direction since the thumb came down.
     pub went: bool,
 }
@@ -109,6 +123,7 @@ impl Pad {
             let zone = Rect::new(inset.left + EDGE, bottom, w / 2.0 - inset.left - EDGE, strip);
             let pad = Pad {
                 zone,
+                wide: Rect::default(),
                 stick_radius: 58.0 * k,
                 faint: false,
                 action: vec2(w - inset.right - 72.0 * k, y),
@@ -120,6 +135,7 @@ impl Pad {
             let zone = Rect::new(inset.left + EDGE, area.y, w * STICK_ZONE - inset.left - EDGE, h - inset.bottom - area.y);
             let pad = Pad {
                 zone,
+                wide: Rect::default(),
                 stick_radius: 52.0 * k,
                 faint: false,
                 action: vec2(w - inset.right - strip / 2.0, h - inset.bottom - 96.0 * k),
@@ -134,7 +150,8 @@ impl Pad {
     fn overlay(w: f32, h: f32, inset: Insets, top: f32, k: f32) -> Pad {
         let r = 46.0 * k;
         Pad {
-            zone: Rect::new(inset.left + EDGE, top, w * STICK_ZONE - inset.left - EDGE, h - inset.bottom - top),
+            zone: Rect::new(inset.left + EDGE, top, w / 2.0 - inset.left - EDGE, h - inset.bottom - top),
+            wide: Rect::new(w / 2.0, 0.0, w / 2.0 - inset.right - EDGE, h),
             stick_radius: 52.0,
             faint: true,
             action: vec2(w - inset.right - 24.0 * k - r, h - inset.bottom - 28.0 * k - r),
@@ -148,23 +165,49 @@ impl Pad {
     /// sliding gives the larger axis of the thumb's offset from there, a turn
     /// away from the direction held waiting for the thumb to lead by
     /// [`TURN_LEAD`]. A thumb that goes further than `LEASH` radii pulls that
-    /// point along, so a re-aim is a short slide however far it went. Back
-    /// within `HOLD_DEAD` radii of that point it stops; lifting the thumb
-    /// lets the stick go.
-    pub fn read(&self, contacts: &[Contact], stick: &mut Stick, free: impl Fn(Vec2) -> bool) -> bool {
-        match stick.touch.and_then(|id| contacts.iter().find(|c| c.id == id)) {
+    /// point along. A turn to the other axis is also read from the thumb's
+    /// last `NEAR_LEASH` radii, so it takes a short slide however far the
+    /// thumb went; one back to where the turn before came from needs a
+    /// clearer lead, so a thumb going round a corner keeps its new way. After
+    /// a turn both points are level with the thumb on the old axis, so a
+    /// thumb that relaxes does not fall back to it. Back
+    /// within `HOLD_DEAD` radii of the first point it stops; lifting the
+    /// thumb lets the stick go.
+    ///
+    /// The action button takes a touch that comes down on it or, where
+    /// `wide` allows, in [`Pad::wide`], each one a press of its own, and is
+    /// held until the newest of them lifts: never the stick's, nor one that
+    /// came down elsewhere and slid there.
+    pub fn read(&self, contacts: &[Contact], stick: &mut Stick, wide: impl Fn(Vec2) -> bool, free: impl Fn(Vec2) -> bool) -> bool {
+        match stick.touch.and_then(|id| contacts.iter().find(|c| c.id == id && !c.fresh)) {
             Some(c) => {
                 let off = c.at - stick.centre;
                 stick.centre += off - off.clamp_length_max(self.stick_radius * LEASH);
+                let off = c.at - stick.near;
+                stick.near += off - off.clamp_length_max(self.stick_radius * NEAR_LEASH);
                 stick.thumb = c.at;
             }
             None => {
                 let down = contacts.iter().find(|c| c.fresh && self.zone.contains(c.at) && free(c.at));
-                *stick = down.map_or(Stick::default(), |c| Stick { touch: Some(c.id), centre: c.at, thumb: c.at, ..Stick::default() });
+                let action = stick.action;
+                *stick = down.map_or(Stick::default(), |c| Stick { touch: Some(c.id), centre: c.at, near: c.at, thumb: c.at, ..Stick::default() });
+                stick.action = action;
             }
         }
-        let (was, v) = (stick.dir, stick.thumb - stick.centre);
-        let lead = |held: i32| if held != 0 { TURN_LEAD } else { 1.0 };
+        let (was, v, moved) = (stick.dir, stick.thumb - stick.centre, stick.thumb - stick.near);
+        let crosses = |d: (i32, i32)| d != (0, 0) && was != (0, 0) && d.0 * was.0 + d.1 * was.1 == 0;
+        let before = stick.before;
+        let axis = |v: Vec2| {
+            let (across, along) = ((v.x.signum() as i32, 0), (0, v.y.signum() as i32));
+            let turn = if was.0 != 0 { along } else { across };
+            let lead = match was {
+                (0, 0) => 1.0,
+                _ if before != (0, 0) && turn == (-before.0, -before.1) => BACK_LEAD,
+                _ => TURN_LEAD,
+            };
+            let (x, y) = (v.x.abs() * if was.0 != 0 { lead } else { 1.0 }, v.y.abs() * if was.1 != 0 { lead } else { 1.0 });
+            if x > y { across } else { along }
+        };
         let dead = match (was, stick.went) {
             (held, _) if held != (0, 0) => HOLD_DEAD,
             (_, true) => DEAD,
@@ -172,13 +215,27 @@ impl Pad {
         };
         stick.dir = if v.length() <= self.stick_radius * dead {
             (0, 0)
-        } else if v.x.abs() * lead(was.0) > v.y.abs() * lead(was.1) {
-            (v.x.signum() as i32, 0)
         } else {
-            (0, v.y.signum() as i32)
+            axis(v)
+        };
+        if moved.length() >= self.stick_radius * NEAR_MOVE && crosses(axis(moved)) {
+            stick.dir = axis(moved);
+        }
+        if crosses(stick.dir) {
+            stick.near = if stick.dir.0 == 0 { vec2(stick.thumb.x, stick.near.y) } else { vec2(stick.near.x, stick.thumb.y) };
+            stick.centre = stick.near;
+        }
+        stick.before = match stick.dir {
+            d if d == was => before,
+            d if crosses(d) => was,
+            _ => (0, 0),
         };
         stick.went |= stick.dir != (0, 0);
-        contacts.iter().any(|c| Some(c.id) != stick.touch && self.on_button(c.at))
+        let presses = |c: &&Contact| c.fresh && Some(c.id) != stick.touch && (self.on_button(c.at) || (self.wide.contains(c.at) && wide(c.at)));
+        let press = contacts.iter().find(presses).map(|c| c.id);
+        stick.tapped = press.is_some();
+        stick.action = press.or(stick.action.filter(|id| contacts.iter().any(|c| c.id == *id)));
+        stick.action.is_some()
     }
 
     /// Whether `p` is on the action button. The stick's zone lets a press
@@ -246,6 +303,7 @@ impl Pad {
 /// in view: the animal's and the two its first splashes reach each way).
 pub const ZOOM: f32 = 1.8;
 const FOLLOW: f32 = 12.0;
+const AIM: Vec2 = Vec2::new(0.12, -0.1);
 const ZOOM_SECONDS: f32 = 0.35;
 
 /// The view of the field on a phone on its side: the whole field, or
@@ -261,7 +319,9 @@ impl Camera {
     /// Moves over `dt` toward `focus`, zooming in, or back out to the whole
     /// `size` field (`None`), as drawn in `view`. Under reduced motion
     /// (`calm`) it cuts instead: the zoom at once, and the view along an
-    /// axis only once `focus` is a quarter of a view off its middle.
+    /// axis only once `focus` is a quarter of a view off its place, which is
+    /// `AIM` views off the middle, right of it and above, clear of the left
+    /// thumb.
     pub fn follow(&mut self, focus: Option<Vec2>, size: Vec2, view: Rect, dt: f32, calm: bool) {
         let fit = fit(size, view);
         if !fit.is_finite() || fit <= 0.0 {
@@ -270,6 +330,7 @@ impl Camera {
         let goal = if focus.is_some() { 1.0 } else { 0.0 };
         let zoom = if calm { goal } else { self.zoom + clampf(goal - self.zoom, -dt / ZOOM_SECONDS, dt / ZOOM_SECONDS) };
         let seen = view.size() / zoomed(size, view);
+        let focus = focus.map(|f| f - seen * AIM);
         let target = clamp_centre(focus.unwrap_or(size / 2.0), seen, size);
         let at = focus.unwrap_or(target);
         let cut = |c: f32, at: f32, to: f32, seen: f32| if zoom != self.zoom || (at - c).abs() > seen / 4.0 { to } else { c };
@@ -464,6 +525,13 @@ impl Layout {
         }
         let pill = Rect::new(self.pill.x, self.pill.y, self.pill.w.max(1.0), self.pill.h);
         [self.menu, self.pause, pill].iter().chain(status.as_ref()).any(|r| r.contains(p))
+    }
+
+    /// Whether `p` is on the HUD or within a near miss of it, where a tap is
+    /// not meant for the field.
+    pub fn near_hud(&self, p: Vec2, status: Option<Rect>) -> bool {
+        let m = NEAR_MISS;
+        [self.menu, self.pause, self.pill].iter().chain(status.as_ref()).any(|r| Rect::new(r.x - m, r.y - m, r.w + 2.0 * m, r.h + 2.0 * m).contains(p))
     }
 
     /// Where the status panel goes for `items` stats, and whether it is a
@@ -854,7 +922,7 @@ mod tests {
     const DOWN_AT: Vec2 = Vec2::new(100.0, 200.0);
 
     fn test_pad() -> Pad {
-        Pad { zone: Rect::new(0.0, 0.0, 380.0, 390.0), stick_radius: 50.0, faint: true, action: vec2(760.0, 300.0), action_radius: 40.0 }
+        Pad { zone: Rect::new(0.0, 0.0, 380.0, 390.0), wide: Rect::new(422.0, 0.0, 422.0, 390.0), stick_radius: 50.0, faint: true, action: vec2(760.0, 300.0), action_radius: 40.0 }
     }
 
     fn finger(id: u64, at: Vec2, fresh: bool) -> Contact {
@@ -863,9 +931,9 @@ mod tests {
 
     fn slid(pad: &Pad, to: &[Vec2]) -> Stick {
         let mut stick = Stick::default();
-        pad.read(&[finger(7, DOWN_AT, true)], &mut stick, |_| true);
+        pad.read(&[finger(7, DOWN_AT, true)], &mut stick, |_| false, |_| true);
         for &p in to {
-            pad.read(&[finger(7, p, false)], &mut stick, |_| true);
+            pad.read(&[finger(7, p, false)], &mut stick, |_| false, |_| true);
         }
         stick
     }
@@ -879,7 +947,7 @@ mod tests {
         let mut far = 0.0;
         while stick.dir != dir && far < 500.0 {
             far += 1.0;
-            pad.read(&[finger(7, from + way * far, false)], &mut stick, |_| true);
+            pad.read(&[finger(7, from + way * far, false)], &mut stick, |_| false, |_| true);
         }
         far
     }
@@ -892,7 +960,12 @@ mod tests {
         let at = |degrees: f32| slid(&pad, &[towards(degrees, 25.0)]).dir;
         assert_eq!((at(40.0), at(50.0)), ((1, 0), (0, 1)), "from rest, the nearer axis");
         let from = |held: f32, degrees: f32| slid(&pad, &[towards(held, 25.0), towards(degrees, 25.0)]).dir;
-        assert_eq!((from(0.0, 47.0), from(90.0, 43.0)), ((1, 0), (0, 1)), "a thumb near the line keeps the direction held");
+        let on = |held: f32, degrees: f32| {
+            let bent = towards(held, 25.0);
+            slid(&pad, &[bent].into_iter().chain((1..=10).map(|i| bent + Vec2::from_angle(degrees.to_radians()) * 4.0 * i as f32)).collect::<Vec<_>>()).dir
+        };
+        assert_eq!((on(0.0, 40.0), on(0.0, 47.0), on(90.0, 50.0), on(90.0, 43.0)), ((1, 0), (1, 0), (0, 1), (0, 1)), "a thumb sliding on near the line keeps the direction held");
+        assert_eq!((on(0.0, 60.0), on(90.0, 30.0)), ((0, 1), (1, 0)), "and past the lead it turns");
         assert_eq!((from(0.0, 52.0), from(90.0, 38.0)), ((0, 1), (1, 0)), "past the lead it turns in the same frame");
         assert_eq!(from(0.0, 180.0), (-1, 0), "a reversal acts at once");
         assert_eq!(slid(&pad, &[towards(0.0, 30.0), towards(0.0, 4.0)]).dir, (0, 0), "back where it came down, it stops");
@@ -907,7 +980,7 @@ mod tests {
             assert_eq!(leaning.dir, (1, 0));
             let turn = slide_until(&pad, leaning, vec2(0.0, -1.0), (0, -1));
             let back = slide_until(&pad, leaning, vec2(-1.0, 0.0), (-1, 0));
-            assert!(turn <= pad.stick_radius * 0.6, "a turn up after {far} px right takes {turn} px");
+            assert!(turn <= pad.stick_radius * 0.4, "a turn up after {far} px right takes {turn} px");
             assert!(back <= pad.stick_radius * 0.75, "a reversal after {far} px right takes {back} px");
         }
     }
@@ -919,7 +992,7 @@ mod tests {
         assert_eq!(far.dir, (1, 0), "far past the ring and out of the zone, still steering");
         assert!((far.thumb.distance(far.centre) - pad.stick_radius * LEASH).abs() < 0.01, "what the lean is measured from follows the thumb: {far:?}");
         let mut lifted = far;
-        assert!(!pad.read(&[], &mut lifted, |_| true));
+        assert!(!pad.read(&[], &mut lifted, |_| false, |_| true));
         assert_eq!(lifted, Stick::default(), "lifting the thumb stops");
     }
 
@@ -927,17 +1000,75 @@ mod tests {
     fn only_a_free_touch_coming_down_in_the_zone_takes_the_stick_and_the_button_is_a_second_thumb() {
         let pad = test_pad();
         let mut stick = Stick::default();
-        pad.read(&[finger(1, vec2(500.0, 200.0), true)], &mut stick, |_| true);
+        pad.read(&[finger(1, vec2(500.0, 200.0), true)], &mut stick, |_| false, |_| true);
         assert_eq!(stick.touch, None, "right of the zone");
-        pad.read(&[finger(1, DOWN_AT, true)], &mut stick, |p| p != DOWN_AT);
+        pad.read(&[finger(1, DOWN_AT, true)], &mut stick, |_| false, |p| p != DOWN_AT);
         assert_eq!(stick.touch, None, "on the HUD");
-        pad.read(&[finger(1, DOWN_AT, false)], &mut stick, |_| true);
+        pad.read(&[finger(1, DOWN_AT, false)], &mut stick, |_| false, |_| true);
         assert_eq!(stick.touch, None, "a thumb that came down elsewhere (on back, on the button) and slid in");
         let both = [finger(1, DOWN_AT, true), finger(2, pad.action + vec2(pad.action_radius * 1.3, 0.0), true)];
-        assert!(pad.read(&both, &mut stick, |_| true), "the button answers a little past its edge");
+        assert!(pad.read(&both, &mut stick, |_| false, |_| true), "the button answers a little past its edge");
         assert_eq!(stick.touch, Some(1), "while the other thumb holds the stick");
-        assert!(!pad.read(&[finger(1, pad.action, false)], &mut stick, |_| true), "the stick's own thumb drifting onto the button is no press");
+        assert!(!pad.read(&[finger(1, pad.action, false)], &mut stick, |_| false, |_| true), "the stick's own thumb drifting onto the button is no press");
         assert_eq!(stick.dir, (1, 0));
+    }
+
+    #[test]
+    fn a_turn_takes_19_px_a_reversal_38_and_the_camera_keeps_the_animal_out_of_the_thumb_s_corner_where_it_can() {
+        let pad = Layout::new(844.0, 390.0, Insets::default(), true).pad.unwrap();
+        let from = pad.zone.center();
+        let lean = |far: i32| {
+            let mut stick = Stick::default();
+            for x in 0..=far {
+                pad.read(&[finger(7, from + vec2(x as f32, 0.0), x == 0)], &mut stick, |_| false, |_| true);
+            }
+            stick
+        };
+        let turn = |far: i32| slide_until(&pad, lean(far), vec2(0.0, -1.0), (0, -1));
+        let back = |far: i32| slide_until(&pad, lean(far), vec2(-1.0, 0.0), (-1, 0));
+        assert_eq!([20, 30, 60, 300].map(turn), [19.0; 4], "until 2026-12-29: 23, 30, 30, 30");
+        assert_eq!([20, 30, 60, 300].map(back), [28.0, 38.0, 38.0, 38.0], "a relaxing thumb goes back up to 20 px");
+        let view = Layout::new(844.0, 390.0, Insets::default(), true).area;
+        let covered = (0..13 * 9).filter(|i| {
+            let at = vec2((i % 13) as f32 * 60.0 + 30.0, (i / 13) as f32 * 60.0 + 30.0);
+            let mut camera = Camera::default();
+            camera.follow(Some(at), ARENA, view, 1.0, true);
+            let f = camera.place(ARENA, view);
+            let on = f.point() + at * (f.w / ARENA.x);
+            on.x < 230.0 && on.y > 170.0
+        });
+        assert_eq!(covered.count(), 9, "tiles of 117, those at the field's left and bottom edge; 21 with the animal in the middle");
+    }
+
+    #[test]
+    fn while_the_game_takes_it_a_tap_on_the_right_half_is_the_button_and_no_finger_from_the_left_ever_is() {
+        let pad = test_pad();
+        let read = |frames: &[&[Contact]], wide: bool| {
+            let mut stick = Stick::default();
+            frames.iter().map(|c| pad.read(c, &mut stick, |p| wide && p.y > 60.0, |_| true)).collect::<Vec<_>>()
+        };
+        let taps = |frames: &[&[Contact]]| {
+            let mut stick = Stick::default();
+            frames.iter().filter(|c| pad.read(c, &mut stick, |_| true, |_| true) && stick.tapped).count()
+        };
+        let (left, right, button) = (vec2(200.0, 200.0), vec2(500.0, 150.0), pad.action);
+        assert_eq!((read(&[&[finger(1, right, true)]], true), read(&[&[finger(1, right, true)]], false)), (vec![true], vec![false]), "only while the game takes it");
+        assert_eq!(read(&[&[finger(1, button, true)]], false), [true], "the button itself always");
+        assert_eq!(read(&[&[finger(1, vec2(500.0, 30.0), true)]], true), [false], "not on the HUD");
+        assert_eq!(read(&[&[finger(1, right, true)], &[finger(1, left, false)], &[]], true), [true, true, false], "held until it lifts, wherever it slides");
+        let two = [finger(1, left, true), finger(2, vec2(300.0, 200.0), true)];
+        assert_eq!(read(&[&two, &[finger(1, button, false), finger(2, right, false)]], true), [false, false], "neither the stick's finger nor a second one from the left, though both slide right");
+        assert_eq!(read(&[&two, &[two[0], finger(3, right, true)]], true), [false, true], "a thumb of its own while the stick is held");
+        assert_eq!(taps(&[&[finger(1, right, true)], &[finger(1, right, false)], &[finger(1, right, false)]]), 1, "a finger that stays down presses once");
+        assert_eq!(taps(&[&[finger(1, right, true)], &[finger(1, right, false), finger(2, button, true)], &[finger(1, right, false)], &[finger(1, right, false), finger(3, button, true)]]), 3, "one resting on the right does not block the next taps");
+        let mut stick = Stick::default();
+        pad.read(&[finger(1, left, true)], &mut stick, |_| true, |_| true);
+        assert!(pad.read(&[finger(1, right, true)], &mut stick, |_| true, |_| true) && stick.tapped && stick.touch.is_none(), "a tap that gets the lifted thumb's id is a tap: {stick:?}");
+        let lay = Layout::new(844.0, 390.0, Insets::default(), true);
+        for miss in [vec2(800.0, 56.0), vec2(787.0, 30.0), vec2(700.0, 30.0)] {
+            assert!(!lay.on_hud(miss, None) && lay.near_hud(miss, None), "{miss} is a near miss of pause or the score");
+        }
+        assert!(!lay.near_hud(vec2(760.0, 80.0), None) && !lay.near_hud(lay.pad.as_ref().unwrap().action, None));
     }
 
     #[test]
@@ -1051,7 +1182,7 @@ mod tests {
                 assert!(panel.bottom() <= view.y + 90.0 && lay.pill.bottom() <= view.y + 60.0, "{w}x{h}: the status and the score stay along the top");
                 assert!(button.w >= 80.0 && button.right() >= w - inset.right - 40.0 && button.bottom() >= h - inset.bottom - 40.0, "{w}x{h}: the button large, low on the right {button:?}");
                 let z = pad.zone;
-                assert!(z.x >= inset.left + EDGE - 0.01 && (z.right() - w * STICK_ZONE).abs() < 0.01 && z.y >= lay.menu.bottom() && z.bottom() <= h - inset.bottom + 0.01, "{w}x{h}: the stick's zone {z:?}");
+                assert!(z.x >= inset.left + EDGE - 0.01 && (z.right() - w / 2.0).abs() < 0.01 && z.y >= lay.menu.bottom() && z.bottom() <= h - inset.bottom + 0.01, "{w}x{h}: the stick's zone {z:?}");
                 assert!(!pad.on_button(z.center()) && !lay.on_hud(z.center(), Some(panel)), "{w}x{h}: the stick starts anywhere in the left");
                 assert!(lay.on_hud(panel.center(), Some(panel)) && lay.on_hud(lay.pill.center(), None) && lay.on_hud(lay.menu.center(), None), "{w}x{h}: a press on the HUD is not the stick's");
             }
@@ -1113,12 +1244,14 @@ mod tests {
         let mut camera = Camera::default();
         let start = vec2(390.0, 270.0);
         camera.follow(Some(start), ARENA, view, 1.0 / 60.0, true);
-        assert_eq!((camera.zoom, camera.centre), (1.0, start), "zoomed in at once, on the player");
+        assert_eq!(camera.zoom, 1.0, "zoomed in at once");
+        let aimed = camera.centre;
+        assert!((aimed.y - start.y - 30.0).abs() < 0.01 && aimed.x < start.x - 60.0, "the player right of the view's middle and above it: {camera:?}");
         let held = camera.place(ARENA, view);
         camera.follow(Some(start + vec2(60.0, 30.0)), ARENA, view, 1.0 / 60.0, true);
         assert_eq!(camera.place(ARENA, view), held, "a tile's walk moves nothing");
         camera.follow(Some(start + vec2(160.0, 100.0)), ARENA, view, 1.0 / 60.0, true);
-        assert!(camera.centre.y > start.y + 80.0 && camera.centre.x == start.x, "a quarter of a view off down, it cuts down (to the field's edge): {camera:?}");
+        assert!(camera.centre.y > start.y + 80.0 && camera.centre.x == aimed.x, "a quarter of a view off down, it cuts down (to the field's edge): {camera:?}");
         camera.follow(Some(vec2(390.0, 520.0)), ARENA, view, 1.0 / 60.0, true);
         let f = camera.place(ARENA, view);
         assert!(f.y + 520.0 * f.h / ARENA.y < view.bottom(), "the player at the field's edge stays in view: {f:?}");
@@ -1379,6 +1512,13 @@ mod tests {
                 for (by, name) in [(26.0, "lean, then relax 26 px back"), (32.0, "lean, then relax 32 px back"), (40.0, "lean, then relax 40 px back")] {
                     out.push((name, lean(o).slide(way(back, 0.0), by, 4.0, Some(d), 0.0).hold(20, Some(d)).path, false));
                 }
+                for (across, name) in [(24.0, "short re-aim, 24 px across"), (20.0, "short re-aim, 20 px across")] {
+                    out.push((name, lean(o).slide(way(side, 0.0), across, 4.0, Some(side), across).hold(20, Some(side)).path, true));
+                }
+                for (across, back, name) in [(22.0, 8.0, "re-aim 22 px, then relax 8"), (20.0, 5.0, "re-aim 20 px, then relax 5")] {
+                    let turned = lean(o).slide(way(side, 0.0), across, 2.0, None, 0.0).hold(3, Some(side));
+                    out.push((name, turned.slide(way(side, 180.0), back, 2.0, None, 0.0).hold(20, Some(side)).path, true));
+                }
                 out.push(("short re-aim, 32 px across", lean(o).slide(way(side, 0.0), 32.0, 4.0, Some(side), 32.0).hold(20, Some(side)).path, true));
             }
         }
@@ -1395,7 +1535,7 @@ mod tests {
                 let mut stick = Stick::default();
                 let (mut judged, mut wrong, mut stopped, mut back) = (0, 0, 0, 0);
                 for (i, &(at, want)) in path.iter().enumerate() {
-                    pad.read(&[finger(7, at, i == 0)], &mut stick, |_| true);
+                    pad.read(&[finger(7, at, i == 0)], &mut stick, |_| false, |_| true);
                     if let Some(want) = want {
                         judged += 1;
                         if stick.dir != want {
