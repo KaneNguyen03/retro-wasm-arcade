@@ -171,14 +171,17 @@ fn whatever_is_pressed_messages_are_a_window_apart_and_the_room_plays_each_as_it
 #[test]
 fn a_seat_that_stops_turning_whenever_a_hash_waits_still_needs_no_more_than_its_cap() {
     let (mut sender, mut messages, mut alone, mut waits) = (ArenaSender::with_cap(u32::MAX), 0, 0, false);
-    let mut code = 1;
+    let (mut code, mut free) = (1, 0);
     for tick in 0..ARENA_ROUND_TICKS {
-        if !waits {
+        if !waits && tick >= free {
             code = 3 - code;
         }
         if let Some(message) = sender.tick(code) {
             messages += 1;
-            alone += u32::from(message.codes.is_none());
+            match message.codes {
+                Some(_) => free = tick + ARENA_SEND_WINDOW as u32,
+                None => alone += 1,
+            }
             waits &= message.hash.is_none();
         }
         if tick % 100 == 99 {
