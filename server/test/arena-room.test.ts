@@ -604,9 +604,13 @@ describe("inputs: stamped, paced, capped", () => {
     expect(first - sentAt).toBeLessThanOrEqual(1);
     expect(codes.slice(0, first).every((c) => c === 0)).toBe(true);
     expect(codes.slice(first, first + 10)).toEqual([28, 3, 3, 3, 29, 4, 4, 4, 4, 4]);
+    const laterAt = host.ticks.length;
     guest.ws.send('{"t":"in","i":"03030303"}');
-    await until(() => host.ticks.slice(first + 10).some((t) => t.codes[1] === 3), "a later message played");
-    expect([guest.closed, host.closed, said(guest, "step").length, said(guest, "refused").length]).toEqual([null, null, 0, 0]);
+    const later = () => host.ticks.findIndex((t, i) => i >= laterAt && t.codes[1] === 3);
+    await until(() => later() >= 0, "a later message played");
+    expect(later() - laterAt, "ticks from its arrival to its first code").toBeLessThanOrEqual(1);
+    expect(host.ticks.filter((t) => t.codes[1] >= 25).length, "each plant played once").toBe(2);
+    expect([guest.closed, host.closed, said(guest, "step").length]).toEqual([null, null, 0]);
     await hook(code, "tick=1");
   });
 

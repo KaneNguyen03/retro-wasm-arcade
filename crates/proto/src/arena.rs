@@ -11,9 +11,9 @@ use alloc::vec::Vec;
 pub const ARENA_SEATS: usize = 4;
 pub const ARENA_TICK_MS: u32 = 50;
 pub const ARENA_ROUND_TICKS: u32 = 2_400;
-/// The send window: a client sends at most one message every this many
-/// ticks, with a code for each of them, and the room plays them one a tick
-/// from the message's arrival. A change after a quiet window goes out on
+/// The send window: a client's messages with codes are at least this many
+/// ticks apart, with a code for each of them, and the room plays them one a
+/// tick from the message's arrival. A change after a quiet window goes out on
 /// its own tick ([`ArenaSender`]); one inside a window waits for its end,
 /// 150 ms at most, besides the trip to the room and back
 /// (`docs/game-services.md`, "The registered round").
@@ -421,9 +421,10 @@ impl ArenaPick {
 /// the window that message opens, nothing is sent; at its end what changed
 /// goes out, with a direction pressed and let go or a plant made meanwhile
 /// on the message's first tick, so neither is lost. A hash to report goes
-/// with the next message, or alone after 7 quiet ticks; alone it opens no
-/// window, so a press right after it is sent at once. A round never needs
-/// more than one message a window, which is its cap.
+/// with the next message, or alone on the 7th tick after the last message
+/// with codes at the soonest, after 6 quiet ones; alone it opens no window, so
+/// a press right after it is sent at once. A round never needs more than one
+/// message a window, which is its cap.
 #[derive(Clone, Debug)]
 pub struct ArenaSender {
     since: usize,
