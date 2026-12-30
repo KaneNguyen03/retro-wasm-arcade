@@ -27,3 +27,7 @@ command_arguments = ["build", "--release", "--target", "wasm32-unknown-unknown"]
 [[hooks]]
 stage = "post_build"
 command = "scripts/wasm-opt.sh"
+
+[[hooks]]
+stage = "post_build"
+command = "scripts/build-pages.sh"

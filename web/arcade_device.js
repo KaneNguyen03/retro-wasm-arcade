@@ -187,6 +187,9 @@
     importObject.env.arcade_device_page_lang = function (vi) {
       document.documentElement.lang = vi ? "vi" : "en";
     };
+    importObject.env.arcade_device_open_page = function (path, path_len) {
+      window.location.assign(UTF8ToString(path, path_len) + "?lang=" + document.documentElement.lang);
+    };
     importObject.env.arcade_device_load_failed = function (text, text_len, button, button_len) {
       var box = document.getElementById("arcade-load-error");
       box.querySelector("p").textContent = UTF8ToString(text, text_len);
@@ -351,5 +354,5 @@
 
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_device_crate_version` (src/device.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 7 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 8 });
 })();

@@ -1,0 +1,361 @@
+//! A plain C interface over the rules, for the page.
+pub mod rules;
+
+use rules::*;
+use std::cell::RefCell;
+
+const LEN: usize = 1024;
+const SEAT: usize = 16;
+const PLOT: usize = 64;
+const RECEIPT: usize = 330;
+const DRAWN: usize = 340;
+const LADDER: usize = 350;
+const DUES: usize = 380;
+const OFFERS: usize = 400;
+
+struct Table {
+    game: Game,
+    buf: [i32; LEN],
+}
+
+thread_local!(static TABLE: RefCell<Option<Table>> = const { RefCell::new(None) });
+
+fn index(x: Option<usize>) -> i32 {
+    x.map_or(-1, |x| x as i32)
+}
+
+fn code(a: Action) -> i32 {
+    match a {
+        Action::Move => 0,
+        Action::Fly => 1,
+        Action::Buy => 2,
+        Action::Build => 4,
+        Action::Skip => 6,
+        Action::Rent(_) => 7,
+        Action::Takeover(_) => 8,
+        Action::Tax => 9,
+        Action::Reward => 10,
+        Action::Ferry => 12,
+        Action::Host => 13,
+        Action::Flight => 14,
+        Action::Card => 15,
+    }
+}
+
+fn mask(squares: impl Iterator<Item = usize>) -> i32 {
+    squares.fold(0u32, |m, i| m | 1 << i) as i32
+}
+
+fn first_cost(at: usize) -> u32 {
+    value(at, if square(at) == Square::Beach { 1 } else { 2 })
+}
+
+fn write(t: &mut Table) {
+    let g = &t.game;
+    let turn = g.turn();
+    let card = g.roll().filter(|_| square(g.players()[turn].at) == Square::Chance).map(Roll::card);
+    let victory = g.victory();
+    t.buf[..14].copy_from_slice(&[
+        turn as i32,
+        g.over().into(),
+        g.plies() as i32,
+        index(g.fair().map(|a| a.0)),
+        g.fair().map_or(0, |a| a.1.into()),
+        index(victory.map(|v| v.0)),
+        victory.map_or(0, |v| v.1 as i32),
+        index(g.road_works()),
+        index(card),
+        card.map_or(0, |c| g.targets(turn, c) as i32),
+        g.roll().is_some().into(),
+        mask((0..STOPS).filter(|&i| g.grouped(i))),
+        g.next_fair().into(),
+        g.flights() as i32,
+    ]);
+    let alive = mask(g.seats());
+    for (s, p) in g.players().iter().enumerate() {
+        let (have, need) = g.best_side(s);
+        let (groups, lacking) = g.groups(s);
+        t.buf[SEAT + s * 12..][..12].copy_from_slice(&[
+            p.at as i32,
+            p.cash as i32,
+            p.stuck.into(),
+            if p.flight { 1 } else { -1 },
+            p.guard.into(),
+            alive >> s & 1,
+            g.worth(s) as i32,
+            g.beaches(s) as i32,
+            have as i32,
+            need as i32,
+            groups as i32,
+            lacking as i32,
+        ]);
+    }
+    for (i, p) in g.plots().iter().enumerate() {
+        t.buf[PLOT + i * 8..][..8].copy_from_slice(&[
+            index(p.owner),
+            p.level.into(),
+            g.rent(i) as i32,
+            first_cost(i) as i32,
+            g.takeover(i) as i32,
+            value(i, p.level) as i32,
+            g.winning(i).into(),
+            g.sale(i) as i32,
+        ]);
+    }
+}
+
+fn receipt(t: &mut Table, r: &Receipt) {
+    let other = match r.action {
+        Action::Rent(o) | Action::Takeover(o) => Some(o),
+        _ => None,
+    };
+    t.buf[RECEIPT..][..7].copy_from_slice(&[
+        r.seat as i32,
+        r.from as i32,
+        r.at as i32,
+        code(r.action),
+        r.amount as i32,
+        (r.sold | r.drawn.map_or(0, |d| d.sold)) as i32,
+        index(other),
+    ]);
+    t.buf[DRAWN..][..7].copy_from_slice(&r.drawn.map_or([-1; 7], |d| {
+        [
+            d.card as i32,
+            index(d.target),
+            d.hit as i32,
+            index(d.paid.map(|p| p.0)),
+            index(d.paid.map(|p| p.1)),
+            d.paid.map_or(0, |p| p.2 as i32),
+            index(d.lot),
+        ]
+    }));
+    write(t);
+}
+
+/// Starts a game and returns where its state is kept, or null. `order` holds
+/// the seats in the order they play, two bits each, the first one lowest.
+#[no_mangle]
+pub extern "C" fn start(seats: u32, order: u32) -> *const i32 {
+    let order = std::array::from_fn(|k| (order >> (2 * k) & 3) as usize);
+    TABLE.with_borrow_mut(|t| {
+        *t = Game::new(seats as usize, 0).and_then(|g| g.in_order(order)).map(|game| Table { game, buf: [0; LEN] });
+        t.as_mut().map_or(std::ptr::null(), |t| {
+            write(t);
+            t.buf.as_ptr()
+        })
+    })
+}
+
+/// Rolls for the active player. Returns 0 if it is not time to roll.
+#[no_mangle]
+pub extern "C" fn roll(n: u32) -> u32 {
+    TABLE.with_borrow_mut(|t| {
+        let done = t.as_mut().and_then(|t| {
+            let r = t.game.start(Roll::new(n as usize)?)?;
+            receipt(t, &r);
+            Some(())
+        });
+        done.is_some().into()
+    })
+}
+
+fn on(x: u32) -> Option<usize> {
+    Some(x as usize).filter(|&x| x < STOPS)
+}
+
+/// Flies the active player, who holds a ticket, to `square`; 99 leaves it to
+/// the bot's pick. Returns 0 if that square is not open.
+#[no_mangle]
+pub extern "C" fn depart(square: u32) -> u32 {
+    TABLE.with_borrow_mut(|t| {
+        let done = t.as_mut().and_then(|t| {
+            let r = t.game.depart(if square == 99 { None } else { Some(square as usize) })?;
+            receipt(t, &r);
+            Some(())
+        });
+        done.is_some().into()
+    })
+}
+
+/// Carries out `choice`. `target` and `lot` aim a card; 99 leaves it to the
+/// bot's pick. `sell` marks the squares the one who is short of cash gives up;
+/// 0 leaves them to the rules. Returns 0 if the choice is not open.
+#[no_mangle]
+pub extern "C" fn decide(choice: u32, target: u32, lot: u32, sell: u32) -> u32 {
+    TABLE.with_borrow_mut(|t| {
+        let done = t.as_mut().and_then(|t| {
+            let r = t.game.decide(choice as u8, Aim { target: on(target), lot: on(lot) }, sell)?;
+            receipt(t, &r);
+            Some(())
+        });
+        done.is_some().into()
+    })
+}
+
+/// Works out whom `choice` leaves short of cash: the seat, the bill, what is
+/// missing and the squares the rules would sell, at `DUES`. Returns 1 if there
+/// is something to choose, 0 if nobody is short or nothing would be enough.
+#[no_mangle]
+pub extern "C" fn dues(choice: u32, target: u32, lot: u32) -> u32 {
+    TABLE.with_borrow_mut(|t| {
+        let Some(t) = t.as_mut() else { return 0 };
+        let d = t.game.dues(choice as u8, Aim { target: on(target), lot: on(lot) });
+        t.buf[DUES..][..4].copy_from_slice(&d.map_or([-1, 0, 0, 0], |d| [d.seat as i32, d.bill as i32, d.short as i32, d.sold as i32]));
+        d.is_some_and(|d| d.open).into()
+    })
+}
+
+/// The choice a bot makes now.
+#[no_mangle]
+pub extern "C" fn bot() -> u32 {
+    TABLE.with_borrow(|t| t.as_ref().map_or(0, |t| t.game.bot().into()))
+}
+
+/// Lists the open choices: choice, action, amount, square, and for the choices
+/// that change a square its level and rent afterwards and whether that wins.
+#[no_mangle]
+pub extern "C" fn offers() -> u32 {
+    TABLE.with_borrow_mut(|t| {
+        let Some(t) = t.as_mut() else { return 0 };
+        let choices: Vec<u8> = t.game.choices().collect();
+        for (n, &c) in choices.iter().enumerate() {
+            let Some(r) = t.game.offer(c) else { continue };
+            let mut row = [c.into(), code(r.action), r.amount as i32, r.at as i32, 0, 0, 0];
+            if matches!(r.action, Action::Buy | Action::Build | Action::Takeover(_) | Action::Host) {
+                let mut after = t.game.clone();
+                after.decide(c, Aim::default(), 0);
+                row[4] = after.plots()[r.at].level.into();
+                row[5] = after.rent(r.at) as i32;
+                row[6] = after.over().into();
+            }
+            t.buf[OFFERS + n * 7..][..7].copy_from_slice(&row);
+        }
+        choices.len() as u32
+    })
+}
+
+/// The price and rent of each step at `at` for `seat`: House 1, 2, 3 and the
+/// hotel, or one to four beaches. After them, the squares of its group.
+#[no_mangle]
+pub extern "C" fn ladder(at: u32, seat: u32) {
+    TABLE.with_borrow_mut(|t| {
+        let Some(t) = t.as_mut() else { return };
+        let (at, seat) = (at as usize % STOPS, seat as usize % SEATS);
+        for n in 0..4 {
+            let level = n as u8 + 2;
+            let step = match square(at) {
+                Square::Beach => [price(at), BEACH_RENT[n + 1]],
+                Square::City(_) => {
+                    let below = if n == 0 { 0 } else { value(at, level - 1) };
+                    [value(at, level) - below, t.game.rent_at(seat, at, level)]
+                }
+                _ => [0, 0],
+            };
+            t.buf[LADDER + n * 2..][..2].copy_from_slice(&step.map(|x| x as i32));
+        }
+        t.buf[LADDER + 8] = mask(group(at));
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(at: usize) -> i32 {
+        TABLE.with_borrow(|t| t.as_ref().expect("a game").buf[at])
+    }
+    fn dice(a: u32, b: u32, card: u32) -> u32 {
+        (a - 1) * 6 + b - 1 + card * 36
+    }
+    fn begin() {
+        assert!(!start(2, 0b11_10_01_00).is_null());
+    }
+    fn squares(mask: i32) -> impl Iterator<Item = usize> {
+        (0..STOPS).filter(move |&i| mask >> i & 1 == 1)
+    }
+
+    #[test]
+    fn the_page_sells_a_ticket_and_flies_with_it() {
+        begin();
+        assert_eq!((depart(99), read(13), read(SEAT + 3)), (0, 0, -1));
+        for (a, b) in [(1, 2), (1, 1)] {
+            assert_eq!((roll(dice(6, 6, 0)), read(SEAT)), (1, read(RECEIPT + 2)));
+            if read(SEAT) == 24 {
+                break;
+            }
+            assert_eq!((decide(1, 99, 99, 0), roll(dice(a, b, 0)), decide(1, 99, 99, 0)), (1, 1, 1));
+        }
+        assert_eq!(offers(), 2);
+        assert_eq!([0, 1, 2, 3].map(|k| read(OFFERS + 7 + k)), [3, 14, AIR_FARE as i32, 24]);
+        assert_eq!((decide(3, 99, 99, 0), read(SEAT + 3), read(13)), (1, 1, 0));
+        assert_eq!((roll(dice(1, 1, 0)), decide(1, 99, 99, 0)), (1, 1));
+        assert_eq!(read(0), 0);
+        let open: Vec<usize> = squares(read(13)).collect();
+        assert_eq!((open.len(), open.contains(&12), open.contains(&3), open.contains(&5)), (20, true, false, false));
+        assert_eq!((depart(3), depart(7), depart(40)), (0, 0, 0));
+        assert_eq!((depart(1), [0, 1, 2, 3, 4].map(|k| read(RECEIPT + k))), (1, [0, 24, 1, 1, 0]));
+        assert_eq!((read(SEAT + 3), read(13), read(10)), (-1, 0, 1));
+    }
+
+    #[test]
+    fn the_page_reads_the_groups_and_the_win_they_bring() {
+        for game in 0..200u32 {
+            begin();
+            let mut missing = [0; 2];
+            for n in 0..2_000 {
+                if read(1) == 1 {
+                    break;
+                }
+                if depart(99) == 0 {
+                    roll((game * 1_000 + n) * 7919 % ROLLS as u32);
+                }
+                while read(10) == 1 && read(1) == 0 {
+                    missing = [0, 1].map(|s| read(SEAT + s * 12 + 11));
+                    assert_eq!(decide(bot(), 99, 99, 0), 1);
+                }
+            }
+            if read(1) == 0 || read(6) != Win::Groups as i32 {
+                continue;
+            }
+            let w = read(5) as usize;
+            assert_eq!((read(6), missing[w]), (3, 1));
+            assert_eq!([10, 11].map(|k| read(SEAT + w * 12 + k)), [3, 0]);
+            let lit: Vec<usize> = (0..STOPS).filter(|&i| read(PLOT + i * 8 + 6) == 1).collect();
+            let whole: Vec<usize> = squares(read(11)).filter(|&i| read(PLOT + i * 8) == w as i32).collect();
+            assert_eq!(lit, whole);
+            return;
+        }
+        panic!("no game was won with three groups");
+    }
+
+    #[test]
+    fn the_page_reads_the_dues_and_sends_the_sale() {
+        begin();
+        for n in 0..100_000 {
+            if read(1) == 1 {
+                begin();
+            }
+            if depart(99) == 0 {
+                roll(n * 7919 % ROLLS as u32);
+            }
+            while read(10) == 1 && read(1) == 0 {
+                let c = bot();
+                let open = dues(c, 99, 99);
+                let [seat, bill, short, pick] = [0, 1, 2, 3].map(|k| read(DUES + k));
+                if open == 0 {
+                    assert_eq!(decide(c, 99, 99, 0), 1);
+                    continue;
+                }
+                let cash = read(SEAT + seat as usize * 12 + 1);
+                assert_eq!(short, bill - cash);
+                assert!(squares(pick).all(|i| read(PLOT + i * 8) == seat));
+                let all = mask((0..STOPS).filter(|&i| read(PLOT + i * 8) == seat));
+                assert_eq!(decide(c, 99, 99, !all as u32), 0);
+                assert_eq!(decide(c, 99, 99, all as u32), 1);
+                assert_eq!(read(RECEIPT + 5), all);
+                return;
+            }
+        }
+        panic!("nobody was ever short of cash");
+    }
+}

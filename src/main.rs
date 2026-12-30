@@ -20,6 +20,7 @@ mod i18n;
 mod kit;
 mod lobby;
 mod online;
+mod page_card;
 mod pics;
 mod points;
 mod sound;

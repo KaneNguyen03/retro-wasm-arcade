@@ -37,7 +37,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 function run(want, what, mutate, client = false, only = null, must = null) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
-  for (const rel of ["server/src", "server/package.json", "services", "web", ...(client ? ["src"] : []), "crates/arena/src", "crates/quays/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src"]) copy(rel, root);
+  for (const rel of ["server/src", "server/package.json", "services", "web", "pages", ...(client ? ["src"] : []), "crates/arena/src", "crates/quays/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src"]) copy(rel, root);
   const meta = structuredClone(realMeta);
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -567,6 +567,15 @@ try {
   run("fail", "the lobby loads an image", ({ edit }) => edit("src/lobby.rs", (t) => t + "\nasync fn f() { let _ = macroquad::texture::load_image(\"x.png\").await; }\n"), true);
   run("pass", "a doc comment and a string name load_file", ({ edit }) => edit("src/lobby.rs", (t) => t + "\n/// Not `load_file`: the lobby fetches nothing.\npub fn f() -> &'static str { \"load_file\" }\n"), true);
   run("pass", "the loader fetches its files", ({ edit }) => edit("src/common.rs", (t) => t + "\nasync fn f() { let _ = macroquad::file::load_file(\"i18n/x.json\").await; }\n"), true);
+  const PAGE = "pages/pho_nghe/client/extra.js";
+  run("fail", "a page imports the hub's web/", ({ write }) => write(PAGE, 'import "../../../web/arcade_net.js";\n'), false, null, "a page imports its own files");
+  run("fail", "a page imports a package it does not list", ({ write }) => write(PAGE, 'import x from "left-pad";\n'), false, null, "a page imports its own files");
+  run("fail", "a page's client imports its build tool", ({ write }) => write(PAGE, 'import { build } from "esbuild";\n'), false, null, "a page imports its own files");
+  run("fail", "a page fetches", ({ write }) => write(PAGE, 'export const f = () => fetch("https://example.com/x");\n'), false, null, "a page calls no server");
+  run("fail", "a page opens a socket", ({ write }) => write(PAGE, 'export const f = () => new WebSocket("wss://example.com");\n'), false, null, "a page calls no server");
+  run("pass", "a page imports three and a sibling", ({ write }) => write(PAGE, 'import { Group } from "three";\nimport { bits } from "./rules.js";\nexport const g = [Group, bits];\n'));
+  run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
+
   run("pass", "a web plugin imports a sibling", ({ write }) => {
     write("web/extra.js", 'import { y } from "./other.js";\n');
     write("web/other.js", "export const y = 1;\n");
