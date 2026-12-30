@@ -2,7 +2,7 @@ import coreWasm from "./core.wasm";
 import { ARENA_LOG_MAX } from "./gen/proto";
 
 /** The interface version this file speaks; crates/core-wasm ABI_VERSION. */
-export const ABI = 17;
+export const ABI = 18;
 
 /** What the server's one WebAssembly module (crates/core-wasm) exports. */
 export interface Exports {
@@ -42,7 +42,7 @@ export interface Exports {
   ar_in_ptr(len: number): number;
   ar_judge(sealed: number): number;
   ar_points(ranks: number, own: number): number;
-  ar_new(players: number, map: number): number;
+  ar_new(players: number, map: number, animals: number): number;
   ar_free(h: number): void;
   ar_step(h: number, codes: number, random: number): number;
   ar_state(h: number): number;
@@ -152,14 +152,15 @@ export class ArenaRound {
   private h: number;
   private readonly generation: number;
 
-  /** A round of `players` seats from seat 0, 2 to 4, on map `map`, below `ARENA_MAPS`. */
+  /** A round of `players` seats from seat 0, 2 to 4, on map `map`, below `ARENA_MAPS`; `animals` holds each seat's animal, below `ARENA_ANIMALS`, in 2 bits from seat 0, as a log's head does, and none for a seat that does not play. */
   constructor(
     readonly players: number,
     readonly map: number,
+    readonly animals = 0,
   ) {
     if (rounds >= ARENA_ROUNDS_MOST) lose();
-    const h = guarded(() => core().ar_new(players, map)) >>> 0;
-    if (h === 0xffffffff) throw new RangeError(`not 2 to 4 seats on a map there is: ${players} on ${map}`);
+    const h = Number.isInteger(animals) && animals >= 0 && animals < 256 ? guarded(() => core().ar_new(players, map, animals)) >>> 0 : 0xffffffff;
+    if (h === 0xffffffff) throw new RangeError(`not 2 to 4 seats, each an animal there is, on a map there is: ${players} on ${map}, animals ${animals}`);
     this.h = h;
     this.generation = generation;
     rounds += 1;

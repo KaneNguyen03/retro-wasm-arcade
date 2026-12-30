@@ -56,7 +56,7 @@ fn a_robot_walks_four_tiles_a_second_and_stops_at_a_pillar() {
 fn a_turn_between_two_lanes_slides_to_the_open_one_and_keeps_the_rest_of_the_step() {
     let mut arena = Arena::new(&YARD, 2);
     arena.tiles[at((0, 1))] = Tile::Pillar;
-    arena.seats[0].speed = 7;
+    arena.seats[0].speed = 21;
     run(&mut arena, 1, seat(0, RIGHT, false));
     assert_eq!(spot(&arena, 0), (51, 30));
     run(&mut arena, 1, seat(0, DOWN, false));
@@ -185,7 +185,7 @@ fn a_crate_leaves_a_pickup_one_time_in_four_and_the_ticks_number_decides_which()
 #[test]
 fn pickups_raise_a_robot_to_their_caps_and_no_further() {
     let mut arena = Arena::new(&YARD, 2);
-    assert_eq!((arena.seats[0].stock, arena.seats[0].range, arena.seats[0].speed), (1, 2, 4));
+    assert_eq!((arena.seats[0].stock, arena.seats[0].range, arena.seats[0].speed), (1, 2, 12));
     for kind in [Tile::Stock, Tile::Range, Tile::Speed] {
         for _ in 0..8 {
             arena.tiles[at((0, 0))] = kind;
@@ -419,14 +419,14 @@ fn a_turn_never_slides_a_robot_onto_floor_that_is_switched_off() {
 #[test]
 fn halfway_between_two_lanes_a_turn_keeps_the_way_the_robot_was_going() {
     let mut arena = Arena::new(&YARD, 2);
-    arena.seats[0].speed = 5;
+    arena.seats[0].speed = 15;
     run(&mut arena, 2, seat(0, RIGHT, false));
     assert_eq!(spot(&arena, 0), (60, 30), "halfway between columns 0 and 1");
     run(&mut arena, 1, seat(0, DOWN, false));
     assert_eq!(spot(&arena, 0), (75, 30), "it was going right, so it takes column 1");
 
     let mut arena = Arena::new(&YARD, 2);
-    arena.seats[0].speed = 5;
+    arena.seats[0].speed = 15;
     stand(&mut arena, 0, (1, 0));
     run(&mut arena, 2, seat(0, LEFT, false));
     assert_eq!(spot(&arena, 0), (60, 30));
@@ -600,4 +600,55 @@ fn the_heading_takes_the_key_held_across_where_the_key_pressed_last_is_blocked()
     assert_eq!([arena.heading(0, UP, RIGHT), arena.heading(0, UP, LEFT), arena.heading(0, UP, 0)], [RIGHT, LEFT, UP]);
     assert_eq!(arena.heading(0, UP, DOWN), UP, "a key held on the same axis is ignored");
     assert_eq!(arena.heading(0, RIGHT, UP), RIGHT, "the key pressed last wins where it moves");
+}
+
+#[test]
+fn each_animal_starts_with_its_own_numbers_and_pickups_stop_every_one_at_the_same_caps() {
+    let start = |arena: &Arena, seat: usize| Profile { speed: arena.seats[seat].speed, stock: arena.seats[seat].stock, range: arena.seats[seat].range };
+    let zoo = Arena::of(&YARD, &[3, 2, 1, 0]);
+    assert_eq!([0, 1, 2, 3].map(|seat| start(&zoo, seat)), [DUCK, TURTLE, WHALE, CRAB], "the animal goes with the seat it is named for");
+    assert_eq!((zoo.players, Arena::of(&YARD, &[1; 9]).players, Arena::of(&YARD, &[]).players), (4, 4, 0));
+    assert_eq!(start(&Arena::of(&YARD, &[200, 4]), 0), CRAB, "an animal there is not is the Crab");
+    assert_eq!(Arena::new(&YARD, 3).hash(), Arena::of(&YARD, &[0; 3]).hash(), "a round of no animals named is a round of Crabs");
+    assert_ne!(Arena::of(&YARD, &[0, 1]).hash(), Arena::of(&YARD, &[1, 0]).hash());
+
+    for (animal, profile) in ANIMALS.into_iter().enumerate() {
+        let mut arena = Arena::of(&YARD, &[animal as u8, 0]);
+        run(&mut arena, 1, seat(0, RIGHT, false));
+        assert_eq!(spot(&arena, 0), (30 + i32::from(profile.speed), 30), "animal {animal}: its speed is whole units a tick");
+        let mut speeds = vec![profile.speed];
+        for kind in [Tile::Stock, Tile::Range, Tile::Speed] {
+            for _ in 0..8 {
+                let here = (arena.seats[0].x / TILE, arena.seats[0].y / TILE);
+                arena.tiles[at(here)] = kind;
+                assert_eq!(run(&mut arena, 1, IDLE), [Event::Pickup { seat: 0, at: here, kind }]);
+                if kind == Tile::Speed {
+                    speeds.push(arena.seats[0].speed);
+                }
+            }
+        }
+        assert_eq!(start(&arena, 0), Profile { speed: MAX_SPEED, stock: MAX_STOCK, range: MAX_RANGE }, "animal {animal} stops at the caps every animal has");
+        assert!(speeds.windows(2).all(|w| w[1] == (w[0] + SPEED_STEP).min(MAX_SPEED)), "animal {animal}: a tile a second more each, up to the cap: {speeds:?}");
+    }
+}
+
+#[test]
+fn at_every_speed_an_animal_has_or_may_reach_a_turn_slides_to_a_lane_and_ends_on_it() {
+    for speed in ANIMALS.map(|animal| animal.speed).into_iter().min().unwrap_or(1)..=MAX_SPEED {
+        for off in 1..TILE {
+            let mut arena = Arena::new(&YARD, 2);
+            (arena.seats[0].x, arena.seats[0].y, arena.seats[0].speed) = (2 * TILE + TILE / 2 + off, 4 * TILE + TILE / 2, speed);
+            let lane = if off < TILE / 2 { 2 } else { 3 };
+            let mut walked = 0;
+            for tick in 0..8 {
+                let before = spot(&arena, 0);
+                run(&mut arena, 1, seat(0, DOWN, false));
+                let now = spot(&arena, 0);
+                walked += (now.0 - before.0).abs() + (now.1 - before.1).abs();
+                assert_eq!(walked, i32::from(speed) * (tick + 1), "speed {speed}, {off} units off the lane: a tick's walk is the speed, the slide counted");
+                assert!(now.0 == lane * TILE + TILE / 2 || now.1 == 4 * TILE + TILE / 2, "speed {speed}, {off} off: always on a lane, at {now:?}");
+            }
+            assert_eq!(spot(&arena, 0).0, lane * TILE + TILE / 2, "speed {speed}, {off} off: on the nearer lane, the one it was going to when halfway");
+        }
+    }
 }

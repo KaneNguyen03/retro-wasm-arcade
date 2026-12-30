@@ -1,7 +1,7 @@
 import { env as production } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { judgeArena } from "../src/core";
-import { ARENA_BOT_TAKES, ARENA_MAPS, ARENA_RANDOM_MAP, ARENA_SEAT_MESSAGES, ARENA_WIRE_VERSION, CLOSE_DAILY_HANDS, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../src/gen/proto";
+import { ARENA_ANIMALS, ARENA_BOT_TAKES, ARENA_MAPS, ARENA_RANDOM_MAP, ARENA_SEAT_MESSAGES, ARENA_WIRE_VERSION, CLOSE_DAILY_HANDS, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../src/gen/proto";
 import { arenaPoints } from "../src/runs/games";
 import { open as realOpen, result, revoked, seats } from "../src/services/calls";
 import { sha256 } from "../src/shared/crypto";
@@ -77,6 +77,7 @@ const ended = (c: Client) => said(c, "end").length > 0 || said(c, "void").length
 const hosts = (c: Client) => said(c, "room").at(-1)?.host === true;
 const start = (c: Client, bots: number) => c.ws.send(JSON.stringify({ t: "start", bots }));
 const pick = (c: Client, map: unknown) => c.ws.send(JSON.stringify({ t: "pick", map }));
+const choose = (c: Client, id: unknown, more: Record<string, unknown> = {}) => c.ws.send(JSON.stringify({ t: "animal", id, ...more }));
 const lastSeats = async (code: string) => (await calls("seats", code)).at(-1)!.body;
 
 async function realPeople(n: number): Promise<{ account: string; key: string }[]> {
@@ -88,18 +89,18 @@ async function realPeople(n: number): Promise<{ account: string; key: string }[]
   return people;
 }
 
-function logOf(ticks: ArenaTick[], players: number, map: number): Uint8Array {
-  const log = new Uint8Array(11 + 7 * ticks.length);
-  log.set([2, players, map]);
+function logOf(ticks: ArenaTick[], players: number, map: number, animals: number[]): Uint8Array {
+  const log = new Uint8Array(12 + 7 * ticks.length);
+  log.set([3, players, map, animals.reduceRight((bits, animal) => (bits << 2) | animal, 0)]);
   ticks.forEach((t, i) => {
     const bits = t.codes.reduceRight((b, c) => (b << 6) | c, 0);
-    log.set([bits & 255, (bits >> 8) & 255, (bits >> 16) & 255], 11 + 7 * i);
-    new DataView(log.buffer).setUint32(14 + 7 * i, t.random, true);
+    log.set([bits & 255, (bits >> 8) & 255, (bits >> 16) & 255], 12 + 7 * i);
+    new DataView(log.buffer).setUint32(15 + 7 * i, t.random, true);
   });
   return log;
 }
 
-const verdictOf = (ticks: ArenaTick[], players: number, map = 0) => JSON.parse(String(judgeArena(logOf(ticks, players, map), false))) as { ranks: number[]; bots: number; hash: string };
+const verdictOf = (ticks: ArenaTick[], players: number, map = 0, animals = [0, 1, 2, 3].slice(0, players)) => JSON.parse(String(judgeArena(logOf(ticks, players, map, animals), false))) as { ranks: number[]; bots: number; hash: string };
 
 async function resultOf(code: string, n = 1): Promise<Call> {
   await until(async () => (await calls("result", code)).length >= n, "the result", 40_000);
@@ -449,7 +450,7 @@ describe("a round: open, the countdown, the clock, the log and the room's own ar
     const [opened] = await calls("open", code);
     expect(opened.body).toEqual({ room: code, round: opened.body.round, seats: [...clients.map((c) => ({ account: c.account, key: keyOf(c.account), address: "b".repeat(32) })), null, null] });
     expect(opened.body.round).toMatch(/^[A-Za-z0-9_-]{16,32}$/);
-    expect(said(clients[0], "count")[0]).toMatchObject({ players: 4 });
+    expect(said(clients[0], "count")[0]).toMatchObject({ players: 4, animals: [0, 1, 2, 3] });
     expect(ticks.map((t) => t.n)).toEqual(ticks.map((_, i) => i));
     expect([ticks[0].codes[2], ticks[0].codes[3]]).toEqual([ARENA_BOT_TAKES + 1, ARENA_BOT_TAKES + 1]);
     expect(clients[1].ticks).toEqual(ticks);
@@ -498,6 +499,55 @@ describe("a round: open, the countdown, the clock, the log and the room's own ar
     await until(() => ended(guest) && said(guest, "room").at(-1)?.playing === false, "the waiting room again");
     expect([shown(host), shown(guest)], "the pick stays for the next round").toEqual([ARENA_RANDOM_MAP, ARENA_RANDOM_MAP]);
     for (const c of clients) c.ws.close();
+  });
+
+  it("takes a seat's choice of animal, a known one and nothing else, tells every seat, and plays the round with the animals chosen: the people's own, and for each bot the first nobody has", async () => {
+    const { code, clients } = await table(2);
+    const [host, guest] = clients;
+    const shown = (c: Client) => said(c, "room").at(-1)?.seats.map((s: { animal: number }) => s.animal);
+    expect([shown(host), shown(guest)], "each seat starts as its seat's animal").toEqual([[0, 1], [0, 1]]);
+    choose(guest, 3);
+    await until(() => String(shown(host)) === "0,3" && String(shown(guest)) === "0,3", "the guest's choice told to both");
+    const told = said(host, "room").length;
+    for (const id of [ARENA_ANIMALS, -1, "2", 1.5, null]) choose(guest, id);
+    choose(guest, 2, { speed: 21 });
+    choose(guest, 2, { stock: 5, range: 6 });
+    choose(guest, 3);
+    choose(host, 3);
+    await until(() => String(shown(guest)) === "3,3", "two seats may have one animal");
+    expect([said(host, "room").length, shown(host)], "an animal there is not, a key more or the choice it has already tells nobody anything").toEqual([told + 1, [3, 3]]);
+    start(host, 2);
+    const sent = await resultOf(code);
+    const [counted] = said(host, "count");
+    expect([counted.animals, said(guest, "count")]).toEqual([[3, 3, 0, 1], [{ ...counted, index: 1 }]]);
+    const verdict = verdictOf(host.ticks, 4, counted.map, counted.animals);
+    expect(sent.body.ranks.map((r: { place: number }) => r.place), "the room's arena played those animals, as the judge does from the log").toEqual(verdict.ranks);
+    expect(verdictOf(host.ticks, 4, counted.map, [0, 1, 2, 3]).hash, "other animals end elsewhere").not.toBe(verdict.hash);
+    await until(() => ended(guest) && said(guest, "room").at(-1)?.playing === false, "the waiting room again");
+    expect(shown(guest), "the choice stays for the next round").toEqual([3, 3]);
+    const again = await join(code, false, guest.account);
+    await until(() => said(again, "room").length > 0, "the seat taken again");
+    expect(shown(again), "and for the same account's next socket").toEqual([3, 3]);
+    for (const c of [host, again]) c.ws.close();
+  });
+
+  it("counts a choice of animal among a sitting's ten messages between two rounds, and drops one sent in a round", async () => {
+    const { code, clients } = await table(2);
+    const [host, guest] = clients;
+    for (let i = 0; i < WAITING_MESSAGES; i++) choose(guest, i % ARENA_ANIMALS);
+    await until(() => said(host, "room").at(-1)?.seats[1]?.animal === (WAITING_MESSAGES - 1) % ARENA_ANIMALS, "the tenth choice told");
+    choose(guest, 0);
+    await until(() => guest.closed === CLOSE_TOO_MANY, "the eleventh closes the sitting");
+    const next = await join(code);
+    await until(() => said(next, "room").length > 0, "another guest");
+    start(host, 0);
+    await until(() => said(next, "count").length > 0, "the round");
+    const before = said(next, "count")[0].animals;
+    choose(next, (before[1] + 1) % ARENA_ANIMALS);
+    await resultOf(code);
+    await until(() => ended(next) && said(next, "room").at(-1)?.playing === false, "the waiting room again");
+    expect(said(next, "room").at(-1)?.seats.map((s: { animal: number }) => s.animal), "a choice sent in a round changed nothing").toEqual(before);
+    for (const c of [host, next]) c.ws.close();
   });
 
   it("draws Random from its own numbers: over rounds of a room, more than one map comes up", async () => {

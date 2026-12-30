@@ -122,7 +122,7 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
     expect(joined).toMatchObject({ status: 200, data: { ...SHAPE, room: code, socket: `/v1/arena/rooms/${code}/socket` } });
     const [a, b] = [await sit(code, opened.data.ticket, ip), await sit(code, joined.data.ticket, other)];
     await until(() => b.inbox.some((m) => m.t === "room" && m.seats?.length === 2), "both seated");
-    expect([a.inbox.at(-1)!.host, b.inbox.at(-1)!.host, b.inbox.at(-1)!.seats]).toEqual([true, false, [{ seat: 0, name: host.nickname }, { seat: 1, name: guest.nickname }]]);
+    expect([a.inbox.at(-1)!.host, b.inbox.at(-1)!.host, b.inbox.at(-1)!.seats]).toEqual([true, false, [{ seat: 0, name: host.nickname, animal: 0 }, { seat: 1, name: guest.nickname, animal: 1 }]]);
     a.ws.close();
     b.ws.close();
   });

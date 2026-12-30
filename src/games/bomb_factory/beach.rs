@@ -172,20 +172,20 @@ pub(super) fn sea(c: Vec2, shore: [bool; 4], t: f32) {
     }
 }
 
-pub(super) fn animal(at: Vec2, seat: u8, ring: Color, gone: f32, flip: bool, walking: bool, t: f32, k: f32) -> bool {
-    let Some(tex) = pic(usize::from(seat) % SEATS) else { return false };
+pub(super) fn animal(at: Vec2, animal: u8, ring: Color, gone: f32, flip: bool, walking: bool, t: f32, k: f32) -> bool {
+    let Some(tex) = pic(usize::from(animal) % SEATS) else { return false };
     let shown = 1.0 - gone;
     let foot = at + vec2(0.0, (26.0 - 24.0 * gone) * k);
     let hop = if walking && gone == 0.0 { (t * 12.0).sin().abs() * 4.0 * k } else { 0.0 };
     let under = art::Frame::at(foot - vec2(0.0, 3.0 * k));
     under.ellipse(0.0, 0.0, 22.0 * k * shown, 8.0 * k * shown, alpha(DARK, 0.55 * shown));
     under.ellipse(0.0, 0.0, 19.0 * k * shown, 6.0 * k * shown, alpha(ring, shown));
-    stand(&tex, foot - vec2(0.0, hop), PETS[usize::from(seat) % SEATS] * k * shown, flip, Color::new(1.0, 1.0, 1.0, shown));
+    stand(&tex, foot - vec2(0.0, hop), PETS[usize::from(animal) % SEATS] * k * shown, flip, Color::new(1.0, 1.0, 1.0, shown));
     true
 }
 
-pub(crate) fn avatar(c: Vec2, r: f32, seat: u8, dim: bool) -> bool {
-    let Some(tex) = pic(usize::from(seat) % SEATS) else { return false };
+pub(crate) fn avatar(c: Vec2, r: f32, animal: u8, seat: u8, dim: bool) -> bool {
+    let Some(tex) = pic(usize::from(animal) % SEATS) else { return false };
     art::disc(c, r + 2.5, hue(seat));
     art::disc(c, r, SKY);
     fit(&tex, c, r * 1.6, WHITE);

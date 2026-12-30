@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { ARENA_REPLAY_MOST, ArenaRound, guarded } from "../../../server/src/core";
 import {
+  ARENA_ANIMALS,
   ARENA_BOT_TAKES,
   ARENA_HASH_EVERY,
   ARENA_INPUT_CODES,
@@ -21,7 +22,7 @@ import {
   CLOSE_TOO_MANY,
   DAY_MS,
 } from "../../../server/src/gen/proto";
-import { readInput, readPick, readStart, type RoomMsg, tickJson } from "./wire";
+import { readAnimal, readInput, readPick, readStart, type RoomMsg, tickJson } from "./wire";
 
 export interface Env {
   ROOMS: DurableObjectNamespace;
@@ -49,7 +50,7 @@ export const RETRY_FOR_MS = 7 * DAY_MS;
 export const ALARM_LEAST_MS = 10_000;
 /** The most results a room keeps unsent: with that many it starts no round. */
 export const UNSENT_MOST = 2;
-/** The most messages a sitting may send between two rounds: only a start and the host's pick of map mean anything there. */
+/** The most messages a sitting may send between two rounds: only a start, the host's pick of map and a seat's choice of animal mean anything there. */
 export const WAITING_MESSAGES = 10;
 /** The most messages a socket the room closed may still send: the next resets the room, once, which alone ends that connection. */
 export const AFTER_CLOSE_MOST = 8;
@@ -80,6 +81,7 @@ interface Meta {
   keyHash: string;
   ipKey: string | null;
   seat: number;
+  animal: number;
   cost: number;
   waited: number;
   since: number;
@@ -102,6 +104,7 @@ interface Seat {
 interface Play {
   key: string;
   map: number;
+  animals: number[];
   layout: (string | null)[];
   seats: Seat[];
   round: ArenaRound;
@@ -213,7 +216,7 @@ export class ArenaRoom extends DurableObject<Env> {
   }
 
   private state(room: Room, seated = this.metas()): void {
-    const [host, seats] = [this.host(room, seated), seated.map((x) => ({ seat: x.meta.seat, name: x.meta.name }))];
+    const [host, seats] = [this.host(room, seated), seated.map((x) => ({ seat: x.meta.seat, name: x.meta.name, animal: x.meta.animal }))];
     for (const { ws, meta } of seated) this.say({ t: "room", code: room.code, host: host === meta.account, you: meta.seat, seats, playing: this.play !== null, map: room.map ?? 0 }, [ws]);
   }
 
@@ -337,7 +340,7 @@ export class ArenaRoom extends DurableObject<Env> {
     for (const x of old) x.ws.close(CLOSE_REPLACED, "replaced");
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey, seat, cost: 2, waited: 0, since: this.now() } satisfies Meta);
+    server.serializeAttachment({ account: t.account, name: t.name, keyHash: t.keyHash, ipKey: t.ipKey, seat, animal: old[0]?.meta.animal ?? seat % ARENA_ANIMALS, cost: 2, waited: 0, since: this.now() } satisfies Meta);
     await this.settle();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -351,9 +354,10 @@ export class ArenaRoom extends DurableObject<Env> {
     const p = this.play;
     const s = p ? p.layout.indexOf(meta.account) : -1;
     if (p && s >= 0) return this.input(ws, p, p.seats[s], raw);
-    ws.serializeAttachment({ ...meta, cost: meta.cost + 1, waited: meta.waited + 1 } satisfies Meta);
+    const counted = { ...meta, cost: meta.cost + 1, waited: meta.waited + 1 } satisfies Meta;
+    ws.serializeAttachment(counted);
     if (meta.waited >= WAITING_MESSAGES) return this.shut(ws, CLOSE_TOO_MANY, "too many messages");
-    if (!p && !this.opening) return this.command(meta, raw);
+    if (!p && !this.opening) return this.command(ws, counted, raw);
   }
 
   private async afterClose(ws: WebSocket, meta: Meta): Promise<void> {
@@ -435,9 +439,13 @@ export class ArenaRoom extends DurableObject<Env> {
     if (ours !== undefined && ours !== hash.hash) this.say({ t: "step", k: hash.tick }, [ws]);
   }
 
-  private async command(meta: Meta, raw: string): Promise<void> {
-    const [start, pick] = [readStart(raw), readPick(raw)];
+  private async command(ws: WebSocket, meta: Meta, raw: string): Promise<void> {
+    const [start, pick, animal] = [readStart(raw), readPick(raw), readAnimal(raw)];
     const room = await this.ctx.storage.get<Room>("room");
+    if (animal && room && animal.id !== meta.animal) {
+      ws.serializeAttachment({ ...meta, animal: animal.id } satisfies Meta);
+      return this.state(room);
+    }
     const people = this.metas();
     if (!room || this.host(room, people) !== meta.account) return;
     if (pick) {
@@ -451,6 +459,8 @@ export class ArenaRoom extends DurableObject<Env> {
     if (seats < 2 || seats > ARENA_SEATS) return;
     if ((await this.ctx.storage.list({ prefix: "result:", limit: UNSENT_MOST })).size >= UNSENT_MOST) return this.say({ t: "refused", reason: "busy" });
     const layout = [...people.map((x) => x.meta.account), ...Array.from({ length: start.bots }, () => null)];
+    const animals = people.map((x) => x.meta.animal);
+    while (animals.length < layout.length) animals.push(Array.from({ length: ARENA_ANIMALS }, (_, a) => a).find((a) => !animals.includes(a)) ?? 0);
     const sent = [...people.map((x) => ({ account: x.meta.account, key: x.meta.keyHash, address: x.meta.ipKey })), ...layout.slice(people.length)];
     const [wire, at, pending] = [JSON.stringify(sent), this.now(), await this.ctx.storage.get<Pending>("pending")];
     const day = Math.floor(at / DAY_MS);
@@ -463,7 +473,7 @@ export class ArenaRoom extends DurableObject<Env> {
     else if (pending) await this.ctx.storage.delete("pending");
     this.opening = false;
     this.openingRound = null;
-    if (answer?.answer === "ok") return this.begin(room.code, key, layout, at, room.map ?? 0);
+    if (answer?.answer === "ok") return this.begin(room.code, key, layout, animals, at, room.map ?? 0);
     const close = answer?.answer === "revoked" ? CLOSE_SIGNED_OUT : answer?.answer === "daily_hands" ? CLOSE_DAILY_HANDS : 0;
     const named = Array.isArray(answer?.seats) ? (answer.seats as string[]) : [];
     for (const x of people) if (close && named.includes(x.meta.account) && x.ws.readyState === WebSocket.OPEN) this.close(x.ws, close, String(answer?.answer));
@@ -471,18 +481,22 @@ export class ArenaRoom extends DurableObject<Env> {
     if (close || this.metas().length === 0) await this.settle();
   }
 
-  private begin(code: string, key: string, layout: (string | null)[], openedAt: number, pick: number): Promise<void> | void {
+  private begin(code: string, key: string, layout: (string | null)[], animals: number[], openedAt: number, pick: number): Promise<void> | void {
     const here = this.metas();
     const sits = (account: string | null) => here.some((x) => x.meta.account === account);
     if (!layout.some(sits)) return this.tell(code, key, [], openedAt).finally(() => this.settle());
     for (const x of here) x.ws.serializeAttachment({ ...x.meta, cost: 0, waited: 0, since: this.now() } satisfies Meta);
     const seat = (account: string | null): Seat => ({ account, sent: 0, next: 0, codes: new Int8Array(ARENA_ROUND_TICKS).fill(-1), held: 0, take: account !== null && !sits(account), bot: account === null, capped: false, ended: account === null });
     const map = pick === ARENA_RANDOM_MAP ? crypto.getRandomValues(new Uint32Array(1))[0] % ARENA_MAPS : pick;
-    const p: Play = { key, map, layout, seats: layout.map(seat), round: new ArenaRound(layout.length, map), log: new Uint32Array(2 * ARENA_ROUND_TICKS), ticks: 0, start: 0, openedAt, hashes: new Map(), over: false, broken: false };
+    const p: Play = { key, map, animals, layout, seats: layout.map(seat), round: this.round(layout.length, map, animals), log: new Uint32Array(2 * ARENA_ROUND_TICKS), ticks: 0, start: 0, openedAt, hashes: new Map(), over: false, broken: false };
     this.play = p;
     if (this.test) this.test.made = 1;
-    for (const { ws, meta } of here) this.say({ t: "count", ms: COUNTDOWN_TICKS * this.tickMs(), players: layout.length, index: layout.indexOf(meta.account), map }, [ws]);
+    for (const { ws, meta } of here) this.say({ t: "count", ms: COUNTDOWN_TICKS * this.tickMs(), players: layout.length, index: layout.indexOf(meta.account), map, animals }, [ws]);
     this.countdown = this.after(COUNTDOWN_TICKS * this.tickMs(), () => this.tick(p));
+  }
+
+  private round(players: number, map: number, animals: number[]): ArenaRound {
+    return new ArenaRound(players, map, animals.reduceRight((bits, animal) => (bits << 2) | animal, 0));
   }
 
   private watched(p: Play): boolean {
@@ -540,7 +554,7 @@ export class ArenaRoom extends DurableObject<Env> {
   private stepArena(p: Play): ReturnType<ArenaRound["state"]> | null {
     try {
       if (p.round.lost) {
-        p.round = new ArenaRound(p.layout.length, p.map);
+        p.round = this.round(p.layout.length, p.map, p.animals);
         if (this.test) this.test.made += 1;
       }
       p.round.replay(p.log, p.ticks);

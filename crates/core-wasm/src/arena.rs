@@ -15,14 +15,18 @@ fn with_round<R>(h: u32, f: impl FnOnce(&mut Round) -> R) -> Option<R> {
 }
 
 /// A round of `players` seats on map `map` for a room to step a tick at a
-/// time (`arcade_core::arena::Round`, the judge's own steps): its handle,
-/// or `u32::MAX` unless 2 to 4 seats play on a map there is. A trap in the
+/// time (`arcade_core::arena::Round`, the judge's own steps), `animals`
+/// holding each seat's animal in 2 bits from seat 0 as a log's head does:
+/// its handle, or `u32::MAX` unless 2 to 4 seats play on a map there is
+/// and `animals` names none for a seat that does not play. A trap in the
 /// module loses every handle; the room then makes a new one and steps it
 /// again from its log.
 #[no_mangle]
-pub extern "C" fn ar_new(players: u32, map: u32) -> u32 {
-    let (Ok(players), Ok(map)) = (u8::try_from(players), u8::try_from(map)) else { return u32::MAX };
-    let Some(round) = Round::new(players, map) else { return u32::MAX };
+pub extern "C" fn ar_new(players: u32, map: u32, animals: u32) -> u32 {
+    let (Ok(players), Ok(map)) = (usize::try_from(players), u8::try_from(map)) else { return u32::MAX };
+    let seats = [0, 2, 4, 6].map(|shift| (animals >> shift & 3) as u8);
+    let seated = seats.get(..players).filter(|_| players >= 4 || animals >> (2 * players) == 0);
+    let Some(round) = seated.and_then(|animals| Round::new(map, animals)) else { return u32::MAX };
     ROUNDS.with(|rounds| {
         let mut rounds = rounds.borrow_mut();
         let free = rounds.iter().position(|slot| slot.is_none());
@@ -158,15 +162,16 @@ pub mod parity {
     fn stepped(round: usize, log: &[u8], steps: &mut Vec<String>, refusals: &mut Vec<String>) {
         let Ok(read) = ArenaLog::parse(log) else { return };
         let (players, map, ticks) = (u32::from(read.players), u32::from(read.map), read.ticks().collect::<Vec<_>>());
+        let animals = read.animals.iter().rev().fold(0, |bits, animal| bits << 2 | u32::from(*animal));
         let pair = (1..ARENA_TICK_CODES).find(|code| !arena_is_input(*code)).unwrap_or(0);
         let idle = if players < 4 { 1 << (6 * players) } else { 0 };
         let tries = [0, 1, 26, u32::from(pair), u32::from(ARENA_BOT_TAKES), u32::from(ARENA_PERSON_TAKES), u32::from(ARENA_TICK_CODES), 63, idle, 1 << 24, u32::from(ARENA_PERSON_TAKES) << 6, 1 << 6];
-        let h = ar_new(players, map);
+        let h = ar_new(players, map, animals);
         steps.push(format!("[{round},0,{}]", proto::json_string(&state(h))));
         for (i, tick) in ticks.iter().enumerate() {
             if i == 5 || i == 450 || i == ticks.len() / 2 {
                 for codes in tries {
-                    let other = ar_new(players, map);
+                    let other = ar_new(players, map, animals);
                     ticks.iter().take(i).for_each(|t| {
                         ar_step(other, packed(t.codes), t.random);
                     });
@@ -193,16 +198,17 @@ pub mod parity {
         bytes
     }
 
-    fn first(map: u8, levels: &[Level], swaps: &[(u32, u8, u8)], to_the_clock: bool) -> Vec<u8> {
-        (1..=64).map(|seed| bots_log(map, levels, seed, swaps, |_, _| {})).find(|log| (log.len() == ARENA_LOG_MAX) == to_the_clock).expect("a round of each length in 64 seeds")
+    fn first(map: u8, animals: &[u8], levels: &[Level], swaps: &[(u32, u8, u8)], to_the_clock: bool) -> Vec<u8> {
+        (1..=64).map(|seed| bots_log(map, animals, levels, seed, swaps, |_, _| {})).find(|log| (log.len() == ARENA_LOG_MAX) == to_the_clock).expect("a round of each length in 64 seeds")
     }
 
     /// `rounds`: the logs in hex of the first rounds of four, three and
     /// two bots that end before the clock, one of four to the clock, one of
     /// four in which bots take two seats and give one back, and one in
-    /// which a person holds two keys (`two_keys_log`), all on the first
-    /// map; then the first round of three bots on the last map that ends
-    /// before the clock.
+    /// which a person holds two keys (`two_keys_log`), all Crabs on the
+    /// first map; then the first rounds that end before the clock of three
+    /// bots on the last map (a Duck, a Whale and a Turtle) and of the four
+    /// animals on the first.
     /// `changes`: `[round, at, xor, len, sealed, answer]`, the answer to
     /// that round's log [`changed`]: the judge's JSON, or its refusal code.
     /// `points`: `[ranks, own, packed]` as `ar_points` takes and gives
@@ -214,7 +220,16 @@ pub mod parity {
     pub fn fixture() -> String {
         let levels = [NORMAL, EASY, NORMAL, EASY];
         let swaps = [(300, 1, ARENA_BOT_TAKES + 1), (500, 2, ARENA_BOT_TAKES), (700, 1, ARENA_PERSON_TAKES)];
-        let rounds = [first(0, &levels, &[], false), first(0, &levels[..3], &[], false), first(0, &levels[..2], &[], false), first(0, &levels, &[], true), first(0, &levels, &swaps, false), two_keys_log(9), first(proto::ARENA_MAPS - 1, &levels[..3], &[], false)];
+        let rounds = [
+            first(0, &[], &levels, &[], false),
+            first(0, &[], &levels[..3], &[], false),
+            first(0, &[], &levels[..2], &[], false),
+            first(0, &[], &levels, &[], true),
+            first(0, &[], &levels, &swaps, false),
+            two_keys_log(9),
+            first(proto::ARENA_MAPS - 1, &[3, 1, 2], &levels[..3], &[], false),
+            first(0, &[0, 1, 2, 3], &levels, &[], false),
+        ];
         let mut o = String::from("{\"rounds\":[\n");
         for (i, log) in rounds.iter().enumerate() {
             let hex: String = log.iter().map(|b| format!("{b:02x}")).collect();

@@ -60,8 +60,13 @@ pub const ARENA_RANDOM_MAP: u8 = ARENA_MAPS;
 /// (`ARENA_ROOMS_PATH`, `ARENA_JOIN_PATH`, as `"v"`), and a room admits no
 /// other: an older page is refused `old_page` before it sits, never left
 /// to read a round it cannot draw. 2: the map in `room`, `count`, `pick`
-/// and the log.
-pub const ARENA_WIRE_VERSION: u8 = 2;
+/// and the log. 3: each seat's animal in `room`, `count` and the log, a
+/// seat's choice of one ([`ArenaAnimal`]), and a speed in units a tick.
+pub const ARENA_WIRE_VERSION: u8 = 3;
+/// The animals a seat may play (`arena::ANIMALS`): an animal is a number
+/// below this. What an animal starts with is the simulation's alone: no
+/// message names a speed, a range or a count of canisters.
+pub const ARENA_ANIMALS: u8 = 4;
 
 /// A client's codes are below this: the direction it pressed last (0 to 4,
 /// as `arena::Input::dir`), 5 times the one it still holds on the other
@@ -239,26 +244,28 @@ impl ArenaTick {
 /// the order of their room seats, then the bots.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArenaRoomMsg {
-    /// `{"t":"room","code":"ab-12","host":true,"you":1,"seats":[{"seat":0,"name":"Lan"},{"seat":1,"name":"Minh"}],"playing":false,"map":0}`,
-    /// to each seat after every seat report, after the host's pick and
-    /// after a round: the room's code (1 to 40 of `A-Z`, `a-z`, `0-9`, `_`
-    /// and `-`), whether this seat hosts, this socket's room seat, every
-    /// room seat taken in order with its name (at most 24 UTF-16 units),
+    /// `{"t":"room","code":"ab-12","host":true,"you":1,"seats":[{"seat":0,"name":"Lan","animal":0},{"seat":1,"name":"Minh","animal":3}],"playing":false,"map":0}`,
+    /// to each seat after every seat report, after the host's pick, after a
+    /// seat's choice of animal and after a round: the room's code (1 to 40
+    /// of `A-Z`, `a-z`, `0-9`, `_` and `-`), whether this seat hosts, this
+    /// socket's room seat, every room seat taken in order with its name (at
+    /// most 24 UTF-16 units) and its animal (below [`ARENA_ANIMALS`]),
     /// whether a round runs, and the host's pick of map
     /// ([`ARENA_RANDOM_MAP`] for the room's draw).
-    Room { code: String, host: bool, you: u8, seats: Vec<(u8, String)>, playing: bool, map: u8 },
+    Room { code: String, host: bool, you: u8, seats: Vec<(u8, String, u8)>, playing: bool, map: u8 },
     /// `{"t":"step","k":100}`: the room's arena had another hash at this
     /// tick. The seat plays on.
     Step { tick: u32 },
     /// `{"t":"refused","reason":"busy"}`: the host's start began no round:
     /// `busy`, or what the platform answered `open` (`docs/game-services.md`).
     Refused { reason: String },
-    /// `{"t":"count","ms":3000,"players":3,"index":1,"map":5}`, to each
-    /// seat of the round: a round of `players` round seats opened on `map`,
-    /// below [`ARENA_MAPS`] (the room has drawn it if the pick left it to
-    /// the room), its tick 0 comes `ms` later, and this socket plays round
-    /// seat `index`, below `players`.
-    Count { ms: u32, players: u8, index: u8, map: u8 },
+    /// `{"t":"count","ms":3000,"players":3,"index":1,"map":5,"animals":[0,3,1]}`,
+    /// to each seat of the round: a round of `players` round seats opened
+    /// on `map`, below [`ARENA_MAPS`] (the room has drawn it if the pick
+    /// left it to the room), its tick 0 comes `ms` later, this socket plays
+    /// round seat `index`, below `players`, and each round seat's animal
+    /// from round seat 0, below [`ARENA_ANIMALS`], `players` of them.
+    Count { ms: u32, players: u8, index: u8, map: u8, animals: Vec<u8> },
     /// `{"t":"over","n":1234}`: the room's arena ended the round after this
     /// many ticks.
     Over { ticks: u32 },
@@ -267,6 +274,18 @@ pub enum ArenaRoomMsg {
     /// `{"t":"end","ranks":[2,1,3]}`: each round seat's place from round
     /// seat 0, 1 the best and shared when even.
     End { ranks: Vec<u8> },
+}
+
+fn list(out: &mut String, name: &str, numbers: &[u8]) {
+    key(out, name);
+    out.push('[');
+    for (i, n) in numbers.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        digits(out, (*n).into());
+    }
+    out.push(']');
 }
 
 impl ArenaRoomMsg {
@@ -295,11 +314,12 @@ impl ArenaRoomMsg {
                 number(out, "you", (*you).into());
                 key(out, "seats");
                 out.push('[');
-                for (i, (seat, name)) in seats.iter().enumerate() {
+                for (i, (seat, name, animal)) in seats.iter().enumerate() {
                     out.push_str(if i == 0 { "{\"seat\":" } else { ",{\"seat\":" });
                     digits(out, (*seat).into());
                     key(out, "name");
                     out.push_str(&json_string(name));
+                    number(out, "animal", (*animal).into());
                     out.push('}');
                 }
                 out.push(']');
@@ -311,25 +331,16 @@ impl ArenaRoomMsg {
                 key(out, "reason");
                 out.push_str(&json_string(reason));
             }
-            Count { ms, players, index, map } => {
+            Count { ms, players, index, map, animals } => {
                 number(out, "ms", (*ms).into());
                 number(out, "players", (*players).into());
                 number(out, "index", (*index).into());
                 number(out, "map", (*map).into());
+                list(out, "animals", animals);
             }
             Over { ticks } => number(out, "n", (*ticks).into()),
             Void => {}
-            End { ranks } => {
-                key(out, "ranks");
-                out.push('[');
-                for (i, rank) in ranks.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    digits(out, (*rank).into());
-                }
-                out.push(']');
-            }
+            End { ranks } => list(out, "ranks", ranks),
         }
         out.push('}');
     }
@@ -343,23 +354,24 @@ impl ArenaRoomMsg {
             _ => None,
         };
         let text = |k: &str, most: usize, ok: fn(&u8) -> bool| f.str(k).filter(|s| (1..=most).contains(&s.len()) && s.bytes().all(|b| ok(&b))).map(String::from);
-        let last = ARENA_SEATS as u32 - 1;
+        let (last, animal) = (ARENA_SEATS as u32 - 1, u32::from(ARENA_ANIMALS) - 1);
         let (msg, keys) = match f.str("t")? {
             "room" => {
-                let n = f.count().saturating_sub(6) / 2;
-                let seat = |i| Some((num(&nth("seats.", i, ".seat"), 0, last)? as u8, f.str(&nth("seats.", i, ".name")).filter(|s| s.encode_utf16().count() <= 24)?.into()));
-                let ascending = |s: &Vec<(u8, String)>| s.windows(2).all(|w| w[0].0 < w[1].0);
+                let n = f.count().saturating_sub(6) / 3;
+                let seat = |i| Some((num(&nth("seats.", i, ".seat"), 0, last)? as u8, f.str(&nth("seats.", i, ".name")).filter(|s| s.encode_utf16().count() <= 24)?.into(), num(&nth("seats.", i, ".animal"), 0, animal)? as u8));
+                let ascending = |s: &Vec<(u8, String, u8)>| s.windows(2).all(|w| w[0].0 < w[1].0);
                 let seats = (1..=ARENA_SEATS).contains(&n).then(|| (0..n).map(seat).collect()).flatten().filter(ascending)?;
                 let code = text("code", 40, |b| b.is_ascii_alphanumeric() || b"_-".contains(b))?;
                 let map = num("map", 0, ARENA_RANDOM_MAP.into())? as u8;
-                (Room { code, host: flag("host")?, you: num("you", 0, last)? as u8, seats, playing: flag("playing")?, map }, 6 + 2 * n)
+                (Room { code, host: flag("host")?, you: num("you", 0, last)? as u8, seats, playing: flag("playing")?, map }, 6 + 3 * n)
             }
             "step" => (Step { tick: num("k", 1, ARENA_ROUND_TICKS)? }, 2),
             "refused" => (Refused { reason: text("reason", 32, |b| b.is_ascii_lowercase() || *b == b'_')? }, 2),
             "count" => {
                 let players = num("players", 2, ARENA_SEATS as u32)?;
                 let map = num("map", 0, u32::from(ARENA_MAPS) - 1)? as u8;
-                (Count { ms: num("ms", 0, u32::MAX)?, players: players as u8, index: num("index", 0, players - 1)? as u8, map }, 5)
+                let animals = (0..players as usize).map(|i| num(&nth("animals.", i, ""), 0, animal).map(|a| a as u8)).collect::<Option<_>>()?;
+                (Count { ms: num("ms", 0, u32::MAX)?, players: players as u8, index: num("index", 0, players - 1)? as u8, map, animals }, 5 + players as usize)
             }
             "over" => (Over { ticks: num("n", 1, ARENA_ROUND_TICKS)? }, 2),
             "void" => (Void, 1),
@@ -414,6 +426,29 @@ impl ArenaPick {
     pub fn from_fields(f: &Fields) -> Option<ArenaPick> {
         let map = whole(f.str("map")?).filter(|m| *m <= u32::from(ARENA_RANDOM_MAP))?;
         (f.str("t")? == "pick" && f.count() == 2).then_some(ArenaPick { map: map as u8 })
+    }
+}
+
+/// A seat's choice of animal in the waiting room, `{"t":"animal","id":2}`:
+/// an animal below [`ARENA_ANIMALS`]. The room keeps it for that seat's
+/// next rounds and tells every seat (`room`). It names the animal only:
+/// what the animal starts with is `arena::ANIMALS`, in the room's own
+/// arena. What [`ArenaAnimal::write_json`] does not write is not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArenaAnimal {
+    pub id: u8,
+}
+
+impl ArenaAnimal {
+    pub fn write_json(&self, out: &mut String) {
+        out.push_str("{\"t\":\"animal\"");
+        number(out, "id", self.id.into());
+        out.push('}');
+    }
+
+    pub fn from_fields(f: &Fields) -> Option<ArenaAnimal> {
+        let id = whole(f.str("id")?).filter(|a| *a < u32::from(ARENA_ANIMALS))?;
+        (f.str("t")? == "animal" && f.count() == 2).then_some(ArenaAnimal { id: id as u8 })
     }
 }
 
@@ -490,10 +525,10 @@ impl ArenaSender {
     }
 }
 
-const LOG_HEAD: usize = 11;
+const LOG_HEAD: usize = 12;
 const LOG_TICK: usize = 7;
 /// The first byte of a round's log.
-pub const ARENA_LOG_VERSION: u8 = 2;
+pub const ARENA_LOG_VERSION: u8 = 3;
 /// The longest log, in bytes: a round that runs to the clock.
 pub const ARENA_LOG_MAX: usize = LOG_HEAD + LOG_TICK * ARENA_ROUND_TICKS as usize;
 
@@ -505,7 +540,8 @@ pub enum ArenaLogError {
 
 /// A round as its room logs it and its judge replays it: the version, the
 /// seats that play (2 to 4, from seat 0), the map (below [`ARENA_MAPS`]),
-/// the hash of the state the round is said to end in (8 bytes,
+/// each seat's animal in 2 bits from seat 0 (one byte, 0 for a seat that
+/// does not play), the hash of the state the round is said to end in (8 bytes,
 /// little-endian), then 7 bytes a tick in
 /// order: the four codes in 6 bits each from seat 0, 3 bytes
 /// little-endian, and the tick's random number, 4. A bot that takes a
@@ -515,15 +551,18 @@ pub enum ArenaLogError {
 pub struct ArenaLog<'a> {
     pub players: u8,
     pub map: u8,
+    pub animals: [u8; ARENA_SEATS],
     pub hash: u64,
     ticks: &'a [u8],
 }
 
 impl<'a> ArenaLog<'a> {
-    /// A log of no ticks, for [`ArenaLog::push`].
-    pub fn start(players: u8, map: u8) -> Vec<u8> {
+    /// A log of no ticks, for [`ArenaLog::push`]: a round on `map` of one
+    /// seat an animal of `animals`, from seat 0.
+    pub fn start(map: u8, animals: &[u8]) -> Vec<u8> {
         let mut log = Vec::with_capacity(ARENA_LOG_MAX);
-        log.extend([ARENA_LOG_VERSION, players, map]);
+        let packed = animals.iter().take(ARENA_SEATS).rev().fold(0, |bits, animal| bits << 2 | (animal & 3));
+        log.extend([ARENA_LOG_VERSION, animals.len().min(255) as u8, map, packed]);
         log.extend([0; 8]);
         log
     }
@@ -541,21 +580,22 @@ impl<'a> ArenaLog<'a> {
     /// client's upload, a replay kept where others can write) would need a
     /// signature as well (`docs/adr/0011`, amended 2026-12-22).
     pub fn seal(log: &mut [u8], hash: u64) {
-        if let Some(slot) = log.get_mut(3..LOG_HEAD) {
+        if let Some(slot) = log.get_mut(4..LOG_HEAD) {
             slot.copy_from_slice(&hash.to_le_bytes());
         }
     }
 
     /// The log, if it is one: a map there is, no code out of range, and
-    /// none but 0 for a seat that does not play.
+    /// none but 0, and no animal but 0, for a seat that does not play.
     pub fn parse(bytes: &'a [u8]) -> Result<ArenaLog<'a>, ArenaLogError> {
         if bytes.len() > ARENA_LOG_MAX {
             return Err(ArenaLogError::TooLong);
         }
-        let Some((&[ARENA_LOG_VERSION, players, map, hash @ ..], ticks)) = bytes.split_first_chunk::<LOG_HEAD>() else { return Err(ArenaLogError::Malformed) };
-        let log = ArenaLog { players, map, hash: u64::from_le_bytes(hash), ticks };
+        let Some((&[ARENA_LOG_VERSION, players, map, packed, hash @ ..], ticks)) = bytes.split_first_chunk::<LOG_HEAD>() else { return Err(ArenaLogError::Malformed) };
+        let log = ArenaLog { players, map, animals: [0, 2, 4, 6].map(|shift| packed >> shift & 3), hash: u64::from_le_bytes(hash), ticks };
+        let unseated = log.animals.iter().zip(0u8..).all(|(animal, seat)| seat < players || *animal == 0);
         let seated = |tick: ArenaTick| tick.codes.iter().zip(0u8..).all(|(code, seat)| if seat < players { arena_is_tick_code(*code) } else { *code == 0 });
-        if !(2..=ARENA_SEATS as u8).contains(&players) || map >= ARENA_MAPS || ticks.len() % LOG_TICK != 0 || !log.ticks().all(seated) {
+        if !(2..=ARENA_SEATS as u8).contains(&players) || map >= ARENA_MAPS || !unseated || ticks.len() % LOG_TICK != 0 || !log.ticks().all(seated) {
             return Err(ArenaLogError::Malformed);
         }
         Ok(log)

@@ -20,7 +20,7 @@ function pairs(log: Uint8Array): Uint32Array {
 }
 
 const played = logs.map(pairs);
-const fresh = (round: number) => new ArenaRound(logs[round][1], logs[round][2]);
+const fresh = (round: number) => new ArenaRound(logs[round][1], logs[round][2], logs[round][3]);
 
 function trap(): void {
   expect(() =>
@@ -32,7 +32,7 @@ function trap(): void {
 
 describe("a round stepped a tick at a time in the server's wasm is the crate stepped natively", () => {
   it("is in every state the crate was in, tick for tick, and ends in the judge's verdict", () => {
-    expect([ABI, logs.length, fixture.steps.length, fixture.refusals.length]).toEqual([17, 7, 62, 252]);
+    expect([ABI, logs.length, fixture.steps.length, fixture.refusals.length]).toEqual([18, 8, 64, 288]);
     for (const [index, log] of logs.entries()) {
       const round = fresh(index);
       const ticks = played[index].length / 2;
@@ -67,13 +67,17 @@ describe("a round stepped a tick at a time in the server's wasm is the crate ste
   it("is for 2 to 4 seats; ar_free gives a handle back to the next round, and a freed round steps and reads no more", () => {
     for (const seats of [0, 1, 5, 256, -1]) expect(() => new ArenaRound(seats, 0), `${seats} seats`).toThrow(RangeError);
     for (const map of [ARENA_MAPS, 256, -1]) expect(() => new ArenaRound(2, map), `map ${map}`).toThrow(RangeError);
+    for (const animals of [0b010000, 0b11000000, 256, -1, 1.5, NaN]) expect(() => new ArenaRound(2, 0, animals), `animals ${animals} for two seats`).toThrow(RangeError);
+    expect([core().ar_new(2, 0, 0b010000), core().ar_new(3, 0, 0b01000000), core().ar_new(2, 0, 1 << 8)].map((h) => h >>> 0), "an animal for a seat that does not play").toEqual([0xffffffff, 0xffffffff, 0xffffffff]);
+    new ArenaRound(2, 0, 0b1111).free();
+    new ArenaRound(4, 0, 255).free();
     const ex = core();
-    const [h1, h2] = [ex.ar_new(2, 0), ex.ar_new(3, ARENA_MAPS - 1)];
+    const [h1, h2] = [ex.ar_new(2, 0, 0), ex.ar_new(3, ARENA_MAPS - 1, 0b100111)];
     ex.ar_free(h1);
-    expect([ex.ar_new(4, 1), ex.ar_step(h1, 0, 0) >= -1, ex.ar_state(99_999), ex.ar_step(99_999, 0, 0)]).toEqual([h1, true, -9, -9]);
+    expect([ex.ar_new(4, 1, 255), ex.ar_step(h1, 0, 0) >= -1, ex.ar_state(99_999), ex.ar_step(99_999, 0, 0)]).toEqual([h1, true, -9, -9]);
     ex.ar_free(h1);
     ex.ar_free(h1);
-    expect([ex.ar_state(h1), ex.ar_new(2, 0)]).toEqual([-9, h1]);
+    expect([ex.ar_state(h1), ex.ar_new(2, 0, 0)]).toEqual([-9, h1]);
     ex.ar_free(h1);
     ex.ar_free(h2);
     const [a, b] = [new ArenaRound(2, 0), new ArenaRound(4, 0)];
