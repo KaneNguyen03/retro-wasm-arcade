@@ -60,8 +60,11 @@ pub enum Stat {
     Count(S, u32),
     /// The robots of seats 1 to `count`, each with its face, name and seat
     /// colour from `table_ui`; bit `seat` of `out` is set for each one
-    /// knocked out.
-    Robots { name: S, count: u8, out: u8 },
+    /// knocked out, and `animals[seat]` is the animal it is drawn as.
+    Robots { name: S, count: u8, out: u8, animals: [u8; 4] },
+    /// Three small numbers under one name, such as a robot's speed,
+    /// balloons and blast.
+    Trio(S, [u8; 3]),
     /// The least and most a message takes to the server and back, in ms;
     /// `None` while there is nothing timed to go by.
     Ping(Option<(u32, u32)>),
@@ -78,7 +81,8 @@ impl Stat {
             Stat::Goal { target, .. } => write!(out, "{} {target}", tr(S::Goal)),
             Stat::Ping(Some((least, most))) => write!(out, "{} {least}-{most} ms", tr(S::BfPing)),
             Stat::Ping(None) => write!(out, "{} —", tr(S::BfPing)),
-            Stat::Robots { name, count, out: gone } => write!(out, "{} {}", tr(name), (1..=count).filter(|s| gone & 1 << s == 0).count()),
+            Stat::Trio(s, [a, b, c]) => write!(out, "{} {a} {b} {c}", tr(s)),
+            Stat::Robots { name, count, out: gone, .. } => write!(out, "{} {}", tr(name), (1..=count).filter(|s| gone & 1 << s == 0).count()),
         };
     }
 }

@@ -980,6 +980,14 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const pics = await d.page.evaluate(() => window.arcadePics);
         check("its pictures all load, none failed (window.arcadePics)", pics && pics.asked > 0 && pics.ready === pics.asked && pics.failed === 0, JSON.stringify(pics));
         await d.frames(2);
+        await d.press("animal", 2);
+        const picking = await d.until((a) => a.targets && a.targets.animal_3, 20);
+        const cards = (await d.state()).targets;
+        const wrong = targetProblems(cards, viewport);
+        check("the animal button opens four cards, each a fingertip or more and inside the window", Boolean(picking) && wrong.length === 0 && [0, 1, 2, 3].every((n) => cards[`animal_${n}`]), wrong.join(", ") || Object.keys(cards).join(", "));
+        await shot("animals", "the animal picker");
+        await d.press("animal_0", 2);
+        check("a card's tap closes the picker, back on the chooser", Boolean(await d.until((a) => a.targets && a.targets.start && !a.targets.animal_0, 20)));
       }
       const field = (await d.state()).targets.field;
       const image = await shot("", "start");

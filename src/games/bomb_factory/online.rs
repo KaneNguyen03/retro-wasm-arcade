@@ -1,7 +1,7 @@
 use super::lockstep::Lockstep;
 use super::*;
 use crate::tables::{self, Answer, Asked, Conn, Join, JsConn, Start, Status as Link};
-use proto::{arena_code, ArenaInput, ArenaPick, ArenaRoomMsg, ArenaStart, ArenaTick, Fields};
+use proto::{arena_code, ArenaAnimal, ArenaInput, ArenaPick, ArenaRoomMsg, ArenaStart, ArenaTick, Fields};
 
 const START_WAIT: f32 = 5.0;
 const TICKS_LOST: f64 = 10.0;
@@ -54,6 +54,7 @@ pub(super) struct Room {
     host: bool,
     you: u8,
     seats: Vec<(u8, String)>,
+    animals: Vec<u8>,
     map: u8,
 }
 
@@ -181,6 +182,33 @@ impl Net {
 
     fn people(&self) -> u8 {
         self.room.as_ref().map_or(0, |r| r.seats.len() as u8)
+    }
+
+    fn mine(&self) -> Option<usize> {
+        self.room.as_ref().and_then(|r| r.seats.iter().position(|s| s.0 == r.you))
+    }
+
+    /// The animal each chip of the waiting room shows: the people's, then
+    /// for each bot the first nobody has, as the room will seat them.
+    fn zoo(&self) -> Vec<u8> {
+        let mut animals = self.room.as_ref().map_or(Vec::new(), |r| r.animals.clone());
+        for _ in 0..self.bots {
+            animals.push((0..SEATS as u8).find(|a| !animals.contains(a)).unwrap_or(0));
+        }
+        animals
+    }
+
+    /// Tells the room the animal chosen, when it is not the seat's already
+    /// and a message between rounds is left for it besides the start.
+    fn tell_animal(&mut self, pet: u8) {
+        let has = self.mine().and_then(|i| self.room.as_ref()?.animals.get(i).copied());
+        let free = self.round.as_ref().is_none_or(|r| r.lost) && self.between + 1 < WAITING_MOST && !self.closed;
+        if has.is_some_and(|animal| animal != pet) && free && self.conn.status() == Link::Connected {
+            let mut json = String::new();
+            ArenaAnimal { id: pet }.write_json(&mut json);
+            self.conn.send_raw(&json);
+            self.between += 1;
+        }
     }
 
     fn can_start(&self) -> bool {
@@ -311,7 +339,18 @@ impl BombFactory {
         }
     }
 
+    pub(super) fn my_colour(&self) -> u8 {
+        self.net.as_ref().and_then(Net::mine).map_or(0, |i| i as u8)
+    }
+
     pub(super) fn update_online(&mut self, dt: f32, input: &Input) {
+        if self.picking && self.screen() == Screen::Waiting {
+            if let (Some(pet), Some(n)) = (self.pick_animal(dt, input), self.net.as_mut()) {
+                n.tell_animal(pet);
+            }
+            return self.poll(dt);
+        }
+        self.picking = false;
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
         let mut targets = Vec::new();
         self.online_targets(&mut targets);
@@ -335,6 +374,7 @@ impl BombFactory {
         if let Some(slot) = SLOTS.iter().position(|s| Some(*s) == tapped) {
             let (people, host) = (usize::from(n.people()), n.room.as_ref().is_some_and(|r| r.host));
             match slot.checked_sub(people) {
+                None if n.mine() == Some(slot) => self.picking = true,
                 Some(b) if host && b < usize::from(n.bots) => n.bots -= 1,
                 Some(_) if host => n.bots = (n.bots + 1).min(SEATS as u8 - n.people()),
                 _ => {}
@@ -476,6 +516,7 @@ impl BombFactory {
     fn take(&mut self, n: &mut Net, msg: ArenaRoomMsg, live: bool) {
         match msg {
             ArenaRoomMsg::Room { code, host, you, seats, map, .. } => {
+                let animals: Vec<u8> = seats.iter().map(|s| s.2).collect();
                 let seats: Vec<(u8, String)> = seats.into_iter().map(|s| (s.0, s.1)).collect();
                 let guest = n.room.as_ref().is_some_and(|r| !r.host);
                 let kept = n.promoted.as_ref().is_some_and(|at| *at == seats || n.round.is_some());
@@ -486,7 +527,11 @@ impl BombFactory {
                     (self.map, self.arena, self.lag) = (map, Arena::new(board, self.arena.players), [Vec2::ZERO; SEATS]);
                     self.starts = self.arena.seats.map(|p| (p.x / TILE, p.y / TILE));
                 }
-                n.room = Some(Room { code, host, you, seats, map });
+                let first = n.room.is_none();
+                n.room = Some(Room { code, host, you, seats, animals, map });
+                if let Some(pet) = self.pet.filter(|_| first) {
+                    n.tell_animal(pet);
+                }
             }
             ArenaRoomMsg::Count { ms, players, index, map, animals } => {
                 self.prepare();
@@ -569,7 +614,7 @@ impl BombFactory {
                 let lead = if room.host { *seat == room.you } else { *seat != room.you && others == 1 };
                 (if nick.is_empty() { tr(S::TlGuest).into() } else { nick.clone() }, lead.then_some(S::BfHostTag), false)
             }
-            (None, Some(b)) if b < usize::from(self.net.as_ref().map_or(0, |n| n.bots)) => (seat_name(i as u8).into(), Some(S::TlBotTag), room.host),
+            (None, Some(b)) if b < usize::from(self.net.as_ref().map_or(0, |n| n.bots)) => (seat_name(self.net.as_ref().and_then(|n| n.zoo().get(i).copied()).unwrap_or(0)).into(), Some(S::TlBotTag), room.host),
             _ if room.host => ("+".into(), None, true),
             _ => ("—".into(), None, false),
         }
@@ -668,7 +713,7 @@ impl BombFactory {
                     kit::surface(r, (14.0 * u).min(r.h / 2.0), PAL.s2, PAL.line);
                     let sits = i < people.len() + usize::from(n.bots);
                     if sits {
-                        avatar(vec2(r.center().x, r.y + r.h * 0.22), r.h * 0.13, i as u8, false);
+                        avatar(vec2(r.center().x, r.y + r.h * 0.22), r.h * 0.13, n.zoo().get(i).copied().unwrap_or(0), i as u8, false);
                     }
                     let shown = squeeze(&who, |s| common::text_width(s, small) <= r.w - 8.0 * u);
                     let name_at = match (sits, tag.is_some()) {
@@ -809,6 +854,58 @@ mod tests {
 
     fn sent(conn: &Fake) -> Vec<String> {
         conn.borrow().sent.clone()
+    }
+
+    fn zoo(you: u8, animals: &[u8]) -> ArenaRoomMsg {
+        ArenaRoomMsg::Room { code: "ABCD2345".into(), host: you == 0, you, seats: animals.iter().zip(0u8..).map(|(animal, seat)| (seat, format!("P{seat}"), *animal)).collect(), playing: false, map: 0 }
+    }
+
+    #[test]
+    fn a_seat_opens_the_picker_from_its_own_chip_and_tells_the_room_its_animal_once() {
+        let (mut game, conn) = room(Start::Create);
+        say(&conn, zoo(0, &[0, 1]));
+        frames(&mut game, 1);
+        assert!(sent(&conn).is_empty(), "nothing chosen on this device: the seat's animal stays");
+        tap(&mut game, "slot_1");
+        assert!(!game.picking, "another seat's chip opens nothing");
+        tap(&mut game, "slot_0");
+        assert!(game.picking);
+        tap(&mut game, "animal_2");
+        assert_eq!((game.picking, game.pet, sent(&conn)), (false, Some(2), vec![r#"{"t":"animal","id":2}"#.to_string()]), "the animal's number and nothing else");
+        say(&conn, zoo(0, &[2, 1]));
+        frames(&mut game, 1);
+        tap(&mut game, "slot_0");
+        tap(&mut game, "animal_2");
+        assert_eq!((game.picking, sent(&conn).len()), (false, 1), "the animal the seat has is not sent again");
+        tap(&mut game, "slot_0");
+        tap(&mut game, "animal_1");
+        assert_eq!(sent(&conn).last().map(String::as_str), Some(r#"{"t":"animal","id":1}"#), "two seats may have one animal");
+        tap(&mut game, "slot_0");
+        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: 0, map: 0, animals: vec![1, 1] });
+        frames(&mut game, 2);
+        assert!(!game.picking && game.animals[..2] == [1, 1], "the round closes the picker and plays the room's animals");
+    }
+
+    #[test]
+    fn a_remembered_animal_is_told_on_sitting_down_and_choices_leave_a_message_for_the_start() {
+        common::store_set("bomb.animal", 4);
+        let (mut game, conn) = room(Start::Create);
+        say(&conn, zoo(0, &[0, 1]));
+        frames(&mut game, 1);
+        assert_eq!(sent(&conn), [r#"{"t":"animal","id":3}"#], "the Duck kept on this device");
+        say(&conn, zoo(0, &[3, 1]));
+        frames(&mut game, 1);
+        assert_eq!(sent(&conn).len(), 1, "told once, not at every room message");
+        for round in 0..12u8 {
+            let animal = usize::from(round % 3);
+            tap(&mut game, "slot_0");
+            tap(&mut game, ["animal_0", "animal_1", "animal_2"][animal]);
+            let has = sent(&conn).last().and_then(|m| m.chars().rev().nth(1)).and_then(|c| c.to_digit(10)).unwrap_or(3) as u8;
+            say(&conn, zoo(0, &[has, 1]));
+            frames(&mut game, 1);
+        }
+        assert_eq!(sent(&conn).len(), usize::from(WAITING_MOST) - 1, "eight of the nine messages between rounds at most, one left for the start");
+        assert!(game.can_start());
     }
 
     fn line(game: &BombFactory) -> Option<S> {

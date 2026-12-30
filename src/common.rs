@@ -918,6 +918,11 @@ impl Fx {
         }
     }
 
+    #[cfg(test)]
+    pub fn popup_count(&self) -> usize {
+        self.popups.len()
+    }
+
     pub fn draw_popups(&self, size: f32) {
         for p in &self.popups {
             let t = p.age / POPUP_LIFE;

@@ -393,6 +393,11 @@ strings! {
     BombMap4 => "Village", "Làng chài";
     BombMap5 => "Canal", "Kênh đào";
     BombRandom => "Random", "Ngẫu nhiên";
+    BombPick => "Pick your animal", "Chọn con vật";
+    BombSpeed => "Speed", "Tốc độ";
+    BombBalloons => "Balloons", "Bóng nước";
+    BombBlast => "Splash", "Tầm bắn";
+    BombTrio => "Spd Bal Spl", "Tốc Bóng Tầm";
     BombSession => "Wins this session", "Thắng trong phiên";
     BombRotate => "Turn the screen sideways for a bigger beach", "Xoay ngang màn hình để bãi biển rộng hơn";
     TurnSideways => "Turn your phone sideways to play", "Xoay ngang điện thoại để chơi";
