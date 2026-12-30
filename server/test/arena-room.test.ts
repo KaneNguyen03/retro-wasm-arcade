@@ -527,8 +527,13 @@ describe("a round: open, the countdown, the clock, the log and the room's own ar
     expect(shown(guest), "the choice stays for the next round").toEqual([3, 3]);
     const again = await join(code, false, guest.account);
     await until(() => said(again, "room").length > 0, "the seat taken again");
-    expect(shown(again), "and for the same account's next socket").toEqual([3, 3]);
-    for (const c of [host, again]) c.ws.close();
+    expect(shown(again), "and for a socket that replaces the account's open one").toEqual([3, 3]);
+    again.ws.close();
+    await until(() => said(host, "room").at(-1)?.seats.length === 1, "the seat left");
+    const back = await join(code, false, guest.account);
+    await until(() => said(back, "room").length > 0, "the account sits down again");
+    expect(shown(back), "a seat that was left and taken again starts as its seat's animal: the page sends its choice again").toEqual([3, 1]);
+    for (const c of [host, back]) c.ws.close();
   });
 
   it("counts a choice of animal among a sitting's ten messages between two rounds, and drops one sent in a round", async () => {

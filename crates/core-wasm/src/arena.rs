@@ -25,7 +25,7 @@ fn with_round<R>(h: u32, f: impl FnOnce(&mut Round) -> R) -> Option<R> {
 pub extern "C" fn ar_new(players: u32, map: u32, animals: u32) -> u32 {
     let (Ok(players), Ok(map)) = (usize::try_from(players), u8::try_from(map)) else { return u32::MAX };
     let seats = [0, 2, 4, 6].map(|shift| (animals >> shift & 3) as u8);
-    let seated = seats.get(..players).filter(|_| players >= 4 || animals >> (2 * players) == 0);
+    let seated = seats.get(..players).filter(|_| animals >> (2 * players) == 0);
     let Some(round) = seated.and_then(|animals| Round::new(map, animals)) else { return u32::MAX };
     ROUNDS.with(|rounds| {
         let mut rounds = rounds.borrow_mut();

@@ -107,9 +107,10 @@ pub const MAX_RANGE: u8 = 6;
 /// In units a tick: seven tiles a second.
 pub const MAX_SPEED: u8 = 7 * SPEED_STEP;
 
-/// What a robot starts a round with. A pickup adds one to one of the three,
-/// up to [`MAX_SPEED`], [`MAX_STOCK`] and [`MAX_RANGE`], the same for every
-/// animal.
+/// What a robot starts a round with. A pickup adds one canister, one tile
+/// of range or [`SPEED_STEP`] units a tick of speed, up to [`MAX_STOCK`],
+/// [`MAX_RANGE`] and [`MAX_SPEED`], the same for every animal: a profile is
+/// a head start, and robots at all three caps are alike.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Profile {
     /// Units a tick ([`SPEED_STEP`] of them are a tile a second).

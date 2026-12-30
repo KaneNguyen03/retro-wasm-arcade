@@ -65,10 +65,10 @@ describe("a round stepped a tick at a time in the server's wasm is the crate ste
   });
 
   it("is for 2 to 4 seats; ar_free gives a handle back to the next round, and a freed round steps and reads no more", () => {
-    for (const seats of [0, 1, 5, 256, -1]) expect(() => new ArenaRound(seats, 0), `${seats} seats`).toThrow(RangeError);
-    for (const map of [ARENA_MAPS, 256, -1]) expect(() => new ArenaRound(2, map), `map ${map}`).toThrow(RangeError);
+    for (const seats of [0, 1, 5, 256, -1]) expect(() => new ArenaRound(seats, 0, 0), `${seats} seats`).toThrow(RangeError);
+    for (const map of [ARENA_MAPS, 256, -1]) expect(() => new ArenaRound(2, map, 0), `map ${map}`).toThrow(RangeError);
     for (const animals of [0b010000, 0b11000000, 256, -1, 1.5, NaN]) expect(() => new ArenaRound(2, 0, animals), `animals ${animals} for two seats`).toThrow(RangeError);
-    expect([core().ar_new(2, 0, 0b010000), core().ar_new(3, 0, 0b01000000), core().ar_new(2, 0, 1 << 8)].map((h) => h >>> 0), "an animal for a seat that does not play").toEqual([0xffffffff, 0xffffffff, 0xffffffff]);
+    expect([core().ar_new(2, 0, 0b010000), core().ar_new(3, 0, 0b01000000), core().ar_new(2, 0, 1 << 8), core().ar_new(4, 0, 1 << 8), core().ar_new(4, 0, 0xffffff00)].map((h) => h >>> 0), "an animal for a seat that does not play, or a bit above the four seats'").toEqual([0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff]);
     new ArenaRound(2, 0, 0b1111).free();
     new ArenaRound(4, 0, 255).free();
     const ex = core();
@@ -80,10 +80,10 @@ describe("a round stepped a tick at a time in the server's wasm is the crate ste
     expect([ex.ar_state(h1), ex.ar_new(2, 0, 0)]).toEqual([-9, h1]);
     ex.ar_free(h1);
     ex.ar_free(h2);
-    const [a, b] = [new ArenaRound(2, 0), new ArenaRound(4, 0)];
+    const [a, b] = [new ArenaRound(2, 0, 0), new ArenaRound(4, 0, 0)];
     a.step(1, 1);
     a.free();
-    const c = new ArenaRound(3, 0);
+    const c = new ArenaRound(3, 0, 0);
     expect(() => a.step(1, 1)).toThrow("ar_step gave -9");
     expect(() => a.state()).toThrow("no such round: it was freed");
     a.free();
@@ -106,9 +106,9 @@ describe("a round stepped a tick at a time in the server's wasm is the crate ste
   });
 
   it("past ARENA_ROUNDS_MOST rounds never freed, the next round throws the module away, so the leaked ones go and every live room steps again", () => {
-    const leaked = Array.from({ length: ARENA_ROUNDS_MOST }, () => new ArenaRound(2, 0));
+    const leaked = Array.from({ length: ARENA_ROUNDS_MOST }, () => new ArenaRound(2, 0, 0));
     const before = coreGeneration();
-    const next = new ArenaRound(2, 0);
+    const next = new ArenaRound(2, 0, 0);
     expect([coreGeneration(), leaked.every((r) => r.lost), next.lost, next.state().tick]).toEqual([before + 1, true, false, 0]);
     next.free();
   });
