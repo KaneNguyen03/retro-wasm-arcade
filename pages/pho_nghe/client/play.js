@@ -37,7 +37,7 @@ let count = 4, map = 'inner', seats = 4, me = 0, mine = isPerson(keep('person'))
 let nick = tidy(Q.get('name') ?? keep('name'));
 let board = null, run = 0, team = [], colors = [], faces = [], asking = null, log = [], shown = {}, near = '', playing = 0;
 let W = 0, H = 0, wide = false;
-let source = null, moving = null, ground = 'inner', order = null;
+let source = null, moving = null, ground = 'inner', order = null, owed = null;
 
 const t = (key, ...a) => { const v = TEXT[lang][key]; return typeof v == 'function' ? v(...a) : v; };
 const line = (key, ...a) => TEXT[lang].l[key](...a);
@@ -83,7 +83,7 @@ const spot = i => kind(i) == 'beach' ? `${site(i)} (${board.info[i].world})` : s
 const edge = side => parseFloat(getComputedStyle(document.body).getPropertyValue('--s' + side)) || 0;
 const room = () => {
   const s = $('#seats').getBoundingClientRect();
-  return wide ? { left: s.right + 6, right: 62 + edge('r'), top: 8 + edge('t'), bot: 8 + edge('b') } : { left: edge('l'), right: edge('r'), top: s.bottom + 46, bot: 10 + edge('b') };
+  return wide ? { left: s.right + 6, right: 62 + edge('r'), top: 8 + edge('t'), bot: 8 + edge('b'), foot: 8 + edge('b') } : { left: edge('l'), right: edge('r'), top: s.bottom + 46, bot: Math.max(10 + edge('b'), Math.round(H - s.bottom - 46 - W * .93)), foot: 10 + edge('b') };
 };
 const layout = () => {
   W = innerWidth;
@@ -94,7 +94,10 @@ const layout = () => {
   if (!board) return;
   document.body.style.setProperty('--under', $('#seats').getBoundingClientRect().bottom + 'px');
   middle.at = '';
-  Object.assign(board.cfg, roomy());
+  const { bot } = room(), below = bot - 14 - edge('b');
+  $('#feed').style.height = below + 'px';
+  $('#feed').classList.toggle('none', wide || below < 84);
+  Object.assign(board.cfg, roomy(), wide ? { rest: 50, low: 40, whole: false } : { rest: 70, low: 50, whole: true });
   board.size(W, H);
   if (board.st.zoom >= .01) {
     const f = roomy();
@@ -102,15 +105,9 @@ const layout = () => {
   } else center();
 };
 addEventListener('resize', layout);
-const VIEW = {
-  wide: { rest: 50, low: 40, near: .54, follow: .84, deep: .84, drop: 0 },
-  tall: { rest: 70, low: 52, near: .52, follow: .8, deep: .5, drop: .12 },
-  docked: { rest: 70, low: 52, near: .52, follow: .84, deep: .84, drop: 0 },
-};
 const roomy = () => {
-  const c = $('#card'), list = c.classList.contains('list'), shown = !c.hidden && !c.classList.contains('order');
-  const free = { ...room(), ...(wide ? VIEW.wide : shown ? VIEW.docked : VIEW.tall) };
-  if (!shown) return free;
+  const c = $('#card'), list = c.classList.contains('list'), open = !c.hidden && !c.classList.contains('order'), free = room();
+  if (!open) return free;
   if (!wide) free.bot = Math.max(free.bot, Math.min(c.offsetHeight + 14, H - free.top - (list ? 150 : 240)));
   else if (list && H < 620) free.right = c.offsetWidth + 72 + edge('r');
   return free;
@@ -148,6 +145,18 @@ const inside = (x, y) => {
 new ResizeObserver(() => { if (inside.at) inside(...inside.at); }).observe($('#card'));
 const center = () => { const [x, y] = board.center(); middle(x * W, y * H); };
 
+const jot = (text, p) => {
+  log.unshift([text, p]);
+  log.length = Math.min(log.length, 80);
+  feed();
+};
+const entry = ([text, p]) => {
+  const r = el('div', 'row', text);
+  r.style.setProperty('--own', color(p));
+  return r;
+};
+const feed = () => $('#feed').replaceChildren(...log.slice(0, 12).map(entry));
+
 const seat = p => $('#seats').children[p];
 const AIMS = [
   '<path d="M1 6q2-3 4 0t4 0 4 0 2 0M1 11q2-3 4 0t4 0 4 0 2 0" fill="none" stroke="#6fd0f0" stroke-width="2"/>',
@@ -159,13 +168,15 @@ const alarm = (text, p, ms, key) => {
   const e = $('#alarm');
   e.textContent = text;
   e.hidden = false;
-  log.unshift([text, p]);
+  jot(text, p);
   cue(key);
   clearTimeout(e.timer);
   e.timer = setTimeout(() => { e.hidden = true; }, ms);
 };
+const digest = s => [s.plies, ...s.P.map(P => P.cash)].join();
 const hud = () => {
   const s = cur();
+  document.body.dataset.game = digest(s);
   s.P.forEach((P, p) => {
     const e = seat(p), before = shown[p];
     e.classList.toggle('on', playing == p && !s.over);
@@ -246,8 +257,8 @@ const sync = quiet => {
 
 const banner = (text, p, ms = 2600) => {
   const e = $('#flash');
-  if (!log[0]?.[0].endsWith(text)) log.unshift([text, p]);
-  log.length = Math.min(log.length, 80);
+  if (owed?.[0] == text) owed = null;
+  if (!log[0]?.[0].endsWith(text)) jot(text, p);
   e.style.setProperty('--own', color(p));
   e.style.setProperty('--on', ink(p));
   $('#fi').src = faces[p];
@@ -519,7 +530,7 @@ async function contest(p, o, win, prize, id) {
   const judge = () => {
     sides.forEach((e, k) => {
       const mine = win && (k ? o : p) == won;
-      e.classList.add(!win ? 'even' : mine ? 'won' : 'beaten');
+      e.classList.add(!win ? 'even' : mine ? 'won' : 'second');
       e.append(el('em', '', t(!win ? 'even' : mine ? 'victory' : 'defeat')));
     });
     box.append(el('p', '', prize));
@@ -553,7 +564,7 @@ async function played(a, s, id) {
             : r[n](who(p), n == 2 ? who(o) : site(o));
   const [title] = TEXT[lang].c[n];
   const c = $('#card'), text = n == 4 && hit == 1 ? `${name(p)} & ${name(o)}` : result;
-  log.unshift([`${title}: ${result}`, p]);
+  jot(`${title}: ${result}`, p);
   if (c.hidden && isMe(p)) banner(result, p);
   else {
     if (c.hidden) show({ p, verb: t('draws'), art: n, title });
@@ -642,14 +653,32 @@ async function grouped(a, s, id) {
     board.offer([]);
   }
 }
+const saying = (a, s) => {
+  const { act, seat: p, at, amount, other } = s.R, from = a.P[p].at, n = who(p), x = money(amount), place = spot(at);
+  const level = () => kind(at) == 'beach' ? t('nth', s.P[p].beaches) : levelName(at, s.T[at].level);
+  return {
+    [ACT.buy]: () => ['buy', n, place, level()],
+    [ACT.build]: () => ['build', n, place, level()],
+    [ACT.rent]: () => amount || a.T[from].rent ? ['rent', n, who(other), x] : ['norent', n],
+    [ACT.take]: () => ['take', n, place, who(other), x],
+    [ACT.tax]: () => ['tax', n, x],
+    [ACT.reward]: () => ['got', n, x],
+    [ACT.ferry]: () => ['ferry', n, at - from, place],
+    [ACT.host]: () => ['host', n, place, s.boost],
+    [ACT.flight]: () => ['book', n],
+    [ACT.skip]: () => a.T[from].price ? ['skip', n, spot(from)] : null,
+  }[act]?.() ?? null;
+};
+const owe = (p, said) => { owed = said && [line(...said), p]; };
 async function perform(a, s, id) {
-  const R = s.R, p = R.seat, at = a.P[p].at, x = money(R.amount), n = who(p), place = spot(R.at);
+  const R = s.R, p = R.seat, at = a.P[p].at, x = money(R.amount), said = saying(a, s);
+  owe(p, said);
   if (s.D.card >= 0) await played(a, s, id);
   switch (R.act) {
     case ACT.buy:
     case ACT.build: {
       const l = kind(R.at) == 'beach' ? t('nth', s.P[p].beaches) : levelName(R.at, s.T[R.at].level);
-      tell(p, R.act == ACT.buy ? 'buy' : 'build', n, place, l);
+      tell(p, ...said);
       coins(p, -1, R.amount);
       hud();
       await board.build(R.at, p, s.T[R.at].level - 1);
@@ -660,12 +689,12 @@ async function perform(a, s, id) {
       break;
     }
     case ACT.rent:
-      if (!R.amount && !a.T[at].rent) { cue('stop'); tell(p, 'norent', n); await pause(900, id); break; }
+      if (!R.amount && !a.T[at].rent) { cue('stop'); tell(p, ...said); await pause(900, id); break; }
       await lose(a, s, id, p, R.other, at, R.amount);
       break;
     case ACT.take:
       await contest(p, R.other, 1, t('bought', site(at), x), id);
-      tell(p, 'take', n, place, who(R.other), x);
+      tell(p, ...said);
       coins(p, R.other, a.T[at].value + a.T[at].rent);
       hud();
       await board.smash(R.at, p, s.T[R.at].level - 1);
@@ -674,10 +703,10 @@ async function perform(a, s, id) {
       pop(R.at, `${t('rent')} ${money(s.T[R.at].rent)}`);
       await pause(700, id);
       break;
-    case ACT.tax: await sellOff(a, s, id); tell(p, 'tax', n, x); coins(p, -1, R.amount); hud(); await pause(900, id); break;
-    case ACT.reward: tell(p, 'got', n, x); coins(-1, p, R.amount); hud(); await pause(900, id); break;
+    case ACT.tax: await sellOff(a, s, id); tell(p, ...said); coins(p, -1, R.amount); hud(); await pause(900, id); break;
+    case ACT.reward: tell(p, ...said); coins(-1, p, R.amount); hud(); await pause(900, id); break;
     case ACT.ferry:
-      tell(p, 'ferry', n, R.at - at, place);
+      tell(p, ...said);
       coins(p, -1, R.amount);
       hud();
       board.aim(R.at, p);
@@ -686,7 +715,7 @@ async function perform(a, s, id) {
       await walkTo(p, R.at - at, id);
       break;
     case ACT.host:
-      tell(p, 'host', n, place, s.boost);
+      tell(p, ...said);
       coins(p, -1, R.amount);
       hud();
       board.look(R.at);
@@ -696,13 +725,13 @@ async function perform(a, s, id) {
       await pause(1300, id);
       break;
     case ACT.flight:
-      tell(p, 'book', n);
+      tell(p, ...said);
       coins(p, -1, R.amount);
       hud();
       cue('coinOut');
       await pause(900, id);
       break;
-    case ACT.skip: if (a.T[at].price) { tell(p, 'skip', n, spot(at)); await pause(600, id); }
+    case ACT.skip: if (said) { tell(p, ...said); await pause(600, id); }
   }
   await grouped(a, s, id);
   board.out();
@@ -769,20 +798,21 @@ async function roll(s, id) {
   c.querySelector('.note')?.remove();
   const say = el('p', 'result', '…');
   c.querySelector('.body').append(say);
-  const lucky = a + b == 12;
+  const lucky = a + b == 12, moves = cur().P[p].at != P.at;
+  const said = moves ? ['move', who(p), a + b, spot(R.at)] : ['stuck', who(p)];
+  owe(p, said);
   await dice.roll(a, b, lucky ? t('double') : '');
   check(id);
-  const moves = cur().P[p].at != P.at;
   say.textContent = !moves ? t('nodouble', a, b) : (held ? t('freed') + ' ' : '') + t('total', a, b, site(R.at));
   say.classList.add('in');
   if (moves) { board.aim(R.at, p); cue('aim'); }
   await pause(lucky ? 1000 : 620, id);
   hide();
   if (moves) {
-    tell(p, 'move', who(p), a + b, spot(R.at));
+    tell(p, ...said);
     await walkTo(p, (R.at - R.from + 32) % 32, id);
-    if (R.at == 8) { tell(p, 'jailed', who(p)); await pause(700, id); }
-  } else { tell(p, 'stuck', who(p)); await pause(500, id); }
+    if (R.at == 8) { tell(p, 'stranded', who(p)); await pause(700, id); }
+  } else { tell(p, ...said); await pause(500, id); }
   board.out();
   if (R.amount) { tell(p, 'salary', who(p)); coins(-1, p, R.amount); hud(); await pause(700, id); }
 }
@@ -866,7 +896,7 @@ async function opening(id) {
     e.animate([{ translate: `${before[p].left - r.left}px ${before[p].top - r.top}px` }, { translate: '0 0' }], { duration: 520 / speed, easing: 'cubic-bezier(.3,1.4,.5,1)' });
   });
   note.textContent = t('orderdone', name(order[0]));
-  log.unshift([t('orderlog', order.map(name).join(' → ')), order[0]]);
+  jot(t('orderlog', order.map(name).join(' → ')), order[0]);
   cue('crown');
   await hold(t('begin'), 1900);
   hide();
@@ -904,13 +934,13 @@ const region = i => {
   $('#world').textContent = w.name;
   document.body.style.setProperty('--glow', css(w.color));
 };
-const finish = id => {
+const finish = (id, again) => {
   const s = cur(), w = s.winner, e = $('#end');
   hud();
   hide();
   $('#alarm').hidden = true;
   board.offer(s.T.map((q, i) => i).filter(i => s.T[i].win));
-  cue('win');
+  if (!again) cue('win');
   $('#eh').textContent = isMe(w) ? t('youwin') : t('win', name(w));
   $('#ew').textContent = TEXT[lang].how[s.how];
   e.style.setProperty('--own', color(w));
@@ -925,8 +955,8 @@ const finish = id => {
     }));
   $('#again').textContent = t('again');
   $('#see').textContent = t('see');
-  banner($('#eh').textContent + ' ' + TEXT[lang].how[s.how], w, 5000);
-  setTimeout(() => { if (id == run) e.hidden = false; }, 1800 / speed);
+  if (!again) banner($('#eh').textContent + ' ' + TEXT[lang].how[s.how], w, 5000);
+  setTimeout(() => { if (id == run) e.hidden = false; }, again ? 0 : 1800 / speed);
 };
 
 const alone = () => {
@@ -955,6 +985,9 @@ const clear = () => {
 const lost = () => {
   run++;
   asking = null;
+  if (owed) jot(...owed);
+  owed = null;
+  document.body.dataset.game = digest(cur());
   clear();
   stuck(t('lost'), true);
 };
@@ -970,6 +1003,7 @@ async function game({ who: them, seat: own, land, moves }) {
   ground = land;
   moving = moves;
   order = null;
+  owed = null;
   colors = seatColors(team);
   stage?.end();
   stage = null;
@@ -1029,7 +1063,8 @@ async function mount(id, again) {
   layout();
   sync(true);
   const s = cur();
-  s.P.forEach((P, p) => { if (P.alive) board.men[p].i = P.at; else board.gone(p); });
+  s.P.forEach((P, p) => { if (P.alive) board.men[p].i = P.at; else board.gone(p, true); });
+  feed();
   region(s.P[s.turn].at);
   board.snap(s.turn);
   center();
@@ -1053,7 +1088,8 @@ async function play(id) {
     if (order) ranked(order);
     else rules.deal(seats, order = await opening(id));
     hud();
-    await turns(id);
+    if (cur().over) finish(id, true);
+    else await turns(id);
   } catch (e) {
     if (!(e instanceof Stop)) { console.error(e); throw e; }
   }
@@ -1191,11 +1227,7 @@ const menu = () => {
   motionInto($('#mot'));
   rulesInto($('#rl1'));
   $('#auto').checked = auto;
-  $('#hist').replaceChildren(...log.map(([text, p]) => {
-    const r = el('div', 'row', text);
-    r.style.setProperty('--own', color(p));
-    return r;
-  }));
+  $('#hist').replaceChildren(...log.map(entry));
   $('#menu').hidden = false;
   behind(true);
   $('#menu').querySelector('button').focus({ preventScroll: true });

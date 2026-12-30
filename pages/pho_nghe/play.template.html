@@ -30,9 +30,9 @@ h1, h2, h3, p { margin: 0 }
 .aim { display: flex; justify-content: center; gap: 7px; font-size: 13px; line-height: 1.2; color: #d9dcea }
 .aim span { display: flex; align-items: center; gap: 2px }
 .aim svg { width: 13px; height: 13px }
-.aim i { font-style: normal }
+.aim i { font-style: normal; letter-spacing: -.05em }
 @container (max-width: 139px) { .aim { gap: 4px } .aim span { gap: 1px } .aim svg { width: 12px; height: 12px } }
-@container (max-width: 120px) { .aim { justify-content: space-evenly; gap: 0 } .aim span { flex-direction: column; gap: 0 } .aim svg { width: 15px; height: 15px } }
+@container (max-width: 120px) { .aim { justify-content: space-between; gap: 0; padding: 0 4px } .aim span { flex-direction: column; gap: 0 } .aim svg { width: 15px; height: 15px } }
 .seat.on { outline: 3px solid #fff }
 .wide .seat.on { transform: translateX(6px) }
 .seat.dead { filter: grayscale(1); opacity: .5 }
@@ -47,6 +47,9 @@ h1, h2, h3, p { margin: 0 }
 #world { position: fixed; z-index: 2; background: var(--panel); border: 2.5px solid var(--ink); border-top: 5px solid var(--glow); border-radius: 7px; padding: 2px 12px 3px; white-space: nowrap }
 .wide #world { bottom: calc(12px + var(--sb)); right: calc(14px + var(--sr)) }
 .tall #world { left: calc(6px + var(--sl)); top: calc(var(--under) + 5px) }
+#feed { position: fixed; z-index: 2; left: calc(6px + var(--sl)); right: calc(6px + var(--sr)); bottom: calc(8px + var(--sb)); display: flex; flex-flow: column wrap; align-content: flex-start; gap: 5px; overflow: hidden; padding: 7px; background: var(--panel); border: 2.5px solid var(--ink); border-radius: 12px; pointer-events: none }
+#feed .row { width: 100%; margin: 0 }
+#feed.none, .wide #feed, body:has(:is(#card, #contest):not([hidden])) #feed { display: none }
 #tools { position: fixed; z-index: 5; display: flex; gap: 6px }
 #tools button { width: 44px; height: 44px; border: 2.5px solid var(--ink); border-radius: 10px; background: var(--paper); font-size: 20px; padding: 0 }
 .wide #tools { top: calc(10px + var(--st)); right: calc(10px + var(--sr)); flex-direction: column }
@@ -146,9 +149,9 @@ h1, h2, h3, p { margin: 0 }
 .side em { position: absolute; left: 50%; top: 40px; translate: -50% -50%; rotate: -8deg; font-style: normal; white-space: nowrap; font-size: 44px; line-height: 1; -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; animation: slam .34s both }
 .won { outline: 4px solid #ffc83c; scale: 1.06 }
 .won em { color: #ffd23a }
-.beaten { background: #3d4152; color: #c9cede }
-.beaten img { filter: grayscale(1) brightness(.6) }
-.beaten em { color: #ff6a55 }
+.second { background: #3d4152; color: #c9cede }
+.second img { filter: grayscale(1) brightness(.6) }
+.second em { color: #ff6a55 }
 .even em { color: #fff }
 #contest p { grid-column: 1 / 4; justify-self: center; margin-top: 12px; padding: 5px 16px; border: 3px solid var(--ink); border-radius: 10px; background: #ffc83c; color: var(--ink); font-size: 18px; line-height: 1.25; animation: open .3s }
 @keyframes slam { 0% { opacity: 0; scale: 3.2 } 60% { opacity: 1; scale: .88 } 100% { scale: 1 } }
@@ -376,6 +379,7 @@ h1, h2, h3, p { margin: 0 }
 <canvas id="c"></canvas>
 <div id="seats"></div>
 <div id="world"></div>
+<div id="feed" aria-hidden="true"></div>
 <div id="tools"><button id="gear" aria-label="Settings">⚙</button><button id="mute"></button></div>
 <div id="peek" role="status" hidden></div>
 <section id="card" class="mid" aria-live="polite" hidden></section>

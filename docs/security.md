@@ -36,8 +36,8 @@ secrets there; `docs/build-and-deploy.md`), and Jenkins runs that step
 | Check | Tool | Fails on |
 | --- | --- | --- |
 | Rust crates | `cargo deny check advisories` (RustSec database; `deny.toml`) | any advisory or yanked crate in `Cargo.lock` not listed in `deny.toml` with a reason |
-| Node packages | `npm audit --omit=dev --audit-level=high` for every committed `package-lock.json` (`tools/harness`, `server/`) | a high or critical advisory in production dependencies; dev-only advisories are printed |
-| Lockfiles | git, grep | a `package.json` without its `package-lock.json`, no `Cargo.lock`, or an npm lockfile with a package that does not come from `https://registry.npmjs.org/` |
+| Node packages | `npm audit --omit=dev --audit-level=high` for every committed `package-lock.json` (`tools/harness`, `server/`, `pages/pho_nghe`) | a high or critical advisory in production dependencies; dev-only advisories are printed |
+| Lockfiles | git, grep | a `package.json` without its `package-lock.json`, no `Cargo.lock`, an npm lockfile that is not version 3, a `resolved` value outside `https://registry.npmjs.org/`, a `version` value that is a URL, a path or a git source, or a `.npmrc` that sets a registry. It reads the lockfiles as text and does not download or compare any package |
 | Script origins | grep | a `<script>`/`<link>` in `web/` from another origin, or a host in `web/` code (outside comments) that is not one of the exact hosts listed in `scripts/security.sh`. No wildcards: when the Worker gets its address, that one host is added in a reviewed commit |
 | Secrets | gitleaks (`.gitleaks.toml`) | a secret-looking string in the files git would commit, lockfiles included, or in the branch's commits since `origin/main`. With no branch commits (Jenkins builds `main` itself), or with `--history` / `SECURITY_HISTORY=1` (set in the Jenkinsfile), every commit of `HEAD` is scanned. Never other branches (Jenkins fetches them all as `origin/*`). A branch's own commits are scanned by its pull request's check when the PR targets `main`; a branch with no such PR is scanned only once it reaches `main` |
 

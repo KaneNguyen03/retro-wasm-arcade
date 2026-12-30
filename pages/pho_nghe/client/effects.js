@@ -216,12 +216,12 @@ export function effects({ scene, bake }) {
   const guard = { stance: .28, crouch: .16, lean: .12, armL: -.55, armR: -.75, twist: 0, tilt: 0 };
   const UP = V(0, 1, 0);
   const chest = (f, dy = 2.3) => f.g.position.clone().add(V(0, dy * f.g.scale.x, 0));
-  const blow = async (a, b, side, { word, big, cue, hurt }) => {
+  const flourish = async (a, b, side, { word, big, cue, scored }) => {
     await to(a.fx, { twist: -.75, armL: 1.0, lean: -.16, crouch: big ? .40 : .24, x: a.fx.x - side * .16 }, big ? .30 : .17);
     await to(a.fx, { twist: .65, armL: -2.0, lean: .42, crouch: .12, x: a.fx.x + side * (big ? .62 : .44) }, .085, fall);
-    cue(big ? 'big' : 'hit');
+    cue(big ? 'big' : 'clap');
     bam(chest(b).add(V(-side * .5, big ? 2.0 : 1.4, 0).applyAxisAngle(UP, a.fx.axis)), word, big ? 3.6 : 2.4, { d: big ? .75 : .42, ...(big ? { fill: '#e8342a' } : {}) });
-    hurt?.(side > 0 ? 1 : 0, big);
+    scored?.(side > 0 ? 1 : 0, big);
     shake(big ? .42 : .16);
     stop(big ? .12 : .06);
     if (big) return to(a.fx, { ...guard, armL: -.2 }, .3);
@@ -243,7 +243,7 @@ export function effects({ scene, bake }) {
     }
   };
 
-  const contest = async (a, rival, { door, axis, win, words, cue, hurt }) => {
+  const contest = async (a, rival, { door, axis, win, words, cue, scored }) => {
     const b = rival.double ??= rival.twin();
     tempo = .74;
     const face = f => {
@@ -273,9 +273,9 @@ export function effects({ scene, bake }) {
     dust(b.g.position, 8, .8);
     await run(.10);
     if (win < 0) {
-      await blow(a, b, 1, { word: words[0], cue, hurt });
-      await blow(b, a, -1, { word: words[1], cue, hurt });
-      await blow(b, a, -1, { word: words[2], big: 1, cue, hurt });
+      await flourish(a, b, 1, { word: words[0], cue, scored });
+      await flourish(b, a, -1, { word: words[1], cue, scored });
+      await flourish(b, a, -1, { word: words[2], big: 1, cue, scored });
       cue('fall');
       await to(a.fx, { fall: 1.45, x: -1.35, yaw: 1.35, armL: -1.2, armR: -1.2, lean: 0, crouch: 0, stance: 0 }, .26, fall);
       dust(a.g.position.clone().add(V(-1.2, 0, 0).applyAxisAngle(UP, axis)), 9, 1.1);
@@ -288,9 +288,9 @@ export function effects({ scene, bake }) {
       }
       await run(.22);
     } else if (win > 0) {
-      await blow(b, a, -1, { word: words[0], cue, hurt });
-      await blow(a, b, 1, { word: words[1], cue, hurt });
-      await blow(a, b, 1, { word: words[2], big: 1, cue, hurt });
+      await flourish(b, a, -1, { word: words[0], cue, scored });
+      await flourish(a, b, 1, { word: words[1], cue, scored });
+      await flourish(a, b, 1, { word: words[2], big: 1, cue, scored });
       cue('launch');
       await to(b.fx, { x: 9, y: 9, spin: -9, size: .25, armL: -2, armR: -2 }, .62, out);
       bam(chest(b, 1), '', 1.4, { d: .35, fill: '#fff', rim: '#ffd23a' });
@@ -299,8 +299,8 @@ export function effects({ scene, bake }) {
       await to(a.fx, { y: .7, x: 0, armL: -2.7, armR: -2.7, lean: -.1, twist: 0, yaw: .3, crouch: 0 }, .18, out);
       await to(a.fx, { y: 0, crouch: .2 }, .15, fall);
     } else {
-      await blow(a, b, 1, { word: words[0], cue, hurt });
-      await blow(b, a, -1, { word: words[1], cue, hurt });
+      await flourish(a, b, 1, { word: words[0], cue, scored });
+      await flourish(b, a, -1, { word: words[1], cue, scored });
       cue('clash');
       bam(chest(a).add(V(.85, .8, 0).applyAxisAngle(UP, axis)), words[2], 3.6, { d: .7 });
       shake(.3);

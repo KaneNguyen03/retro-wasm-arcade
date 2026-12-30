@@ -574,12 +574,15 @@ try {
   run("fail", "a page fetches", ({ write }) => write(PAGE, 'export const f = () => fetch("https://example.com/x");\n'), false, null, "a page calls no server");
   run("fail", "a page opens a socket", ({ write }) => write(PAGE, 'export const f = () => new WebSocket("wss://example.com");\n'), false, null, "a page calls no server");
   const HTML = "pages/pho_nghe/play.template.html";
-  const TAG = "a script tag of its own";
+  const TAG = "nothing else that runs code or loads a page";
   const page = fs.readFileSync(path.join(__dirname, "../..", HTML), "utf8");
   run("fail", "a page's HTML loads a script file", ({ write }) => write(HTML, page.replace("</body>", '<script src="extra.js"></script>\n</body>')), false, null, TAG);
   run("fail", "a page's HTML holds an inline script, in capitals", ({ write }) => write(HTML, page.replace("</body>", "<SCRIPT>go()</SCRIPT>\n</body>")), false, null, TAG);
   run("fail", "a page's HTML repeats a placeholder", ({ write }) => write(HTML, page.replace("</body>", '<script type="module">__JS__</script>\n</body>')), false, null, TAG);
   run("fail", "a second HTML file of a page holds a script", ({ write }) => write("pages/pho_nghe/client/more.html", "<script>go()</script>\n"), false, null, TAG);
+  for (const bad of ['<img src="x" onerror="go()">', "<svg/onload=go()>", '<a href="JavaScript:go()">x</a>', '<iframe src="x.html"></iframe>', '<object data="x"></object>', '<embed src="x">', '<base href="https://example.com/">', '<meta http-equiv="refresh" content="0">']) {
+    run("fail", `a page's HTML holds ${bad}`, ({ write }) => write(HTML, page.replace("</body>", `${bad}\n</body>`)), false, null, TAG);
+  }
   run("pass", "a page imports three and a sibling", ({ write }) => write(PAGE, 'import { Group } from "three";\nimport { bits } from "./rules.js";\nexport const g = [Group, bits];\n'));
   run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
 

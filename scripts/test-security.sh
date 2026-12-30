@@ -216,6 +216,35 @@ for source in https://evil.example.com/x.tgz https://registry.npmjs.org.evil.exa
 done
 lock_case '"\u0072esolved": "https://evil.example.com/x.tgz"'
 expect fail "a lockfile that hides the key behind an escape" lockfiles "does not come from"
+lock_case $'"resolved"\n: "https://evil.example.com/x.tgz"'
+expect fail "a lockfile with a line break before the colon" lockfiles "does not come from"
+lock_case $'"resolved"\r\n: "https://evil.example.com/x.tgz"'
+expect fail "a lockfile with a CRLF before the colon" lockfiles "does not come from"
+lock_case $'"resolved":\n"https://evil.example.com/x.tgz"'
+expect fail "a lockfile with a line break after the colon" lockfiles "does not come from"
+lock_case '"version": "1.2.3-beta.1+build"'
+expect pass "a lockfile with a plain version and no source" lockfiles
+for source in https://evil.example.com/x.tgz git+ssh://git@github.com/x/x.git github:x/x x/x file:../x; do
+  lock_case "\"version\": \"$source\""
+  expect fail "a lockfile whose version is the source $source" lockfiles "does not come from"
+done
+lock_case $'"version"\n: "https://evil.example.com/x.tgz"'
+expect fail "a lockfile with a line break between version and its source" lockfiles "does not come from"
+for version in 1 2 30; do
+  lock_case '"version": "1.0.0"'
+  sed -i.bak "s/\"lockfileVersion\": 3/\"lockfileVersion\": $version/" "$REPO/pages/game/package-lock.json"
+  expect fail "a lockfile of version $version" lockfiles "lockfileVersion is not 3"
+done
+for setting in 'registry=https://evil.example.com/' '@scope:registry = https://evil.example.com/'; do
+  lock_case '"version": "1.0.0"'
+  write pages/game/.npmrc "$setting"
+  commit "npmrc"
+  expect fail "a committed .npmrc with $setting" lockfiles "sets a registry"
+done
+lock_case '"version": "1.0.0"'
+write .npmrc 'ignore-scripts=true'
+commit "npmrc"
+expect pass "a committed .npmrc that sets no registry" lockfiles
 
 # --- npm ----------------------------------------------------------------------
 # minimist 1.2.5: prototype pollution, critical (GHSA-xvch-5gv4-984h).

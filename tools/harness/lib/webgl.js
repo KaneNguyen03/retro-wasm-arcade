@@ -52,4 +52,33 @@ const SMALL_TARGETS = (least) => {
   return out;
 };
 
-module.exports = { CONTEXTS, SMALL_TARGETS, gapsOf, summary, line };
+const GAME = () => `${document.body.dataset.game} / ${[...document.querySelectorAll("#seats .no")].map((e) => e.textContent).join()}`;
+
+const CATCH = () => {
+  window.caught = null;
+  const load = document.querySelector("#load");
+  const look = () => {
+    if (!load.hidden) return requestAnimationFrame(look);
+    window.caught = `${document.body.dataset.game} / ${[...document.querySelectorAll("#seats .no")].map((e) => e.textContent).join()}`;
+  };
+  requestAnimationFrame(look);
+};
+
+const STILLS = { card: "#card:not([hidden]):not(.watch) .steps", contest: "#contest:not([hidden]) .side", list: "#card.list:not([hidden]) .grid" };
+
+const PRESS = () => {
+  window.pressed = new Set();
+  setInterval(() => {
+    const c = document.querySelector("#card");
+    if (c.hidden || c.matches(".watch, .list") || (c.querySelector(".steps") && !window.pressed.has("card"))) return;
+    (c.querySelector("button.main") ?? c.querySelector("button"))?.click();
+  }, 250);
+};
+
+const ROOM = () => {
+  const e = [...document.querySelectorAll("#card, #contest")].find((x) => !x.hidden);
+  const r = e?.getBoundingClientRect() ?? { top: 0, bottom: 0 };
+  return { board: `${Math.round(r.top)}-${Math.round(r.bottom)}`, below: Math.round(innerHeight - r.bottom), sides: `${innerWidth}x${innerHeight}` };
+};
+
+module.exports = { CATCH, CONTEXTS, GAME, PRESS, ROOM, SMALL_TARGETS, STILLS, gapsOf, summary, line };

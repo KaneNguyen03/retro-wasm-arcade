@@ -55,6 +55,10 @@ slow before or its screen has two pixels or more to a CSS pixel. Antialiasing
 is not switched during a game, because that needs a new WebGL context and
 stops the game for seconds.
 
+On an upright screen the whole board stays in view while the pieces move, and
+the camera comes close only for a contest or a building. The space below the
+board shows the last moves, or the open card.
+
 When the browser takes the WebGL context away, the page says so and offers to
 draw the board again, beside the link to the lobby. That button, or the
 browser giving the context back, builds a new board from the state of the
@@ -68,7 +72,8 @@ rules, and the turn goes on from there.
 - The checks cover `pages/`: syntax and the page's own tests, clippy (through
   the workspace), `checkPages` in `tools/architecture/check.js` (a page
   imports only its own files and its listed packages, calls no server, and its
-  HTML holds only the two script tags the build fills in),
+  HTML holds only the two script tags the build fills in, and no event handler
+  attribute, `javascript:` address, embedded page, `base` or `http-equiv`),
   the dialog, `data:` and origin guardrails, a size ceiling
   (`PAGE_GZIP_BUDGET_BYTES`, about 9% above the 302,262 bytes the check
   measured when the page was merged; raise it on purpose, in a commit of its

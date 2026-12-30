@@ -140,7 +140,7 @@ npx wrangler login                    # once, opens a browser
 ```
 
 ```sh
-trunk build --release                 # first, in a shell without the token
+trunk build --release                 # first, in a shell without the token; on macOS put rustup's shims first ("Requirements")
 export CLOUDFLARE_API_TOKEN=...       # API token with Account > Cloudflare Pages > Edit
 export CLOUDFLARE_ACCOUNT_ID=...
 scripts/deploy.sh --skip-build
@@ -150,7 +150,13 @@ unset CLOUDFLARE_API_TOKEN
 With a token, build first and export it only for `deploy.sh --skip-build`: the
 build runs code from npm and crates.io (esbuild, build scripts), and that code
 can read every variable of its shell. Jenkins works the same way: its Deploy
-stage gets the token and builds nothing.
+stage gets the token and builds nothing. `trunk build` by hand needs rustup's
+`cargo` first in `PATH`, which `scripts/deploy.sh` sets up itself when it
+builds.
+
+`deploy.sh --skip-build` still runs code from npm with the token: `npx`
+fetches wrangler, at the exact version named in the script, if it is not in
+its cache.
 
 `CLOUDFLARE_API_KEY` is accepted as another name for the token. The script
 runs these steps, which also work by hand:
