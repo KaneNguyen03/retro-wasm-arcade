@@ -10,6 +10,7 @@ import { trays, tickTrays } from './dice.js';
 import { rank } from './order.js';
 import { ACT, ANY, HOTEL, bits, silent, table } from './rules.js';
 import { bots } from './bots.js';
+import { LEVELS } from './quality.js';
 
 const $ = q => document.querySelector(q);
 const el = (tag, name, text) => {
@@ -18,6 +19,7 @@ const el = (tag, name, text) => {
   if (text != null) e.textContent = text;
   return e;
 };
+const firstLevel = () => Math.max(0, Math.min(LEVELS.length - 1, keep('quality') | 0) - 1);
 const TILE = 96, SAVED = 'retro-wasm-arcade:pho_nghe.';
 const css = n => '#' + n.toString(16).padStart(6, '0');
 const Q = new URLSearchParams(location.search);
@@ -969,7 +971,7 @@ async function game({ who: them, seat: own, land, moves }) {
   layout();
   let b;
   try {
-    b = await start({ canvas, map: land, team, colors, w: W, h: H, level: Math.max(0, Math.min(3, keep('quality') | 0) - 1), lang });
+    b = await start({ canvas, map: land, team, colors, w: W, h: H, level: firstLevel(), lang });
   } catch (e) {
     console.error(e);
     stuck(t('fail'));
@@ -1078,7 +1080,7 @@ const setStage = () => {
   const c = el('canvas');
   c.id = 'show';
   $('#show').replaceWith(c);
-  try { stage = showcase(c, () => { stage = null; }); } catch (e) { console.warn(e); }
+  try { stage = showcase(c, firstLevel(), { lost: () => { stage = null; }, graded: n => keep('quality', n) }); } catch (e) { console.warn(e); }
   $('#who').classList.toggle('flat', !stage);
 };
 const people = () => {

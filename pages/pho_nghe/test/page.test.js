@@ -18,7 +18,7 @@ test('a fast device keeps its quality, and one slow frame changes nothing', () =
 test('a slow device steps down one level at a time and stops at the last', () => {
   const steps = [], w = watcher(0, n => steps.push(n));
   run(w, 70, 2000);
-  assert.deepStrictEqual(steps, [1, 2, 3]);
+  assert.deepStrictEqual(steps, [1, 2]);
   assert.strictEqual(w.level, LEVELS.length - 1);
 });
 

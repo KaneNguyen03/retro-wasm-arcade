@@ -71,19 +71,13 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
   const worlds = MAPS[map], seatColor = colors;
   const names = [], info = [], tops = [], cells = [];
 
-  const crisp = () => LEVELS[quality.level].smooth && (devicePixelRatio || 1) < 2;
   let ended = false, dirty = true;
-  const quality = watcher(level, n => { regrade(); api.graded(n); });
-  const open = (at, smooth) => {
-    const re = new T.WebGLRenderer({ canvas: at, antialias: smooth, alpha: true });
-    re.shadowMap.enabled = true;
-    re.shadowMap.type = T.BasicShadowMap;
-    re.setClearColor(0, 0);
-    at.addEventListener('webglcontextlost', () => { if (!ended && renderer?.domElement == at) api.lost(); });
-    return { re, smooth };
-  };
-  const close = re => { re.dispose(); re.forceContextLoss(); };
-  let { re: renderer, smooth } = open(canvas, crisp());
+  const quality = watcher(level, n => { shade(); size(W1, H1); api.graded(n); });
+  const renderer = new T.WebGLRenderer({ canvas, antialias: LEVELS[level].smooth && (devicePixelRatio || 1) < 2, alpha: true });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.BasicShadowMap;
+  renderer.setClearColor(0, 0);
+  canvas.addEventListener('webglcontextlost', () => { if (!ended) api.lost(); });
   const scene = new T.Scene();
   const sun = lit(scene, 26, { a: 0x9a96b8, ai: 1.05, c: 0xfff2de, ci: 3.0, r: 0xff9a5a, ri: .8, p: [-4.6, 9.6, 6.2] });
   sun.shadow.normalBias = .06;
@@ -96,17 +90,6 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
     if (shadow) sun.shadow.mapSize.set(shadow, shadow);
   };
   shade();
-  const regrade = () => {
-    shade();
-    if (smooth && !crisp()) {
-      const old = renderer, fresh = old.domElement.cloneNode();
-      old.domElement.replaceWith(fresh);
-      renderer = null;
-      close(old);
-      ({ re: renderer, smooth } = open(fresh, false));
-    }
-    size(W1, H1);
-  };
   const camera = new T.PerspectiveCamera(30, 1, 10, 560);
   const fx = effects({ scene, bake });
   let owners = null;
@@ -978,7 +961,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
       dirty = true;
       return url;
     },
-    end() { ended = true; close(renderer); },
+    end() { ended = true; renderer.dispose(); renderer.forceContextLoss(); },
   };
   return api;
 }

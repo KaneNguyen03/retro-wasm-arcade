@@ -47,8 +47,11 @@ localStorage under `retro-wasm-arcade:pho_nghe.`.
 
 One WebGL context is alive at a time: the start screen's, then the board's.
 The dice are drawn with canvas 2D. `client/quality.js` watches the time
-between frames and steps down on a slow device: fewer pixels and a smaller
-shadow map, then no shadows and no antialiasing, then fewer pixels again.
+between frames, first on the start screen and then in play, and steps down on
+a slow device: fewer pixels and a smaller shadow map, then no shadows. The
+board opens without antialiasing on a device that was slow before, or whose
+screen has two pixels or more to a CSS pixel; it is not switched during a
+game, because that needs a new WebGL context and stops the game for seconds.
 
 ## Consequences
 
