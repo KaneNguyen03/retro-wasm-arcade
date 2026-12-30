@@ -73,7 +73,8 @@ async function sit(code: string, ticket: string, ip: string): Promise<Seated> {
   return seated;
 }
 
-function spied(vars: Partial<Env> = {}): { env: Partial<Env>; seen: string[]; bodies: Record<string, unknown>[]; asked: string[]; heads: string[][] } {
+function spied(vars: Partial<Env> = {}): { env: Partial<Env>; seen: string[]; bodies: Record<string, unknown>[]; asked: string[]; heads: string[][]; near: unknown[] } {
+  const near: unknown[] = [];
   const seen: string[] = [];
   const bodies: Record<string, unknown>[] = [];
   const asked: string[] = [];
@@ -90,19 +91,20 @@ function spied(vars: Partial<Env> = {}): { env: Partial<Env>; seen: string[]; bo
     const ns = real as unknown as DurableObjectNamespace;
     return {
       idFromName: (n: string) => ns.idFromName(n),
-      get: (id: DurableObjectId) => ({
+      get: (id: DurableObjectId, options?: DurableObjectNamespaceGetDurableObjectOptions) => ({
         fetch: (to: string | Request, init?: RequestInit) => {
           const url = new URL(typeof to === "string" ? to : to.url);
           seen.push(`${label} ${url.pathname}`);
           if (label === "room" && init?.body) bodies.push(JSON.parse(String(init.body)));
+          if (label === "room") near.push(options?.locationHint ?? null);
           if (label === "room" && url.search) asked.push(url.search);
           if (label === "room" && typeof to !== "string") heads.push([...to.headers.keys()].sort());
-          return ns.get(id).fetch(to as string, init);
+          return ns.get(id, options).fetch(to as string, init);
         },
       }),
     } as unknown as T;
   };
-  return { env: { DB, LOBBY: object(env.LOBBY, "lobby"), ARENA_ROOMS: object(env.ARENA_ROOMS, "room"), ...vars }, seen, bodies, asked, heads };
+  return { env: { DB, LOBBY: object(env.LOBBY, "lobby"), ARENA_ROOMS: object(env.ARENA_ROOMS, "room"), ...vars }, seen, bodies, asked, heads, near };
 }
 
 beforeEach(async () => {
@@ -118,8 +120,9 @@ describe("the arena's admit routes: a room and a ticket from the platform", () =
     const code = opened.data.room as string;
     expect(opened.data).toEqual({ room: code, ticket: opened.data.ticket, socket: `${ARENA_ROOMS_PATH}/${code}${ARENA_SOCKET_END}` });
     expect(spy.bodies).toEqual([{ account: host.id, name: host.nickname, keyHash: await sha256(host.key), ipKey: await arenaAddressKey(env, from(ip), NOW), code, create: true, v: ARENA_WIRE_VERSION }]);
-    const joined = await join(guest, code.toLowerCase(), { ip: other });
+    const joined = await join(guest, code.toLowerCase(), { ip: other, env: spy.env });
     expect(joined).toMatchObject({ status: 200, data: { ...SHAPE, room: code, socket: `/v1/arena/rooms/${code}/socket` } });
+    expect(spy.near, "only the call that makes a room says where it should live").toEqual(["apac-se", null]);
     const [a, b] = [await sit(code, opened.data.ticket, ip), await sit(code, joined.data.ticket, other)];
     await until(() => b.inbox.some((m) => m.t === "room" && m.seats?.length === 2), "both seated");
     expect([a.inbox.at(-1)!.host, b.inbox.at(-1)!.host, b.inbox.at(-1)!.seats]).toEqual([true, false, [{ seat: 0, name: host.nickname }, { seat: 1, name: guest.nickname }]]);
