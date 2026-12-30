@@ -10,13 +10,14 @@ mod js {
     /// `web/arcade_device.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_device_crate_version() -> u32 {
-        7
+        8
     }
 
     #[link(wasm_import_module = "env")]
     extern "C" {
         pub fn arcade_device_lang() -> u32;
         pub fn arcade_device_page_lang(vi: u32);
+        pub fn arcade_device_open_page(path: *const u8, path_len: u32);
         pub fn arcade_device_load_failed(text: *const u8, text_len: u32, button: *const u8, button_len: u32);
         pub fn arcade_device_reduced_motion() -> u32;
         pub fn arcade_device_coarse_pointer() -> u32;
@@ -163,6 +164,18 @@ pub fn page_lang(vi: bool) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = vi;
+}
+
+/// Leaves for the page at `path`, next to this one, in this page's language.
+pub fn open_page(path: &str) {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: the pointer/length pair describes `path`, which outlives the
+    // call; the JS side only reads those bytes.
+    unsafe {
+        js::arcade_device_open_page(path.as_ptr(), path.len() as u32)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = path;
 }
 
 /// Shows the page's loading error (the card strings could not be fetched):

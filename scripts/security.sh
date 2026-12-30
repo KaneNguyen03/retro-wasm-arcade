@@ -21,8 +21,8 @@
 #             in what runs in production; dev-only advisories are listed.
 #   lockfiles every package.json has its package-lock.json committed next to
 #             it, and Cargo.lock is committed.
-#   origins   pages in web/ load scripts only from our own origin (relative
-#             paths), and code in web/ names no host outside the allow-list.
+#   origins   what web/ and pages/ hold loads scripts only from our own origin
+#             (relative paths) and names no host outside the allow-list.
 #   secrets   gitleaks (.gitleaks.toml) over the files git would commit, and
 #             over the commits of this branch since SECURITY_BASE. With no
 #             such commits (on main itself, as Jenkins builds it) or no base,
@@ -133,12 +133,13 @@ check_lockfiles() {
 
 # --- origins ---------------------------------------------------------------
 check_origins() {
-  # Hosts code in web/ may name, exactly: Google sign-in's script, our own
+  # Hosts code in web/ and pages/ may name, exactly: Google sign-in's script, our own
   # sites, and loopback for tests. No wildcard: anyone can open a
   # *.workers.dev or *.pages.dev site, so when the arcade's Worker gets its
   # address, that one host is added here, in a reviewed commit. Comment lines
   # (// or *) load nothing and are not checked. web/gl.js is vendored
-  # (miniquad's loader) and names hosts only in comments.
+  # (miniquad's loader) and names hosts only in comments. A package-lock.json
+  # names the registry; the npm and lockfiles checks read it.
   echo "origins: scripts only from our origin"
   ALLOWED_HOSTS='^(accounts\.google\.com|arcade\.tropicalphim\.com|neon-arcade-f2w\.pages\.dev|neon-arcade-api\.nguyenxuankha5371\.workers\.dev|neon-arcade-api-poc\.nguyenxuankha5371\.workers\.dev|poc\.neon-arcade-f2w\.pages\.dev|localhost|127\.0\.0\.1)(:[0-9]+|:<port>)?$'
   origin_hits=0
@@ -150,7 +151,7 @@ check_origins() {
         origin_hits=1
       done < <(grep -nEi '<(script|link)[^>]+(src|href)[[:space:]]*=[[:space:]]*["'"'"']?(https?:)?//' -- "$f" | grep -v 'guardrails:allow')
     fi
-    [[ "$f" == web/gl.js ]] && continue
+    [[ "$f" == web/gl.js || "$f" == */package-lock.json ]] && continue
     # Whole lines first, so the guardrails:allow marker is seen; then each
     # URL on a line.
     while IFS= read -r hit; do
@@ -166,8 +167,8 @@ check_origins() {
         fi
       done < <(grep -oEi 'https?://[^"'"'"' )`]+' <<<"$text")
     done < <(grep -nEi 'https?://' -- "$f" | grep -v 'guardrails:allow')
-  done < <(git ls-files -z -co --exclude-standard -- web)
-  [[ $origin_hits -eq 0 ]] && ok "origins: web/ loads scripts from our origin and names only allowed hosts"
+  done < <(git ls-files -z -co --exclude-standard -- web pages)
+  [[ $origin_hits -eq 0 ]] && ok "origins: web/ and pages/ load scripts from our origin and name only allowed hosts"
 }
 
 # --- secrets ---------------------------------------------------------------

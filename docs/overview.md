@@ -5,10 +5,12 @@ had to solve, how it is put together and how it is tested.
 
 ## What the arcade offers
 
-One page holds a lobby and nine games. You switch between them without a page reload.
+One page holds a lobby and its games; you switch between them without a page reload. One
+game, Phố Nghề, is a page of its own that the lobby opens
+([ADR 0015](adr/0015-property-game-as-its-own-page.md)).
 The README's table lists the games.
 
-- **Lantern Quays.** Two to four seats (people or bots) play on one device, or friends
+- **Lantern Quays** (off the lobby, to be removed). Two to four seats (people or bots) play on one device, or friends
   join a private room by link or room code, and compete for the most wealth over 12 rounds.
   The first seat earns a local run score. Private rooms are practice
   ([lantern-quays.md](lantern-quays.md)).

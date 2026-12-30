@@ -18,7 +18,7 @@ use crate::points::{self, Board, Ledger};
 use crate::sound::{self, Setting, Sfx};
 use crate::theme::{self, ty};
 use crate::ui::{self, ink, Icon, Insets, Scroll, Taps};
-use crate::{harness, table, table_ui, tables};
+use crate::{device, harness, page_card, table, table_ui, tables};
 use cards::{Card, Rank, Suit};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
@@ -144,6 +144,13 @@ pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
         }
     }
     cards
+}
+
+/// The width a game card leaves its title in a window of `w` by `h`.
+#[cfg(test)]
+pub fn card_room(w: f32, h: f32) -> f32 {
+    let scale = (w.min(h) / 820.0).max(1.0);
+    grid(6, shell(w / scale, h / scale, Insets::default()).content.w, 0.0)[0].w - 24.0
 }
 
 /// The card games' section on top of the Games tab, relative to the
@@ -492,7 +499,7 @@ impl Lobby {
             let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
             for (i, k) in keys.iter().enumerate().take(cx.games.len()) {
                 if is_key_pressed(*k) {
-                    start = Some(i);
+                    start = open(cx.games, i);
                 }
             }
         }
@@ -757,22 +764,23 @@ impl Lobby {
         let play = Rect::new(play_x, play_y, play_w, play_h);
         let held_play = taps.held(play);
         kit::surface(f, 16.0, if taps.held(f) && !held_play { p.s2 } else { p.s1 }, p.line);
-        draw_preview(game.as_ref(), cx.ui, screen, area, preview_t(fi));
+        let page = page_card::in_place_of(game.id());
+        draw_card(game.as_ref(), cx.ui, screen, area, preview_t(fi));
         let chip = tr(S::Featured);
         let chip_r = kit::chip(screen.x + 8.0 + text_width(chip, ty::LABEL) + 24.0, screen.y + 22.0, chip, p.text_hi);
-        if is_new(game.added(), today) {
+        if is_new(page.map_or(game.added(), |p| p.added), today) {
             kit::tag(chip_r.right() + 6.0, chip_r.center().y - 10.5, tr(S::New));
         }
         if !cx.touch {
             key_number(screen, fi + 1);
         }
-        ui::text_fit(game.title(), tx, title_y, title_size, room, p.text_hi);
-        ui::text_fit(i18n::game_line(game.id()).map_or("", tr), tx, line_y, line_size, room, p.text_mid);
-        if keys {
+        ui::text_fit(page.map_or(game.title(), |p| p.title), tx, title_y, title_size, room, p.text_hi);
+        ui::text_fit(page.map(|p| p.line).or_else(|| i18n::game_line(game.id())).map_or("", tr), tx, line_y, line_size, room, p.text_mid);
+        if keys && page.is_none() {
             let [keys, more] = i18n::game_hint(game.id(), game.controls_hint());
             label(format_args!("{keys} · {more}"), |s| ui::text_fit(s, tx, line_y + 26.0, ty::LABEL, room, p.text_low));
         }
-        let best = cx.best[fi].best();
+        let best = if page.is_some() { 0 } else { cx.best[fi].best() };
         let (bx, best_room) = if side { (play.right() + 14.0, f.right() - play.right() - 30.0) } else { (tx, play.x - tx - 12.0) };
         if best > 0 && best_room > 40.0 {
             label(format_args!("{} {best}", tr(S::Record)), |s| ui::text_fit(s, bx, play.center().y + 5.0, ty::LABEL, best_room, p.text_mid));
@@ -785,7 +793,7 @@ impl Lobby {
             harness::target("featured_card", v, cx.ui.scale);
         }
         if taps.tapped(f) {
-            chosen = Some(fi);
+            chosen = open(cx.games, fi);
         }
 
         // Heading.
@@ -816,16 +824,17 @@ impl Lobby {
             }
             kit::surface(r, 16.0, if held { p.s2 } else { p.s1 }, if hot { p.text_low } else { p.line });
             let screen = Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.h - 72.0);
-            draw_preview(game.as_ref(), cx.ui, screen, area, preview_t(i));
+            let page = page_card::in_place_of(game.id());
+            draw_card(game.as_ref(), cx.ui, screen, area, preview_t(i));
             if held {
                 art::rect(screen.x, screen.y, screen.w, screen.h, alpha(p.bg, 0.3));
             }
             if !cx.touch {
                 key_number(screen, i + 1);
             }
-            ui::text_fit(game.title(), r.x + 12.0, screen.bottom() + 26.0, ty::BODY, r.w - 24.0, p.text_hi);
+            ui::text_fit(page.map_or(game.title(), |p| p.title), r.x + 12.0, screen.bottom() + 26.0, ty::BODY, r.w - 24.0, p.text_hi);
             let row = screen.bottom() + 34.0;
-            let best = cx.best[i].best();
+            let best = if page.is_some() { 0 } else { cx.best[i].best() };
             let mut x = r.x + 12.0;
             if best > 0 {
                 x += label(format_args!("{} {best}", tr(S::Record)), |s| {
@@ -834,14 +843,14 @@ impl Lobby {
                     text_width(s, size) + 8.0
                 });
             }
-            if is_new(game.added(), today) && x + 48.0 < r.right() {
+            if is_new(page.map_or(game.added(), |p| p.added), today) && x + 48.0 < r.right() {
                 kit::tag(x, row, tr(S::New));
             }
             if let Some(v) = shown(r) {
-                harness::target(game.id(), v, cx.ui.scale);
+                harness::target(page.map_or(game.id(), |p| p.id), v, cx.ui.scale);
             }
             if taps.tapped(r) {
-                chosen = Some(i);
+                chosen = open(cx.games, i);
             }
         }
         if hover.is_some() && hover != self.hover && !cx.touch {
@@ -1348,16 +1357,32 @@ fn profile_note_height(ledger: &dyn Ledger) -> f32 {
 
 /// A game's live preview in `screen`, clipped to it and to `area`.
 pub fn draw_preview(game: &dyn ArcadeGame, ui: &View, screen: Rect, area: Rect, t: f32) {
+    draw_scene(ui, screen, area, game.preview_height(), |w| game.preview(t, w));
+}
+
+fn draw_card(game: &dyn ArcadeGame, ui: &View, screen: Rect, area: Rect, t: f32) {
+    match page_card::in_place_of(game.id()) {
+        Some(_) => draw_scene(ui, screen, area, page_card::PREVIEW_HEIGHT, |w| page_card::preview(w, t)),
+        None => draw_preview(game, ui, screen, area, t),
+    }
+}
+
+fn open(games: &[Box<dyn ArcadeGame>], i: usize) -> Option<usize> {
+    let Some(page) = page_card::in_place_of(games[i].id()) else { return Some(i) };
+    device::open_page(page.path);
+    None
+}
+
+fn draw_scene(ui: &View, screen: Rect, area: Rect, units: f32, scene: impl FnOnce(f32)) {
     let Some(visible) = screen.intersect(area) else { return };
     art::rect(screen.x, screen.y, screen.w, screen.h, theme::BG);
-    let units = game.preview_height();
     let view = View {
         scale: ui.scale * screen.h / units,
         offset: ui.offset + vec2(screen.x, screen.y) * ui.scale,
     };
     clip(Some(visible));
     view.apply();
-    game.preview(t, units * screen.w / screen.h);
+    scene(units * screen.w / screen.h);
     ui.apply();
     clip(Some(area));
 }

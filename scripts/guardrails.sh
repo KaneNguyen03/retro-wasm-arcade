@@ -11,7 +11,7 @@
 #      (LICENSE*, OFL*, COPYING* or CC0*) in the same folder. The card
 #      screens' strings, fetched at start, are the only other files in
 #      assets/: JSON in assets/i18n/. No data: URI may smuggle an asset into
-#      src/ or web/.
+#      src/, web/ or pages/.
 #      Rust may embed files (include_bytes!, include_str!) only from those
 #      two folders, by a plain string literal.
 #   2. No secrets: no line that looks like a key, token or password, and no
@@ -22,9 +22,10 @@
 #      a variable meant for `wrangler dev` and the tests only (ALLOW_LOCALHOST,
 #      RANK_BUDGET_TEST, and the arena room's TEST_HOOKS and TICK_MS), so no
 #      deploy can turn one on.
-#   4. No browser dialogs: nothing in web/ but the vendored loader (gl.js)
-#      calls alert, confirm or prompt, bare or on window; the page asks
-#      through its own sheet (web/arcade_sheet.js).
+#   4. No browser dialogs: nothing in web/ or pages/ but the vendored loader (gl.js)
+#      calls alert, confirm or prompt, bare or on window, or asks before
+#      leaving (beforeunload); the hub asks through its own sheet
+#      (web/arcade_sheet.js), a page through its own buttons.
 #
 # Scans every file git would commit: tracked files, plus new files that are
 # not ignored. Paths are read NUL-separated and unquoted, so names with
@@ -144,15 +145,15 @@ if [[ $has_sounds -eq 1 && $licensed_sounds -eq 0 ]]; then
   bad=1
 fi
 
-# data: URIs smuggling an asset into src/ or web/.
+# data: URIs smuggling an asset into src/, web/ or pages/.
 inline=()
 for f in "${FILES[@]}"; do
-  [[ ("$f" == src/* || "$f" == web/*) && -f "$f" ]] || continue
+  [[ ("$f" == src/* || "$f" == web/* || "$f" == pages/*) && -f "$f" ]] || continue
   while IFS= read -r line; do
     inline+=("$f:$line")
   done < <(grep -nEI 'data:(image|audio|video|font)/|data:application/(x-)?font' -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)
 done
-report "data: URIs that embed an asset in src/ or web/ (put fonts and sounds in assets/ with a licence):" ${inline[@]+"${inline[@]}"}
+report "data: URIs that embed an asset in src/, web/ or pages/ (put fonts and sounds in assets/ with a licence):" ${inline[@]+"${inline[@]}"}
 
 # include_bytes!/include_str! in Rust: a plain literal into an asset folder.
 embeds=()
@@ -237,12 +238,12 @@ report "development-only variables in a deploy config or script (they belong to 
 # --- 4. Browser dialogs -------------------------------------------------------
 dialogs=()
 for f in "${FILES[@]}"; do
-  [[ "$f" == web/* && "$f" != web/gl.js && -f "$f" ]] || continue
+  [[ ("$f" == web/* || "$f" == pages/*) && "$f" != web/gl.js && -f "$f" ]] || continue
   while IFS= read -r line; do
     dialogs+=("$f:$line")
-  done < <(grep -nEI '(^|[^A-Za-z0-9_$.]|window\.)(alert|confirm|prompt)[[:space:]]*\(' -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)
+  done < <(grep -nEI '(^|[^A-Za-z0-9_$.]|window\.)(alert|confirm|prompt)[[:space:]]*\(|beforeunload' -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)
 done
-report "the browser's alert, confirm or prompt in web/ (use window.arcadeSheet, web/arcade_sheet.js):" ${dialogs[@]+"${dialogs[@]}"}
+report "the browser's alert, confirm, prompt or beforeunload in web/ or pages/ (use window.arcadeSheet, web/arcade_sheet.js, or the page's own buttons):" ${dialogs[@]+"${dialogs[@]}"}
 
-[[ $bad -eq 0 ]] && echo "guardrails: no images but Bomb Factory's pictures next to their manifest, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy, no browser dialogs in web/"
+[[ $bad -eq 0 ]] && echo "guardrails: no images but Bomb Factory's pictures next to their manifest, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy, no browser dialogs in web/ or pages/"
 exit $bad

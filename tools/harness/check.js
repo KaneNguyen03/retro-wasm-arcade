@@ -32,6 +32,7 @@ const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport } = require("./lib/report");
 const { emulate, sample, pace, line } = require("./lib/pace");
 const { presses, plant, pressLine } = require("./lib/press");
+const webgl = require("./lib/webgl");
 
 const REPO = path.resolve(__dirname, "../..");
 const STORAGE_PREFIX = "retro-wasm-arcade:best.";
@@ -40,6 +41,9 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 const STEP_MS = 33;
 const BOMB = "bomb_factory";
 const XI_DACH = "xi_dach";
+const PAGE_CARDS = { lantern_quays: "pho_nghe" };
+const PAGE_PACED = ["phone-portrait", "phone-landscape"];
+const PAGE_SAMPLE_MS = 12000;
 const XI_DACH_NATURAL = 4;
 const XI_DACH_FIVE = 100;
 const SOLITAIRE_STALLS = 0;
@@ -338,7 +342,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     return current;
   };
 
-  const cardOf = (id) => (games.length > 0 && id === games[0].id ? "featured_card" : id);
+  const cardOf = (id) => (games.length > 0 && id === games[0].id ? "featured_card" : PAGE_CARDS[id] || id);
+  const startable = (list) => (list.some((g) => !PAGE_CARDS[g.id]) ? list : games).filter((g) => !PAGE_CARDS[g.id]);
 
   const scaled = (r, inset = 0) => ({
     x: (r.x + r.w * inset) * dpr,
@@ -457,6 +462,72 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     check("EDIT asks for a nickname and keeps it", name === NICKNAME, `stored ${JSON.stringify(name)}`);
     await sectionShot("profile", check, shot, `profile, renamed ${NICKNAME}`);
     rec.frameMs = await d.frameTime(8);
+  });
+  await record("page-card", async ({ check, shot, note }) => {
+    for (const card of Object.values(PAGE_CARDS)) {
+      await d.open(baseUrl, query({}));
+      await d.frames(4);
+      check(`the ${card} card can be scrolled to`, await d.reveal(card), "never in view");
+      const r = await d.target(card);
+      const at = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+      if (d.touch) await d.touches([at], 2);
+      else {
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await d.frames(2);
+        await page.mouse.up();
+      }
+      await d.grant(2).catch((e) => {
+        if (!/context was destroyed|reading '(hold|frame)'/i.test(e.message)) throw e;
+      });
+      await page.waitForURL(`**/${card}/**`, { timeout: 60000 });
+      await page.waitForSelector("#start:not([hidden]) .leg img[src]", { timeout: 120000 });
+      const seen = await page.evaluate(() => ({
+        lang: new URL(location.href).searchParams.get("lang"),
+        title: document.querySelector("#s0").textContent,
+        home: document.querySelector("#home").href,
+      }));
+      check("the card opens the page in the hub's language", seen.lang === "en" || seen.lang === "vi", `lang=${seen.lang}`);
+      check("the page shows its name", seen.title === "Phố Nghề", seen.title);
+      check("the page links back to the hub", new URL(seen.home).pathname === new URL(baseUrl).pathname, seen.home);
+      const fits = async (tab, what) => {
+        const bad = await tab.evaluate(webgl.SMALL_TARGETS, MIN_TARGET);
+        check(`${card}, ${what}: every button is at least ${MIN_TARGET} px and inside the window's width`, bad.length === 0, bad.join(", "));
+      };
+      await fits(page, "start page");
+      await shot(card, `${card}, its start page`);
+      if (!PAGE_PACED.includes(viewport.name)) continue;
+      const tab = await context.newPage();
+      watch(tab);
+      const alive = () => tab.evaluate(() => window.liveContexts());
+      try {
+        await tab.addInitScript(webgl.CONTEXTS);
+        await tab.goto(`${baseUrl}${card}/?lang=en`);
+        await tab.waitForSelector("#start:not([hidden]) .leg", { timeout: 120000 });
+        note(webgl.line(`${card}, start screen`, await webgl.gapsOf(tab, PAGE_SAMPLE_MS), await alive()));
+        await tab.goto(`${baseUrl}${card}/?lang=en&go=1&auto=1&speed=4&seed=${opts.seed}`);
+        await tab.waitForSelector("#seats .no", { state: "attached", timeout: 300000 });
+        note(webgl.line(`${card}, in play`, await webgl.gapsOf(tab, PAGE_SAMPLE_MS), await alive()));
+        const inPlay = await alive();
+        check("one WebGL context in play", inPlay === 1, `${inPlay}`);
+        await fits(tab, "in play");
+        await shot(`${card}-play`, `${card}, in play`, tab);
+        await tab.click("#gear");
+        await fits(tab, "settings");
+        await tab.click("#mn");
+        await tab.waitForTimeout(600);
+        await tab.click("#mn");
+        await tab.waitForSelector("#start:not([hidden])", { timeout: 60000 });
+        await tab.waitForTimeout(1000);
+        const after = await alive();
+        note(webgl.line(`${card}, back on the start screen`, await webgl.gapsOf(tab, 3000), after));
+        check("one WebGL context back on the start screen", after === 1, `${after}`);
+        await tab.goto(`${baseUrl}${card}/?lang=fr`);
+        check("an unknown language falls back to Vietnamese or the saved one", await tab.evaluate(() => ["vi", "en"].includes(document.documentElement.lang) && !document.querySelector("#start").hidden), "the page did not start");
+      } finally {
+        await tab.close().catch(() => {});
+      }
+    }
   });
   await record("settings", async ({ check, shot, note }) => {
     await d.open(baseUrl, query({}));
@@ -602,7 +673,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
   // In a run it pauses first, then leaves for the lobby; with the settings
   // sheet open it closes the sheet. It never leaves the site.
   await record("back", async ({ check, shot }) => {
-    const game = games[index % games.length];
+    const game = startable(games)[index % startable(games).length];
     await d.open(baseUrl, query({}));
     await d.frames(4);
     const home = page.url();
@@ -1823,7 +1894,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         return ok;
       };
       if (viewport.touch) {
-        const game = wanted[index % wanted.length];
+        const game = startable(wanted)[index % startable(wanted).length];
         check(`the ${game.id} card can be scrolled to`, await d.reveal(cardOf(game.id)), "never in view");
         await enter(game, "tapping a card", () => d.press(cardOf(game.id), 2));
       } else {
@@ -1832,7 +1903,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await d.keys(["Escape"], 2);
           await d.until((a) => a.screen === "menu" && !a.moving, 60);
         }
-        const game = wanted[1 % wanted.length];
+        const game = startable(wanted)[1 % startable(wanted).length];
         check(`the ${game.id} card can be scrolled to`, await d.reveal(cardOf(game.id)), "never in view");
         await enter(game, "clicking a card", () => d.press(cardOf(game.id), 2));
       }
