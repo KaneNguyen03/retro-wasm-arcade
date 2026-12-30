@@ -17,9 +17,9 @@ export function rig(root, color, bake) {
     b.position.set(...p);
     return b;
   };
-  const J = root.userData.joints, { leg, arm, ap, cp } = limbs(root, part, J);
+  const J = root.userData.joints, { leg, arm, ap } = limbs(root, part, J);
   const b = bake(root);
-  for (const m of [b, ...arm, ap, cp]) m.position.y -= J.hip;
+  for (const m of [b, ...arm, ap]) m.position.y -= J.hip;
   const k = kit(2.6), r = new T.Group();
   k.F(r, holes('rg2', ringPts(1.04, 40), [ringPts(.83, 40)], .03, .004), 0xfff4dc, [0, .085, 0], { r: [-PI / 2, 0, 0] });
   k.N(r, cyl(.85, .85, .02, 40), color, [0, .075, 0], { e: 1 });
@@ -34,7 +34,7 @@ export function rig(root, color, bake) {
     o.material.transparent = true;
     o.renderOrder = o.material.side == T.BackSide ? 8 : 9;
   });
-  const parts = { b, arm, ap, cp, leg, ring };
+  const parts = { b, arm, ap, leg, ring };
   return { ...figure({ ...parts, mark }, J), twin: () => figure(parts, J, o => o.clone()) };
 }
 
@@ -43,19 +43,19 @@ const limbs = (root, part, J) => {
   delete J.b;
   const arm = b.arm.map((g, i) => part([g], [(i ? 1 : -1) * p.x, p.y, p.z]));
   return {
-    arm, ap: part([b.apron], J.APRON), cp: part([b.cape], J.CAPE),
+    arm, ap: part([b.apron], J.APRON),
     leg: b.leg.map((l, i) => ({ s: i ? 1 : -1, thigh: part([l.thigh], side(i, J.HIP)), shin: part([l.shin], side(i, J.KNEE)), foot: part([l.foot], side(i, J.FOOT)) })),
   };
 };
 
-function figure({ b, arm, ap, cp, leg, ring, mark }, J, take = o => o) {
+function figure({ b, arm, ap, leg, ring, mark }, J, take = o => o) {
   const { HIP, KNEE, FOOT, reach } = J;
   const L1 = Math.hypot(HIP[1] - KNEE[1], KNEE[2] - HIP[2]), L2 = Math.hypot(KNEE[1] - FOOT[1], FOOT[2] - KNEE[2]);
   const A1 = Math.atan2(KNEE[2] - HIP[2], HIP[1] - KNEE[1]), A2 = Math.atan2(FOOT[2] - KNEE[2], KNEE[1] - FOOT[1]);
-  const g = new T.Group(), q = new T.Group(), torso = new T.Group(), arms = arm.map(take), apron = take(ap), cape = take(cp);
+  const g = new T.Group(), q = new T.Group(), torso = new T.Group(), arms = arm.map(take), apron = take(ap);
   const legs = leg.map(l => ({ s: l.s, thigh: take(l.thigh), shin: take(l.shin), foot: take(l.foot) }));
   torso.position.y = J.hip;
-  torso.add(take(b), ...arms, apron, cape);
+  torso.add(take(b), ...arms, apron);
   q.add(torso);
   for (const l of legs) q.add(l.thigh, l.shin, l.foot);
   q.scale.setScalar(FIG * J.size);
@@ -98,7 +98,6 @@ function figure({ b, arm, ap, cp, leg, ring, mark }, J, take = o => o) {
     arms[1].rotation.x = -.55 * w * sw + (fx.armR || 0);
     arms[0].rotation.x = .55 * w * sw + (fx.armL || 0);
     apron.rotation.x = -Math.atan(Math.max(0, kz - .16) / .72) * Math.min(1, w + (fx.crouch || 0) * 3);
-    cape.rotation.x = w * (.20 + .05 * Math.cos(ph * 4 * PI)) + (fx.cape || 0);
     q.rotation.set(-(fx.fall || 0), 0, fx.spin || 0);
     q.position.y = .07 + .55 * Math.min(1, Math.abs(fx.fall || 0));
   };

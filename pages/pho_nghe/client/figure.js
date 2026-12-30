@@ -78,7 +78,7 @@ const TOOLS = {
 export const build = (id, px) => {
   const look = LOOKS[id], [main, second] = craftColors(id), skin = SKIN[look.skin ?? 0];
   const k = kit(px), root = new T.Group(), torso = k.grp(root);
-  const b = { torso, arm: S2.map(() => k.grp(torso)), apron: k.grp(torso), cape: k.grp(torso), leg: S2.map(() => ({ thigh: k.grp(root), shin: k.grp(root), foot: k.grp(root) })) };
+  const b = { torso, arm: S2.map(() => k.grp(torso)), apron: k.grp(torso), leg: S2.map(() => ({ thigh: k.grp(root), shin: k.grp(root), foot: k.grp(root) })) };
   k.A(torso, C('coat', () => loft([[1.12, .52, .42], [1.24, .60, .50], [1.62, .61, .51], [2.02, .52, .43], [2.34, .30, .28]].map(r => [...r, 0, 0, 2.2]), 30)), main);
   k.F(torso, tor(.30, .08), second, [0, 2.32, .02], { r: [PI / 2, 0, 0] });
   k.A(b.apron, C('apron', () => loft([[1.02, .36, .05, .50], [1.5, .40, .06, .55], [2.0, .30, .05, .47]].map(r => [...r, 0, 3.4]), 24)), craftOf(id) == 'bake' ? CREAM : second);
@@ -104,6 +104,6 @@ export const build = (id, px) => {
   HAIRS[look.hair](k, head, HAIR[look.tint]);
   HATS[look.hat](k, head, second);
   TOOLS[look.hold](k, k.grp(b.arm[1], HAND), main, second);
-  root.userData.joints = { b, HIP, KNEE, FOOT, ARM, APRON: [0, 1.9, .46], CAPE: [0, 2.3, -.4], hip: 1.3, size: look.size ?? 1, reach: .46, top: 4.7, tall: 4.5, look: 3.12 };
+  root.userData.joints = { b, HIP, KNEE, FOOT, ARM, APRON: [0, 1.9, .46], hip: 1.3, size: look.size ?? 1, reach: .46, top: 4.7, tall: 4.5, look: 3.12 };
   return root;
 };

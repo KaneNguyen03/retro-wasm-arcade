@@ -192,7 +192,7 @@ export function effects({ scene, bake }) {
     dust(from, 12, 1.4);
     ring(from, 0xffc83c, 2.6);
     shake(.10);
-    to(fx, { crouch: 0, armL: -2.6, armR: -2.6, lean: .2, cape: .4 }, .22);
+    to(fx, { crouch: 0, armL: -2.6, armR: -2.6, lean: .2 }, .22);
     let trail = 0;
     await run(d, u => {
       const e = both(u);
@@ -208,8 +208,8 @@ export function effects({ scene, bake }) {
     dust(goal, 14, 1.5);
     ring(goal, 0xfff4dc, 3.4);
     shake(.24);
-    await to(fx, { crouch: .40, lean: .25, armL: -.3, armR: .5, cape: .2 }, .09, out);
-    await to(fx, { crouch: 0, lean: 0, armL: 0, armR: 0, cape: 0 }, .30);
+    await to(fx, { crouch: .40, lean: .25, armL: -.3, armR: .5 }, .09, out);
+    await to(fx, { crouch: 0, lean: 0, armL: 0, armR: 0 }, .30);
     figure.fx = null;
   };
 

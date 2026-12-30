@@ -92,12 +92,12 @@ const ink = px => new T.ShaderMaterial({
   fragmentShader: 'void main() { gl_FragColor = vec4(.027, .024, .047, 1.); }',
 });
 
-export const minis = ({ scene, fx, soldiers, colors, stands, cell = .12 }) => {
+export const minis = ({ scene, fx, people, colors, stands, cell = .12 }) => {
   const paint = new T.MeshToonMaterial({ vertexColors: true, gradientMap: mat(0xffffff).gradientMap, side: T.DoubleSide }), line = ink(2.2);
   const group = new T.Group(), state = stands.map(p => p && { seat: -1, want: -1, size: 0, y: 0, turn: 0 });
   group.renderOrder = 9;
   scene.add(group);
-  const kinds = soldiers.map((o, p) => {
+  const kinds = people.map((o, p) => {
     const pair = simplify(o, cell, [[cyl(1.32, 1.42, .30, 22), -.15, colors[p]], [cyl(1.02, 1.02, .04, 22), .01, 0x15131c]]);
     return pair.map((g, j) => {
       const m = new T.InstancedMesh(g, j ? line : paint, stands.length);

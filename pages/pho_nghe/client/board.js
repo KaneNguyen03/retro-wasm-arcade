@@ -315,7 +315,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
     return m;
   });
   const st = { turn: 0, yaw: 0, vy: 0, zoom: 0, vz: 0, focus: 0, f: V(0, 0, 0), run: null, look: -1, solo: null, aside: -1 };
-  owners = minis({ scene, fx, soldiers: men.map(m => m.q), colors: seatColor, stands: STANDS });
+  owners = minis({ scene, fx, people: men.map(m => m.q), colors: seatColor, stands: STANDS });
   SQUARES.forEach(({ i }) => { if (!SPECIAL[i]) rebuild(i); });
 
   const slot = o => {

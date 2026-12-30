@@ -6,13 +6,13 @@ pub const STOPS: usize = 32;
 pub const START_CASH: u32 = 2_000_000;
 pub const SALARY: u32 = 500_000;
 pub const START_BONUS: u32 = 100_000;
-pub const ARENA_FEE: u32 = 50_000;
+pub const FAIR_FEE: u32 = 50_000;
 pub const NO_TARGET: u32 = 150_000;
 pub const CARD_CASH: u32 = 300_000;
 pub const FERRY_FARE: u32 = 150_000;
 pub const AIR_FARE: u32 = 50_000;
 pub const ISLE_TRIES: u8 = 2;
-pub const ARENA_MAX: u8 = 5;
+pub const FAIR_MAX: u8 = 5;
 /// The tax on buying a square back from its owner, in percent of its value.
 pub const TAKEOVER_TAX: u32 = 25;
 
@@ -21,7 +21,7 @@ pub const TAKEOVER_TAX: u32 = 25;
 pub const HOTEL: u8 = 5;
 
 pub const ISLE: usize = 8;
-pub const ARENA: usize = 16;
+pub const FAIR: usize = 16;
 pub const AIRPORT: usize = 24;
 /// One beach in the middle of each side; it splits the side into two groups.
 pub const BEACHES: [usize; 4] = [4, 12, 20, 28];
@@ -83,7 +83,7 @@ impl Roll {
 pub enum Square {
     Start,
     Isle,
-    Arena,
+    Fair,
     Airport,
     Chance,
     Tax,
@@ -95,7 +95,7 @@ pub fn square(at: usize) -> Square {
     match at % STOPS {
         0 => Square::Start,
         ISLE => Square::Isle,
-        ARENA => Square::Arena,
+        FAIR => Square::Fair,
         AIRPORT => Square::Airport,
         7 | 13 | 19 | 26 => Square::Chance,
         10 | 30 => Square::Tax,
@@ -245,9 +245,9 @@ pub struct Game {
     plies: u32,
     players: [Player; SEATS],
     plots: [Plot; STOPS],
-    arena: Option<(usize, u8)>,
+    fair: Option<(usize, u8)>,
     held: u8,
-    blockade: Option<(usize, u32)>,
+    road_works: Option<(usize, u32)>,
     victor: Option<(usize, Win)>,
 }
 
@@ -267,9 +267,9 @@ impl Game {
                 ..Player::default()
             }),
             plots: [Plot::default(); STOPS],
-            arena: None,
+            fair: None,
             held: 0,
-            blockade: None,
+            road_works: None,
             victor: None,
         })
     }
@@ -299,15 +299,15 @@ impl Game {
         &self.plots
     }
     /// The multiplier of the next Street Fair: 2, then one more each time.
-    pub fn next_arena(&self) -> u8 {
-        (self.held + 2).min(ARENA_MAX)
+    pub fn next_fair(&self) -> u8 {
+        (self.held + 2).min(FAIR_MAX)
     }
     /// The square hosting the Street Fair and how it multiplies the rent.
-    pub fn arena(&self) -> Option<(usize, u8)> {
-        self.arena
+    pub fn fair(&self) -> Option<(usize, u8)> {
+        self.fair
     }
-    pub fn blockade(&self) -> Option<usize> {
-        self.blockade.filter(|&(_, until)| self.plies < until).map(|(i, _)| i)
+    pub fn road_works(&self) -> Option<usize> {
+        self.road_works.filter(|&(_, until)| self.plies < until).map(|(i, _)| i)
     }
     pub fn victory(&self) -> Option<(usize, Win)> {
         self.victor
@@ -379,15 +379,15 @@ impl Game {
     pub fn rent(&self, at: usize) -> u32 {
         let p = self.plots[at];
         let Some(owner) = p.owner else { return 0 };
-        if self.blockade() == Some(at) {
+        if self.road_works() == Some(at) {
             return 0;
         }
         if square(at) == Square::Beach {
             return BEACH_RENT[self.beaches(owner)];
         }
         let both = if self.grouped(at) { 2 } else { 1 };
-        let arena = self.arena.filter(|&(i, _)| i == at).map_or(1, |(_, n)| u32::from(n));
-        base_rent(at, p.level) * both * arena
+        let fair = self.fair.filter(|&(i, _)| i == at).map_or(1, |(_, n)| u32::from(n));
+        base_rent(at, p.level) * both * fair
     }
 
     /// Whether one player owns the whole group of `at`, which doubles its rent.
@@ -449,17 +449,17 @@ impl Game {
                 let (_, cost) = self.next_level(seat, target).filter(|n| self.owns(seat, target) && cash >= n.1)?;
                 (Action::Build, cost)
             }
-            (Square::Isle | Square::Airport | Square::Arena, MAIN) => (Action::Skip, 0),
+            (Square::Isle | Square::Airport | Square::Fair, MAIN) => (Action::Skip, 0),
             (Square::Isle, OTHER) if stuck < ISLE_TRIES && cash >= FERRY_FARE => {
                 target = (at + roll.steps()) % STOPS;
                 (Action::Ferry, FERRY_FARE)
             }
-            (Square::Arena, HOST..LAST) if cash >= ARENA_FEE => {
+            (Square::Fair, HOST..LAST) if cash >= FAIR_FEE => {
                 target = usize::from(choice - HOST);
                 if !self.owns(seat, target) || square(target) == Square::Beach {
                     return None;
                 }
-                (Action::Host, ARENA_FEE)
+                (Action::Host, FAIR_FEE)
             }
             (Square::Tax, MAIN) => (Action::Tax, self.tax(seat)),
             (Square::Chance, MAIN) => (Action::Card, 0),
@@ -627,7 +627,7 @@ impl Game {
             }
             Action::Host => {
                 self.players[seat].cash -= r.amount;
-                self.arena = Some((r.at, self.next_arena()));
+                self.fair = Some((r.at, self.next_fair()));
                 self.held += 1;
             }
             Action::Card => {
@@ -689,11 +689,11 @@ impl Game {
 
     fn vacate(&mut self, at: usize) {
         self.plots[at] = Plot::default();
-        if self.arena.is_some_and(|(i, _)| i == at) {
-            self.arena = None;
+        if self.fair.is_some_and(|(i, _)| i == at) {
+            self.fair = None;
         }
-        if self.blockade.is_some_and(|(i, _)| i == at) {
-            self.blockade = None;
+        if self.road_works.is_some_and(|(i, _)| i == at) {
+            self.road_works = None;
         }
     }
 
@@ -702,16 +702,16 @@ impl Game {
         let lots = |ok: &dyn Fn(usize, Plot) -> bool| {
             (0..STOPS).filter(|&i| price(i) > 0 && ok(i, self.plots[i])).fold(0, |m, i| m | 1 << i)
         };
-        let foes = |ok: &dyn Fn(&Player) -> bool| {
+        let rivals = |ok: &dyn Fn(&Player) -> bool| {
             self.seats().filter(|&o| o != seat && ok(&self.players[o])).fold(0, |m, o| m | 1 << o)
         };
         let theirs = |p: Plot| p.owner.is_some_and(|o| o != seat);
         match card {
             0 => lots(&|_, p| p.owner != Some(seat) && p.level != HOTEL),
             1 => lots(&|i, p| theirs(p) && (2..HOTEL).contains(&p.level) && square(i) != Square::Beach),
-            2 => foes(&|p| p.at != ISLE),
-            3 if self.holdings(seat).next().is_some() => foes(&|_| true),
-            4 => foes(&|_| true),
+            2 => rivals(&|p| p.at != ISLE),
+            3 if self.holdings(seat).next().is_some() => rivals(&|_| true),
+            4 => rivals(&|_| true),
             5 => self.richest(seat).map_or(0, |o| 1 << o),
             6 => lots(&|_, p| theirs(p)),
             8 => lots(&|i, p| p.owner == Some(seat) && square(i) != Square::Beach && p.level < HOTEL - 1),
@@ -801,7 +801,7 @@ impl Game {
                 _ => {}
             },
             5 => d.paid = Some(self.pay(t, seat)),
-            6 => self.blockade = Some((t, self.plies + 2 * self.alive.count_ones())),
+            6 => self.road_works = Some((t, self.plies + 2 * self.alive.count_ones())),
             _ => {
                 self.plots[t].level += 1;
                 self.victor = self.won(seat);
@@ -897,7 +897,7 @@ impl Game {
                 self.best(seat, std::iter::once(MAIN).chain(sites)).0
             }
             Square::Isle if self.leaves(seat) => OTHER,
-            Square::Arena => self
+            Square::Fair => self
                 .holdings(seat)
                 .filter(|&i| self.offer(HOST + i as u8).is_some())
                 .max_by_key(|&i| base_rent(i, self.plots[i].level) * if self.grouped(i) { 2 } else { 1 })
@@ -991,7 +991,7 @@ mod tests {
     fn a_takeover_pays_the_rent_first_and_then_the_price() {
         let mut g = game();
         own(&mut g, 1, 1, 2);
-        g.arena = Some((1, 5));
+        g.fair = Some((1, 5));
         stand(&mut g, 1, 0);
         let (spent, rent, bill) = (value(1, 2), g.rent(1), g.takeover(1));
         assert_eq!(rent, 5 * base_rent(1, 2));
@@ -1003,10 +1003,10 @@ mod tests {
     }
 
     #[test]
-    fn a_blockaded_square_is_bought_without_any_rent() {
+    fn a_road_worksd_square_is_bought_without_any_rent() {
         let mut g = game();
         own(&mut g, 1, 1, 3);
-        g.blockade = Some((1, 99));
+        g.road_works = Some((1, 99));
         stand(&mut g, 1, 0);
         assert_eq!(g.offer(TAKEOVER).map(|r| r.amount), Some(value(1, 3) / 4 * 5));
     }
@@ -1017,7 +1017,7 @@ mod tests {
         for at in (0..STOPS).filter(|&i| price(i) > 0) {
             for level in 1..HOTEL {
                 own(&mut g, 1, at, level);
-                g.arena = Some((at, ARENA_MAX));
+                g.fair = Some((at, FAIR_MAX));
                 assert!(g.takeover(at) > g.rent(at));
             }
         }
@@ -1043,19 +1043,19 @@ mod tests {
     }
 
     #[test]
-    fn each_arena_is_worth_one_more_and_there_is_only_one() {
+    fn each_fair_is_worth_one_more_and_there_is_only_one() {
         let mut g = game();
         own(&mut g, 0, 1, 2);
         own(&mut g, 0, 9, 3);
         own(&mut g, 0, 4, 1);
         for (at, times) in [(1, 2), (9, 3), (9, 4), (1, 5), (1, 5)] {
             g.turn = 0;
-            stand(&mut g, ARENA, 0);
+            stand(&mut g, FAIR, 0);
             assert_eq!(g.choices().collect::<Vec<_>>(), [MAIN, HOST + 1, HOST + 9]);
             let before = g.players[0].cash;
             g.decide(HOST + at as u8, Aim::default(), 0).expect("hosts");
-            assert_eq!(before - g.players[0].cash, ARENA_FEE);
-            assert_eq!(g.arena(), Some((at, times)));
+            assert_eq!(before - g.players[0].cash, FAIR_FEE);
+            assert_eq!(g.fair(), Some((at, times)));
             assert_eq!(g.rent(at), base_rent(at, g.plots[at].level) * u32::from(times));
             let other = 10 - at;
             assert_eq!(g.rent(other), base_rent(other, g.plots[other].level));
@@ -1063,25 +1063,25 @@ mod tests {
     }
 
     #[test]
-    fn the_arena_stays_with_a_city_that_is_bought_and_ends_when_it_is_sold() {
+    fn the_fair_stays_with_a_city_that_is_bought_and_ends_when_it_is_sold() {
         let mut g = game();
         own(&mut g, 1, 1, 2);
-        g.arena = Some((1, 3));
+        g.fair = Some((1, 3));
         stand(&mut g, 1, 0);
         g.decide(TAKEOVER, Aim::default(), 0).expect("enough cash");
-        assert_eq!((g.arena(), g.rent(1)), (Some((1, 3)), 3 * base_rent(1, 2)));
+        assert_eq!((g.fair(), g.rent(1)), (Some((1, 3)), 3 * base_rent(1, 2)));
         g.vacate(1);
-        assert_eq!(g.arena(), None);
+        assert_eq!(g.fair(), None);
     }
 
     #[test]
     fn nobody_hosts_without_a_city_or_the_fee() {
         let mut g = game();
         own(&mut g, 0, 4, 1);
-        stand(&mut g, ARENA, 0);
+        stand(&mut g, FAIR, 0);
         assert_eq!(g.choices().collect::<Vec<_>>(), [MAIN]);
         own(&mut g, 0, 1, 2);
-        g.players[0].cash = ARENA_FEE - 1;
+        g.players[0].cash = FAIR_FEE - 1;
         assert_eq!(g.choices().collect::<Vec<_>>(), [MAIN]);
         assert_eq!(g.offer(MAIN).map(|r| (r.action, r.amount)), Some((Action::Skip, 0)));
     }
@@ -1207,7 +1207,7 @@ mod tests {
     }
 
     #[test]
-    fn a_capture_takes_the_ticket_and_an_escort_leaves_it() {
+    fn a_capture_takes_the_ticket_and_an_invitation_leaves_it() {
         for (card, left) in [(2, false), (3, true)] {
             let mut g = boarding();
             g.turn = 1;
@@ -1324,7 +1324,7 @@ mod tests {
     }
 
     #[test]
-    fn an_escorted_rival_chooses_what_to_sell() {
+    fn an_invited_rival_chooses_what_to_sell() {
         let mut g = debtor(0);
         own(&mut g, 0, 9, HOTEL);
         g.players[0].cash = g.rent(31) - 200_000;
@@ -1355,16 +1355,16 @@ mod tests {
     }
 
     #[test]
-    fn a_bankrupt_owner_takes_the_arena_and_the_blockade_away() {
+    fn a_bankrupt_owner_takes_the_fair_and_the_road_works_away() {
         let mut g = game();
         own(&mut g, 0, 1, 2);
         own(&mut g, 1, 31, HOTEL);
-        g.arena = Some((1, 3));
-        g.blockade = Some((1, 99));
+        g.fair = Some((1, 3));
+        g.road_works = Some((1, 99));
         g.players[0].cash = 0;
         stand(&mut g, 31, 0);
         g.decide(MAIN, Aim::default(), 0).expect("pays");
-        assert_eq!((g.arena, g.blockade()), (None, None));
+        assert_eq!((g.fair, g.road_works()), (None, None));
         assert_eq!(g.turn, 1);
     }
 
@@ -1445,7 +1445,7 @@ mod tests {
         g.turn = 1;
         g.players[1].cash = 0;
         g.plots[17].level = HOTEL;
-        g.arena = Some((17, ARENA_MAX));
+        g.fair = Some((17, FAIR_MAX));
         stand(&mut g, 17, 0);
         g.decide(MAIN, Aim::default(), 0).expect("pays what there is");
         assert!(g.seats().all(|s| s != 1));
@@ -1547,7 +1547,7 @@ mod tests {
         assert_eq!(cities.len(), 18);
         for w in cities.windows(2) {
             let same = group(w[0]).any(|i| i == w[1]);
-            let split = (w[0]..w[1]).any(|i| matches!(square(i), Square::Beach | Square::Start | Square::Isle | Square::Arena | Square::Airport));
+            let split = (w[0]..w[1]).any(|i| matches!(square(i), Square::Beach | Square::Start | Square::Isle | Square::Fair | Square::Airport));
             assert_eq!(same, !split, "{w:?}");
             assert!(if same { price(w[0]) == price(w[1]) } else { price(w[0]) < price(w[1]) });
         }
@@ -1574,7 +1574,7 @@ mod tests {
     }
 
     #[test]
-    fn an_escort_brings_the_rival_now_and_collects_the_rent() {
+    fn an_invitation_brings_the_rival_now_and_collects_the_rent() {
         let mut g = game();
         own(&mut g, 0, 1, 2);
         own(&mut g, 0, 31, 4);
@@ -1590,7 +1590,7 @@ mod tests {
     }
 
     #[test]
-    fn an_escort_can_make_the_rival_sell_or_go_bankrupt() {
+    fn an_invitation_can_make_the_rival_sell_or_go_bankrupt() {
         let mut g = Game::new(2, 0).expect("two seats");
         own(&mut g, 0, 31, HOTEL);
         own(&mut g, 1, 1, 2);
@@ -1618,7 +1618,7 @@ mod tests {
     }
 
     #[test]
-    fn a_blockade_lasts_one_round() {
+    fn a_road_works_lasts_one_round() {
         let mut g = game();
         own(&mut g, 1, 1, 4);
         let full = g.rent(1);
@@ -1690,7 +1690,7 @@ mod tests {
 
         let mut g = game();
         own(&mut g, 1, 18, HOTEL);
-        g.arena = Some((18, ARENA_MAX));
+        g.fair = Some((18, FAIR_MAX));
         g.players[0] = Player { at: ISLE, stuck: ISLE_TRIES, ..g.players[0] };
         g.start(dice(4, 6, 0));
         assert_eq!(g.bot(), MAIN, "the roll ends on a rent that ruins it");
@@ -1783,7 +1783,7 @@ mod tests {
                     assert!(p.level <= top && (price(i) > 0 || p.level == 0));
                     assert!(p.owner.is_none_or(|o| g.alive >> o & 1 == 1));
                 }
-                assert!(g.arena.is_none_or(|(i, _)| g.plots[i].owner.is_some()));
+                assert!(g.fair.is_none_or(|(i, _)| g.plots[i].owner.is_some()));
             }
         }
     }
@@ -1795,7 +1795,7 @@ mod tests {
             x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
             (x >> 33) as usize % n
         };
-        let (mut chosen, mut escorted, mut flown, mut thrown) = (0, 0, 0, 0);
+        let (mut chosen, mut invited, mut flown, mut thrown) = (0, 0, 0, 0);
         for game in 0..3_000 {
             let seats = 2 + game % 3;
             let mut g = Game::new(seats, rnd(seats)).expect("seats");
@@ -1826,7 +1826,7 @@ mod tests {
                             sell |= 1 << i;
                         }
                         chosen += 1;
-                        escorted += u32::from(d.seat != g.turn);
+                        invited += u32::from(d.seat != g.turn);
                     }
                     let r = g.decide(c, aim, sell).expect("a valid choice");
                     let sold = r.sold | r.drawn.map_or(0, |d| d.sold);
@@ -1834,6 +1834,6 @@ mod tests {
                 }
             }
         }
-        assert!(chosen > 1_000 && escorted > 50 && flown > 1_000 && thrown > 100, "{chosen} {escorted} {flown} {thrown}");
+        assert!(chosen > 1_000 && invited > 50 && flown > 1_000 && thrown > 100, "{chosen} {invited} {flown} {thrown}");
     }
 }

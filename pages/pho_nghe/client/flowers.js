@@ -1,18 +1,72 @@
-import{T,C,box,cyl,ball,tor,ext,loft,beacon,PI,S2,V,key,rng,arch,root}from'./parts.js';
-const BR=0x6b4a30,BH=0x8f6a44,BD=0x45301f,OR=0xf48fb1,OH=0xffc1d6,MR=0xffd36b,MG=0xe0418a,VB=0x2f7fd8,FG=0x1f7a52,RD=0x6fae4a,LF=0x5fa83a,LH=0x9ad04a,LD=0x2f6a34,GD=0x5f8a52;
-const bloom=(k,g,p,r,dir,{shut=0,s=1}={})=>{const q=k.grp(g,p,[0,0,0],r*s);q.quaternion.setFromUnitVectors(V(0,1,0),V(...dir).normalize());if(shut){k.A(q,C('bud',()=>{const x=new T.LatheGeometry([[.0,-.05],[.34,.05],[.56,.40],[.50,.85],[.20,1.12],[0,1.15]].map(a=>new T.Vector2(...a)),7).toNonIndexed();x.computeVertexNormals();return x}),OR,[0,0,0],{px:k.px*.7});for(let i=0;i<7;i++){const a=i/7*2*PI;k.N(q,box(.07,.7,.05,.01),OH,[Math.sin(a)*.55,.5,Math.cos(a)*.55],{r:[0,a,0]})}return q}
- k.A(q,C('blm',()=>{const n=14,L=[[.10,-.04],[.46,.10],[.78,.46],[.90,.86]],I=[[.80,.84],[.68,.48],[.38,.20],[.02,.10]],v=[],ix=[],R=[...L,...I];R.forEach(([a,y],j)=>{for(let i=0;i<n;i++){const t=i/n*2*PI,pt=j==3||j==4,rr=a*(i%2?.86:1.04),yy=y+(pt?(i%2?-.16:.20):0);v.push(Math.sin(t)*rr,yy,Math.cos(t)*rr)}});for(let j=0;j<R.length-1;j++)for(let i=0;i<n;i++){const a=j*n+i,b=j*n+(i+1)%n,c=a+n,d=b+n;ix.push(a,b,c,b,d,c)}let x=new T.BufferGeometry();x.setAttribute('position',new T.Float32BufferAttribute(v,3));x.setIndex(ix);x=x.toNonIndexed();x.computeVertexNormals();return x}),OR,[0,0,0],{px:k.px*.8});for(let i=0;i<7;i++){const a=i/7*2*PI;k.N(q,box(.06,.8,.05,.01),OH,[Math.sin(a)*.74,.46,Math.cos(a)*.74],{r:[.52,a,0]}).rotation.set(.52,a,0,'YXZ')}
- k.N(q,C('thr',()=>new T.LatheGeometry([[.0,.16],[.40,.24],[.70,.52],[.80,.80]].map(a=>new T.Vector2(...a)),14)),MR);k.N(q,cyl(.30,.30,.02,14),0xd9902a,[0,.24,0]);for(let i=0;i<6;i++){const a=i/6*2*PI,d=i?.20:0;k.F(q,cyl(.035,.05,.44,6),MG,[Math.sin(a)*d,.42,Math.cos(a)*d],{r:[Math.cos(a)*.3,0,-Math.sin(a)*.3],px:k.fine*.6});k.F(q,ball(.075,8),0xffb0d8,[Math.sin(a)*(d+.06),.66,Math.cos(a)*(d+.06)],{px:k.fine*.6})}return q};
-const vine=(k,g,o,r,h,seed,c=VB)=>{const P=[],n=10,a0=seed*1.7;for(let i=0;i<=n;i++){const t=i/n,a=a0+t*7.5;P.push([o[0]+Math.sin(a)*r*(1.12-t*.18),o[1]+t*h,o[2]+Math.cos(a)*r*(1.12-t*.18)])}root(k,g,P,r*.17,r*.07,c,{px:k.fine,n:60,sd:6,bump:.05,seed})};
-const shelf=(k,g,p,s,ry)=>{for(let i=0;i<3;i++)k.F(g,C('shf',()=>loft([[0,.30,.20],[.05,.34,.24],[.11,.20,.14]].map(r=>[...r,0,0,2]),14)),FG,[p[0],p[1]+i*.16*s,p[2]],{s:s*(1-.18*i),r:[0,ry,0],px:k.fine*.8})};
-const blade=(k,g,p,n,h,seed,c=LF,ch=LH)=>{const R=rng(seed*61+5);R();for(let i=0;i<n;i++){const a=i/n*2*PI+R()*.5,q=k.grp(g,p,[0,a,0]);q.rotation.order='YXZ';q.rotation.set(.45+R()*.45,a,0);const H=h*(.7+R()*.5);k.F(q,ext(key('bl',Math.round(H*20)),[[-H*.09,0],[H*.09,0],[H*.11,H*.45],[0,H],[-H*.11,H*.45]],.03,.005),i%2?c:ch,[0,0,0],{px:k.fine*.9})}};
-const strider=(k,g,h,seed,{own,legs=5,big=0,px=k.px}={})=>{const R=rng(seed*113+9);R();const top=h*.56,W=h*.36;for(let i=0;i<legs;i++){const a=i/legs*2*PI+.35+R()*.3,x=Math.sin(a),z=Math.cos(a),e=.8+R()*.35;root(k,g,[[x*W*e,-.05,z*W*e],[x*W*.92*e,top*.32,z*W*.92*e],[x*W*.62,top*.72,z*W*.62],[x*W*.12,top*1.04,z*W*.12]],h*.036,h*.046,BR,{px,seed:seed+i});vine(k,g,[x*W*.93*e,.05,z*W*.93*e],h*.046,top*.44,seed+i);if(i%2==0){;shelf(k,g,[x*W*.98,top*.46,z*W*.98],h*.12,a)}else for(let j=0;j<2;j++)k.F(g,cyl(.0,h*.014,h*.09,5),RD,[x*W*1.0,top*(.22+j*.22),z*W*1.0],{r:[z*1.2,0,-x*1.2]})}
- root(k,g,[[0,top*.82,0],[h*.02,h*.66,.0],[-h*.02,h*.78,0]],h*.078,h*.060,BR,{px,seed:seed+9});vine(k,g,[0,top*.88,0],h*.078,h*.24,seed+3);
- const B=big?[[-1,.10,.35],[1,.16,.30],[-.65,.42,.55],[.7,.40,.45],[0,-.02,.95],[-.9,.35,-.5],[.9,.3,-.5]]:[[-1,.12,.25],[1,.20,.2],[-.55,.55,.5],[.6,.62,.35],[.1,.10,.95],[-.8,.4,-.5],[.7,.3,-.6]];B.forEach(([x,y,z],i)=>{const l=h*(.23+R()*.08),n=V(x,y,z).normalize(),a=[0,h*(.68+R()*.08),0],m=[n.x*l*.6,a[1]+n.y*l*.35+h*.02,n.z*l*.6],e=[n.x*l,a[1]+n.y*l+h*.05,n.z*l];root(k,g,[a,m,e],h*.040,h*.020,BR,{px:px*.8,n:12,seed:seed+20+i});const f=V(n.x,.35,Math.abs(n.z)+.55);if(!big||i>3)bloom(k,g,e,h*(big?.075:.088)*(1+.2*(i%2)),[f.x,f.y,f.z],{shut:i%4==1});if(i%2)bloom(k,g,[m[0]*1.1,m[1]+h*.03,m[2]*1.1+h*.02],h*.040,[n.x,1,.4],{shut:1})});return{top:h*.80}};
-const hut=(k,g,p,r,h,own,{door=0}={})=>{const q=k.grp(g,p);k.A(q,C(key('ht',r,h),()=>loft([[0,r*.72,r*.70],[h*.25,r*.98,r*.94],[h*.6,r*1.0,r*.96],[h*.9,r*.72,r*.70],[h,r*.5,r*.48]].map(x=>[...x,0,0,2.1]),18)),BH);for(let i=-3;i<=3;i++){const a=i*.42;k.N(q,box(.04,h*.72,.04,.01),BD,[Math.sin(a)*r*.99,h*.46,Math.cos(a)*r*.95],{r:[0,a,0]})}if(door){k.F(q,ext(key('hd',r),arch(r*.72,h*.72),.12,.02),own,[0,.04,r*.90]);k.N(q,ext(key('hw',r),arch(r*.34,h*.30),.02,.002),0xffe27a,[0,h*.32,r*.98],{e:1})}else for(const s of S2){k.F(q,cyl(r*.21,r*.21,.10,12),BD,[Math.sin(s*.5)*r*.98,h*.48,Math.cos(s*.5)*r*.95],{r:[PI/2,0,-s*.5]}).rotation.set(PI/2,0,-s*.5);k.N(q,ball(r*.16,12),0xffe27a,[Math.sin(s*.5)*r*1.0,h*.48,Math.cos(s*.5)*r*.97],{e:1,s:[1,1,.6]})}return q};
-const crown=(k,g,y,r,n,seed,c1=LF,c2=LH)=>{for(let i=0;i<n;i++){const a=i/n*2*PI,q=k.grp(g,[0,y,0]);q.rotation.order='YXZ';q.rotation.set(1.95,a,0);k.F(q,ext(key('lf',r),[[-r*.10,0],[r*.10,0],[r*.34,r*.55],[r*.20,r*1.05],[0,r*1.35],[-r*.20,r*1.05],[-r*.34,r*.55]],.04,.01),i%2?c1:c2,[0,0,0],{px:k.px*.7});k.N(q,box(.03,r*1.1,.07,.005),LD,[0,r*.62,0])}};
-export const flowers={mini(k,g){strider(k,k.grp(g,[-2.6,0,-.6],[0,.3,0]),6.2,5);strider(k,k.grp(g,[3.0,0,.4],[0,-.5,0]),5.0,8);blade(k,g,[-4.6,0,1.2],8,1.1,1);blade(k,g,[.6,0,1.6],8,.9,2);blade(k,g,[4.8,0,1.4],8,1.1,3)},ground:GD,spot:0x7aa564,id:'flowers',name:'Rừng Hoa',city:['Rễ','Rêu','Nấm','Lá','Hoa'],body:0x4a4032,rim:0x7fae35,deck:0x55664a,seaTag:0x3f8a1c,floor:(k,q,w,d)=>{const R=rng(7);for(let i=0;i<9;i++)k.N(q,cyl(.12+R()*.26,.12+R()*.26,.02,10),[0x6b7f55,0x46573f,0x7f9a5a][i%3],[(R()-.5)*w*.8,.062,(R()-.5)*d*.8],{s:[1.3,1,.8]});for(let i=0;i<4;i++){const x=(R()-.5)*w*.86,z=(R()-.5)*d*.7;for(let j=0;j<7;j++)k.N(q,box(.04,.02,.26,.005),0xd84a4a,[x+Math.sin(j*.9)*.1,.075,z+Math.cos(j*.9)*.1],{r:[0,j*.9,0]})}},
- sea:(k,q,w,d)=>{const{N,F}=k,R=rng(27);N(q,box(w,.05,d,.01),0x5fb81e,[0,.04,0],{e:1});for(let i=0;i<8;i++)N(q,cyl(.2+R()*.34,.2+R()*.34,.012,16),i%2?0x9be23a:0x47941a,[(R()-.5)*w*.7,.068+i*.0008,(R()-.62)*d*.66],{e:1,s:[1.5,1,.7]});for(let i=0;i<8;i++){const r=.07+R()*.17,x=(R()-.5)*w*.8,z=(R()-.66)*d*.68;F(q,C(key('ab',r),()=>new T.SphereGeometry(r,12,7,0,6.2832,0,1.5708)),0xb8f04e,[x,.07,z],{px:k.fine*.8})}for(const[x,z,r]of[[-.75,-.95,.34],[.7,-1.1,.28],[.85,.05,.24]]){F(q,cyl(r,r,.03,16),LD,[x,.10,z],{px:k.fine});N(q,box(.03,.02,r*1.6,.005),LH,[x,.12,z],{r:[0,x,0]})}bloom(k,q,[-.72,.12,-.95],.26,[.1,1,.35]);root(k,q,[[.95,.0,-1.2],[.9,.7,-1.15],[.55,1.0,-.95],[.30,.72,-.7]],.10,.05,LD,{seed:5});bloom(k,q,[.30,.76,-.7],.20,[-.5,-.4,.6])},
- house(k,g,lv,own){const{A,F,N}=k,b=.52;for(let i=0;i<6;i++){const a=i/6*2*PI+.3,x=Math.sin(a),z=Math.cos(a);root(k,g,[[x*.98,-.02,z*.82],[x*.92,b*.55,z*.76],[x*.5,b*1.0,z*.42],[0,b*1.12,-.05]],.075,.12,BR,{seed:i+lv,px:k.px*.8})}let y=b;for(let i=0;i<lv;i++){const r=.80-i*.13,h=.86-i*.04;hut(k,g,[0,y,-.05],r,h,own,{door:i==0});F(g,tor(r*.76,.065),own,[0,y+h*.92,-.05],{r:[PI/2,0,0]});y+=h*.92}const r=.80-(lv-1)*.13;crown(k,k.grp(g,[0,0,-.05]),y+.10,r*.98,9,lv);crown(k,k.grp(g,[0,0,-.05],[0,.3,0]),y+.20,r*.66,7,lv,LH,LF);bloom(k,g,[0,y+.12,-.05],.22+.08*lv,[0,1,.55],{shut:lv==1});vine(k,g,[0,b,-.05],.84,(y-b)*.9,lv);shelf(k,g,[.72,b+.22,.35],.85,1.1);if(lv>1){root(k,g,[[.55,b+1.0,.1],[1.0,b+1.15,.25],[1.05,b+1.6,.35]],.07,.045,BR,{seed:4,px:k.px*.7});bloom(k,g,[1.05,b+1.62,.35],.25,[.4,.6,.8])}if(lv>2){root(k,g,[[-.5,b+1.7,.1],[-.95,b+1.8,.25],[-1.0,b+2.2,.35]],.06,.04,BR,{seed:6,px:k.px*.7});bloom(k,g,[-1.0,b+2.22,.35],.23,[-.4,.6,.8]);bloom(k,g,[-.9,b+.9,.6],.18,[-.6,.3,.8],{shut:1})}blade(k,g,[-.92,0,.72],6,.55,lv);blade(k,g,[.98,0,.66],5,.45,lv+4)},
- hotel:(k,g,own)=>{const q=k.grp(g,[0,0,-.55],[0,0,0],.80);strider(k,q,5.6,3,{legs:6,big:1});const y=4.35;k.F(q,tor(.50,.12),own,[0,y+.02,.02],{r:[PI/2,0,0],px:k.px*.8});crown(k,k.grp(q,[0,0,0]),y+.24,1.10,11,2);bloom(k,q,[0,y+.18,.06],1.42,[0,.80,.62]);hut(k,q,[0,1.75,.38],.66,.92,own,{door:1});k.F(q,tor(.5,.07),own,[0,2.58,.38],{r:[PI/2,0,0]});for(const s of S2)k.F(q,ext('jbn',[[-.18,0],[.18,0],[.18,-.85],[0,-.70],[-.18,-.85]],.03,.01),own,[s*.98,3.7,.72]);const b=beacon(k,q,[0,.02,1.35],.62,BD,0xffd86a);b.name='l';blade(k,q,[-1.5,0,.9],7,.8,2);blade(k,q,[1.55,0,.9],7,.7,8)},
- };
+import { S2, PI, ball, box, cyl, dome, flag, rail, rng, tor } from './parts.js';
+import { CREAM, LAMP, WOOD, door, lights } from './village.js';
+
+const LEAF = 0x6fb85a, DARK = 0x4f9a4c, PINK = 0xf48fb1, SUN = 0xffd166, LILAC = 0xb79ae0, CORAL = 0xf28a6a, WALL = 0xfff0d6, GLASS = 0xcfeee6;
+const BLOOMS = [PINK, SUN, LILAC, CORAL];
+
+const flower = (k, g, [x, y, z], h, s, c) => {
+  k.F(g, cyl(.035 * s, .045 * s, h, 7), DARK, [x, y + h / 2, z]);
+  for (let i = 0; i < 6; i++) k.F(g, ball(.16, 10), c, [x + Math.cos(i / 3 * PI) * .19 * s, y + h + Math.sin(i / 3 * PI) * .19 * s, z + .02], { s: [s, s, .4 * s] });
+  k.F(g, ball(.12, 10), c == SUN ? CORAL : SUN, [x, y + h, z + .06 * s], { s: [s, s, .6 * s] });
+};
+const tree = (k, g, [x, y, z], h, c = LEAF) => {
+  k.F(g, cyl(.1 * h, .14 * h, h * .55, 10), WOOD, [x, y + h * .27, z]);
+  for (const [dx, dy, r] of [[0, .82, .36], [-.24, .66, .26], [.25, .68, .27]]) k.A(g, ball(1, 16), c, [x + dx * h, y + dy * h, z], { s: r * h });
+  for (const [dx, dy] of [[-.12, .92], [.2, .76], [.02, .68]]) k.F(g, ball(.07, 8), PINK, [x + dx * h, y + dy * h, z + .34 * h], { s: h });
+};
+const pots = (k, g, y, w, z) => {
+  k.F(g, box(w, .14, .2, .03), WOOD, [0, y, z]);
+  for (let i = 0; i < 4; i++) k.F(g, ball(.11, 9), BLOOMS[i], [(i - 1.5) * w / 4, y + .13, z + .02]);
+};
+
+export const flowers = {
+  id: 'flowers', name: 'Rừng Hoa', city: ['Rễ', 'Rêu', 'Nấm', 'Lá', 'Hoa'],
+  ground: 0x7fbf6a, spot: 0x98d080, body: 0x6f8a4a, rim: PINK, deck: 0xbfe0a0, seaTag: 0x3f8f7a,
+  mini(k, g) {
+    tree(k, g, [-3.4, 0, -.5], 3.6);
+    tree(k, g, [3.4, 0, -.7], 3.2, 0x8fca6c);
+    [[-1.6, 1.4], [-.4, 2.0], [.8, 1.5], [1.9, 1.9]].forEach(([x, h], i) => flower(k, g, [x, 0, .8], h, 2, BLOOMS[i]));
+  },
+  floor(k, q, w, d) {
+    const R = rng(7);
+    for (let i = 0; i < 10; i++) k.N(q, cyl(.1, .1, .02, 8), i % 3 ? 0xa6d488 : BLOOMS[i % 4], [(R() - .5) * w * .82, .062 + i * .0005, (R() - .5) * d * .82], { s: i % 3 ? [2.4, 1, 1.6] : 1 });
+  },
+  sea(k, q, w, d) {
+    const R = rng(27);
+    k.N(q, box(w, .05, d, .01), 0x7accc8, [0, .04, 0], { e: 1 });
+    for (let i = 0; i < 7; i++) k.F(q, cyl(.19, .19, .03, 12), DARK, [(R() - .5) * w * .78, .08 + i * .001, (R() - .55) * d * .7]);
+    [[-.8, .7], [-.2, .95], [.5, .75]].forEach(([x, h], i) => flower(k, q, [x, .05, -1.1], h, 1.1, BLOOMS[i]));
+  },
+  house(k, g, level, own) {
+    for (let i = 0; i < level; i++) {
+      const w = 1.55 - i * .2, y = i * .88;
+      k.A(g, box(w, .84, 1.1, .12), i % 2 ? 0xffe2ea : WALL, [0, y + .42, 0]);
+      if (i) { lights(k, g, y + .48, w, .56); pots(k, g, y + .18, w * .8, .64); }
+      else door(k, g, .02, .57, own);
+    }
+    const w = 1.55 - (level - 1) * .2, y = level * .88 - .06;
+    k.A(g, dome(1), LEAF, [0, y, 0], { s: [w * .62, .62, .72] });
+    k.F(g, tor(1, .07), own, [0, y + .02, 0], { r: [PI / 2, 0, 0], s: [w * .62, .72, 1] });
+    flower(k, g, [0, y + .5, .1], .3, .9 + level * .25, BLOOMS[level]);
+    [[-.95, .5], [1.0, .62]].forEach(([x, h], i) => flower(k, g, [x, 0, .6], h, .9, BLOOMS[i + 1]));
+    if (level > 2) tree(k, g, [1.25, 0, -.2], 1.5);
+  },
+  hotel(k, g, own) {
+    const q = k.grp(g, [0, 0, -.45], [0, 0, 0], .88);
+    k.A(q, cyl(1.75, 1.85, .22, 28), WOOD, [0, .11, 0]);
+    k.A(q, cyl(1.3, 1.36, 1.2, 26), WALL, [0, .82, 0]);
+    door(k, q, .24, 1.35, own);
+    k.F(q, cyl(1.46, 1.46, .14, 26), own, [0, 1.46, 0]);
+    k.A(q, dome(1.32), GLASS, [0, 1.52, 0], { s: [1, 1.1, 1] });
+    for (let i = 0; i < 4; i++) k.F(q, tor(1.33, .045, PI), CREAM, [0, 1.52, 0], { r: [0, i * PI / 4, 0], s: [1, 1.1, 1] });
+    k.F(q, cyl(.3, .36, .2, 16), own, [0, 3.0, 0]);
+    flower(k, q, [0, 3.0, .1], .7, 2.6, PINK);
+    for (const s of S2) {
+      tree(k, q, [s * 1.6, .1, -.1], 2.0, s < 0 ? LEAF : 0x8fca6c);
+      flower(k, q, [s * .95, .2, 1.35], .6, 1.1, s < 0 ? SUN : LILAC);
+      k.N(q, ball(.13, 12), LAMP, [s * .7, 1.1, 1.2], { e: 1 });
+    }
+    rail(k, q, 1.2, [0, 1.52, 1.4], 0, CREAM, { h: .2, gap: .24 });
+    flag(k, q, [-.8, 1.5, .9], own, .8);
+  },
+};

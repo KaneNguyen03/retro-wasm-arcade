@@ -417,7 +417,7 @@ const places = (s, L) => {
   const p = s.turn, at = s.P[p].at, far = L.filter(o => [ACT.build, ACT.host].includes(o.act) && o.at != at);
   const spec = { p, verb: t('stops') };
   if (at == 0) return { ...spec, title: t('start'), sub: t('startw'), tiles: far.map(o => ({ i: o.at, v: o.c, own: p, note: `${levelName(o.at, o.level)} · ${money(o.cost)}` })), back: { v: 1, label: t('get', '100K') } };
-  return { ...spec, title: t('arena'), sub: far.length ? t('arenaw', s.nextFest) : s.T.some((q, i) => q.owner == p && kind(i) == 'land') ? t('arenapoor') : t('arenanone'), tiles: far.map(o => ({ i: o.at, v: o.c, own: p, note: `${t('rent')} ${money(s.T[o.at].rent)} → ${money(o.rent)}` })), back: { v: 1, label: t('skip') } };
+  return { ...spec, title: t('fair'), sub: far.length ? t('fairw', s.nextFest) : s.T.some((q, i) => q.owner == p && kind(i) == 'land') ? t('fairpoor') : t('fairnone'), tiles: far.map(o => ({ i: o.at, v: o.c, own: p, note: `${t('rent')} ${money(s.T[o.at].rent)} → ${money(o.rent)}` })), back: { v: 1, label: t('skip') } };
 };
 
 async function choose(s, L) {
@@ -449,7 +449,7 @@ async function useCard(s) {
 const selling = ({ seat: p, bill, short, pick }) => new Promise((done, stop) => {
   const s = cur(), mine = s.T.map((_, i) => i).filter(i => s.T[i].owner == p).sort((a, b) => s.T[a].sale - s.T[b].sale || a - b);
   const chosen = new Set(), c = show({
-    p, verb: t('sells'), title: t('sellwhich'), sub: (s.turn == p ? '' : t('byescort', name(s.turn), TEXT[lang].c[s.card][0]) + ' ') + t('owe', money(bill), money(s.P[p].cash)),
+    p, verb: t('sells'), title: t('sellwhich'), sub: (s.turn == p ? '' : t('byinvitation', name(s.turn), TEXT[lang].c[s.card][0]) + ' ') + t('owe', money(bill), money(s.P[p].cash)),
     tiles: mine.map(i => ({ i, v: i, own: p, note: `${levelName(i, s.T[i].level)} · +${money(s.T[i].sale)}` })),
     rows: [{ v: 'auto', label: t('pickforme') }, { v: 'sell', label: '', main: 1 }],
   });

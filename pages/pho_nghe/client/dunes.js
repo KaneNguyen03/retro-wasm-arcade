@@ -1,17 +1,73 @@
-import{T,C,box,cyl,ball,tor,dome,ext,INK,beacon,PI,S2,key,rng,holes,pipe,crag,rail,ladder,stack,flag,oct}from'./parts.js';
-const OR=0xb5642a,OH=0xdf9444,OD=0x7a3f1e,GY=0x5d5a58,GH=0x958d84,DK=0x241b18,LAMP=0xffe08a,SA=0xb98a45,SD=0x8a6230,SL=0xd8ab5e,ST=0x9b9184;
-const cabin=(k,g,p,r,h,own,{door=1,c=OR}={})=>{const q=k.grp(g,p),{A,F,N}=k;A(q,oct(r*.90,h*.36,r*1.04),c,[0,h*.18,0]);A(q,oct(r*1.04,h*.50,r*.90),c,[0,h*.61,0]);A(q,oct(r*.90,h*.14,r*.62),OH,[0,h*.93,0]);F(q,oct(r*1.09,h*.07),OD,[0,h*.36,0],{px:k.px*.7});F(q,oct(r*.96,h*.07),OD,[0,h*.86,0]);
- for(let i=0;i<8;i++){const a=i/8*2*PI,ca=Math.cos(a),f=r*.90;if(ca<-.3)continue;const u=k.grp(q,[Math.sin(a)*f,h*.60,Math.cos(a)*f],[0,a,0]);u.rotateX(-.13);if(i==0&&door){F(u,holes(key('cda',r,h),[[-r*.33,-h*.50],[r*.33,-h*.50],[r*.36,h*.02],[r*.20,h*.24],[-r*.20,h*.24],[-r*.36,h*.02]],[[[-r*.24,-h*.44],[r*.24,-h*.44],[r*.26,0],[r*.14,h*.16],[-r*.14,h*.16],[-r*.26,0]]],.12,.02),GH,[0,0,.04],{px:k.px*.7});N(u,box(r*.50,h*.62,.03,.01),DK,[0,-h*.13,.02]);N(u,box(r*.44,h*.20,.03,.01),LAMP,[0,h*.03,.035],{e:1});F(u,box(r*.46,h*.30,.05,.02),own,[0,-h*.28,.06])}else{F(u,box(r*.44,h*.28,.08,.03),i%2?OD:GH,[0,.0,.03]);if(i%2)N(u,box(r*.32,h*.17,.05,.02),LAMP,[0,0,.06],{e:1});else for(const y of[-.07,0,.07])N(u,box(r*.32,.03,.05,.005),INK,[0,y*h,.05])}}
- for(let i=0;i<8;i++){const a=(i+.5)/8*2*PI;F(q,box(.09,h*.52,.09,.02),OD,[Math.sin(a)*r*.96,h*.60,Math.cos(a)*r*.96],{r:[0,a,0],px:k.fine*.7})}return q};
-const stand=(k,g,p,r,h,c=OD)=>{const q=k.grp(g,p);k.A(q,oct(r*.34,h,r*.42),GY,[0,h/2,0]);for(let i=0;i<4;i++){const a=i/4*2*PI+PI/4;const m=k.A(q,ext(key('ft',r,h),[[r*.2,h*.72],[r*.98,h*.16],[r*1.10,0],[r*.86,0],[r*.70,h*.10],[r*.2,h*.36]],r*.16,.02),c,[0,0,0],{r:[0,a,0],px:k.px*.8});k.F(q,cyl(.02,r*.10,h*.42,8),GY,[Math.cos(a)*r*.98,h*.36,-Math.sin(a)*r*.98])}k.F(q,oct(r*.52,h*.14),GH,[0,h*.93,0]);return q};
-const disc8=(k,g,p,r,{c=OH}={})=>{const q=k.grp(g,p);k.A(q,oct(r,.14),OR,[0,.07,0]);k.N(q,oct(r*.92,.02),c,[0,.15,0]);for(let i=0;i<8;i++){const a=i/8*2*PI;k.N(q,box(r*.42,.02,.10,.005),OD,[Math.sin(a)*r*.68,.165,Math.cos(a)*r*.68],{r:[0,a,0]})}k.F(q,tor(r*1.06,.035),GH,[0,.24,0],{r:[PI/2,0,0]});for(let i=0;i<8;i++){const a=(i+.5)/8*2*PI;k.F(q,box(.05,.20,.05,.01),GH,[Math.sin(a)*r*1.02,.14,Math.cos(a)*r*1.02],{px:k.fine*.6})}return q};
-const awning=(k,g,p,w,d,c,ry=0)=>{const q=k.grp(g,p,[0,ry,0]);k.A(q,C(key('aw',w,d),()=>{const n=14,v=[],ix=[];for(let f=0;f<2;f++)for(let i=0;i<=n;i++)for(let j=0;j<=n;j++){const u=i/n*2-1,t=j/n;v.push(u*w/2*(1-.12*t),-(1-u*u)*.05-t*.5-Math.sin(t*PI)*.28*(1-.4*u*u)-f*.03,t*d)}const m=(n+1)**2;for(let i=0;i<n;i++)for(let j=0;j<n;j++){const a=i*(n+1)+j,b=a+n+1;ix.push(a,a+1,b,b,a+1,b+1,a+m,b+m,a+1+m,b+m,b+1+m,a+1+m)}const x=new T.BufferGeometry();x.setAttribute('position',new T.Float32BufferAttribute(v,3));x.setIndex(ix);x.computeVertexNormals();return x}),c);for(const s of S2)k.F(q,cyl(.035,.035,1.5,6),GY,[s*w*.44,-1.1,d-.02],{r:[-.12,0,s*.04]})};
-const sheet=(k,g,p,w,d,r,c)=>{const q=k.grp(g,p,r);k.A(q,box(w,.10,d,.02),c);for(let i=0;i<d/.16-1;i++)k.N(q,box(w*.90,.04,.05,.005),OD,[0,.06,-d/2+.14+i*.16]);return q};
-const spike=(k,g,p,s,c)=>{const q=k.grp(g,p,[0,.3,0],s);k.A(q,oct(1.0,1.4,.72),c,[0,.7,0]);for(const[x,z,h]of[[.75,.3,1.5],[-.75,.3,1.2],[.2,.85,1.0]]){k.A(q,oct(.30,h,.24),c,[x,h/2,z]);k.A(q,oct(.27,h*.9,.02),c,[x,h*1.42,z])}k.A(q,oct(.66,1.0,.46),c,[0,1.8,0]);k.A(q,oct(.46,3.2,.02),c,[0,3.8,0])};
-export const dunes={mini(k,g){const L=k.grp(g,[-2.4,0,-.4],[0,.2,0],.92);stand(k,L,[0,0,0],1.6,1.6);disc8(k,L,[0,1.56,0],1.8);cabin(k,L,[0,1.74,0],1.42,1.6,OD);stack(k,L,[-.5,3.3,-.3],.2,1.4,GY,{hi:GH});const M=k.grp(g,[2.9,0,-.6],[0,-.2,0],.86);stand(k,M,[0,0,0],1.6,1.6);disc8(k,M,[0,1.56,0],1.8);cabin(k,M,[0,1.74,0],1.42,1.6,OD);cabin(k,M,[0,3.4,0],1.0,1.1,OD,{c:0x9c5626,door:0});k.A(g,box(2.6,.14,.9,.03),OR,[.3,1.62,-.4]);rail(k,g,2.5,[.3,1.7,.02],0,GY,{h:.4,gap:.8});spike(k,g,[-5.2,0,-1.8],.72,0x8a6a34);spike(k,g,[5.6,0,-1.6],.62,0x8a6a34);k.A(g,crag('ar3',[[0,.9,.7],[.35,.85,.62],[.6,.5,.4]],{seed:3,n:7,j:.24}),ST,[.2,0,1.8])},ground:SD,spot:SA,id:'dunes',name:'Đồi Cát',city:['Sò','Dứa','Gió','Giếng','Chòi'],body:0x7a4a28,rim:0xe0a040,deck:0xc4924a,seaTag:0x8a5a1e,floor:(k,q,w,d)=>{const R=rng(3);for(let i=0;i<7;i++)k.N(q,cyl(.16+R()*.3,.16+R()*.3,.02,10),i%2?SL:SD,[(R()-.5)*w*.7,.062,(R()-.5)*d*.7],{s:[1.6,1,.5]});for(let i=0;i<5;i++)k.F(q,crag('gr'+i,[[0,.10,.08],[.07,.06,.05]],{seed:i+2,n:5}),ST,[(R()-.5)*w*.86,.05,(R()-.5)*d*.8],{px:k.fine*.5})},
- sea:(k,q,w,d)=>{k.N(q,box(w,.05,d,.01),0x9a6a28,[0,.04,0],{e:1});for(let r=0;r<6;r++){const z=-d/2+.32+r*.44,h=.46-r*.05,n=26,P=[];for(let i=0;i<=n;i++){const u=i/n*3.0+r*.43,f=u-Math.floor(u);P.push([-w/2+.02+i/n*(w-.04),h*(f<.7?(f/.7)**1.6:(1-(f-.7)/.3)**.8)])}k.A(q,ext('dn'+r,[[-w/2+.02,-.05],[w/2-.02,-.05],...[...P].reverse()],.36,.01),[0xb07a30,0xc99440][r%2],[0,.08,z],{px:k.px*.7});k.N(q,ext('dl'+r,[...P,...[...P].reverse().map(([x,y])=>[x,Math.max(-.02,y-.07)])],.38,.003),0xf2cf7e,[0,.08,z],{e:1})}k.F(q,pipeStub(),OD,[.55,.36,.1],{r:[.5,.4,.7]})},
- house(k,g,lv,own){const{A,F,N}=k;stand(k,g,[-.05,0,-.1],.92,.46);disc8(k,g,[-.05,.44,-.1],1.06,{c:0xc9823a});let y=.60;for(let i=0;i<lv;i++){const r=.80-i*.11;cabin(k,g,[-.05,y,-.1],r,.84,own,{c:[OR,0x9c5626,OR][i]});y+=.84;if(i<lv-1){F(g,oct(r*.72,.10),GY,[-.05,y+.03,-.1]);y+=.08}}const r=.80-(lv-1)*.11;F(g,oct(r*.50,.12),own,[-.05,y+.05,-.1],{px:k.px*.7});if(lv==1)F(g,cyl(.10,.12,.34,10),GH,[.15,y+.2,-.2]);if(lv>1){disc8(k,g,[-.05,y+.06,-.1],.52);F(g,cyl(.03,.03,1.0,6),GH,[-.05,y+.65,-.1]);F(g,ball(.06,8),0xff5a2a,[-.05,y+1.18,-.1])}if(lv>2){F(g,dome(.24),GH,[.20,y+.42,-.0],{r:[-1.0,0,-.5]});awning(k,g,[-.05,1.36,.62],1.2,.72,own)}sheet(k,g,[-.05,.28,1.05],.60,.92,[.52,0,0],OH);pipe(k,g,[[-.90,.0,.35],[-.90,.34,.35],[-.55,.34,.05]],.08,GY,{fc:GH});flag(k,g,[.86,.0,.60],own,.95)},
- hotel:(k,g0,own)=>{const g=k.grp(g0,[0,0,-.45],[0,0,0],.86),{A,F,N}=k;stand(k,g,[0,0,0],1.55,.85);disc8(k,g,[0,.82,0],1.78);cabin(k,g,[0,1.0,0],1.38,1.35,own);F(g,oct(.95,.16),GY,[0,2.42,0]);disc8(k,g,[0,2.46,0],1.30);cabin(k,g,[0,2.64,0],1.05,1.10,own,{c:0x9c5626});F(g,oct(.70,.16),GY,[0,3.80,0]);cabin(k,g,[0,3.88,0],.76,.90,own);A(g,oct(.26,.9,.20),GY,[0,5.2,0]);disc8(k,g,[0,5.6,0],1.02);const b=beacon(k,g,[0,5.76,0],1.0,DK,0xffd86a);b.name='l';
-  sheet(k,g,[0,.52,1.95],1.0,1.45,[.60,0,0],OH);awning(k,g,[0,2.40,.98],2.1,1.15,own);for(const s of S2){pipe(k,g,[[s*1.6,0,.4],[s*1.6,1.5,.4],[s*1.1,1.5,.4]],.13,GY,{fc:GH});F(g,ext('abn',[[-.18,0],[.18,0],[.18,-.95],[0,-.78],[-.18,-.95]],.03,.01),own,[s*.62,5.62,.80]);A(g,cyl(.26,.26,.62,14),GH,[s*1.18,1.32,-.55]);F(g,cyl(.045,.045,1.9,6),GY,[s*1.36,3.4,-.2])}ladder(k,g,1.7,.32,[.86,3.98,.62],.5,GH)},
- };
-function pipeStub(){return C('pst',()=>new T.CylinderGeometry(.16,.16,.7,12))}
+import { S2, PI, ball, box, cyl, ext, flag, lathe, rng, tor } from './parts.js';
+import { CREAM, WOOD, door, lights, palm } from './village.js';
+
+const SAND = 0xf0d28e, DEEP = 0xe0b866, WALL = 0xfff3d9, LEAF = 0xc9a65a, SHELL = 0xf7b9a6;
+
+const thatch = (k, g, y, r, own) => {
+  k.A(g, cyl(.1, r * 1.3, .62, 22), LEAF, [0, y + .31, 0]);
+  k.F(g, cyl(r * 1.18, r * 1.32, .1, 22), 0xb08a42, [0, y + .06, 0]);
+  k.F(g, ball(.14, 12), own, [0, y + .66, 0]);
+};
+const shell = (k, g, p, s) => {
+  for (let i = -2; i <= 2; i++) k.F(g, ball(.16, 10), i % 2 ? SHELL : CREAM, [p[0] + i * .09 * s, p[1] + .12 * s, p[2]], { s: [.5 * s, (1.3 - Math.abs(i) * .2) * s, .4 * s], r: [0, 0, i * -.28] });
+};
+const pineapple = (k, g, p, s) => {
+  k.F(g, ball(.18, 12), 0xe9a93a, [p[0], p[1] + .2 * s, p[2]], { s: [s, 1.35 * s, s] });
+  for (const a of [-.5, 0, .5]) k.F(g, cyl(.005, .06, .26, 6), 0x5a9a4a, [p[0] - Math.sin(a) * .1 * s, p[1] + .52 * s, p[2]], { r: [0, 0, a], s });
+};
+const mill = (k, g, own) => {
+  k.A(g, lathe('mill', [[0, 0], [1.05, 0], [.92, 1.4], [.72, 2.9], [0, 2.9]], 26), WALL);
+  for (const [y, r] of [[.1, 1.08], [1.4, .95], [2.85, .76]]) k.F(g, tor(r, .05), own, [0, y, 0], { r: [PI / 2, 0, 0] });
+  k.A(g, cyl(.06, .9, .85, 24), LEAF, [0, 3.3, 0]);
+  const q = k.grp(g, [0, 2.75, .98], [0, 0, .35]);
+  k.F(q, cyl(.16, .16, .24, 14), WOOD, [0, 0, 0], { r: [PI / 2, 0, 0] });
+  for (let i = 0; i < 4; i++) {
+    const arm = k.grp(q, [0, 0, .06], [0, 0, i * PI / 2]);
+    k.F(arm, box(.07, 1.6, .06, .01), WOOD, [0, .85, 0]);
+    k.A(arm, box(.42, 1.15, .04, .02), i % 2 ? own : CREAM, [.24, 1.02, 0]);
+  }
+};
+
+export const dunes = {
+  id: 'dunes', name: 'Đồi Cát', city: ['Sò', 'Dứa', 'Gió', 'Giếng', 'Chòi'],
+  ground: SAND, spot: 0xf7e0a8, body: 0xb98a4a, rim: 0xf2c96a, deck: 0xf7e2b0, seaTag: 0x2f8fa3,
+  mini(k, g) {
+    [[-4.0, 2.4, .15], [-1.2, 3.0, -.1], [3.6, 2.7, .2]].forEach(([x, h, t]) => palm(k, g, [x, 0, 0], h, t));
+    k.A(g, ball(1.6, 20), DEEP, [1.4, -.5, .8], { s: [1.5, .7, .8] });
+    shell(k, g, [-2.6, 0, 1.6], 3);
+    pineapple(k, g, [4.6, 0, 1.5], 2.6);
+  },
+  floor(k, q, w, d) {
+    const R = rng(3);
+    for (let i = 0; i < 8; i++) k.N(q, cyl(.24, .24, .02, 10), i % 2 ? 0xffedc4 : 0xeccf90, [(R() - .5) * w * .75, .062 + i * .0006, (R() - .5) * d * .78], { s: [1.6, 1, .6] });
+  },
+  sea(k, q, w, d) {
+    k.N(q, box(w, .05, d, .01), 0x67c7d3, [0, .04, 0], { e: 1 });
+    k.N(q, box(w, .02, d * .34, .01), SAND, [0, .07, -d * .33]);
+    k.N(q, box(w, .024, .12, .01), CREAM, [0, .07, -d * .15], { e: 1 });
+    palm(k, q, [-.75, .06, -1.15], 1.1);
+    shell(k, q, [.35, .08, -1.2], 1.5);
+  },
+  house(k, g, level, own) {
+    for (let i = 0; i < level; i++) {
+      const r = .84 - i * .13, y = i * .84;
+      k.A(g, box(r * 1.9, .8, r * 1.55, .2), i % 2 ? 0xffe3b0 : WALL, [0, y + .4, 0]);
+      if (i) lights(k, g, y + .42, r * 1.9, r * .78);
+      else door(k, g, .02, r * .79, own);
+    }
+    thatch(k, g, level * .84 - .04, .84 - (level - 1) * .13, own);
+    palm(k, g, [1.12, 0, -.1], 1.1 + level * .35, -.1);
+    pineapple(k, g, [-.95, 0, .72], .9);
+    if (level > 1) shell(k, g, [.72, 0, .86], 1.3);
+    if (level > 2) flag(k, g, [-1.1, 0, .1], own, 1.1);
+  },
+  hotel(k, g, own) {
+    const q = k.grp(g, [0, 0, -.45], [0, 0, 0], .92);
+    k.A(q, cyl(1.7, 1.9, .24, 26), DEEP, [0, .12, 0]);
+    mill(k, k.grp(q, [0, .24, 0]), own);
+    door(k, q, .26, 1.04, own);
+    for (const s of S2) palm(k, q, [s * 1.45, .2, .5], 1.9, s * -.14);
+    pineapple(k, q, [.95, .24, 1.2], 1.1);
+    k.F(q, ext('dmat', [[-.4, -.3], [.4, -.3], [.4, .3], [-.4, .3]], .04, .01), own, [0, .27, 1.45], { r: [-PI / 2, 0, 0] });
+  },
+};

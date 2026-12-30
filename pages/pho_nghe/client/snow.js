@@ -1,16 +1,79 @@
-import{T,C,box,cyl,ball,tor,dome,ext,loft,INK,beacon,PI,key,rng,crag,oct}from'./parts.js';
-const IC=0x5fb6de,IL=0xa6def0,ID=0x2a78b0,SN=0xeef6fa,SS=0xc2dcea,ST=0x4a5a6c,SH=0x7e92a4,WA=0xffb44a;
-const shard=(k,g,p,r,h,seed,{tilt=0,ry=0,c=IC,snow=1,n=6}={})=>{const q=k.grp(g,p,[0,ry,tilt]);k.A(q,crag(key('sd',r,h,seed),[[0,r,r*.9],[h*.45,r*.86,r*.8,r*.05],[h*.8,r*.5,r*.46,r*.12],[h,r*.05,r*.05,r*.16]],{seed,n,j:.14}),c);k.N(q,crag(key('sh',r,h,seed),[[h*.10,r*.42,r*.3],[h*.5,r*.36,r*.26],[h*.78,r*.16,r*.12]],{seed:seed+3,n:5,j:.1}),IL,[-r*.38,0,r*.52]);if(snow)k.F(q,crag(key('ss',r,seed),[[-.05*r,r*1.35,r*1.25],[r*.18,r*1.1,r*1.0],[r*.36,r*.6,r*.55]],{seed:seed+1,n:9,j:.12}),SN,[0,0,0]);return q};
-const berg=(k,g,p,s,seed,c=0xe4f1f7)=>{const q=k.grp(g,p,[0,0,0],s),R=rng(seed*17+3);R();for(const[x,z,w,h]of[[0,-.6,1.35,1.9+R()*.8],[-1.5,.1,1.05,1.0+R()*.7],[1.4,.2,1.15,.8+R()*.9],[.3,.7,.9,.5+R()*.5]]){const S=seed*5+Math.round(x*10),t=(R()-.5)*.16;const b=k.grp(q,[x,0,z],[0,0,t]);k.A(b,crag('bg'+S,[[-.2,w*1.12,w*.9],[h*.6,w,w*.8,t],[h,w*.86,w*.7,t*2]],{seed:Math.abs(S)+1,n:7,j:.13}),0xa9d8ea);k.F(b,crag('bt'+S,[[h-.10,w*.98,w*.82,t*2],[h+.10,w*.92,w*.76,t*2],[h+.24,w*.6,w*.5,t*2]],{seed:Math.abs(S)+1,n:7,j:.13}),c);k.N(b,crag('bv'+S,[[0,w*.24,w*.2],[h*.8,w*.16,w*.14]],{seed:Math.abs(S)+2,n:5,j:.1}),IC,[-w*.35,0,w*.72])}k.N(q,box(5.2,.06,3.4,.02),0xd8eef6,[0,-.03,.1]);return q};
-const drift=(k,g,p,w,d,h,seed,c=SN)=>k.F(g,C(key('dr',w,d,h,seed),()=>loft([[0,w,d],[h*.45,w*.94,d*.9],[h*.85,w*.62,d*.55,0,w*.08],[h,w*.2,d*.2,0,w*.1]].map(r=>[...r,...Array(5-r.length).fill(0),2]),18)),c,p);
-const pod=(k,g,y,r,h,own,{door=0,n=6}={})=>{const{A,F,N}=k,hx=(a,b,H)=>C(key('hx',a,b,H),()=>{const q=new T.CylinderGeometry(b,a,H,6).toNonIndexed();q.computeVertexNormals();return q});A(g,hx(r*1.02,r*.92,h),ST,[0,y+h/2,0]);F(g,hx(r*1.12,r*1.10,.14),SH,[0,y+.07,0]);F(g,hx(r*1.02,r*1.02,.12),SH,[0,y+h-.05,0]);for(let i=0;i<6;i++){const a=i/6*2*PI+PI/6,x=Math.sin(a),z=Math.cos(a),f=r*.866*.96;if(z<-.3)continue;const q=k.grp(g,[x*f,y+h*.5,z*f],[0,a,0]);if(door&&z>.8){F(q,box(r*.52,h*.78,.12,.04),own,[0,-h*.05,.03]);N(q,box(r*.30,h*.24,.05,.03),WA,[0,h*.10,.10],{e:1});continue}F(q,box(r*.56,h*.42,.10,.05),SH,[0,0,.02]);N(q,box(r*.42,h*.28,.05,.03),WA,[0,0,.08],{e:1});N(q,box(.04,h*.3,.07,.005),INK,[0,0,.08])}for(let i=0;i<6;i++){const a=i/6*2*PI;F(g,box(.13,h,.13,.02),SH,[Math.sin(a)*r*.95,y+h/2,Math.cos(a)*r*.95],{r:[0,a,0]})}};
-const icicles=(k,g,y,r,seed)=>{const R=rng(seed*31+5);for(let i=0;i<14;i++){const a=i/14*2*PI;if(Math.cos(a)<-.4)continue;const h=.12+R()*.26;k.F(g,cyl(.045,.004,h,5),IL,[Math.sin(a)*r,y-h/2,Math.cos(a)*r],{px:k.fine*.6})}};
-const snowcap=(k,g,y,r,h=.34,seed=1)=>{k.A(g,C(key('sc',r,h,seed),()=>loft([[0,r*1.10,r*1.05],[h*.4,r*1.12,r*1.08],[h*.8,r*.8,r*.76],[h,r*.3,r*.3]].map(q=>[...q,0,0,2.1]),20)),SN,[0,y,0]);icicles(k,g,y+.05,r*1.05,seed)};
-const citadel=(k,g,own)=>{const{A,F,N,grp}=k;k.A(g,crag('cbs',[[0,2.3,1.9],[.35,2.2,1.8],[.7,1.7,1.4]],{seed:5,n:10,j:.10}),ID);k.A(g,crag('cbt',[[.5,1.95,1.62],[.72,1.8,1.5],[.86,1.2,1.0]],{seed:6,n:11,j:.12}),SN);
- for(const[x,z,r,h,t,s]of[[-1.55,-.3,.62,3.0,.16,2],[1.5,-.45,.66,3.5,-.14,4],[-.85,-1.0,.7,4.3,.05,7],[.85,-1.1,.62,4.0,-.06,9],[-1.75,.75,.40,1.7,.24,12],[1.75,.65,.42,1.9,-.24,14]])shard(k,g,[x,.4,z],r,h,s,{tilt:t});
- const q=grp(g,[0,.72,.15]);pod(k,q,0,1.02,1.05,own,{door:1});snowcap(k,q,1.05,.98,.26,3);pod(k,q,1.25,.72,.85,own);snowcap(k,q,2.1,.70,.22,4);A(q,oct(.40,1.1,.34),SH,[0,2.75,0]);F(q,oct(.52,.14),ST,[0,3.3,0]);const b=beacon(k,q,[0,3.36,0],1.25,ST,0xffd27a);b.name='lamp';F(q,ext('ibn',[[-.24,0],[.24,0],[.24,-.95],[0,-.78],[-.24,-.95]],.03,.01),own,[0,2.14,.80],{r:[-.05,0,0]})};
-export const snow={mini(k,g){for(const[x,z,r,h,t,s]of[[-.6,-1,1.0,5.0,.06,41],[-2.0,-.4,.7,3.3,.20,43],[.9,-.6,.75,3.8,-.16,45],[2.0,.2,.5,2.2,-.28,47],[-3.0,.3,.45,1.8,.32,49]])shard(k,g,[x,0,z],r,h,s,{tilt:t});for(const q of[berg(k,g,[3.9,0,-.6],.62,29),berg(k,g,[-4.4,0,-.4],.54,17)])q.remove(q.children.at(-1));for(const[x,z,q]of[[-1.6,2.2,3],[1.8,2.4,5]])k.A(g,crag('fl'+q,[[0,1.5,1.0],[.16,1.55,1.05],[.30,1.2,.8]],{seed:q,n:10,j:.14}),SN,[x,.02,z],{s:[.9,1,.7]})},ground:0x175282,spot:0x2a74a6,id:'snow',name:'Đồi Tuyết',city:['Tuyết','Muối','Thông','Sương','Lều'],body:0x33607f,rim:0x9cd4ea,deck:0xe6f1f6,seaTag:0x1c6fa6,floor:(k,q,w,d)=>{const R=rng(5);for(let i=0;i<4;i++)k.N(q,cyl(.3+R()*.3,.3+R()*.3,.02,12),SS,[(R()-.5)*w*.7,.062,(R()-.5)*d*.7],{s:[1.3,1,.7]})},
- sea:(k,q,w,d)=>{const{N,F}=k;N(q,box(w,.05,d,.01),0x17669c,[0,.04,0],{e:1});const R=rng(13),X=6,Zc=6,P=[];for(let i=0;i<=X;i++)for(let j=0;j<=Zc;j++)P.push([(i/X-.5)*w+(i%X?(R()-.5)*w/X*.8:0),(j/Zc-.5)*d+(j%Zc?(R()-.5)*d/Zc*.8:0)]);const at=(i,j)=>P[i*(Zc+1)+j];for(let i=0;i<X;i++)for(let j=0;j<Zc;j++){const L=[at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)],cx=L.reduce((a,b)=>a+b[0],0)/4,cz=L.reduce((a,b)=>a+b[1],0)/4,hole=Math.hypot(cx-.1,cz+.35)<.42;if(hole)continue;const s=.90;N(q,ext(key('ic',i,j),L.map(([x,z])=>[cx+(x-cx)*s,-(cz+(z-cz)*s)]),.03,.004),[0x7fcbe8,0xa8e0f1,0x5db4dc,0xd4f0f8][(i*3+j*5+(R()*2|0))%4],[0,.075,0],{r:[-PI/2,0,0],e:1})}shard(k,q,[-.72,.05,-.85],.24,.95,31,{tilt:.2,snow:0});shard(k,q,[-.35,.05,-1.1],.18,.70,33,{tilt:-.14,snow:0});shard(k,q,[.95,.05,-1.05],.22,.80,35,{tilt:-.2,snow:0})},
- house(k,g,lv,own){for(let i=0;i<lv;i++){const r=.92-i*.17,y=i*.92;pod(k,g,y,r,.86,own,{door:i==0});if(i<lv-1)k.F(g,tor(r*.98,.075),SN,[0,y+.90,0],{r:[PI/2,0,0]})}const y=lv*.92-.02,r=.92-(lv-1)*.17;snowcap(k,g,y,r*.98,.32,lv);k.F(g,cyl(.035,.035,.9,6),SH,[r*.3,y+.6,-.1]);k.F(g,ball(.06,8),0xff5a3a,[r*.3,y+1.07,-.1]);if(lv>1){k.F(g,ext('dsh',[[-.30,0],[.30,0],[.22,.10],[-.22,.10]],.6,.03),SN,[-.98,.02,.62]);k.F(g,dome(.26),SH,[-r*.3,y+.26,.06],{r:[-.9,0,.4]})}if(lv>2){const b=beacon(k,g,[-r*.05,y+.24,-.2],.62,ST,0xffd27a);b.name='l'}drift(k,g,[.95,-.02,.70],.46,.32,.34,lv);drift(k,g,[-.9,-.02,.85],.36,.26,.24,lv+5)},
- hotel:(k,g,own)=>{const q=k.grp(g,[0,-.02,-.45],[0,0,0],.86);citadel(k,q,own)},
- };
+import { S2, PI, ball, box, cyl, flag, rng, tor } from './parts.js';
+import { LAMP, WOOD, door, lights, roof } from './village.js';
+
+const SNOW = 0xffffff, SHADE = 0xd6e8f2, LOG = 0xa8744a, DARK = 0x7f5636, PINE = 0x3f8f73, ICE = 0x9fd6ec, CARROT = 0xf08a3c, COAL = 0x2b2431;
+
+const pine = (k, g, [x, y, z], h) => {
+  k.F(g, cyl(.07 * h, .09 * h, h * .3, 8), DARK, [x, y + h * .15, z]);
+  for (const [dy, r] of [[.42, .36], [.66, .28], [.88, .19]]) {
+    k.A(g, cyl(.01, r * h, h * .34, 12), PINE, [x, y + dy * h, z]);
+    k.F(g, cyl(.01, r * h * .62, h * .16, 12), SNOW, [x, y + (dy + .1) * h, z]);
+  }
+};
+const snowman = (k, g, [x, y, z], s, c) => {
+  const q = k.grp(g, [x, y, z], [0, 0, 0], s);
+  for (const [h, r] of [[.3, .34], [.76, .25], [1.1, .18]]) k.A(q, ball(1, 16), SNOW, [0, h, 0], { s: r });
+  k.F(q, cyl(.005, .05, .24, 8), CARROT, [0, 1.1, .26], { r: [PI / 2, 0, 0] });
+  for (const a of S2) k.N(q, ball(.026, 8), COAL, [a * .07, 1.16, .16]);
+  k.F(q, tor(.17, .05), c, [0, .96, 0], { r: [PI / 2, 0, 0] });
+};
+const logs = (k, g, y, w, d) => {
+  for (let i = 0; i < 4; i++) k.F(g, box(w + (i % 2) * .08, .2, d + (i % 2) * .08, .08), i % 2 ? LOG : 0xb98556, [0, y + .11 + i * .2, 0]);
+};
+const snowy = (k, g, y, w, d, h, own) => {
+  roof(k, g, y, w, d, h, own, SNOW);
+  for (const s of S2) k.F(g, ball(.3, 12), SNOW, [s * w * .3, y + h * .62, d * .2], { s: [w * .75, .5, d * 1.3], r: [0, 0, s * -.75] });
+};
+
+export const snow = {
+  id: 'snow', name: 'Đồi Tuyết', city: ['Tuyết', 'Muối', 'Thông', 'Sương', 'Lều'],
+  ground: 0xe3f1f8, spot: 0xf5fbff, body: 0x6f93a8, rim: 0xa9d8ea, deck: 0xf4fafd, seaTag: 0x2f7fa6,
+  mini(k, g) {
+    [[-4.2, 3.0], [-2.2, 3.8], [3.0, 3.6], [4.8, 2.8]].forEach(([x, h]) => pine(k, g, [x, 0, -.4], h));
+    snowman(k, g, [.4, 0, .9], 2.2, 0xe0564a);
+  },
+  floor(k, q, w, d) {
+    const R = rng(5);
+    for (let i = 0; i < 6; i++) k.N(q, cyl(.3, .3, .02, 12), SHADE, [(R() - .5) * w * .7, .062 + i * .0006, (R() - .5) * d * .75], { s: [1.4, 1, .7] });
+  },
+  sea(k, q, w, d) {
+    k.N(q, box(w, .05, d, .01), ICE, [0, .04, 0], { e: 1 });
+    for (const [x, z, t] of [[-.5, .1, .5], [.4, .5, -.4], [.1, -.3, .2]]) k.N(q, box(.9, .012, .035, .004), SNOW, [x, .07, z], { e: 1, r: [0, t, 0] });
+    for (const x of S2) k.F(q, ball(.34, 14), SNOW, [x * w * .36, .06, -1.2], { s: [1.3, .6, 1] });
+    snowman(k, q, [0, .06, -1.1], .85, 0xe0564a);
+  },
+  house(k, g, level, own) {
+    k.F(g, cyl(1.12, 1.2, .1, 24), SNOW, [0, .04, 0]);
+    for (let i = 0; i < level; i++) {
+      const w = 1.55 - i * .2, y = .06 + i * .86;
+      logs(k, g, y, w, 1.12);
+      if (i) lights(k, g, y + .44, w, .6);
+      else door(k, g, y, .60, own);
+    }
+    const w = 1.55 - (level - 1) * .2, y = .06 + level * .86;
+    snowy(k, g, y - .04, w, 1.12, .56, own);
+    k.F(g, box(.22, .5, .22, .03), 0xb8603f, [w * .28, y + .55, -.25]);
+    k.F(g, box(.28, .1, .28, .03), SNOW, [w * .28, y + .82, -.25]);
+    pine(k, g, [-1.1, 0, .1], .9 + level * .3);
+    if (level > 1) snowman(k, g, [.95, .04, .68], .55, own);
+    if (level > 2) pine(k, g, [1.2, 0, -.2], 1.4);
+  },
+  hotel(k, g, own) {
+    const q = k.grp(g, [0, 0, -.45], [0, 0, 0], .9);
+    k.A(q, cyl(1.9, 2.0, .2, 28), SNOW, [0, .1, 0]);
+    const steps = [[2.7, 1.7], [1.8, 1.4], [1.05, 1.1]];
+    steps.forEach(([w, d], i) => {
+      logs(k, q, .2 + i * 1.18, w, d);
+      if (i) lights(k, q, .64 + i * 1.18, w, d / 2 + .06);
+      else { door(k, q, .2, d / 2 + .06, own); lights(k, q, .66, w * 1.35, d / 2 + .06); }
+      snowy(k, q, 1.0 + i * 1.18, w, d, i == 2 ? .75 : .34, own);
+    });
+    for (const s of S2) {
+      pine(k, q, [s * 1.65, .1, .3], 2.0);
+      k.N(q, ball(.13, 12), LAMP, [s * .5, .86, 1.0], { e: 1 });
+    }
+    snowman(k, q, [1.0, .18, 1.25], .7, own);
+    flag(k, q, [0, 4.05, 0], own, .8);
+    k.F(q, box(.8, .1, .5, .02), WOOD, [0, .22, 1.2]);
+  },
+};
