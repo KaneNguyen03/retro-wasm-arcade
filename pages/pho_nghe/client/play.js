@@ -1105,7 +1105,7 @@ const front = () => {
   $('#start').hidden = false;
   behind(false);
   $('#gear').setAttribute('aria-label', t('menu'));
-  setSound(loud);
+  setSound(loud, false);
   document.documentElement.lang = lang;
   document.title = t('title');
   for (const [q, key] of [['#home', 'home'], ['#s0', 'title'], ['#s1', 'lead'], ['#s6', 'nick'], ['#s2', 'craft'], ['#s9', 'people'], ['#s3', 'map'], ['#s4', 'players'], ['#s5', 'rules'], ['#s7', 'motion'], ['#s8', 'motionask'], ['#go', 'go']]) $(q).textContent = t(key);
@@ -1133,11 +1133,11 @@ const quit = () => {
   front();
 };
 
-const setSound = v => {
+const setSound = (v, tapped = true) => {
   loud = v;
   keep('sound', v ? 'on' : 'off');
   sound.setVolume(v ? 1 : 0);
-  if (v) sound.unlock();
+  if (v && tapped) sound.unlock();
   $('#mute').textContent = v ? '🔊' : '🔇';
   $('#mute').setAttribute('aria-label', `${t('sound')}: ${t(v ? 'on' : 'off')}`);
 };
