@@ -787,11 +787,10 @@ async function depart(s, id) {
   check(id);
   if (to < 0) return false;
   if (!X.depart(to)) throw new Error('refused to fly to ' + to);
-  const said = ['fly', who(p), spot(to)];
+  const { at } = cur().R, said = ['fly', who(p), spot(at)];
   owe(p, said);
   sync();
   hud();
-  const { at } = cur().R;
   if (!isMe(p)) show({ p, verb: t('flies'), title: spot(at) });
   board.aim(at, p);
   cue('aim');
@@ -1131,7 +1130,8 @@ const peek = i => {
   feed();
   board?.mark(i);
   clearTimeout(e.timer);
-  e.hidden = i < 0 || $('#feed').offsetHeight > 0;
+  e.hidden = i < 0;
+  e.classList.toggle('heard', $('#feed').offsetHeight > 0);
   if (i < 0) return;
   e.style.setProperty('--own', tint(i));
   e.replaceChildren(...about(i));

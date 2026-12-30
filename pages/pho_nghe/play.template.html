@@ -171,6 +171,7 @@ h1, h2, h3, p { margin: 0 }
 .tall:has(#alarm:not([hidden])) #world { visibility: hidden }
 .wide:has(#alarm:not([hidden])) :is(#flash, #contest) { top: calc(54px + var(--st)) }
 #peek { position: fixed; z-index: 3; min-width: 200px; max-width: 92vw; background: var(--panel); border: 2.5px solid var(--ink); border-top: 7px solid var(--own); border-radius: 10px; padding: 5px 14px 8px; text-align: center; pointer-events: none }
+#peek.heard { opacity: 0 }
 #peek b { display: block; font-size: 18px }
 #peek span { display: block }
 #peek .dim { color: #c9cede; font-size: 13px }

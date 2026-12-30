@@ -239,12 +239,14 @@ fails. Its drawn size (`getBoundingClientRect`) includes transforms, so a
 button that a style scales down for good fails too, with half a pixel for
 rounding. The drawn size is read only after the card's animations have
 ended: the opening one starts at 55%, and a 48 px button measured on its first
-frame is 26 px. After a lost WebGL context the turn count and the cash must be
-the same, and then the game must take its next step. The stills (`-card`,
+frame is 26 px. After a lost WebGL context the step count (one for
+every roll, flight and decision, `plies` in the rules) and the cash must be the
+same, and then the game must take its next step. The stills (`-card`,
 `-contest`, `-list`) come from one fixed game (`PAGE_STILLS_GAME`). When the
-game passes the turn count in `PAGE_STILLS_BY` without the scene, the check
-`the game … comes to its …` fails at once: after a change of the rules or the
-bots, choose a new seed.
+game passes the step in `PAGE_STILLS_BY` without the scene, the check
+`the game … comes to its …` fails at once. On the phone on its side a second
+fixed game (`PAGE_FLIGHT`) has a bot fly, and the game must go on after it.
+After a change of the rules or the bots, choose new seeds for both.
 
 **Solitaire** (`solitaire`). It must be in `window.arcade.games`, its card
 must show in the lobby (photographed: `-lobby`), and its link without
@@ -730,7 +732,7 @@ lib/table.js      online table helpers: probe, scripted move, name sheet
 lib/pace.js       frame times and motion of a round in real time
 lib/pace.test.js
 lib/press.js      from a press to the animal drawn moving, stage by stage
-lib/webgl.js      a page game (pages/): live WebGL contexts, frame times, small targets, the stills' waits, the game's turn count and cash
+lib/webgl.js      a page game (pages/): live WebGL contexts, frame times, small targets, the stills' waits, the game's step count and cash
 lib/sockets.js    the page's sockets, watched: freeze, flap, and a gate that holds messages back
 lib/sockets.test.js
                   the gate and the freeze against a stub socket in node:vm;
