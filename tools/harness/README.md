@@ -231,6 +231,21 @@ unit, so the least lead shows). A third pass, at 667x375 and DPR 2 with the CPU
 slowed 4 times, also times the balloon button, one press a round. The online check does the same in `online-arena-pace`, on a
 server with no distance to it: a real round trip comes on top.
 
+**A page game** (`page-card`: a game in `pages/`, opened from its lobby card).
+Every button, link and field must be 44 px or more, read twice. Its layout
+size (`offsetWidth`, `offsetHeight`) ignores transforms, so a button cannot
+pass because an animation shows it larger; an element with no layout size
+fails. Its drawn size (`getBoundingClientRect`) includes transforms, so a
+button that a style scales down for good fails too, with half a pixel for
+rounding. The drawn size is read only after the card's animations have
+ended: the opening one starts at 55%, and a 48 px button measured on its first
+frame is 26 px. After a lost WebGL context the turn count and the cash must be
+the same, and then the game must take its next step. The stills (`-card`,
+`-contest`, `-list`) come from one fixed game (`PAGE_STILLS_GAME`). When the
+game passes the turn count in `PAGE_STILLS_BY` without the scene, the check
+`the game … comes to its …` fails at once: after a change of the rules or the
+bots, choose a new seed.
+
 **Solitaire** (`solitaire`). It must be in `window.arcade.games`, its card
 must show in the lobby (photographed: `-lobby`), and its link without
 `?seed=` must open it. Then, in a test run, every pile, Undo, Hint and New deal must be

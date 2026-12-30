@@ -126,7 +126,7 @@ export function effects({ scene, bake }) {
       m.scale.set(1 + (size - 1) * out(u), 1 + (size - 1) * out(u), 1);
     });
   };
-  const bam = (at, word = '', size = 2.4, { d = .5, fill = '#ff7a1a', rim = '#ffd23a' } = {}) => {
+  const burst = (at, word = '', size = 2.4, { d = .5, fill = '#ff7a1a', rim = '#ffd23a' } = {}) => {
     const key = [word, fill, rim].join();
     if (!stars.has(key)) stars.set(key, starTexture(word, fill, rim));
     return fling('star', () => {
@@ -220,7 +220,7 @@ export function effects({ scene, bake }) {
     await to(a.fx, { twist: -.75, armL: 1.0, lean: -.16, crouch: big ? .40 : .24, x: a.fx.x - side * .16 }, big ? .30 : .17);
     await to(a.fx, { twist: .65, armL: -2.0, lean: .42, crouch: .12, x: a.fx.x + side * (big ? .62 : .44) }, .085, fall);
     cue(big ? 'big' : 'clap');
-    bam(chest(b).add(V(-side * .5, big ? 2.0 : 1.4, 0).applyAxisAngle(UP, a.fx.axis)), word, big ? 3.6 : 2.4, { d: big ? .75 : .42, ...(big ? { fill: '#e8342a' } : {}) });
+    burst(chest(b).add(V(-side * .5, big ? 2.0 : 1.4, 0).applyAxisAngle(UP, a.fx.axis)), word, big ? 3.6 : 2.4, { d: big ? .75 : .42, ...(big ? { fill: '#e8342a' } : {}) });
     scored?.(side > 0 ? 1 : 0, big);
     shake(big ? .42 : .16);
     stop(big ? .12 : .06);
@@ -243,8 +243,8 @@ export function effects({ scene, bake }) {
     }
   };
 
-  const contest = async (a, rival, { door, axis, win, words, cue, scored }) => {
-    const b = rival.double ??= rival.twin();
+  const contest = async (a, guest, { door, axis, win, words, cue, scored }) => {
+    const b = guest.double ??= guest.twin();
     tempo = .74;
     const face = f => {
       f.g.position.copy(a.at).add(V(f.fx.x, f.fx.y || 0, f.fx.z || 0).applyAxisAngle(UP, axis));
@@ -293,7 +293,7 @@ export function effects({ scene, bake }) {
       await flourish(a, b, 1, { word: words[2], big: 1, cue, scored });
       cue('launch');
       await to(b.fx, { x: 9, y: 9, spin: -9, size: .25, armL: -2, armR: -2 }, .62, out);
-      bam(chest(b, 1), '', 1.4, { d: .35, fill: '#fff', rim: '#ffd23a' });
+      burst(chest(b, 1), '', 1.4, { d: .35, fill: '#fff', rim: '#ffd23a' });
       b.fx.size = .001;
       cue('cheer');
       await to(a.fx, { y: .7, x: 0, armL: -2.7, armR: -2.7, lean: -.1, twist: 0, yaw: .3, crouch: 0 }, .18, out);
@@ -302,7 +302,7 @@ export function effects({ scene, bake }) {
       await flourish(a, b, 1, { word: words[0], cue, scored });
       await flourish(b, a, -1, { word: words[1], cue, scored });
       cue('clash');
-      bam(chest(a).add(V(.85, .8, 0).applyAxisAngle(UP, axis)), words[2], 3.6, { d: .7 });
+      burst(chest(a).add(V(.85, .8, 0).applyAxisAngle(UP, axis)), words[2], 3.6, { d: .7 });
       shake(.3);
       to(a.fx, { x: -1.2, lean: -.5 }, .18, out);
       await to(b.fx, { x: 1.2, lean: -.5 }, .18, out);
@@ -316,5 +316,5 @@ export function effects({ scene, bake }) {
     tempo = 1;
   };
 
-  return { run, to, tick, shake, shaking, dust, debris, ring, bam, hammer, fly, contest, ease: { out, both, fall, back }, busy: () => acts.length };
+  return { run, to, tick, shake, shaking, dust, debris, ring, burst, hammer, fly, contest, ease: { out, both, fall, back }, busy: () => acts.length };
 }

@@ -702,16 +702,16 @@ impl Game {
         let lots = |ok: &dyn Fn(usize, Plot) -> bool| {
             (0..STOPS).filter(|&i| price(i) > 0 && ok(i, self.plots[i])).fold(0, |m, i| m | 1 << i)
         };
-        let rivals = |ok: &dyn Fn(&Player) -> bool| {
+        let others = |ok: &dyn Fn(&Player) -> bool| {
             self.seats().filter(|&o| o != seat && ok(&self.players[o])).fold(0, |m, o| m | 1 << o)
         };
         let theirs = |p: Plot| p.owner.is_some_and(|o| o != seat);
         match card {
             0 => lots(&|_, p| p.owner != Some(seat) && p.level != HOTEL),
             1 => lots(&|i, p| theirs(p) && (2..HOTEL).contains(&p.level) && square(i) != Square::Beach),
-            2 => rivals(&|p| p.at != ISLE),
-            3 if self.holdings(seat).next().is_some() => rivals(&|_| true),
-            4 => rivals(&|_| true),
+            2 => others(&|p| p.at != ISLE),
+            3 if self.holdings(seat).next().is_some() => others(&|_| true),
+            4 => others(&|_| true),
             5 => self.richest(seat).map_or(0, |o| 1 << o),
             6 => lots(&|_, p| theirs(p)),
             8 => lots(&|i, p| p.owner == Some(seat) && square(i) != Square::Beach && p.level < HOTEL - 1),
@@ -786,9 +786,9 @@ impl Game {
                 let own = aim.lot.filter(|&i| i < STOPS && self.owns(seat, i));
                 d.lot = own.or_else(|| self.holdings(seat).max_by_key(|&i| self.rent(i)));
                 if let Some(i) = d.lot {
-                    let rival = &mut self.players[t];
-                    rival.at = i;
-                    rival.stuck = 0;
+                    let guest = &mut self.players[t];
+                    guest.at = i;
+                    guest.stuck = 0;
                     d.due = self.rent(i);
                     let (paid, sold) = self.bill(t, Some(seat), d.due, sell);
                     d.paid = Some((t, seat, paid));
@@ -850,12 +850,12 @@ impl Game {
             return if v == s { i64::MAX } else { i64::MIN };
         }
         let income = |s| self.holdings(s).map(|i| i64::from(self.rent(i))).sum::<i64>();
-        let rivals = || self.seats().filter(move |&o| o != s);
+        let others = || self.seats().filter(move |&o| o != s);
         let visits = i64::from(self.alive.count_ones()) - 1;
         let short = i64::from(RESERVE.saturating_sub(self.players[s].cash));
         i64::from(self.worth(s)) + self.hope(s) - 2 * short
-            + (income(s) * visits - rivals().map(income).sum::<i64>()) * 3 / 4
-            - rivals().map(|o| self.hope(o)).max().unwrap_or_default()
+            + (income(s) * visits - others().map(income).sum::<i64>()) * 3 / 4
+            - others().map(|o| self.hope(o)).max().unwrap_or_default()
     }
 
     fn best(&self, seat: usize, from: impl IntoIterator<Item = u8>) -> (u8, i64) {
@@ -1097,7 +1097,7 @@ mod tests {
     }
 
     #[test]
-    fn a_landing_on_a_rival_city_asks_for_rent_or_a_takeover() {
+    fn a_landing_on_a_neighbour_city_asks_for_rent_or_a_takeover() {
         let mut g = game();
         own(&mut g, 1, 17, 3);
         own(&mut g, 2, 18, HOTEL);
@@ -1324,7 +1324,7 @@ mod tests {
     }
 
     #[test]
-    fn an_invited_rival_chooses_what_to_sell() {
+    fn an_invited_neighbour_chooses_what_to_sell() {
         let mut g = debtor(0);
         own(&mut g, 0, 9, HOTEL);
         g.players[0].cash = g.rent(31) - 200_000;
@@ -1439,7 +1439,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rival_who_goes_bankrupt_hands_over_no_square_and_no_win() {
+    fn a_neighbour_who_goes_bankrupt_hands_over_no_square_and_no_win() {
         let mut g = two_groups_and_a_half();
         own(&mut g, 1, 18, 2);
         g.turn = 1;
@@ -1510,7 +1510,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bot_spends_its_last_cash_to_stop_a_rival_one_city_from_three_groups() {
+    fn a_bot_spends_its_last_cash_to_stop_a_neighbour_one_city_from_three_groups() {
         for (threat, choice) in [(true, MAIN), (false, OTHER)] {
             let mut g = two_groups_and_a_half();
             if !threat {
@@ -1520,7 +1520,7 @@ mod tests {
             g.turn = 1;
             g.players[1].cash = value(18, 2);
             stand(&mut g, 18, 0);
-            assert_eq!(g.bot(), choice, "rival one city away: {threat}");
+            assert_eq!(g.bot(), choice, "neighbour one city away: {threat}");
         }
     }
 
@@ -1574,7 +1574,7 @@ mod tests {
     }
 
     #[test]
-    fn an_invitation_brings_the_rival_now_and_collects_the_rent() {
+    fn an_invitation_brings_the_neighbour_now_and_collects_the_rent() {
         let mut g = game();
         own(&mut g, 0, 1, 2);
         own(&mut g, 0, 31, 4);
@@ -1590,7 +1590,7 @@ mod tests {
     }
 
     #[test]
-    fn an_invitation_can_make_the_rival_sell_or_go_bankrupt() {
+    fn an_invitation_can_make_the_neighbour_sell_or_go_bankrupt() {
         let mut g = Game::new(2, 0).expect("two seats");
         own(&mut g, 0, 31, HOTEL);
         own(&mut g, 1, 1, 2);

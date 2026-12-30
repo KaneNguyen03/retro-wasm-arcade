@@ -46,6 +46,7 @@ const PAGE_PACED = ["phone-portrait", "phone-landscape"];
 const PAGE_SAMPLE_MS = 12000;
 const PAGE_STILLS = { "phone-portrait": ["card", "contest", "list"], "tablet-portrait": ["card", "contest", "list"] };
 const PAGE_STILLS_GAME = "n=2&seed=1450";
+const PAGE_STILLS_BY = { card: 1, contest: 3, list: 5 };
 const XI_DACH_NATURAL = 4;
 const XI_DACH_FIVE = 100;
 const SOLITAIRE_STALLS = 0;
@@ -507,13 +508,14 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.waitForSelector("#card:not([hidden])", { timeout: 300000 });
           await tab.evaluate(webgl.PRESS);
           for (const still of stills) {
-            await tab.waitForSelector(webgl.STILLS[still], { state: "visible", timeout: 180000 });
+            const last = PAGE_STILLS_BY[still] + 1;
+            const met = await tab.waitForFunction(webgl.REACHED, { still: webgl.STILLS[still], last }, { timeout: 180000 }).then((h) => h.jsonValue(), (e) => { if (e.name !== "TimeoutError") throw e; return "not reached in 180 s"; });
+            check(`${card}: the game ${PAGE_STILLS_GAME} comes to its ${still} by turn count ${last}`, met === "seen", `${met}; after a change of the rules or the bots, choose a new seed`);
+            if (met !== "seen") break;
             await tab.waitForTimeout(1200);
             const { board, below, sides } = await tab.evaluate(webgl.ROOM);
-            if (still !== "contest") {
-              check(`${card}, ${still}: the card is at the bottom, inside the window`, below >= 0 && below <= 24, `${below} px below it`);
-              await fits(tab, `${still} open`);
-            }
+            check(`${card}, ${still}: it is at the bottom, inside the window`, below >= 0 && below <= 24, `${below} px below it`);
+            if (still !== "contest") await fits(tab, `${still} open`);
             note(`${card}, ${still}: window ${sides}, card or contest at ${board}`);
             await shot(`${card}-${still}`, `${card}, ${still}`, tab);
             await tab.evaluate((seen) => { window.pressed.add(seen); }, still);
@@ -537,6 +539,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const inPlay = await alive();
         check("one WebGL context in play", inPlay === 1, `${inPlay}`);
         await fits(tab, "in play");
+        if (viewport.name === "phone-portrait") {
+          const here = await tab.evaluate(() => { const e = document.querySelector("#here b"); return e && { name: e.textContent, px: parseFloat(getComputedStyle(e).fontSize) }; });
+          check("the panel under the board names the piece's square in 20 px or more", Boolean(here?.name) && here.px >= 20, JSON.stringify(here));
+        }
         await shot(`${card}-play`, `${card}, in play`, tab);
         await tab.waitForFunction(() => parseInt(document.body.dataset.game, 10) > 0, null, { timeout: 180000 });
         for (const how of ["the browser gives it back", "the player presses the button"]) {
@@ -559,6 +565,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.waitForFunction(() => document.body.dataset.redrawn && document.querySelector("#load").hidden, null, { timeout: 300000 });
           const [again, contexts] = [await tab.evaluate(webgl.GAME, "redrawn"), await alive()];
           check(`${how}: the same game goes on, by the rules' own count of turns and cash`, again === before && /^[1-9]/.test(before) && contexts === 1, `${before} then ${again}, ${contexts} contexts`);
+          const on = await tab.waitForFunction(webgl.WENT_ON, null, { timeout: 120000 }).then(() => true, (e) => { if (e.name !== "TimeoutError") throw e; return false; });
+          check(`${how}: the game takes its next step after the redraw`, on, `still at ${again} after 120 s`);
           if (!byHand) await shot(`${card}-restored`, `${card}, the same game after its context came back`, tab);
           await tab.waitForTimeout(1000);
         }

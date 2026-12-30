@@ -57,7 +57,8 @@ stops the game for seconds.
 
 On an upright screen the whole board stays in view while the pieces move, and
 the camera comes close only for a contest or a building. The space below the
-board shows the last moves, or the open card.
+board names the square the moving piece is on (or a tapped one) and shows
+the last moves, or it holds the open card or the contest.
 
 When the browser takes the WebGL context away, the page says so and offers to
 draw the board again, beside the link to the lobby. That button, or the
