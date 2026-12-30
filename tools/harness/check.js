@@ -32,6 +32,7 @@ const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport } = require("./lib/report");
 const { emulate, sample, pace, line } = require("./lib/pace");
 const { presses, plant, pressLine } = require("./lib/press");
+const webgl = require("./lib/webgl");
 
 const REPO = path.resolve(__dirname, "../..");
 const STORAGE_PREFIX = "retro-wasm-arcade:best.";
@@ -41,6 +42,8 @@ const STEP_MS = 33;
 const BOMB = "bomb_factory";
 const XI_DACH = "xi_dach";
 const PAGE_CARDS = { lantern_quays: "thien_nien_ky_41" };
+const PAGE_PACED = ["phone-portrait", "phone-landscape"];
+const PAGE_SAMPLE_MS = 12000;
 const XI_DACH_NATURAL = 4;
 const XI_DACH_FIVE = 100;
 const SOLITAIRE_STALLS = 0;
@@ -460,7 +463,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await sectionShot("profile", check, shot, `profile, renamed ${NICKNAME}`);
     rec.frameMs = await d.frameTime(8);
   });
-  await record("page-card", async ({ check, shot }) => {
+  await record("page-card", async ({ check, shot, note }) => {
     for (const card of Object.values(PAGE_CARDS)) {
       await d.open(baseUrl, query({}));
       await d.frames(4);
@@ -489,6 +492,29 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check("the page shows its name and cry", seen.title === "Cờ Tỷ Phú: Thiên Niên Kỷ 41" && seen.cry === "For the Emperor!", `${seen.title} / ${seen.cry}`);
       check("the page links back to the hub", new URL(seen.home).pathname === new URL(baseUrl).pathname, seen.home);
       await shot(card, `${card}, its start page`);
+      if (!PAGE_PACED.includes(viewport.name)) continue;
+      const tab = await context.newPage();
+      watch(tab);
+      const alive = () => tab.evaluate(() => window.liveContexts());
+      try {
+        await tab.addInitScript(webgl.CONTEXTS);
+        await tab.goto(`${baseUrl}${card}/?lang=en`);
+        await tab.waitForSelector("#start:not([hidden]) .leg", { timeout: 120000 });
+        note(webgl.line(`${card}, start screen`, await webgl.gapsOf(tab, PAGE_SAMPLE_MS), await alive()));
+        await tab.goto(`${baseUrl}${card}/?lang=en&go=1&auto=1&speed=4&seed=${opts.seed}`);
+        await tab.waitForSelector("#seats .no", { state: "attached", timeout: 300000 });
+        note(webgl.line(`${card}, in play`, await webgl.gapsOf(tab, PAGE_SAMPLE_MS), await alive()));
+        await shot(`${card}-play`, `${card}, in play`, tab);
+        await tab.click("#gear");
+        await tab.click("#mn");
+        await tab.waitForTimeout(600);
+        await tab.click("#mn");
+        await tab.waitForSelector("#start:not([hidden])", { timeout: 60000 });
+        await tab.waitForTimeout(1000);
+        note(webgl.line(`${card}, back on the start screen`, await webgl.gapsOf(tab, 3000), await alive()));
+      } finally {
+        await tab.close().catch(() => {});
+      }
     }
   });
   await record("settings", async ({ check, shot, note }) => {
