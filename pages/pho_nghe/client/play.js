@@ -1,5 +1,5 @@
 import { motion, setCalm } from './motion.js';
-import { start } from './board.js';
+import { MAPS, start } from './board.js';
 import { forget } from './kit.js';
 import { cut, tidy } from './nick.js';
 import { craftColors, craftName, craftOf, crafts, isPerson, peopleOf, personLine, personName, seatColors } from './names.js';
@@ -10,7 +10,7 @@ import { trays, tickTrays } from './dice.js';
 import { rank } from './order.js';
 import { ACT, ANY, HOTEL, bits, silent, table } from './rules.js';
 import { bots } from './bots.js';
-import { LEVELS } from './quality.js';
+import { openAt } from './quality.js';
 
 const $ = q => document.querySelector(q);
 const el = (tag, name, text) => {
@@ -19,7 +19,6 @@ const el = (tag, name, text) => {
   if (text != null) e.textContent = text;
   return e;
 };
-const firstLevel = () => Math.max(0, Math.min(LEVELS.length - 1, keep('quality') | 0) - 1);
 const TILE = 96, SAVED = 'retro-wasm-arcade:pho_nghe.';
 const css = n => '#' + n.toString(16).padStart(6, '0');
 const Q = new URLSearchParams(location.search);
@@ -38,7 +37,7 @@ let count = 4, map = 'inner', seats = 4, me = 0, mine = isPerson(keep('person'))
 let nick = tidy(Q.get('name') ?? keep('name'));
 let board = null, run = 0, team = [], colors = [], faces = [], asking = null, log = [], shown = {}, near = '', playing = 0;
 let W = 0, H = 0, wide = false;
-let source = null;
+let source = null, moving = null, ground = 'inner', order = null;
 
 const t = (key, ...a) => { const v = TEXT[lang][key]; return typeof v == 'function' ? v(...a) : v; };
 const line = (key, ...a) => TEXT[lang].l[key](...a);
@@ -103,17 +102,23 @@ const layout = () => {
   } else center();
 };
 addEventListener('resize', layout);
+const VIEW = {
+  wide: { rest: 50, low: 40, near: .54, follow: .84, deep: .84, drop: 0 },
+  tall: { rest: 70, low: 52, near: .52, follow: .8, deep: .5, drop: .12 },
+  docked: { rest: 70, low: 52, near: .52, follow: .84, deep: .84, drop: 0 },
+};
 const roomy = () => {
-  const c = $('#card'), free = room();
-  if (c.hidden || !c.classList.contains('list')) return free;
-  if (!wide) free.bot = Math.min(c.offsetHeight + 14, H - free.top - 150);
-  else if (H < 620) free.right = c.offsetWidth + 72 + edge('r');
+  const c = $('#card'), list = c.classList.contains('list'), shown = !c.hidden && !c.classList.contains('order');
+  const free = { ...room(), ...(wide ? VIEW.wide : shown ? VIEW.docked : VIEW.tall) };
+  if (!shown) return free;
+  if (!wide) free.bot = Math.max(free.bot, Math.min(c.offsetHeight + 14, H - free.top - (list ? 150 : 240)));
+  else if (list && H < 620) free.right = c.offsetWidth + 72 + edge('r');
   return free;
 };
 const fit = () => {
   const goal = roomy(), b = board, from = { ...b.cfg }, keys = Object.keys(goal), t0 = performance.now();
   fit.now = goal;
-  if (keys.every(k => Math.abs(from[k] - goal[k]) < 1)) return;
+  if (keys.every(k => Math.abs(from[k] - goal[k]) < .01)) return;
   const step = now => {
     if (b != board || fit.now != goal) return;
     const u = motion.calm ? 1 : Math.min(1, (now - t0) / 240), e = u * u * (3 - 2 * u);
@@ -495,10 +500,10 @@ async function showChoice(s, L, c, id) {
   }
 }
 
-async function versus(p, o, win, prize, id) {
-  const box = $('#duel'), life = [100, 100], won = win > 0 ? p : o;
+async function contest(p, o, win, prize, id) {
+  const box = $('#contest'), left = [100, 100], won = win > 0 ? p : o;
   const sides = [p, o].map(q => {
-    const e = el('div', 'fighter'), face = el('img'), bar = el('i');
+    const e = el('div', 'side'), face = el('img'), bar = el('i');
     e.style.setProperty('--own', color(q));
     e.style.setProperty('--on', ink(q));
     face.src = faces[q];
@@ -509,7 +514,7 @@ async function versus(p, o, win, prize, id) {
   });
   $('#flash').hidden = true;
   box.className = '';
-  box.replaceChildren(sides[0], el('strong', '', 'VS'), sides[1]);
+  box.replaceChildren(sides[0], el('strong', '', '&'), sides[1]);
   box.hidden = false;
   const judge = () => {
     sides.forEach((e, k) => {
@@ -522,10 +527,10 @@ async function versus(p, o, win, prize, id) {
     cue('verdict');
   };
   try {
-    await board.fight(p, o, win, t('hits'), (k, big) => {
+    await board.contest(p, o, win, t('cheers'), (k, big) => {
       if (big) judge();
-      life[k] = big ? 0 : Math.max(12, life[k] - 38);
-      sides[k].querySelector('u').style.width = life[k] + '%';
+      left[k] = big ? 0 : Math.max(12, left[k] - 38);
+      sides[k].querySelector('u').style.width = left[k] + '%';
       sides[k].getAnimations().forEach(x => x.cancel());
       if (!motion.calm) sides[k].animate([{ translate: '-9px 0' }, { translate: '8px 0' }, { translate: '-4px 0' }, { translate: '0 0' }], { duration: 240 / speed });
     });
@@ -547,7 +552,7 @@ async function played(a, s, id) {
           : n == 5 ? r[5](who(p), who(o), money(amount))
             : r[n](who(p), n == 2 ? who(o) : site(o));
   const [title] = TEXT[lang].c[n];
-  const c = $('#card'), text = n == 4 && hit == 1 ? `${name(p)} ⚔ ${name(o)}` : result;
+  const c = $('#card'), text = n == 4 && hit == 1 ? `${name(p)} & ${name(o)}` : result;
   log.unshift([`${title}: ${result}`, p]);
   if (c.hidden && isMe(p)) banner(result, p);
   else {
@@ -576,7 +581,7 @@ async function played(a, s, id) {
     board.out();
   }
   else if (n == 4) {
-    await versus(p, o, from < 0 ? 0 : to == p ? 1 : -1, from < 0 ? t('nobody') : `+${money(amount)}`, id);
+    await contest(p, o, from < 0 ? 0 : to == p ? 1 : -1, from < 0 ? t('nobody') : `+${money(amount)}`, id);
     banner(result, p);
     if (from >= 0) coins(from, to, amount);
     hud();
@@ -613,7 +618,7 @@ async function sellOff(a, s, id, p = s.R.seat) {
   await pause(500, id);
 }
 async function lose(a, s, id, p, owner, at, amount) {
-  await versus(p, owner, -1, t('paid', money(amount)), id);
+  await contest(p, owner, -1, t('paid', money(amount)), id);
   await sellOff(a, s, id, p);
   tell(p, 'rent', who(p), who(owner), money(amount));
   coins(p, owner, amount);
@@ -659,7 +664,7 @@ async function perform(a, s, id) {
       await lose(a, s, id, p, R.other, at, R.amount);
       break;
     case ACT.take:
-      await versus(p, R.other, 1, t('bought', site(at), x), id);
+      await contest(p, R.other, 1, t('bought', site(at), x), id);
       tell(p, 'take', n, place, who(R.other), x);
       coins(p, R.other, a.T[at].value + a.T[at].rent);
       hud();
@@ -935,32 +940,55 @@ const page = {
   isMe, choose, selling, showChoice, askFlight, check: id => check(id),
   unless: (question, then) => question.catch(e => { if (!(e instanceof Auto)) throw e; return then; }),
 };
-const stuck = why => {
+const stuck = (why, again) => {
   $('#card').hidden = true;
   $('#load').hidden = false;
   $('#lt').textContent = why;
-  $('#lhome').hidden = false;
-  $('#lhome').focus();
+  $('#redraw').hidden = !again;
+  $(again ? '#redraw' : '#lhome').focus();
+};
+const clear = () => {
+  for (const q of ['#end', '#card', '#menu', '#peek', '#flash', '#alarm', '#contest']) $(q).hidden = true;
+  behind(false);
+  resume();
+};
+const lost = () => {
+  run++;
+  asking = null;
+  clear();
+  stuck(t('lost'), true);
+};
+const revive = async () => {
+  const id = ++run;
+  if (await mount(id, true)) await play(id);
 };
 async function game({ who: them, seat: own, land, moves }) {
   const id = ++run;
   team = them;
   seats = team.length;
   me = own;
-  source = null;
+  ground = land;
+  moving = moves;
+  order = null;
   colors = seatColors(team);
   stage?.end();
   stage = null;
   log = [];
-  shown = { fest: -1, boost: 0, block: -1 };
   near = '';
+  $('#start').hidden = true;
+  rules.deal(seats, [...team.keys()]);
+  if (await mount(id)) await play(id);
+}
+async function mount(id, again) {
+  source = null;
   asking = null;
-  for (const q of ['#start', '#end', '#card', '#menu', '#peek', '#flash', '#alarm', '#duel']) $(q).hidden = true;
-  resume();
+  shown = { fest: -1, boost: 0, block: -1 };
+  clear();
   $('#load').hidden = false;
   $('#lt').textContent = t('load');
-  $('#lhome').hidden = true;
+  $('#redraw').hidden = true;
   await new Promise(r => setTimeout(r, 60));
+  if (id != run) return false;
   const canvas = el('canvas');
   canvas.id = 'c';
   $('#c').replaceWith(canvas);
@@ -971,17 +999,18 @@ async function game({ who: them, seat: own, land, moves }) {
   layout();
   let b;
   try {
-    b = await start({ canvas, map: land, team, colors, w: W, h: H, level: firstLevel(), lang });
+    b = await start({ canvas, map: ground, team, colors, w: W, h: H, ...openAt(keep('quality')), lang });
   } catch (e) {
     console.error(e);
-    stuck(t('fail'));
-    return;
+    if (id == run) stuck(t(again ? 'lost' : 'fail'), again);
+    return false;
   }
-  if (id != run) { b.end(); return; }
+  if (id != run) { b.end(); return false; }
   board = b;
   board.cue = cue;
   board.graded = level => { keep('quality', level); layout(); };
-  board.lost = () => { run++; asking = null; stuck(t('lost')); };
+  board.lost = lost;
+  board.back = revive;
   board.boom = t('boom');
   faces = team.map(who => board.photo(who, 88, 52));
   $('#seats').style.setProperty('--n', seats);
@@ -995,13 +1024,14 @@ async function game({ who: them, seat: own, land, moves }) {
     e.append(face, el('b', 'nm', label(p)), el('div', 'cash', '2M'), aim, el('span', 'tag'));
     return e;
   }));
-  rules.deal(seats, [...team.keys()]);
-  source = moves({ rules, page, random });
+  source = moving({ rules, page, random });
   hud();
   layout();
-  prices(true);
-  region(0);
-  board.snap(cur().turn);
+  sync(true);
+  const s = cur();
+  s.P.forEach((P, p) => { if (P.alive) board.men[p].i = P.at; else board.gone(p); });
+  region(s.P[s.turn].at);
+  board.snap(s.turn);
   center();
   $('#load').hidden = true;
   let last = performance.now(), drew = false;
@@ -1016,8 +1046,12 @@ async function game({ who: them, seat: own, land, moves }) {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
+  return true;
+}
+async function play(id) {
   try {
-    rules.deal(seats, await opening(id));
+    if (order) ranked(order);
+    else rules.deal(seats, order = await opening(id));
     hud();
     await turns(id);
   } catch (e) {
@@ -1080,7 +1114,7 @@ const setStage = () => {
   const c = el('canvas');
   c.id = 'show';
   $('#show').replaceWith(c);
-  try { stage = showcase(c, firstLevel(), { lost: () => { stage = null; }, graded: n => keep('quality', n) }); } catch (e) { console.warn(e); }
+  try { stage = showcase(c, openAt(keep('quality')), { lost: () => { stage = null; }, back: () => { if (!stage && !$('#start').hidden) people(); }, graded: n => keep('quality', n) }); } catch (e) { console.warn(e); }
   $('#who').classList.toggle('flat', !stage);
 };
 const people = () => {
@@ -1102,7 +1136,7 @@ const front = () => {
   board?.end();
   board = null;
   forget();
-  for (const q of ['#end', '#menu', '#load', '#card', '#flash', '#alarm', '#peek', '#duel']) $(q).hidden = true;
+  for (const q of ['#end', '#menu', '#load', '#card', '#flash', '#alarm', '#peek', '#contest']) $(q).hidden = true;
   resume();
   $('#start').hidden = false;
   behind(false);
@@ -1112,6 +1146,7 @@ const front = () => {
   document.title = t('title');
   for (const [q, key] of [['#home', 'home'], ['#s0', 'title'], ['#s1', 'lead'], ['#s6', 'nick'], ['#s2', 'craft'], ['#s9', 'people'], ['#s3', 'map'], ['#s4', 'players'], ['#s5', 'rules'], ['#s7', 'motion'], ['#s8', 'motionask'], ['#go', 'go']]) $(q).textContent = t(key);
   $('#lhome').textContent = t('leave');
+  $('#redraw').textContent = t('redraw');
   rulesInto($('#rl0'));
   $('#ask').hidden = !motion.asked;
   motionInto($('#mot0'));
@@ -1188,6 +1223,7 @@ $('#go').onclick = () => { cue('turn'); alone(); };
 $('#again').onclick = () => quit();
 $('#gear').onclick = menu;
 $('#mute').onclick = () => setSound(!loud);
+$('#redraw').onclick = revive;
 $('#mb').onclick = closeMenu;
 $('#mn').onclick = () => {
   if (!going()) return quit();
@@ -1218,7 +1254,7 @@ setCalm((Q.get('motion') || keep('motion')) == 'less');
 layout();
 front();
 if (Q.get('go') == '1') {
-  if (Q.get('map')) map = Q.get('map');
+  if (Object.hasOwn(MAPS, Q.get('map'))) map = Q.get('map');
   if ([2, 3, 4].includes(+Q.get('n'))) count = +Q.get('n');
   if (isPerson(Q.get('me'))) mine = Q.get('me');
   alone();

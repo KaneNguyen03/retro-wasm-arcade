@@ -6,9 +6,9 @@ import { photo } from './photo.js';
 import { motion } from './motion.js';
 import { LEVELS, watcher } from './quality.js';
 
-export const showcase = (canvas, level, { lost, graded }) => {
+export const showcase = (canvas, { level, smooth }, { lost, back, graded }) => {
   const quality = watcher(level, n => { seen = ''; graded(n); });
-  const re = new T.WebGLRenderer({ canvas, antialias: LEVELS[level].smooth && (devicePixelRatio || 1) < 2, alpha: true }), scene = new T.Scene(), stand = new T.Group(), cam = new T.PerspectiveCamera(20, 1, 1, 160), ready = new Map(), queue = [];
+  const re = new T.WebGLRenderer({ canvas, antialias: smooth && (devicePixelRatio || 1) < 2, alpha: true }), scene = new T.Scene(), stand = new T.Group(), cam = new T.PerspectiveCamera(20, 1, 1, 160), ready = new Map(), queue = [];
   re.setClearColor(0, 0);
   lit(scene, 5).castShadow = false;
   scene.add(stand);
@@ -67,6 +67,11 @@ export const showcase = (canvas, level, { lost, graded }) => {
     re.forceContextLoss();
   };
   canvas.addEventListener('webglcontextlost', () => { if (!gone) { gone = true; lost(); } });
+  canvas.addEventListener('webglcontextrestored', () => {
+    re.dispose();
+    re.forceContextLoss();
+    back();
+  });
   return {
     show(id) {
       if (now) stand.remove(now);

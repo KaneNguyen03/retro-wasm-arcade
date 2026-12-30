@@ -512,6 +512,25 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         check("one WebGL context in play", inPlay === 1, `${inPlay}`);
         await fits(tab, "in play");
         await shot(`${card}-play`, `${card}, in play`, tab);
+        const order = () => tab.evaluate(() => [...document.querySelectorAll("#seats .no")].map((e) => e.textContent).join());
+        const before = await order();
+        await tab.evaluate(() => {
+          window.lose = document.querySelector("#c").getContext("webgl2").getExtension("WEBGL_lose_context");
+          window.lose.loseContext();
+        });
+        await tab.waitForSelector("#redraw", { state: "visible", timeout: 60000 });
+        await fits(tab, "context lost");
+        const over = await tab.evaluate(() => {
+          const r = document.querySelector("#lhome").getBoundingClientRect();
+          return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id;
+        });
+        check("with the WebGL context lost, nothing covers the way back to the hub", over === "lhome", `${over}`);
+        await shot(`${card}-lost`, `${card}, its WebGL context lost`, tab);
+        await tab.evaluate(() => window.lose.restoreContext());
+        await tab.waitForSelector("#load", { state: "hidden", timeout: 300000 });
+        const [again, contexts] = [await order(), await alive()];
+        check("the restored context brings the same game back", before !== "" && again === before && contexts === 1, `seats ${before} then ${again}, ${contexts} contexts`);
+        await shot(`${card}-restored`, `${card}, the same game after its context came back`, tab);
         await tab.click("#gear");
         await fits(tab, "settings");
         await tab.click("#mn");

@@ -201,6 +201,22 @@ write server/package-lock.json '{"name": "s", "lockfileVersion": 3, "packages": 
 commit "manifest with lock"
 expect pass "a package.json with its package-lock.json" lockfiles
 
+lock_case() {
+  new_repo
+  write Cargo.lock '# lock'
+  write pages/game/package.json '{"name": "g", "version": "1.0.0"}'
+  write pages/game/package-lock.json "{\"name\": \"g\", \"lockfileVersion\": 3, \"packages\": {\"node_modules/a\": {\"resolved\": \"https://registry.npmjs.org/a/-/a-1.0.0.tgz\"}, \"node_modules/x\": {$1}}}"
+  commit "lock"
+}
+lock_case '"resolved": "https://registry.npmjs.org/x/-/x-1.0.0.tgz"'
+expect pass "a lockfile whose packages all come from the npm registry" lockfiles
+for source in https://evil.example.com/x.tgz https://registry.npmjs.org.evil.example.com/x.tgz http://registry.npmjs.org/x/-/x-1.0.0.tgz git+ssh://git@github.com/x/x.git; do
+  lock_case "\"resolved\": \"$source\""
+  expect fail "a lockfile with a package from $source" lockfiles "does not come from"
+done
+lock_case '"\u0072esolved": "https://evil.example.com/x.tgz"'
+expect fail "a lockfile that hides the key behind an escape" lockfiles "does not come from"
+
 # --- npm ----------------------------------------------------------------------
 # minimist 1.2.5: prototype pollution, critical (GHSA-xvch-5gv4-984h).
 npm_case() {

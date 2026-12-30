@@ -862,6 +862,16 @@ function checkClientFetches(root) {
   return errors;
 }
 
+const PAGE_SCRIPTS = ['<script type="text/plain" id="rules">__WASM__</script>', '<script type="module">__JS__</script>'];
+
+function pageHtml(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) return e.name === "node_modules" ? [] : pageHtml(p);
+    return e.isFile() && /\.html?$/i.test(e.name) ? [p] : [];
+  });
+}
+
 function checkPages(root) {
   const errors = [];
   const pages = path.join(root, "pages");
@@ -883,6 +893,12 @@ function checkPages(root) {
       else if (part.isFile() && SOURCE.test(part.name)) files.push(p);
     }
     for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; a page holds real files only`);
+    for (const file of pageHtml(home)) {
+      const rest = PAGE_SCRIPTS.reduce((text, tag) => text.replace(tag, ""), fs.readFileSync(file, "utf8"));
+      for (const m of rest.matchAll(/<script/gi)) {
+        errors.push(`${posix(path.relative(root, file))}:${rest.slice(0, m.index).split("\n").length}: a script tag of its own; a page's HTML holds only the two the build fills in`);
+      }
+    }
     for (const file of files) {
       const rel = posix(path.relative(home, file));
       const shown = `pages/${e.name}/${rel}`;

@@ -243,7 +243,7 @@ export function effects({ scene, bake }) {
     }
   };
 
-  const fight = async (a, rival, { door, axis, win, words, cue, hurt }) => {
+  const contest = async (a, rival, { door, axis, win, words, cue, hurt }) => {
     const b = rival.double ??= rival.twin();
     tempo = .74;
     const face = f => {
@@ -316,5 +316,5 @@ export function effects({ scene, bake }) {
     tempo = 1;
   };
 
-  return { run, to, tick, shake, shaking, dust, debris, ring, bam, hammer, fly, fight, ease: { out, both, fall, back }, busy: () => acts.length };
+  return { run, to, tick, shake, shaking, dust, debris, ring, bam, hammer, fly, contest, ease: { out, both, fall, back }, busy: () => acts.length };
 }

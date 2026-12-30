@@ -29,7 +29,7 @@ const WORLD = {
   flowers: ['Flower Wood', ['Roots', 'Moss', 'Mushroom', 'Leaf', 'Blossom'], 0xf08fb4],
   kites: ['Kite Field', ['Grass', 'Bamboo', 'Paper', 'String', 'Whistle'], 0x8cc66a],
 };
-const MAPS = { inner: [kilns, market, snow, dyes], outer: [bay, dunes, flowers, kites] };
+export const MAPS = { inner: [kilns, market, snow, dyes], outer: [bay, dunes, flowers, kites] };
 const VI = { Start: 'Khởi hành', Isle: 'Đảo', Fair: 'Hội Phố', Flight: 'Bay', Chance: 'Cơ hội', Tax: 'Thuế', Beach: 'Biển' };
 const SPECIAL = { 0: 'Start', 8: 'Isle', 16: 'Fair', 24: 'Flight', 7: 'Chance', 13: 'Chance', 19: 'Chance', 26: 'Chance', 10: 'Tax', 30: 'Tax' };
 const BEACHES = [4, 12, 20, 28];
@@ -66,18 +66,19 @@ const STANDS = SQUARES.map(({ i, s, x, z }) => {
 });
 const HUDDLE = [[], [[0, 0, 1]], [[-.68, .1, .72], [.68, .1, .72]], [[-.68, .34, .70], [.68, .34, .70], [0, -.62, .70]], [[-.68, .40, .68], [.68, .40, .68], [-.68, -.66, .68], [.68, -.66, .68]]];
 
-export async function start({ canvas, map, team, colors = seatColors(team), w, h, level = 0, lang }) {
+export async function start({ canvas, map, team, colors = seatColors(team), w, h, level = 0, smooth = true, lang }) {
   await document.fonts.load('600 20px BV');
-  const worlds = MAPS[map], seatColor = colors;
+  const worlds = MAPS[Object.hasOwn(MAPS, map) ? map : 'inner'], seatColor = colors;
   const names = [], info = [], tops = [], cells = [];
 
   let ended = false, dirty = true;
   const quality = watcher(level, n => { shade(); size(W1, H1); api.graded(n); });
-  const renderer = new T.WebGLRenderer({ canvas, antialias: LEVELS[level].smooth && (devicePixelRatio || 1) < 2, alpha: true });
+  const renderer = new T.WebGLRenderer({ canvas, antialias: smooth && (devicePixelRatio || 1) < 2, alpha: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.BasicShadowMap;
   renderer.setClearColor(0, 0);
   canvas.addEventListener('webglcontextlost', () => { if (!ended) api.lost(); });
+  canvas.addEventListener('webglcontextrestored', () => { if (!ended) api.back(); });
   const scene = new T.Scene();
   const sun = lit(scene, 26, { a: 0x9a96b8, ai: 1.05, c: 0xfff2de, ci: 3.0, r: 0xff9a5a, ri: .8, p: [-4.6, 9.6, 6.2] });
   sun.shadow.normalBias = .06;
@@ -218,7 +219,10 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
     o.traverse(m => {
       if (!m.isMesh) return;
       m.geometry.dispose();
-      if (m.material.map?.isCanvasTexture) m.material.map.dispose();
+      if (m.material.map?.isCanvasTexture) {
+        m.material.map.dispose();
+        m.material.dispose();
+      }
     });
   };
   const rebuild = (i, owner, quiet) => {
@@ -525,7 +529,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
     return s;
   })();
 
-  const cfg = { fov: 18, rest: 50, low: 40, near: .54, follow: .84, top: 0, bot: 0, left: 0, right: 0 };
+  const cfg = { fov: 18, rest: 50, low: 40, near: .54, follow: .84, deep: .84, drop: 0, top: 0, bot: 0, left: 0, right: 0 };
   const corners = [];
   {
     const half = 3.5 * (W + GAP) - .2, [front, side, back] = SHELF;
@@ -568,7 +572,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
   };
   const view = () => {
     const e = st.zoom, e1 = Math.min(1, e), rest = cfg.rest * PI / 180, [far, sx, sy] = distance(0, rest);
-    const pitch = mix(rest, cfg.low * PI / 180, e), d = far * mix(1, cfg.near, e), at = st.f.clone().multiplyScalar(Math.min(1, e * cfg.follow));
+    const pitch = mix(rest, cfg.low * PI / 180, e), d = far * mix(1, cfg.near, e), at = V(st.f.x * Math.min(1, e * cfg.follow), 0, st.f.z * Math.min(1, e * cfg.deep));
     at.y = .9 * e + st.f.y * .45 * e;
     camera.fov = cfg.fov;
     camera.aspect = W1 / H1;
@@ -577,7 +581,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
     camera.lookAt(at);
     if (fx.shaking.size) camera.position.add(V(...[0, 0, 0].map(() => (Math.random() - .5) * 2 * fx.shaking.size)));
     camera.projectionMatrix.elements[8] -= mix(sx, (cfg.left - cfg.right) / W1, e1);
-    camera.projectionMatrix.elements[9] -= mix(sy, (cfg.bot - cfg.top) / H1, e1);
+    camera.projectionMatrix.elements[9] -= mix(sy, (cfg.bot - cfg.top) / H1 - cfg.drop, e1);
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     sun.position.copy(sunAt).applyAxisAngle(V(0, 1, 0), st.yaw);
     const o = 2 * (1.32 - .32 * e1);
@@ -684,7 +688,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
 
   const look = (i, zoom = CLOSE) => { st.look = i; st.focus = i < 0 ? 0 : zoom; dirty = true; };
   const api = {
-    st, cfg, men, team, size, tick, names, info, look, cue: () => {}, graded: () => {}, lost: () => {},
+    st, cfg, men, team, size, tick, names, info, look, cue: () => {}, graded: () => {}, lost: () => {}, back: () => {},
     draw() { dirty = true; tick(0); },
     world: i => { const [name, , color] = WORLD[cityOf(i).id]; return { name: lang == 'vi' ? cityOf(i).name : name, color }; },
     snap(turn, zoom = 0) {
@@ -755,14 +759,14 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
       else { fx.ring(middle, 0xfff4dc, 3.2); fx.dust(here, 6, .8); }
       await fx.run(.5);
     },
-    async fight(p, rival, win, words, hurt) {
+    async contest(p, rival, win, words, hurt) {
       const m = men[p];
       st.solo = m;
       look(m.i);
       await fx.run(.36);
       const sq = SQUARES[m.i], door = plot(m.i, SPECIAL[m.i] ? 1.6 : topOf(m.i) * .7);
       const axis = sq.wide ? Math.sign(sq.x) * PI / 2 : 0;
-      await fx.fight(m, men[rival], { door, axis, win, words, cue: api.cue, hurt });
+      await fx.contest(m, men[rival], { door, axis, win, words, cue: api.cue, hurt });
       st.solo = null;
       dirty = true;
     },

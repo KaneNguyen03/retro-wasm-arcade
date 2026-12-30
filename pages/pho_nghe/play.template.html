@@ -24,15 +24,15 @@ h1, h2, h3, p { margin: 0 }
 .seat { container-type: inline-size; position: relative; border: 2.5px solid var(--ink); border-radius: 9px; background: #2a3044; text-align: center; box-shadow: inset 0 -4px 0 var(--own); padding-bottom: 5px; transition: transform .2s }
 .seat > img { display: block; width: 100%; height: 46px; object-fit: cover; background: #191a2a; border-radius: 6px 6px 0 0 }
 .wide .seat > img { height: 58px }
-.seat .nm { display: block; font-size: 12px; line-height: 1.25; padding: 2px 3px 0; overflow-wrap: anywhere }
-.tall .seat .nm { min-height: 32px; display: grid; place-items: center }
+.seat .nm { display: block; font-size: 13px; line-height: 1.25; padding: 2px 3px 0; overflow-wrap: anywhere }
+.tall .seat .nm { min-height: 35px; display: grid; place-items: center }
 .seat .cash { font-size: 16px; line-height: 1.2; color: #ffd76a }
-.aim { display: flex; justify-content: center; gap: 7px; font-size: 12px; line-height: 1.2; color: #d9dcea }
+.aim { display: flex; justify-content: center; gap: 7px; font-size: 13px; line-height: 1.2; color: #d9dcea }
 .aim span { display: flex; align-items: center; gap: 2px }
 .aim svg { width: 13px; height: 13px }
 .aim i { font-style: normal }
 @container (max-width: 139px) { .aim { gap: 4px } .aim span { gap: 1px } .aim svg { width: 12px; height: 12px } }
-@container (max-width: 112px) { .aim { justify-content: space-evenly; gap: 0 } .aim span { flex-direction: column; gap: 0 } .aim svg { width: 15px; height: 15px } }
+@container (max-width: 120px) { .aim { justify-content: space-evenly; gap: 0 } .aim span { flex-direction: column; gap: 0 } .aim svg { width: 15px; height: 15px } }
 .seat.on { outline: 3px solid #fff }
 .wide .seat.on { transform: translateX(6px) }
 .seat.dead { filter: grayscale(1); opacity: .5 }
@@ -98,10 +98,10 @@ h1, h2, h3, p { margin: 0 }
 .wide .list .grid { grid-template-columns: repeat(3, 1fr); max-height: 30vh }
 .tall .list .grid { max-height: 25vh }
 .sale .rows > button { font-size: 14px }
-.tall #card.list { top: auto; bottom: max(8px, var(--sb)); translate: -50% 0 }
+.tall #card:not(.order) { top: auto; bottom: max(8px, var(--sb)); translate: -50% 0 }
 
 .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 8px }
-.steps > div { position: relative; border: 2.5px solid var(--ink); border-radius: 9px; background: #2a3044; padding: 5px 2px 6px; color: #c9cede; font-size: 12px; line-height: 1.25 }
+.steps > div { position: relative; border: 2.5px solid var(--ink); border-radius: 9px; background: #2a3044; padding: 5px 2px 6px; color: #c9cede; font-size: 13px; line-height: 1.25 }
 .steps svg { display: block; width: 30px; height: 30px; margin: 0 auto 1px; color: #6b7390 }
 .steps b, .steps span { display: block }
 .steps .rent { color: #ffd76a }
@@ -110,7 +110,7 @@ h1, h2, h3, p { margin: 0 }
 .steps .next { background: #ff7a1a; color: var(--ink); box-shadow: 0 0 0 2.5px #ffd23a }
 .steps .next svg { color: #fff }
 .steps .next .rent { color: var(--ink) }
-.steps u { position: absolute; left: 50%; top: -9px; translate: -50% 0; white-space: nowrap; text-decoration: none; background: #ffd23a; color: var(--ink); border: 2px solid var(--ink); border-radius: 6px; padding: 0 5px; font-size: 12px; line-height: 1.2 }
+.steps u { position: absolute; left: 50%; top: -9px; translate: -50% 0; white-space: nowrap; text-decoration: none; background: #ffd23a; color: var(--ink); border: 2px solid var(--ink); border-radius: 6px; padding: 0 5px; font-size: 13px; line-height: 1.2 }
 .steps:has(u) { margin-top: 15px }
 
 .tray { display: block; margin: 2px auto 0; max-width: 100%; object-fit: contain }
@@ -135,22 +135,22 @@ h1, h2, h3, p { margin: 0 }
 .tall .seat .no { left: -4px; top: -4px }
 .seat .no { position: absolute; left: -7px; top: -7px; width: 24px; height: 24px; border: 2.5px solid var(--ink); border-radius: 50%; background: #ffc83c; color: var(--ink); font-size: 14px; line-height: 19px }
 
-#duel { position: fixed; z-index: 6; left: var(--mx); top: calc(16px + var(--st)); translate: -50% 0; width: min(620px, 94vw); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 0 8px; pointer-events: none; animation: open .24s }
-.tall #duel { top: calc(var(--under) + 55px) }
-#duel strong { font-size: 30px; line-height: 1; color: #ffc83c; -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill }
-.fighter { position: relative; border: 4px solid var(--ink); border-radius: 14px; background: var(--own); color: var(--on); padding-bottom: 6px; text-align: center; box-shadow: 0 6px 0 rgba(7, 6, 12, .5) }
-.fighter img { display: block; width: 100%; height: 76px; object-fit: cover; background: rgba(7, 6, 12, .3); border-radius: 9px 9px 0 0 }
-.fighter b { display: block; font-size: 15px; line-height: 1.2; padding: 3px 4px }
-.fighter i { display: block; height: 13px; margin: 0 9px; border: 2.5px solid var(--ink); border-radius: 7px; background: #3a1418; overflow: hidden }
-.fighter u { display: block; width: 100%; height: 100%; background: #7be06a; transition: width .16s }
-.fighter em { position: absolute; left: 50%; top: 40px; translate: -50% -50%; rotate: -8deg; font-style: normal; white-space: nowrap; font-size: 44px; line-height: 1; -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; animation: slam .34s both }
+#contest { position: fixed; z-index: 6; left: var(--mx); top: calc(16px + var(--st)); translate: -50% 0; width: min(620px, 94vw); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 0 8px; pointer-events: none; animation: open .24s }
+.tall #contest { top: calc(var(--under) + 55px) }
+#contest strong { font-size: 30px; line-height: 1; color: #ffc83c; -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill }
+.side { position: relative; border: 4px solid var(--ink); border-radius: 14px; background: var(--own); color: var(--on); padding-bottom: 6px; text-align: center; box-shadow: 0 6px 0 rgba(7, 6, 12, .5) }
+.side img { display: block; width: 100%; height: 76px; object-fit: cover; background: rgba(7, 6, 12, .3); border-radius: 9px 9px 0 0 }
+.side b { display: block; font-size: 15px; line-height: 1.2; padding: 3px 4px }
+.side i { display: block; height: 13px; margin: 0 9px; border: 2.5px solid var(--ink); border-radius: 7px; background: #3a1418; overflow: hidden }
+.side u { display: block; width: 100%; height: 100%; background: #7be06a; transition: width .16s }
+.side em { position: absolute; left: 50%; top: 40px; translate: -50% -50%; rotate: -8deg; font-style: normal; white-space: nowrap; font-size: 44px; line-height: 1; -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; animation: slam .34s both }
 .won { outline: 4px solid #ffc83c; scale: 1.06 }
 .won em { color: #ffd23a }
 .beaten { background: #3d4152; color: #c9cede }
 .beaten img { filter: grayscale(1) brightness(.6) }
 .beaten em { color: #ff6a55 }
 .even em { color: #fff }
-#duel p { grid-column: 1 / 4; justify-self: center; margin-top: 12px; padding: 5px 16px; border: 3px solid var(--ink); border-radius: 10px; background: #ffc83c; color: var(--ink); font-size: 18px; line-height: 1.25; animation: open .3s }
+#contest p { grid-column: 1 / 4; justify-self: center; margin-top: 12px; padding: 5px 16px; border: 3px solid var(--ink); border-radius: 10px; background: #ffc83c; color: var(--ink); font-size: 18px; line-height: 1.25; animation: open .3s }
 @keyframes slam { 0% { opacity: 0; scale: 3.2 } 60% { opacity: 1; scale: .88 } 100% { scale: 1 } }
 
 #flash { position: fixed; z-index: 6; left: var(--mx); translate: -50% 0; display: flex; align-items: center; gap: 12px; max-width: min(620px, 94vw); background: var(--own); color: var(--on); border: 4px solid var(--ink); border-radius: 14px; padding: 0 18px 0 0; font-size: 19px; line-height: 1.25; box-shadow: 0 6px 0 rgba(7, 6, 12, .5); overflow: hidden; pointer-events: none }
@@ -162,13 +162,14 @@ h1, h2, h3, p { margin: 0 }
 .wide #alarm { left: 50vw; top: calc(8px + var(--st)); translate: -50% 0; width: max-content; max-width: min(620px, 60vw); padding: 5px 16px; font-size: 16px }
 .tall #alarm { left: calc(6px + var(--sl)); right: calc(106px + var(--sr)); top: calc(var(--under) + 1px); min-height: 44px; display: grid; place-items: center; padding: 1px 8px; font-size: 14px; line-height: 1.2 }
 .tall:has(#alarm:not([hidden])) #world { visibility: hidden }
-.wide:has(#alarm:not([hidden])) :is(#flash, #duel) { top: calc(54px + var(--st)) }
+.wide:has(#alarm:not([hidden])) :is(#flash, #contest) { top: calc(54px + var(--st)) }
 #peek { position: fixed; z-index: 3; min-width: 200px; max-width: 92vw; background: var(--panel); border: 2.5px solid var(--ink); border-top: 7px solid var(--own); border-radius: 10px; padding: 5px 14px 8px; text-align: center; pointer-events: none }
 #peek b { display: block; font-size: 18px }
 #peek span { display: block }
 #peek .dim { color: #c9cede; font-size: 13px }
 .wide #peek { right: calc(66px + var(--sr)); top: calc(10px + var(--st)) }
 .tall #peek { left: 50%; transform: translateX(-50%); bottom: max(10px, var(--sb)) }
+.tall:has(#card:not([hidden], .order)) #peek { bottom: auto; top: calc(var(--under) + 55px) }
 .coin { position: fixed; left: -10px; top: -10px; z-index: 8; width: 20px; height: 20px; border-radius: 50%; background: #ffc83c; border: 2.5px solid var(--ink); box-shadow: inset -2px -2px 0 #d8901a; pointer-events: none }
 .pop { position: fixed; z-index: 5; transform: translate(-50%, -50%); font-size: 34px; line-height: 1.1; white-space: pre; text-align: center; -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill; animation: pop 1.6s both; pointer-events: none }
 @keyframes pop { 0% { opacity: 0; scale: .3 } 15% { opacity: 1; scale: 1.3 } 28% { scale: 1 } 75% { opacity: 1 } 100% { opacity: 0; translate: 0 -46px } }
@@ -228,13 +229,14 @@ h1, h2, h3, p { margin: 0 }
 #menu label { display: flex; align-items: center; gap: 10px; min-height: 46px }
 #menu input { width: 24px; height: 24px; accent-color: #ff7a1a }
 #load { position: fixed; inset: 0; z-index: 8; display: grid; place-content: center; justify-items: center; text-align: center; padding: 16px; background: #0c0b16; font-size: 17px }
+#load .plain { width: min(320px, 100%); padding: 0 16px }
 
 @media (max-height: 520px) {
   #show { height: clamp(132px, 100dvh - 184px, 236px) }
   #go { height: 46px; margin-top: 12px; bottom: calc(6px + var(--sb)) }
 }
 @media (max-width: 560px) {
-  .fighter em { font-size: 31px; -webkit-text-stroke-width: 7px }
+  .side em { font-size: 31px; -webkit-text-stroke-width: 7px }
   .won { scale: 1 }
   #pick { grid-template-columns: 1fr }
   #pick h2:first-child { margin-top: 14px }
@@ -243,7 +245,7 @@ h1, h2, h3, p { margin: 0 }
   #show { height: 270px; height: clamp(150px, 100dvh - 440px, 270px) }
   #legs { grid-template-columns: repeat(4, 1fr); gap: 6px }
   #folk { grid-template-columns: repeat(3, 1fr); gap: 6px }
-  .leg b { font-size: 12px }
+  .leg b { font-size: 13px }
   #card { width: min(340px, 94vw) }
   .steps > div { padding: 5px 0 6px }
 }
@@ -252,7 +254,7 @@ h1, h2, h3, p { margin: 0 }
   .wide .list .grid { grid-template-columns: 1fr 1fr; max-height: 34vh }
 }
 @media (max-height: 520px) {
-  .wide #seats { width: 122px; gap: 5px; top: calc(6px + var(--st)); left: calc(6px + var(--sl)) }
+  .wide #seats { width: 132px; gap: 5px; top: calc(6px + var(--st)); left: calc(6px + var(--sl)) }
   .wide .seat > img { height: 26px }
   .seat { padding-bottom: 3px }
   .seat .cash { font-size: 15px }
@@ -266,11 +268,11 @@ h1, h2, h3, p { margin: 0 }
   .list .rows { grid-auto-flow: row }
   .list .rows > .note { display: none }
   .sale .rows > button { font-size: 13px; min-height: 44px }
-  .fighter img { height: 44px }
-  .fighter em { top: 26px; font-size: 30px }
-  .fighter b { font-size: 13px }
-  .wide #duel { top: calc(6px + var(--st)); width: 400px }
-  #duel p { margin-top: 7px; font-size: 15px }
+  .side img { height: 44px }
+  .side em { top: 26px; font-size: 30px }
+  .side b { font-size: 13px }
+  .wide #contest { top: calc(6px + var(--st)); width: 400px }
+  #contest p { margin-top: 7px; font-size: 15px }
   .order header { padding: 3px 14px }
   .order .rows { min-height: 60px }
   .rollers { padding: 11px 10px 4px }
@@ -283,7 +285,7 @@ h1, h2, h3, p { margin: 0 }
   .pop { font-size: 24px }
 }
 @media (max-height: 440px) {
-  .wide #seats { width: 158px }
+  .wide #seats { width: 166px }
   .wide .seat { display: grid; grid-template-columns: 38px 1fr; grid-template-rows: auto auto auto; align-items: center; padding-bottom: 4px }
   .wide .seat > img { grid-row: 1 / 4; width: 38px; height: 100%; min-height: 50px; border-radius: 6px 0 0 5px }
   .wide .seat .nm { line-height: 1.15; padding: 1px 3px 0 }
@@ -293,11 +295,11 @@ h1, h2, h3, p { margin: 0 }
   .wide .aim span { flex-direction: row; gap: 1px }
   .wide .aim svg { width: 12px; height: 12px }
   .wide:has(#card.order:not([hidden])) #seats, .wide:has(#card:not([hidden])) #world { visibility: hidden }
-  .wide #alarm { left: calc(172px + var(--sl)); right: calc(62px + var(--sr)); translate: none; width: auto; max-width: none; padding: 4px 8px; font-size: 14px; line-height: 1.2 }
-  .wide #duel { width: min(400px, 100vw - 240px - var(--sl) - var(--sr)) }
+  .wide #alarm { left: calc(180px + var(--sl)); right: calc(62px + var(--sr)); translate: none; width: auto; max-width: none; padding: 4px 8px; font-size: 14px; line-height: 1.2 }
+  .wide #contest { width: min(400px, 100vw - 240px - var(--sl) - var(--sr)) }
   .wide :not(.drawn) > .body > .words { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 10px }
   .wide .words .warn { flex-basis: 100%; margin-top: 3px; padding: 3px 8px }
-  .wide .body .note { margin-top: 3px; font-size: 12px; line-height: 1.25 }
+  .wide .body .note { margin-top: 3px; font-size: 13px; line-height: 1.25 }
   .wide .steps svg { display: none }
   .wide .steps > div { padding-top: 9px }
   .wide #card header > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px }
@@ -358,7 +360,7 @@ h1, h2, h3, p { margin: 0 }
   .wide .body:has(.warn) .note { display: none }
 }
 @media (max-height: 330px) {
-  .wide #alarm { font-size: 12.5px }
+  .wide #alarm { font-size: 13px }
   .wide .body:has(.warn) .steps { display: none }
 }
 @media (max-width: 340px) {
@@ -379,7 +381,7 @@ h1, h2, h3, p { margin: 0 }
 <section id="card" class="mid" aria-live="polite" hidden></section>
 <div id="flash" role="status" hidden><img id="fi" alt=""><span id="ft"></span></div>
 <div id="alarm" role="alert" hidden></div>
-<div id="duel" role="status" hidden></div>
+<div id="contest" role="status" hidden></div>
 <div id="menu" hidden><div class="panel">
   <h1 id="mh"></h1>
   <h2 id="m1"></h2><div class="chips" id="spd"></div>
@@ -391,7 +393,7 @@ h1, h2, h3, p { margin: 0 }
   <button class="plain" id="mb"></button><button class="plain" id="mn"></button><a class="plain home" id="mhome" href="../">Về sảnh game</a>
 </div></div>
 <div id="end" hidden><div class="panel"><img id="ef" alt=""><div id="eh"></div><div id="ew"></div><div id="el"></div><button id="again"></button><button class="plain" id="see"></button></div></div>
-<div id="load" role="status" hidden><p id="lt"></p><a class="plain home" id="lhome" href="../" hidden>Về sảnh game</a></div>
+<div id="load" role="status" hidden><p id="lt"></p><button class="plain" id="redraw" hidden>Vẽ lại bàn cờ</button><a class="plain home" id="lhome" href="../">Về sảnh game</a></div>
 <div id="start"><div class="wrap">
   <div class="chips" id="lang0"></div>
   <a id="home" href="../">← Sảnh game</a>

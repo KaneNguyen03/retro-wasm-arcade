@@ -21,7 +21,7 @@ deploy and Jenkins instructions.
 - Trunk leaves an empty `dist/.trunk-lock` that gets published as a 0-byte file; harmless.
 
 ## Deploy
-- `scripts/deploy.sh` is the single deploy path (builds, then `wrangler pages deploy dist --project-name neon-arcade --branch main`). It needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the environment; it also accepts the token under the name `CLOUDFLARE_API_KEY`. The token is account-scoped, so `wrangler whoami` may fail even though deploys work.
+- `scripts/deploy.sh` is the single deploy path (builds, then `wrangler pages deploy dist --project-name neon-arcade --branch main`). It needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the environment; it also accepts the token under the name `CLOUDFLARE_API_KEY`. Export it only for `deploy.sh --skip-build`, after a build without it (`docs/build-and-deploy.md`). The token is account-scoped, so `wrangler whoami` may fail even though deploys work.
 - Secrets live only in environment variables or Jenkins credentials (`cloudflare-api-token`, `cloudflare-account-id`). Never write them into the repo, logs or reports.
 - The custom domain is one proxied CNAME, `arcade` -> `neon-arcade-f2w.pages.dev`.
 

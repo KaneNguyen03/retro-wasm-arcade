@@ -1,6 +1,6 @@
 # 0015. The property game is a page of its own
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
 - Source: the pull request that adds `pages/pho_nghe/`
 
@@ -49,9 +49,16 @@ One WebGL context is alive at a time: the start screen's, then the board's.
 The dice are drawn with canvas 2D. `client/quality.js` watches the time
 between frames, first on the start screen and then in play, and steps down on
 a slow device: fewer pixels and a smaller shadow map, then no shadows. The
-board opens without antialiasing on a device that was slow before, or whose
-screen has two pixels or more to a CSS pixel; it is not switched during a
-game, because that needs a new WebGL context and stops the game for seconds.
+step is remembered. The next start opens one step higher, so that a device
+that was slow once can recover, but without antialiasing if the device was
+slow before or its screen has two pixels or more to a CSS pixel. Antialiasing
+is not switched during a game, because that needs a new WebGL context and
+stops the game for seconds.
+
+When the browser takes the WebGL context away, the page says so and offers to
+draw the board again, beside the link to the lobby. That button, or the
+browser giving the context back, builds a new board from the state of the
+rules, and the turn goes on from there.
 
 ## Consequences
 
@@ -60,10 +67,13 @@ game, because that needs a new WebGL context and stops the game for seconds.
   installed without install scripts.
 - The checks cover `pages/`: syntax and the page's own tests, clippy (through
   the workspace), `checkPages` in `tools/architecture/check.js` (a page
-  imports only its own files and its listed packages, and calls no server),
+  imports only its own files and its listed packages, calls no server, and its
+  HTML holds only the two script tags the build fills in),
   the dialog, `data:` and origin guardrails, a size ceiling
-  (`PAGE_GZIP_BUDGET_BYTES`), and in the browser check the touch targets, the
-  number of WebGL contexts and the frame times.
+  (`PAGE_GZIP_BUDGET_BYTES`, about 9% above the 302,262 bytes the check
+  measured when the page was merged; raise it on purpose, in a commit of its
+  own), and in the browser check the touch targets, the
+  number of WebGL contexts, a lost context and the frame times.
 - The browser check watches bots play for a few seconds; it does not finish a
   game on the page.
 - The lobby offers no board game with online rooms for now, and keeps no best

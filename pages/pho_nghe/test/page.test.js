@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { LEVELS, watcher } from '../client/quality.js';
+import { LEVELS, openAt, watcher } from '../client/quality.js';
 import { craftName, crafts, isPerson, peopleOf, personLine, personName, seatColors } from '../client/names.js';
 import { TEXT } from '../client/text.js';
 
@@ -33,6 +33,10 @@ test('frames that drew nothing and a tab that slept do not count', () => {
   run(w, 70, 500, false);
   run(w, 60000, 500);
   assert.deepStrictEqual(steps, []);
+});
+
+test('a device that was slow opens one level up, without antialiasing', () => {
+  assert.deepStrictEqual([null, '0', '1', '2', '9', '-3', 'x'].map(openAt).map(q => [q.level, q.smooth]), [[0, true], [0, true], [0, false], [1, false], [1, false], [0, true], [0, true]]);
 });
 
 test('every craft has people, both languages, and any four crafts get four colours', () => {

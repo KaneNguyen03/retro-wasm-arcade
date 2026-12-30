@@ -3,6 +3,10 @@ export const LEVELS = [
   { ratio: 1.25, shadow: 1024, smooth: false },
   { ratio: 1, shadow: 0, smooth: false },
 ];
+export const openAt = saved => {
+  const level = Math.max(0, Math.min(LEVELS.length - 1, saved | 0));
+  return { level: Math.max(0, level - 1), smooth: LEVELS[level].smooth };
+};
 const SLOW_MS = 40, FRAMES = 24, FEW = 5, SPAN_MS = 1500, REST_MS = 4000, SETTLE = 3;
 
 export const watcher = (level, step) => {

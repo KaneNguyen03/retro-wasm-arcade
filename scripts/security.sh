@@ -20,7 +20,8 @@
 #             with npm audit --omit=dev: fails on a high or critical advisory
 #             in what runs in production; dev-only advisories are listed.
 #   lockfiles every package.json has its package-lock.json committed next to
-#             it, and Cargo.lock is committed.
+#             it, Cargo.lock is committed, and every package in an npm
+#             lockfile comes from https://registry.npmjs.org/.
 #   origins   what web/ and pages/ hold loads scripts only from our own origin
 #             (relative paths) and names no host outside the allow-list.
 #   secrets   gitleaks (.gitleaks.toml) over the files git would commit, and
@@ -129,6 +130,14 @@ check_lockfiles() {
   else
     for f in "${missing_locks[@]}"; do bad "lockfiles: $f is not committed (versions must be pinned)"; done
   fi
+  elsewhere=0
+  while IFS= read -r -d '' lock; do
+    while IFS= read -r hit; do
+      bad "lockfiles: $lock:${hit%%:*}: a package that does not come from https://registry.npmjs.org/"
+      elsewhere=1
+    done < <(grep -noE '"resolved"[[:space:]]*:[[:space:]]*("[^"]*"?)?|\\u[0-9a-fA-F]{4}' -- "$lock" | grep -vE '^[0-9]+:"resolved"[[:space:]]*:[[:space:]]*"https://registry\.npmjs\.org/[^"]*"$')
+  done < <(git ls-files -z -- '*package-lock.json' '*npm-shrinkwrap.json' ':!:**/node_modules/**')
+  [[ $elsewhere -eq 0 ]] && ok "lockfiles: every npm package comes from https://registry.npmjs.org/"
 }
 
 # --- origins ---------------------------------------------------------------
@@ -139,7 +148,7 @@ check_origins() {
   # address, that one host is added here, in a reviewed commit. Comment lines
   # (// or *) load nothing and are not checked. web/gl.js is vendored
   # (miniquad's loader) and names hosts only in comments. A package-lock.json
-  # names the registry; the npm and lockfiles checks read it.
+  # names the registry; the lockfiles check reads its hosts.
   echo "origins: scripts only from our origin"
   ALLOWED_HOSTS='^(accounts\.google\.com|arcade\.tropicalphim\.com|neon-arcade-f2w\.pages\.dev|neon-arcade-api\.nguyenxuankha5371\.workers\.dev|neon-arcade-api-poc\.nguyenxuankha5371\.workers\.dev|poc\.neon-arcade-f2w\.pages\.dev|localhost|127\.0\.0\.1)(:[0-9]+|:<port>)?$'
   origin_hits=0
