@@ -614,7 +614,8 @@ impl BombFactory {
         self.foot().bottom() + 10.5 * self.setup_unit()
     }
 
-    pub(super) fn chip(&self, i: usize) -> (String, Option<S>, bool) {
+    #[cfg(test)]
+    fn chip(&self, i: usize) -> (String, Option<S>, bool) {
         self.chip_of(i, &self.net.as_ref().map_or(Vec::new(), Net::zoo))
     }
 
