@@ -397,7 +397,7 @@ strings! {
     BombSpeed => "Speed", "Tốc độ";
     BombBalloons => "Balloons", "Bóng nước";
     BombBlast => "Splash", "Tầm bắn";
-    BombTrio => "Spd Bal Spl", "Tốc Bóng Tầm";
+    BombTrio => "Stats", "Chỉ số";
     BombSession => "Wins this session", "Thắng trong phiên";
     BombRotate => "Turn the screen sideways for a bigger beach", "Xoay ngang màn hình để bãi biển rộng hơn";
     TurnSideways => "Turn your phone sideways to play", "Xoay ngang điện thoại để chơi";

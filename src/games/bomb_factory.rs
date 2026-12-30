@@ -721,6 +721,18 @@ impl BombFactory {
         Some(chosen)
     }
 
+    fn draw_traits(&self) {
+        let (seen, k) = (in_view().0, self.px.get());
+        let me = self.arena.seats[usize::from(self.me) % SEATS];
+        let r = Rect::new(seen.x + 8.0 * k, seen.bottom() - 36.0 * k, 126.0 * k, 28.0 * k);
+        art::rrect(r, 14.0 * k, alpha(DARK, STRIP));
+        for (i, ((_, kind), level)) in TRAITS.into_iter().zip(traits(me.speed, me.stock, me.range)).enumerate() {
+            let x = r.x + (17.0 + 40.0 * i as f32) * k;
+            chip(&Frame::new(vec2(x, r.center().y), 0.0, 0.55 * k), kind);
+            label(format_args!("{level}"), |s| common::text(s, x + 12.0 * k, r.center().y + 5.0 * k, ui::size::LABEL * k, PAL.text_hi));
+        }
+    }
+
     fn draw_picker(&self, colour: u8) {
         art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(DARK, 0.82));
         let u = self.setup_unit();
@@ -1394,6 +1406,7 @@ impl ArcadeGame for BombFactory {
                 label(format_args!("{n}"), |s| common::banner(s, level, FIELD.x / 2.0, FIELD.y / 2.0, FIELD.x, 96.0, PAL.text_hi, 1.0));
             }
             Phase::Play if self.status != Status::Running => self.draw_places(u, t),
+            Phase::Play if self.small.get() => self.draw_traits(),
             Phase::Play => {}
         }
         let (shown, title, sub) = self.banner;
@@ -1486,8 +1499,10 @@ impl ArcadeGame for BombFactory {
         } else {
             out.push(Stat::Count(S::BombRivals, standing));
         }
-        let me = self.arena.seats[usize::from(self.me) % SEATS];
-        out.push(Stat::Trio(S::BombTrio, traits(me.speed, me.stock, me.range)));
+        if !self.small.get() {
+            let me = self.arena.seats[usize::from(self.me) % SEATS];
+            out.push(Stat::Trio(S::BombTrio, traits(me.speed, me.stock, me.range)));
+        }
         out.extend(self.ping().map(Stat::Ping));
     }
 
@@ -1708,6 +1723,8 @@ mod tests {
         step(&mut game, Input::default());
         assert!(stats(&game).contains(&Stat::Trio(S::BombTrio, [3 + arena::SPEED_STEP, 1, 2])), "a tile a second more: {:?}", stats(&game));
         assert_eq!(game.fx.popup_count(), 1, "the pickup says what it gave");
+        game.small.set(true);
+        assert!(!stats(&game).iter().any(|s| matches!(s, Stat::Trio(..))), "on a phone the status keeps its two lines: the numbers are drawn on the field's corner");
     }
 
     fn at_tick(mut game: BombFactory, tick: u32) -> BombFactory {
