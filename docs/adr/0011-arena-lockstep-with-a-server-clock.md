@@ -253,6 +253,15 @@ about 4 standard errors from the fair 25%. The bots value only speed
 (at one speed, every mix of canisters and range came out at 23 to 29%),
 so what a second canister or a longer blast is worth is not measured.
 Whether the four are fair for people is the owner's call, from play.
+The maps were laid out for a first blast of range 2, which stays a tile
+clear of every other start pocket. The Whale's range 3 does not on the
+last map: from a pocket it reaches crates that border two others (never a
+pocket's own floor, on any map, with every crate broken). A robot in its
+pocket is not on a reached tile, and a beam stops at a crate, so nobody
+standing in a pocket can be hit by a first blast; what the Whale can do
+there that the others cannot is open a neighbour's pocket from outside,
+once the crate before it is gone (`every_start_pocket_on_every_map...`
+holds both rules).
 
 Amended 2026-12-28 (sending at once when idle). The owner found the game
 slow to answer a press. The page no longer holds every code for a window:

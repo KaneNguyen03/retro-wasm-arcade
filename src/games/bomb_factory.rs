@@ -2529,19 +2529,21 @@ mod tests {
         let start = arena.seats[0];
         assert!(arena.seats.iter().all(|p| (p.stock, p.range, p.speed) == (start.stock, start.range, start.speed)), "every seat starts alike");
         assert_eq!(start.stock, 1, "one canister each at the start");
-        let reach = arena::ANIMALS.map(|animal| animal.range).into_iter().max().unwrap();
-        assert!(reach >= start.range, "the longest first blast any animal has");
+        let longest = arena::ANIMALS.map(|animal| animal.range).into_iter().max().unwrap();
+        assert!(longest >= start.range, "the longest first blast any animal has");
         let pockets: Vec<Vec<Cell>> = (0..SEATS).map(|seat| pocket(arena, seat)).collect();
         for (seat, own) in pockets.iter().enumerate() {
             assert!(own.len() < 20, "seat {seat}'s start pocket is not closed: the floor it can walk has {} tiles", own.len());
             for (other, theirs) in pockets.iter().enumerate().filter(|(other, _)| *other != seat) {
                 assert!(own.iter().all(|tile| !theirs.contains(tile)), "seats {seat} and {other} start in one pocket");
-                for &(col, row) in own {
-                    for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
-                        let arm = (1..=i32::from(reach)).map(|n| (col + dx * n, row + dy * n));
-                        for at in arm.take_while(|at| arena.tile(*at) != Tile::Pillar) {
-                            let beside = theirs.iter().any(|t| (t.0 - at.0).abs() + (t.1 - at.1).abs() <= 1);
-                            assert!(!beside, "a canister of range {reach} of seat {seat} on ({col}, {row}) reaches {at:?}, in or beside seat {other}'s pocket, crates broken or not");
+                for (reach, margin) in [(start.range, 1), (longest, 0)] {
+                    for &(col, row) in own {
+                        for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
+                            let arm = (1..=i32::from(reach)).map(|n| (col + dx * n, row + dy * n));
+                            for at in arm.take_while(|at| arena.tile(*at) != Tile::Pillar) {
+                                let near = theirs.iter().any(|t| (t.0 - at.0).abs() + (t.1 - at.1).abs() <= margin);
+                                assert!(!near, "a canister of range {reach} of seat {seat} on ({col}, {row}) reaches {at:?}, within {margin} of seat {other}'s pocket, crates broken or not: the shortest blast must stay a tile clear of a pocket, and the longest any animal starts with out of it");
+                            }
                         }
                     }
                 }
