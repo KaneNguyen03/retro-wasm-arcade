@@ -864,7 +864,8 @@ function checkClientFetches(root) {
 
 const PAGE_SCRIPTS = ['<script type="text/plain" id="rules">__WASM__</script>', '<script type="module">__JS__</script>'];
 
-const PAGE_ACTIVE = /<script|[\s"'`/]on[a-z]+\s*=|javascript:|<(?:iframe|object|embed|base)\b|http-equiv|&(?:#|colon|tab|newline)/gi;
+const SPLIT_SCHEME = [..."javascript:"].join("[\\t\\n\\r]*");
+const PAGE_ACTIVE = new RegExp(`<script|[\\s"'\`/]on[a-z]+\\s*=|${SPLIT_SCHEME}|<(?:iframe|object|embed|base)\\b|http-equiv|&(?:#|(?:colon|tab|newline);)`, "gi");
 
 function pageHtml(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

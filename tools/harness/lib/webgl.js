@@ -39,9 +39,11 @@ function line(what, gaps, contexts) {
   return `${what}: ${s.frames} frames, mean ${s.mean.toFixed(0)} ms, worst ${s.worst.toFixed(0)} ms (software renderer, not a phone); ${contexts} WebGL context${contexts === 1 ? "" : "s"} alive`;
 }
 
-const SMALL_TARGETS = async (least) => {
-  const moving = () => (document.querySelector("#card")?.getAnimations() ?? []).filter((a) => a.playState === "running" || a.pending);
-  for (let now = moving(); now.length; now = moving()) await Promise.all(now.map((a) => a.finished.catch(() => {})));
+const SMALL_TARGETS = async (least, patience = 3000) => {
+  const moving = () => (document.querySelector("#card")?.getAnimations({ subtree: true }) ?? []).filter((a) => a.playState === "running" || a.pending);
+  for (let round = 0, now = moving(); now.length && round < 3; round++, now = moving()) {
+    await Promise.race([Promise.all(now.map((a) => a.finished.catch(() => {}))), new Promise((done) => setTimeout(done, patience))]);
+  }
   const out = [];
   for (const e of document.querySelectorAll("button, a[href], input")) {
     const target = e.closest("label") || e;
@@ -49,7 +51,8 @@ const SMALL_TARGETS = async (least) => {
     const seen = box.width > 0 && box.height > 0 && getComputedStyle(e).visibility !== "hidden" && !e.closest("[inert]");
     if (!seen) continue;
     const name = e.id || e.textContent.trim().slice(0, 20) || e.className;
-    if (target.offsetWidth < least || target.offsetHeight < least) out.push(`${name} is ${target.offsetWidth}x${target.offsetHeight}`);
+    if (!(target.offsetWidth >= least && target.offsetHeight >= least)) out.push(`${name} is ${target.offsetWidth}x${target.offsetHeight}`);
+    else if (!(box.width >= least - 0.5 && box.height >= least - 0.5)) out.push(`${name} is drawn ${Math.round(box.width)}x${Math.round(box.height)}`);
     if (box.left < -0.5 || box.right > innerWidth + 0.5) out.push(`${name} leaves the window`);
   }
   return out;
@@ -58,6 +61,24 @@ const SMALL_TARGETS = async (least) => {
 const GAME = (key) => `${document.body.dataset[key]} / ${[...document.querySelectorAll("#seats .no")].map((e) => e.textContent).join()}`;
 
 const STILLS = { card: "#card:not([hidden]):not(.watch) .steps", contest: "#contest:not([hidden]) .side", list: "#card.list:not([hidden]) .grid" };
+
+const REACHED = ({ still, last }) => {
+  const e = document.querySelector(still);
+  if (e && e.getClientRects().length) return "seen";
+  return parseInt(document.body.dataset.game, 10) > last && "missed";
+};
+
+const WENT_ON = () => parseInt(document.body.dataset.game, 10) > parseInt(document.body.dataset.redrawn, 10);
+
+const NAMED = () => {
+  const e = document.querySelector("#here b");
+  return Boolean(e?.getClientRects().length) && { name: e.textContent, px: parseFloat(getComputedStyle(e).fontSize) };
+};
+
+const FLEW = (step) => {
+  if (!(parseInt(document.body.dataset.game, 10) > step)) return false;
+  return [...document.querySelectorAll("#feed .row")].some((e) => e.textContent.includes(" flies to ")) ? "flew" : "no flight in the history";
+};
 
 const PRESS = () => {
   window.pressed = new Set();
@@ -74,4 +95,4 @@ const ROOM = () => {
   return { board: `${Math.round(r.top)}-${Math.round(r.bottom)}`, below: Math.round(innerHeight - r.bottom), sides: `${innerWidth}x${innerHeight}` };
 };
 
-module.exports = { CONTEXTS, GAME, PRESS, ROOM, SMALL_TARGETS, STILLS, gapsOf, summary, line };
+module.exports = { CONTEXTS, FLEW, GAME, NAMED, PRESS, REACHED, ROOM, SMALL_TARGETS, STILLS, WENT_ON, gapsOf, summary, line };

@@ -61,7 +61,7 @@ const SOUNDS = {
   hotel: v => [67, 72, 76, 79, 84, 88].forEach((n, i) => { v.tone({ at: i * .10, f: NOTE(n), d: .5, v: .18 }); v.tone({ at: i * .10, f: NOTE(n - 12), d: .4, v: .09, type: 'square' }); }),
   plant: v => { v.tone({ f: 160, g: 60, d: .18, v: .5 }); v.hush({ f: 900, g: 300, d: .14, v: .32, type: 'lowpass' }); },
   stamp: v => { v.tone({ f: 150, g: 52, d: .16, v: .6 }); v.hush({ f: 1700, g: 500, d: .07, v: .5, q: 1.5 }); [91, 98].forEach((n, i) => v.tone({ at: .10 + i * .07, f: NOTE(n), d: .30, v: .16, type: 'sine' })); },
-  smash: v => { v.tone({ f: 130, g: 34, d: .55, v: .8 }); v.hush({ f: 3400, g: 220, d: .6, v: .55, type: 'lowpass' }); for (let i = 0; i < 6; i++) v.hush({ at: .12 + i * .07, f: 2600 - i * 260, d: .05, v: .2, q: 6 }); },
+  remake: v => { v.tone({ f: 130, g: 34, d: .55, v: .8 }); v.hush({ f: 3400, g: 220, d: .6, v: .55, type: 'lowpass' }); for (let i = 0; i < 6; i++) v.hush({ at: .12 + i * .07, f: 2600 - i * 260, d: .05, v: .2, q: 6 }); },
   ignite: v => v.hush({ f: 240, g: 900, d: .42, v: .9, attack: .28, type: 'lowpass' }),
   fly: (v, d = 1.6) => { v.hush({ f: 500, g: 2100, d: d * .55, v: .8, attack: d * .18, q: .7 }); v.hush({ at: d * .45, f: 2100, g: 320, d: d * .6, v: .7, attack: d * .1, q: .7 }); },
   land: v => { v.tone({ f: 110, g: 32, d: .4, v: .8 }); v.hush({ f: 1300, g: 160, d: .32, v: .5, type: 'lowpass' }); },

@@ -37,7 +37,7 @@ let count = 4, map = 'inner', seats = 4, me = 0, mine = isPerson(keep('person'))
 let nick = tidy(Q.get('name') ?? keep('name'));
 let board = null, run = 0, team = [], colors = [], faces = [], asking = null, log = [], shown = {}, near = '', playing = 0;
 let W = 0, H = 0, wide = false;
-let source = null, moving = null, ground = 'inner', order = null, owed = null;
+let source = null, moving = null, ground = 'inner', order = null, owed = [], here = 0, tapped = -1;
 
 const t = (key, ...a) => { const v = TEXT[lang][key]; return typeof v == 'function' ? v(...a) : v; };
 const line = (key, ...a) => TEXT[lang].l[key](...a);
@@ -107,6 +107,7 @@ const layout = () => {
 addEventListener('resize', layout);
 const roomy = () => {
   const c = $('#card'), list = c.classList.contains('list'), open = !c.hidden && !c.classList.contains('order'), free = room();
+  if (!wide && !$('#contest').hidden) free.foot = $('#contest').offsetHeight + 14 + edge('b');
   if (!open) return free;
   if (!wide) free.bot = Math.max(free.bot, Math.min(c.offsetHeight + 14, H - free.top - (list ? 150 : 240)));
   else if (list && H < 620) free.right = c.offsetWidth + 72 + edge('r');
@@ -155,7 +156,26 @@ const entry = ([text, p]) => {
   r.style.setProperty('--own', color(p));
   return r;
 };
-const feed = () => $('#feed').replaceChildren(...log.slice(0, 12).map(entry));
+const about = i => {
+  const q = cur().T[i], o = q.owner, list = [el('b', '', site(i)), el('span', 'dim', board.info[i].world)];
+  if (!q.price) list.push(el('span', '', t('special')));
+  else if (o < 0) list.push(el('span', '', `${t('free')} · ${t('price')} ${money(q.price)}`), el('span', '', `${t('rent')} ${money(ladder(i, 0)[0].rent)}`));
+  else {
+    list.push(el('span', '', `${name(o)} · ${levelName(i, q.level)}`), el('span', '', `${t('rent')} ${money(q.rent)}` + (q.level < HOTEL ? ` · ${t('take')} ${money(q.take)}` : '')));
+    if (q.level == HOTEL) list.push(el('span', 'dim', t('nohotel')));
+  }
+  if (kind(i) == 'land') list.push(el('span', 'dim', groupNote(cur(), i, o < 0 ? 0 : o, false)));
+  return list;
+};
+const tint = i => { const o = cur().T[i].owner; return o >= 0 ? color(o) : '#8d97a4'; };
+const feed = () => {
+  if (!board) return;
+  const i = tapped < 0 ? here : tapped, e = el('div'), all = about(i);
+  e.id = 'here';
+  e.style.setProperty('--own', tint(i));
+  e.append(...(tapped < 0 ? all.slice(0, 3) : all));
+  $('#feed').replaceChildren(e, ...log.slice(0, 12).map(entry));
+};
 
 const seat = p => $('#seats').children[p];
 const AIMS = [
@@ -257,7 +277,7 @@ const sync = quiet => {
 
 const banner = (text, p, ms = 2600) => {
   const e = $('#flash');
-  if (owed?.[0] == text) owed = null;
+  owed = owed.filter(([said]) => said != text);
   if (!log[0]?.[0].endsWith(text)) jot(text, p);
   e.style.setProperty('--own', color(p));
   e.style.setProperty('--on', ink(p));
@@ -527,11 +547,12 @@ async function contest(p, o, win, prize, id) {
   box.className = '';
   box.replaceChildren(sides[0], el('strong', '', '&'), sides[1]);
   box.hidden = false;
+  fit();
   const judge = () => {
     sides.forEach((e, k) => {
       const mine = win && (k ? o : p) == won;
       e.classList.add(!win ? 'even' : mine ? 'won' : 'second');
-      e.append(el('em', '', t(!win ? 'even' : mine ? 'victory' : 'defeat')));
+      e.append(el('em', '', t(!win ? 'even' : mine ? 'victory' : 'second')));
     });
     box.append(el('p', '', prize));
     box.classList.add('over');
@@ -549,7 +570,7 @@ async function contest(p, o, win, prize, id) {
     if (!win) judge();
     else if ([p, o].some(isMe) && !isMe(won)) cue('lost');
     await pause(motion.calm || !win ? 1300 : 450, id);
-  } finally { if (id == run) box.hidden = true; }
+  } finally { if (id == run) { box.hidden = true; fit(); } }
 }
 
 const tell = (p, key, ...a) => banner(line(key, ...a), p);
@@ -577,7 +598,7 @@ async function played(a, s, id) {
   if (hit == 0) { coins(-1, p, amount || 15e4); hud(); await pause(500, id); return; }
   if (hit == 2) return;
   if (n == 0) { board.aim(o, p); cue('aim'); await pause(500, id); await board.fly(p, o); check(id); board.aim(-1); await board.arrive(o, p); board.out(); }
-  else if (n == 1) { await point(o, id); await board.smash(o, a.T[o].owner, s.T[o].level - 1); board.out(); }
+  else if (n == 1) { await point(o, id); await board.remake(o, a.T[o].owner, s.T[o].level - 1); board.out(); }
   else if (n == 2) { board.aim(8, o); cue('stop'); await board.fly(o, 8); check(id); board.aim(-1); await board.arrive(8, o); board.out(); }
   else if (n == 3) {
     board.aim(lot, o);
@@ -669,7 +690,7 @@ const saying = (a, s) => {
     [ACT.skip]: () => a.T[from].price ? ['skip', n, spot(from)] : null,
   }[act]?.() ?? null;
 };
-const owe = (p, said) => { owed = said && [line(...said), p]; };
+const owe = (p, ...lines) => { owed = lines.filter(Boolean).map(said => [line(...said), p]); };
 async function perform(a, s, id) {
   const R = s.R, p = R.seat, at = a.P[p].at, x = money(R.amount), said = saying(a, s);
   owe(p, said);
@@ -697,7 +718,7 @@ async function perform(a, s, id) {
       tell(p, ...said);
       coins(p, R.other, a.T[at].value + a.T[at].rent);
       hud();
-      await board.smash(R.at, p, s.T[R.at].level - 1);
+      await board.remake(R.at, p, s.T[R.at].level - 1);
       check(id);
       prices(false, R.at);
       pop(R.at, `${t('rent')} ${money(s.T[R.at].rent)}`);
@@ -766,15 +787,16 @@ async function depart(s, id) {
   check(id);
   if (to < 0) return false;
   if (!X.depart(to)) throw new Error('refused to fly to ' + to);
+  const { at } = cur().R, said = ['fly', who(p), spot(at)];
+  owe(p, said);
   sync();
   hud();
-  const { at } = cur().R;
   if (!isMe(p)) show({ p, verb: t('flies'), title: spot(at) });
   board.aim(at, p);
   cue('aim');
   await pause(isMe(p) ? 400 : 900, id);
   hide();
-  tell(p, 'fly', who(p), spot(at));
+  tell(p, ...said);
   await board.fly(p, at);
   check(id);
   board.aim(-1);
@@ -790,17 +812,18 @@ async function roll(s, id) {
   const spec = { p, verb: own ? t('yours') : t('rolls'), dice: dice.dress(trayFor(p, small ? 250 : 312, small ? 104 : 164)).canvas, note: held ? t('isleroll') : '' };
   const n = await source.toss(s, id, () => { cue('turn'); return ask({ ...spec, stay: 1, rows: [{ v: 1, label: t('roll'), main: 1 }] }); });
   if (!X.roll(n)) throw new Error('refused to roll');
+  const R = cur().R, a = 1 + Math.floor(n / 6) % 6, b = 1 + n % 6, moves = cur().P[p].at != P.at;
+  const said = moves ? ['move', who(p), a + b, spot(R.at)] : ['stuck', who(p)];
+  const stranded = moves && R.at == 8 && ['stranded', who(p)], salary = R.amount && ['salary', who(p)];
+  owe(p, said, stranded, salary);
   sync();
-  const R = cur().R, a = 1 + Math.floor(n / 6) % 6, b = 1 + n % 6;
   const c = $('#card');
   if (c.hidden || !c.contains(dice.canvas)) { show(spec); await pause(200, id); }
   c.querySelector('header span').textContent = t('rolls');
   c.querySelector('.note')?.remove();
   const say = el('p', 'result', '…');
   c.querySelector('.body').append(say);
-  const lucky = a + b == 12, moves = cur().P[p].at != P.at;
-  const said = moves ? ['move', who(p), a + b, spot(R.at)] : ['stuck', who(p)];
-  owe(p, said);
+  const lucky = a + b == 12;
   await dice.roll(a, b, lucky ? t('double') : '');
   check(id);
   say.textContent = !moves ? t('nodouble', a, b) : (held ? t('freed') + ' ' : '') + t('total', a, b, site(R.at));
@@ -811,10 +834,10 @@ async function roll(s, id) {
   if (moves) {
     tell(p, ...said);
     await walkTo(p, (R.at - R.from + 32) % 32, id);
-    if (R.at == 8) { tell(p, 'stranded', who(p)); await pause(700, id); }
+    if (stranded) { tell(p, ...stranded); await pause(700, id); }
   } else { tell(p, ...said); await pause(500, id); }
   board.out();
-  if (R.amount) { tell(p, 'salary', who(p)); coins(-1, p, R.amount); hud(); await pause(700, id); }
+  if (salary) { tell(p, ...salary); coins(-1, p, R.amount); hud(); await pause(700, id); }
 }
 
 async function opening(id) {
@@ -933,7 +956,9 @@ const region = i => {
   const w = board.world(i);
   $('#world').textContent = w.name;
   document.body.style.setProperty('--glow', css(w.color));
+  stand(i);
 };
+const stand = i => { here = i; feed(); };
 const finish = (id, again) => {
   const s = cur(), w = s.winner, e = $('#end');
   hud();
@@ -985,8 +1010,8 @@ const clear = () => {
 const lost = () => {
   run++;
   asking = null;
-  if (owed) jot(...owed);
-  owed = null;
+  for (const said of owed) jot(...said);
+  owed = [];
   document.body.dataset.game = digest(cur());
   delete document.body.dataset.redrawn;
   clear();
@@ -1006,7 +1031,7 @@ async function game({ who: them, seat: own, land, moves }) {
   ground = land;
   moving = moves;
   order = null;
-  owed = null;
+  owed = [];
   colors = seatColors(team);
   stage?.end();
   stage = null;
@@ -1019,6 +1044,7 @@ async function game({ who: them, seat: own, land, moves }) {
 async function mount(id, again) {
   source = null;
   asking = null;
+  tapped = -1;
   shown = { fest: -1, boost: 0, block: -1 };
   clear();
   $('#load').hidden = false;
@@ -1049,6 +1075,7 @@ async function mount(id, again) {
   board.lost = lost;
   board.back = revive;
   board.boom = t('boom');
+  board.passed = stand;
   faces = team.map(who => board.photo(who, 88, 52));
   $('#seats').style.setProperty('--n', seats);
   $('#seats').replaceChildren(...team.map((_, p) => {
@@ -1067,7 +1094,6 @@ async function mount(id, again) {
   sync(true);
   const s = cur();
   s.P.forEach((P, p) => { if (P.alive) board.men[p].i = P.at; else board.gone(p, true); });
-  feed();
   region(s.P[s.turn].at);
   board.snap(s.turn);
   center();
@@ -1100,20 +1126,15 @@ async function play(id) {
 
 const peek = i => {
   const e = $('#peek');
-  if (i < 0) { e.hidden = true; board?.mark(-1); return; }
-  const q = cur().T[i], o = q.owner;
-  e.style.setProperty('--own', o >= 0 ? color(o) : '#8d97a4');
-  e.replaceChildren(el('b', '', site(i)), el('span', 'dim', board.info[i].world));
-  if (!q.price) e.append(el('span', '', t('special')));
-  else if (o < 0) e.append(el('span', '', `${t('free')} · ${t('price')} ${money(q.price)}`), el('span', '', `${t('rent')} ${money(ladder(i, 0)[0].rent)}`));
-  else {
-    e.append(el('span', '', `${name(o)} · ${levelName(i, q.level)}`), el('span', '', `${t('rent')} ${money(q.rent)}` + (q.level < HOTEL ? ` · ${t('take')} ${money(q.take)}` : '')));
-    if (q.level == HOTEL) e.append(el('span', 'dim', t('nohotel')));
-  }
-  if (kind(i) == 'land') e.append(el('span', 'dim', groupNote(cur(), i, o < 0 ? 0 : o, false)));
-  e.hidden = false;
-  board.mark(i);
+  tapped = i;
+  feed();
+  board?.mark(i);
   clearTimeout(e.timer);
+  e.hidden = i < 0;
+  e.classList.toggle('heard', $('#feed').offsetHeight > 0);
+  if (i < 0) return;
+  e.style.setProperty('--own', tint(i));
+  e.replaceChildren(...about(i));
   e.timer = setTimeout(() => peek(-1), 5000);
 };
 document.addEventListener('click', e => {

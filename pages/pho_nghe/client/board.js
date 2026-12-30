@@ -617,6 +617,8 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
     const before = Math.floor(m.ph * 2);
     m.ph += r.v * dt / (m.stride * m.g.scale.x);
     if (Math.floor(m.ph * 2) != before) api.cue('step');
+    const nearest = i + (r.d - r.sums[i] > (r.sums[i + 1] - r.sums[i]) / 2 ? 1 : 0);
+    if (nearest != r.passed) api.passed((r.from + (r.passed = nearest)) % COUNT);
     m.w += (Math.min(1, r.v / r.speed * 1.15) - m.w) * (1 - Math.exp(-dt * 14));
     if (r.d >= r.length - 1e-3) { st.run = null; r.done(); }
     return true;
@@ -689,7 +691,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
 
   const look = (i, zoom = CLOSE) => { st.look = i; st.focus = i < 0 ? 0 : zoom; dirty = true; };
   const api = {
-    st, cfg, men, team, size, tick, names, info, look, cue: () => {}, graded: () => {}, lost: () => {}, back: () => {},
+    st, cfg, men, team, size, tick, names, info, look, cue: () => {}, graded: () => {}, passed: () => {}, lost: () => {}, back: () => {},
     draw() { dirty = true; tick(0); },
     world: i => { const [name, , color] = WORLD[cityOf(i).id]; return { name: lang == 'vi' ? cityOf(i).name : name, color }; },
     snap(turn, zoom = 0) {
@@ -720,7 +722,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
       st.f.copy(m.at);
       st.look = -1;
       st.focus = 1;
-      st.run = { speed: (W + GAP) / (n < 5 ? .46 : n < 9 ? .38 : .33), path, sums, length: sums[n], d: 0, v: 0, t: 0, wait, face: m.yaw, done };
+      st.run = { speed: (W + GAP) / (n < 5 ? .46 : n < 9 ? .38 : .33), path, sums, length: sums[n], from, passed: 0, d: 0, v: 0, t: 0, wait, face: m.yaw, done };
     }),
     async fly(p, i) {
       const m = men[p], from = m.at.clone();
@@ -731,11 +733,12 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
       st.f.copy(from);
       st.focus = .55;
       await fx.fly(m, from, spot(i), api.cue);
+      api.passed(i);
       st.turn = turn;
     },
     async arrive(i, p) {
       const { seat, kind } = info[i], at = plot(i), here = men[p].at.clone(), top = topOf(i), special = SPECIAL[i];
-      const say = (word, fill, size = 2.2) => fx.bam(at.clone().add(V(0, top + .7, .6)), word, size, { d: .85, fill });
+      const say = (word, fill, size = 2.2) => fx.burst(at.clone().add(V(0, top + .7, .6)), word, size, { d: .85, fill });
       if (seat >= 0) {
         const mine = seat == p;
         owners.hop(i);
@@ -760,14 +763,14 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
       else { fx.ring(middle, 0xfff4dc, 3.2); fx.dust(here, 6, .8); }
       await fx.run(.5);
     },
-    async contest(p, rival, win, words, scored) {
+    async contest(p, guest, win, words, scored) {
       const m = men[p];
       st.solo = m;
       look(m.i);
       await fx.run(.36);
       const sq = SQUARES[m.i], door = plot(m.i, SPECIAL[m.i] ? 1.6 : topOf(m.i) * .7);
       const axis = sq.wide ? Math.sign(sq.x) * PI / 2 : 0;
-      await fx.contest(m, men[rival], { door, axis, win, words, cue: api.cue, scored });
+      await fx.contest(m, men[guest], { door, axis, win, words, cue: api.cue, scored });
       st.solo = null;
       dirty = true;
     },
@@ -795,7 +798,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
           fx.shake(.12);
           fx.dust(at, 7, 1.1);
           fx.debris(at.clone().setY(levels[n]), [color, 0xffc83c, 0xe9dcc0], 6, .7);
-          fx.bam(at.clone().add(V(.4, levels[n] + .5, .8)), '', 1.5, { d: .28 });
+          fx.burst(at.clone().add(V(.4, levels[n] + .5, .8)), '', 1.5, { d: .28 });
           fx.run(.26, u => stretch(i, mix(from, goal, fx.ease.back(u)), 1 + .22 * Math.sin(u * PI)));
         });
         await fx.run(.16);
@@ -807,15 +810,15 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
       stretch(i, 1);
       st.aside = -1;
     },
-    async smash(i, seat, level) {
+    async remake(i, seat, level) {
       look(i);
       st.aside = i;
       await fx.run(.30);
       const at = plot(i), top = topOf(i), colors = [seatColor[info[i].seat] ?? 0xe9dcc0, cityOf(i).body, 0x8d97a4];
       await fx.hammer(at, [top], () => {
-        api.cue('smash');
+        api.cue('remake');
         fx.shake(.5);
-        fx.bam(at.clone().add(V(0, top * .6, 1.2)), api.boom || 'BOOM!', 4.2, { d: .75, fill: '#e8342a' });
+        fx.burst(at.clone().add(V(0, top * .6, 1.2)), api.boom || 'BOOM!', 4.2, { d: .75, fill: '#e8342a' });
         fx.debris(at.clone().setY(top * .5), colors, 20, 1.2);
         fx.dust(at, 16, 1.6);
         rebuild(i, [seat, level]);
@@ -834,7 +837,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
         await fx.run(.34);
       }
       api.cue('stamp');
-      fx.bam(at.clone().add(V(0, top * .55 + .4, 1)), word, near ? 3.2 : 2.4, { d: .85, fill: '#1c8f55', rim: '#ffd23a' });
+      fx.burst(at.clone().add(V(0, top * .55 + .4, 1)), word, near ? 3.2 : 2.4, { d: .85, fill: '#1c8f55', rim: '#ffd23a' });
       fx.shake(.12);
       await fx.run(.20, u => stretch(i, 1 - .38 * fx.ease.out(u), 1 + .20 * fx.ease.out(u)));
       await fx.run(.26);
