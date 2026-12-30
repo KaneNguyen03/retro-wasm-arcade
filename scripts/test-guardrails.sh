@@ -69,6 +69,8 @@ case_run fail "a video next to the manifest" "assets/images/bomb_factory/clip.mp
 case_run fail "a script in the pictures' folder" "assets/images/bomb_factory/run.js" "assets/images/bomb_factory/manifest.json::{}"
 case_run fail "a Bomb Factory picture whose manifest is in another folder" "assets/images/bomb_factory/rock.webp" "assets/images/other/manifest.json::{}"
 case_run fail "a data: URI in web/" "web/page.js::var a = 'data:image/png;base64,AAAA';"
+case_run fail "a data: URI in pages/" "pages/game/client/play.js::const a = 'data:image/png;base64,AAAA';"
+case_run fail "a picture in pages/" "pages/game/client/face.webp"
 case_run pass "include_bytes! of a licensed font" "assets/fonts/Face.ttf" "assets/fonts/OFL.txt::licence" \
   'src/common.rs::const F: &[u8] = include_bytes!("../assets/fonts/Face.ttf");'
 case_run fail "include_bytes! of a docs/ image" "docs/pic.png" \
@@ -106,6 +108,8 @@ case_run pass "a development-only variable read by the code or the harness" "ser
 case_run fail "the browser's prompt in web/" "web/arcade_net.js::var code = window.prompt(\"Code\", \"\");"
 case_run fail "a bare confirm in web/" "web/a.js::if (confirm (\"Sure?\")) go();"
 case_run fail "an alert in the page's script" "web/index.html::<script>alert(\"x\")</script>"
+case_run fail "a confirm in pages/" "pages/game/client/play.js::if (confirm('Sure?')) go();"
+case_run fail "a dialog on leaving a page" "pages/game/client/play.js::addEventListener('beforeunload', stay);"
 case_run pass "the page's own sheet, and the vendored loader's alert" "web/a.js::window.arcadeSheet.confirm(\"Sure?\"); sheet.prompt(1);" "web/gl.js::alert(message);"
 
 if [[ $failures -eq 0 ]]; then

@@ -119,6 +119,17 @@ reviews:
         come from ui::size or a named constant, strings outside i18n.rs and assets/i18n/.
         Only common.rs (load_files, over macroquad's file-fetching loaders) and main.rs (its call at start: the font and the card strings, docs/adr/0008) fetch files.
 
+    - path: "pages/**"
+      instructions: |
+        A game that is a page of its own (docs/adr/0015), built into dist/<name>/ by scripts/build-pages.sh. It
+        imports only its own files and the packages in its package.json, never src/, web/ or crates/, and calls no
+        server: flag a fetch, a WebSocket or an address outside its own site. No picture files, no data: URIs, no
+        native dialogs (beforeunload included). One WebGL context alive at a time.
+
+    - path: "crates/street/**"
+      instructions: |
+        The rules and bots of Phố Nghề. No dependencies, no clock and no randomness: the caller supplies every roll.
+
     - path: "crates/cards/**"
       instructions: |
         The rules engine (Tiến lên, Texas Hold'em, Solitaire, Xì dách, bots), shared by the client and, through core-wasm, the
