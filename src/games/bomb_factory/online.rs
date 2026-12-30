@@ -13,6 +13,7 @@ const PING_LASTS: f64 = 10.0;
 const PING_GAP: std::ops::RangeInclusive<f64> = 0.025..=0.1;
 const SLOTS: [&str; SEATS] = ["slot_0", "slot_1", "slot_2", "slot_3"];
 const WAITING_MOST: u8 = 9;
+const ANIMAL_WAIT: f32 = 1.5;
 const REJOINS: u8 = 2;
 const REJOIN_GAP: f64 = 10.0;
 const ROUND_SECONDS: f64 = (ROUND_TICKS / TICKS_PER_SECOND) as f64;
@@ -120,6 +121,7 @@ pub(super) struct Net {
     round: Option<Round>,
     out_of_step: bool,
     between: u8,
+    settled: f32,
     typed: bool,
     rejoin: Option<(f64, u8)>,
     ends: f64,
@@ -177,7 +179,7 @@ impl Net {
             conn.join(*how, arg);
         }
         let typed = asked.is_some();
-        Net { conn, join, asked, age: 0.0, dropped: false, room: None, error: None, line: None, bots: 0, start_wait: 0.0, closed: false, round: None, out_of_step: false, between: 0, typed, rejoin: None, ends: 0.0, promoted: None, pending: None, clock: macroquad::miniquad::date::now }
+        Net { conn, join, asked, age: 0.0, dropped: false, room: None, error: None, line: None, bots: 0, start_wait: 0.0, closed: false, round: None, out_of_step: false, between: 0, settled: ANIMAL_WAIT, typed, rejoin: None, ends: 0.0, promoted: None, pending: None, clock: macroquad::miniquad::date::now }
     }
 
     fn people(&self) -> u8 {
@@ -199,16 +201,19 @@ impl Net {
     }
 
     /// Tells the room the animal chosen, when it is not the seat's already
-    /// and a message between rounds is left for it besides the start.
-    fn tell_animal(&mut self, pet: u8) {
+    /// and a message between rounds is left for it besides the start;
+    /// whether it did.
+    fn tell_animal(&mut self, pet: u8) -> bool {
         let has = self.mine().and_then(|i| self.room.as_ref()?.animals.get(i).copied());
         let free = self.round.as_ref().is_none_or(|r| r.lost) && self.between + 1 < WAITING_MOST && !self.closed;
-        if has.is_some_and(|animal| animal != pet) && free && self.conn.status() == Link::Connected {
+        let tells = has.is_some_and(|animal| animal != pet) && free && self.conn.status() == Link::Connected;
+        if tells {
             let mut json = String::new();
             ArenaAnimal { id: pet }.write_json(&mut json);
             self.conn.send_raw(&json);
-            self.between += 1;
+            (self.between, self.settled) = (self.between + 1, 0.0);
         }
+        tells
     }
 
     fn can_start(&self) -> bool {
@@ -345,8 +350,8 @@ impl BombFactory {
 
     pub(super) fn update_online(&mut self, dt: f32, input: &Input) {
         if self.picking && self.screen() == Screen::Waiting {
-            if let (Some(pet), Some(n)) = (self.pick_animal(dt, input), self.net.as_mut()) {
-                n.tell_animal(pet);
+            if let (Some(_), Some(n)) = (self.pick_animal(dt, input), self.net.as_mut()) {
+                n.settled = 0.0;
             }
             return self.poll(dt);
         }
@@ -391,6 +396,9 @@ impl BombFactory {
         } else if tapped == Some("start") || action {
             n.promoted = None;
             if n.can_start() && n.conn.status() == Link::Connected {
+                if let Some(pet) = self.pet {
+                    n.tell_animal(pet);
+                }
                 let mut json = String::new();
                 ArenaStart { bots: n.bots }.write_json(&mut json);
                 n.conn.send_raw(&json);
@@ -406,7 +414,11 @@ impl BombFactory {
         let Some(mut n) = self.net.take() else { return };
         n.age += dt;
         n.start_wait -= dt;
+        n.settled += dt;
         let keep = n.error.is_some() || self.read(&mut n, dt);
+        if let Some(pet) = self.pet.filter(|_| keep && !self.picking && n.settled >= ANIMAL_WAIT) {
+            n.tell_animal(pet);
+        }
         self.net = Some(n);
         if !keep {
             self.close();
@@ -527,11 +539,7 @@ impl BombFactory {
                     (self.map, self.arena, self.lag) = (map, Arena::new(board, self.arena.players), [Vec2::ZERO; SEATS]);
                     self.starts = self.arena.seats.map(|p| (p.x / TILE, p.y / TILE));
                 }
-                let first = n.room.is_none();
                 n.room = Some(Room { code, host, you, seats, animals, map });
-                if let Some(pet) = self.pet.filter(|_| first) {
-                    n.tell_animal(pet);
-                }
             }
             ArenaRoomMsg::Count { ms, players, index, map, animals } => {
                 self.prepare();
@@ -861,29 +869,47 @@ mod tests {
     }
 
     #[test]
-    fn a_seat_opens_the_picker_from_its_own_chip_and_tells_the_room_its_animal_once() {
+    fn a_seat_opens_the_picker_from_its_own_chip_and_many_taps_make_one_message() {
+        let animal = |id: u8| format!(r#"{{"t":"animal","id":{id}}}"#);
         let (mut game, conn) = room(Start::Create);
         say(&conn, zoo(0, &[0, 1]));
-        frames(&mut game, 1);
+        frames(&mut game, 40);
         assert!(sent(&conn).is_empty(), "nothing chosen on this device: the seat's animal stays");
         tap(&mut game, "slot_1");
         assert!(!game.picking, "another seat's chip opens nothing");
         tap(&mut game, "slot_0");
         assert!(game.picking);
         tap(&mut game, "animal_2");
-        assert_eq!((game.picking, game.pet, sent(&conn)), (false, Some(2), vec![r#"{"t":"animal","id":2}"#.to_string()]), "the animal's number and nothing else");
+        assert_eq!((game.picking, game.pet, sent(&conn).len()), (false, Some(2), 0), "chosen and kept, and not sent on the tap");
+        for card in ["animal_3", "animal_1", "animal_0", "animal_3", "animal_2"] {
+            tap(&mut game, "slot_0");
+            tap(&mut game, card);
+        }
+        assert!(sent(&conn).is_empty(), "six choices in a row, none sent yet");
+        frames(&mut game, 40);
+        assert_eq!(sent(&conn), [animal(2)], "one message once the choosing has stopped: the last animal's number and nothing else");
         say(&conn, zoo(0, &[2, 1]));
+        frames(&mut game, 40);
+        assert_eq!(sent(&conn).len(), 1, "the animal the seat has is not sent again");
+        say(&conn, zoo(0, &[0, 1]));
+        frames(&mut game, 2);
+        assert_eq!(sent(&conn), [animal(2), animal(2)], "a seat taken again starts as its own animal: the choice is sent again");
+        say(&conn, zoo(0, &[2, 1]));
+        tap(&mut game, "slot_0");
+        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: 0, map: 0, animals: vec![2, 1] });
+        frames(&mut game, 2);
+        assert!(!game.picking && game.animals[..2] == [2, 1], "the round closes the picker and plays the room's animals");
+    }
+
+    #[test]
+    fn a_start_right_after_a_choice_sends_the_choice_first() {
+        let (mut game, conn) = room(Start::Create);
+        say(&conn, zoo(0, &[0, 1]));
         frames(&mut game, 1);
         tap(&mut game, "slot_0");
-        tap(&mut game, "animal_2");
-        assert_eq!((game.picking, sent(&conn).len()), (false, 1), "the animal the seat has is not sent again");
-        tap(&mut game, "slot_0");
-        tap(&mut game, "animal_1");
-        assert_eq!(sent(&conn).last().map(String::as_str), Some(r#"{"t":"animal","id":1}"#), "two seats may have one animal");
-        tap(&mut game, "slot_0");
-        say(&conn, ArenaRoomMsg::Count { ms: 3000, players: 2, index: 0, map: 0, animals: vec![1, 1] });
-        frames(&mut game, 2);
-        assert!(!game.picking && game.animals[..2] == [1, 1], "the round closes the picker and plays the room's animals");
+        tap(&mut game, "animal_3");
+        tap(&mut game, "start");
+        assert_eq!(sent(&conn), [r#"{"t":"animal","id":3}"#, r#"{"t":"start","bots":0}"#], "the round is not started with the animal before the choice");
     }
 
     #[test]
@@ -894,12 +920,12 @@ mod tests {
         frames(&mut game, 1);
         assert_eq!(sent(&conn), [r#"{"t":"animal","id":3}"#], "the Duck kept on this device");
         say(&conn, zoo(0, &[3, 1]));
-        frames(&mut game, 1);
+        frames(&mut game, 40);
         assert_eq!(sent(&conn).len(), 1, "told once, not at every room message");
         for round in 0..12u8 {
-            let animal = usize::from(round % 3);
             tap(&mut game, "slot_0");
-            tap(&mut game, ["animal_0", "animal_1", "animal_2"][animal]);
+            tap(&mut game, ["animal_0", "animal_1", "animal_2"][usize::from(round % 3)]);
+            frames(&mut game, 40);
             let has = sent(&conn).last().and_then(|m| m.chars().rev().nth(1)).and_then(|c| c.to_digit(10)).unwrap_or(3) as u8;
             say(&conn, zoo(0, &[has, 1]));
             frames(&mut game, 1);
