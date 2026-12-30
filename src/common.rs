@@ -75,6 +75,12 @@ pub fn seen() -> Rect {
     SEEN.with(Cell::get)
 }
 
+/// Whether the hub's controls lay over the field in the last frame, as on
+/// a phone on its side.
+pub fn overlaid() -> bool {
+    COVERED.with(|c| !c.borrow().is_empty())
+}
+
 /// Sets what `seen` gives, once a frame before the game draws, and the
 /// parts of it the hub's controls cover (in the field's units), which
 /// `edge` keeps its marks out of.

@@ -1406,7 +1406,7 @@ impl ArcadeGame for BombFactory {
                 label(format_args!("{n}"), |s| common::banner(s, level, FIELD.x / 2.0, FIELD.y / 2.0, FIELD.x, 96.0, PAL.text_hi, 1.0));
             }
             Phase::Play if self.status != Status::Running => self.draw_places(u, t),
-            Phase::Play if self.small.get() => self.draw_traits(),
+            Phase::Play if common::overlaid() => self.draw_traits(),
             Phase::Play => {}
         }
         let (shown, title, sub) = self.banner;
@@ -1499,7 +1499,7 @@ impl ArcadeGame for BombFactory {
         } else {
             out.push(Stat::Count(S::BombRivals, standing));
         }
-        if !self.small.get() {
+        if !common::overlaid() {
             let me = self.arena.seats[usize::from(self.me) % SEATS];
             out.push(Stat::Trio(S::BombTrio, traits(me.speed, me.stock, me.range)));
         }
@@ -1723,8 +1723,9 @@ mod tests {
         step(&mut game, Input::default());
         assert!(stats(&game).contains(&Stat::Trio(S::BombTrio, [3 + arena::SPEED_STEP, 1, 2])), "a tile a second more: {:?}", stats(&game));
         assert_eq!(game.fx.popup_count(), 1, "the pickup says what it gave");
-        game.small.set(true);
-        assert!(!stats(&game).iter().any(|s| matches!(s, Stat::Trio(..))), "on a phone the status keeps its two lines: the numbers are drawn on the field's corner");
+        common::set_seen(Rect::new(0.0, 0.0, FIELD.x, FIELD.y), &[Rect::new(0.0, 0.0, 120.0, 90.0)]);
+        assert!(!stats(&game).iter().any(|s| matches!(s, Stat::Trio(..))), "under the hub's controls on a phone on its side the status keeps its two lines: the numbers are drawn on the field's corner");
+        common::set_seen(Rect::new(0.0, 0.0, FIELD.x, FIELD.y), &[]);
     }
 
     fn at_tick(mut game: BombFactory, tick: u32) -> BombFactory {
