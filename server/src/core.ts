@@ -156,7 +156,7 @@ export class ArenaRound {
   constructor(
     readonly players: number,
     readonly map: number,
-    readonly animals = 0,
+    readonly animals: number,
   ) {
     if (rounds >= ARENA_ROUNDS_MOST) lose();
     const h = Number.isInteger(animals) && animals >= 0 && animals < 256 ? guarded(() => core().ar_new(players, map, animals)) >>> 0 : 0xffffffff;

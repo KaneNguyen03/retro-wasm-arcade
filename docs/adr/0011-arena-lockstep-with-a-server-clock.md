@@ -244,6 +244,16 @@ message. A speed is whole units a tick, not whole tiles a second, so
 animals can differ by less than a tile a second and stay exact on every
 machine. The wire is 3: a page of wire 2 is refused before it sits.
 
+What the profiles are and are not. Every animal has the same caps (5
+canisters, range 6, 21 units a tick), so a profile is a head start:
+robots at all three caps are alike, and nothing of an animal stays
+distinct there. Among the bots the order of wins follows speed: over 864
+rounds of four Normal bots the Duck won 31.1% and the Turtle 19.7%, each
+about 4 standard errors from the fair 25%. The bots value only speed
+(at one speed, every mix of canisters and range came out at 23 to 29%),
+so what a second canister or a longer blast is worth is not measured.
+Whether the four are fair for people is the owner's call, from play.
+
 Amended 2026-12-28 (sending at once when idle). The owner found the game
 slow to answer a press. The page no longer holds every code for a window:
 after a window with nothing sent, a change goes out on its own tick, its

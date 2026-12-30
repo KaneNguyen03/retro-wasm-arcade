@@ -259,7 +259,7 @@ fn a_bot_flees_the_way_it_can_leave_its_tile_in_time() {
     arena.seats[0].speed = 15;
     arena.canisters.push(Canister { at: (1, 1), owner: 1, range: 0, due: 1 });
     let (arena, events) = play(arena, &[Some(NORMAL), None], 0);
-    assert!(arena.seats[0].alive || !events.contains(&Event::Ko { seat: 0, by: 1 }), "at speed 5 two ticks take it down or right off its tile, 30 units: {events:?}");
+    assert!(arena.seats[0].alive || !events.contains(&Event::Ko { seat: 0, by: 1 }), "at speed 15 two ticks take it down or right off its tile, 30 units: {events:?}");
 
     const BEND: Map = ["#############", "#############", "##....#######", "##.1.########", "#############", "#############", "#############", "###########2#", "#############"];
     let mut arena = Arena::new(&BEND, 2);
@@ -597,7 +597,8 @@ fn a_bot_out_by_its_own_beam_would_have_lived_had_its_rivals_stood_still() {
 
 #[test]
 fn over_many_rounds_of_the_bots_no_animal_wins_far_more_than_another() {
-    for (players, fair) in [(4, 25), (2, 25)] {
+    {
+        let (players, fair) = (4, 25);
         let mut wins = [0u32; 4];
         let rounds = (0..MAPS.len()).flat_map(|map| (0..4).flat_map(move |turn| (1..=12u64).map(move |seed| (map, turn, seed))));
         for (map, turn, seed) in rounds {
@@ -612,5 +613,28 @@ fn over_many_rounds_of_the_bots_no_animal_wins_far_more_than_another() {
         let shares = wins.map(|won| won * 100 / wins.iter().sum::<u32>());
         let (least, most) = (shares.into_iter().min().unwrap(), shares.into_iter().max().unwrap());
         assert!(least >= fair - 9 && most <= fair + 9 && most < 2 * least, "{players} seats, each animal as often on each: Crab, Whale, Turtle and Duck win {shares:?} in 100");
+    }
+}
+
+#[test]
+fn in_a_round_of_two_bots_every_pair_of_animals_is_played_and_neither_wins_far_more() {
+    use std::io::Write;
+    let names = ["Crab", "Whale", "Turtle", "Duck"];
+    for (a, b) in (0..4u8).flat_map(|a| (a + 1..4).map(move |b| (a, b))) {
+        let mut wins = [0u32; 2];
+        let rounds = (0..MAPS.len()).flat_map(|map| [false, true].into_iter().flat_map(move |swapped| (1..=12u64).map(move |seed| (map, swapped, seed))));
+        for (map, swapped, seed) in rounds {
+            let animals = if swapped { [b, a] } else { [a, b] };
+            let (_, events) = play(Arena::of(&MAPS[map], &animals), &[Some(NORMAL); 2], seed * 31 + map as u64);
+            let ranks = places(&events);
+            let first = ranks.iter().take(2).filter(|rank| **rank == 1).count() as u32;
+            for (seat, _) in ranks.iter().take(2).enumerate().filter(|(_, rank)| **rank == 1) {
+                wins[usize::from(seat == 1) ^ usize::from(swapped)] += 2 / first;
+            }
+        }
+        let share = wins[0] * 100 / (wins[0] + wins[1]);
+        let line = format!("pair of two bots over 144 rounds: {} {share} in 100, {} {} in 100\n", names[usize::from(a)], names[usize::from(b)], 100 - share);
+        let _ = std::io::stderr().write_all(line.as_bytes());
+        assert!((30..=70).contains(&share), "{line}");
     }
 }
