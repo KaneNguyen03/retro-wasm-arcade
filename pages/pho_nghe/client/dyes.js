@@ -9,18 +9,19 @@ const tub = (k, g, [x, y, z], r, c) => {
   for (const h of [.2, .74]) k.F(g, tor(r * (.88 + h * .12), .03), BEAM, [x, y + r * h, z], { r: [PI / 2, 0, 0] });
   k.N(g, cyl(r * .88, r * .88, .03, 20), c, [x, y + r * .9, z], { e: 1 });
 };
-const rack = (k, g, [x, y, z], w, h, colors) => {
-  for (const s of S2) k.F(g, cyl(.045, .055, h, 8), BEAM, [x + s * w / 2, y + h / 2, z]);
-  k.F(g, cyl(.04, .04, w + .2, 8), BEAM, [x, y + h, z], { r: [0, 0, PI / 2] });
-  colors.forEach((c, i) => cloth(k, g, [x + (i + .5 - colors.length / 2) * w / colors.length, y + h, z + .02], w / colors.length - .08, h * (.62 + (i % 2) * .14), c));
+const rack = (k, parent, at, w, h, colors, turn = 0, lean = 0) => {
+  const g = k.grp(k.grp(parent, at, [0, turn, 0]), [0, 0, 0], [lean, 0, 0]);
+  for (const s of S2) k.F(g, cyl(.045, .055, h, 8), BEAM, [s * w / 2, h / 2, 0]);
+  k.F(g, cyl(.04, .04, w + .2, 8), BEAM, [0, h, 0], { r: [0, 0, PI / 2] });
+  colors.forEach((c, i) => cloth(k, g, [(i + .5 - colors.length / 2) * w / colors.length, h, .02], w / colors.length - .08, h * (.62 + (i % 2) * .14), c));
 };
 
 export const dyes = {
   id: 'dyes', name: 'Xưởng Nhuộm', city: ['Chàm', 'Nghệ', 'Tơ', 'Vải', 'Lụa'],
   ground: 0xd6bd92, spot: 0xe6d2ab, body: 0x8a6a48, rim: 0x8f9fe6, deck: 0xecd9b4, seaTag: 0x3a50b0,
   mini(k, g) {
-    rack(k, g, [-2.7, 0, -.4], 3.4, 3.0, [INDIGO, ROSE, SAFFRON]);
-    rack(k, g, [2.7, 0, -.6], 3.2, 2.6, [GREEN, CREAM, INDIGO]);
+    rack(k, g, [-2.6, 0, -.9], 3.4, 3.0, [INDIGO, ROSE, SAFFRON], -1.1, -.5);
+    rack(k, g, [2.4, 0, -.9], 3.2, 2.6, [GREEN, CREAM, INDIGO], -1.1, -.5);
     [[-3.6, 1.5], [-1.4, 1.8], [1.0, 1.4], [3.4, 1.7]].forEach(([x, z], i) => tub(k, g, [x, 0, z], .72, DYES[i]));
   },
   floor(k, q, w, d) {
@@ -30,7 +31,7 @@ export const dyes = {
     const R = rng(19);
     k.N(q, box(w, .05, d, .01), 0x7fb4e0, [0, .04, 0], { e: 1 });
     DYES.forEach((c, i) => k.N(q, cyl(.34, .34, .012, 18), c, [(R() - .5) * w * .6, .07 + i * .001, (R() - .35) * d * .5], { e: 1, s: [1.9, 1, .32] }));
-    rack(k, q, [0, .05, -1.05], w * .72, 1.05, [INDIGO, SAFFRON, ROSE]);
+    rack(k, q, [.55, .05, 0], w * .72, 1.05, [INDIGO, SAFFRON, ROSE], -PI / 2, -.5);
   },
   house(k, g, level, own) {
     for (let i = 0; i < level; i++) {

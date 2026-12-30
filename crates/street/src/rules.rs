@@ -52,7 +52,7 @@ const TEMPO: i64 = 500_000;
 
 const LANDED: Roll = Roll(0);
 
-/// Two dice, a chance card and the luck of a duel in one number.
+/// Two dice, a chance card and the luck of a contest in one number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Roll(u16);
 
@@ -976,7 +976,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hotel_cannot_be_taken_or_breached() {
+    fn a_hotel_cannot_be_bought_or_damaged() {
         let mut g = game();
         own(&mut g, 1, 1, HOTEL);
         g.players[0].cash = 9_000_000;
@@ -1003,7 +1003,7 @@ mod tests {
     }
 
     #[test]
-    fn a_road_worksd_square_is_bought_without_any_rent() {
+    fn a_square_under_road_works_is_bought_without_any_rent() {
         let mut g = game();
         own(&mut g, 1, 1, 3);
         g.road_works = Some((1, 99));
@@ -1207,7 +1207,7 @@ mod tests {
     }
 
     #[test]
-    fn a_capture_takes_the_ticket_and_an_invitation_leaves_it() {
+    fn an_island_trip_takes_the_ticket_and_an_invitation_leaves_it() {
         for (card, left) in [(2, false), (3, true)] {
             let mut g = boarding();
             g.turn = 1;
@@ -1564,7 +1564,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bodyguard_blocks_one_card() {
+    fn a_lucky_clover_stops_one_card() {
         let mut g = game();
         g.players[2].guard = true;
         stand(&mut g, 7, 2);
@@ -1727,7 +1727,7 @@ mod tests {
     }
 
     #[test]
-    fn a_poor_prisoner_can_only_wait() {
+    fn a_poor_player_on_the_isle_can_only_wait() {
         let mut g = game();
         g.players[0] = Player { at: ISLE, stuck: ISLE_TRIES, cash: FERRY_FARE - 1, ..g.players[0] };
         g.start(dice(4, 5, 0));

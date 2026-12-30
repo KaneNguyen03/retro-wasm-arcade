@@ -715,7 +715,7 @@ lib/table.js      online table helpers: probe, scripted move, name sheet
 lib/pace.js       frame times and motion of a round in real time
 lib/pace.test.js
 lib/press.js      from a press to the animal drawn moving, stage by stage
-lib/webgl.js      a page game (pages/): live WebGL contexts, frame times, small targets
+lib/webgl.js      a page game (pages/): live WebGL contexts, frame times, small targets, the stills' waits, the game's turn count and cash
 lib/sockets.js    the page's sockets, watched: freeze, flap, and a gate that holds messages back
 lib/sockets.test.js
                   the gate and the freeze against a stub socket in node:vm;

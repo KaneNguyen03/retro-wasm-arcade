@@ -39,17 +39,39 @@ function line(what, gaps, contexts) {
   return `${what}: ${s.frames} frames, mean ${s.mean.toFixed(0)} ms, worst ${s.worst.toFixed(0)} ms (software renderer, not a phone); ${contexts} WebGL context${contexts === 1 ? "" : "s"} alive`;
 }
 
-const SMALL_TARGETS = (least) => {
+const SMALL_TARGETS = async (least) => {
+  const moving = () => (document.querySelector("#card")?.getAnimations() ?? []).filter((a) => a.playState === "running" || a.pending);
+  for (let now = moving(); now.length; now = moving()) await Promise.all(now.map((a) => a.finished.catch(() => {})));
   const out = [];
   for (const e of document.querySelectorAll("button, a[href], input")) {
-    const box = (e.closest("label") || e).getBoundingClientRect();
+    const target = e.closest("label") || e;
+    const box = target.getBoundingClientRect();
     const seen = box.width > 0 && box.height > 0 && getComputedStyle(e).visibility !== "hidden" && !e.closest("[inert]");
     if (!seen) continue;
     const name = e.id || e.textContent.trim().slice(0, 20) || e.className;
-    if (box.width < least - 0.5 || box.height < least - 0.5) out.push(`${name} is ${box.width.toFixed(0)}x${box.height.toFixed(0)}`);
+    if (target.offsetWidth < least || target.offsetHeight < least) out.push(`${name} is ${target.offsetWidth}x${target.offsetHeight}`);
     if (box.left < -0.5 || box.right > innerWidth + 0.5) out.push(`${name} leaves the window`);
   }
   return out;
 };
 
-module.exports = { CONTEXTS, SMALL_TARGETS, gapsOf, summary, line };
+const GAME = (key) => `${document.body.dataset[key]} / ${[...document.querySelectorAll("#seats .no")].map((e) => e.textContent).join()}`;
+
+const STILLS = { card: "#card:not([hidden]):not(.watch) .steps", contest: "#contest:not([hidden]) .side", list: "#card.list:not([hidden]) .grid" };
+
+const PRESS = () => {
+  window.pressed = new Set();
+  setInterval(() => {
+    const c = document.querySelector("#card");
+    if (c.hidden || c.matches(".watch, .list") || (c.querySelector(".steps") && !window.pressed.has("card"))) return;
+    (c.querySelector("button.main") ?? c.querySelector("button"))?.click();
+  }, 250);
+};
+
+const ROOM = () => {
+  const e = [...document.querySelectorAll("#card, #contest")].find((x) => !x.hidden);
+  const r = e?.getBoundingClientRect() ?? { top: 0, bottom: 0 };
+  return { board: `${Math.round(r.top)}-${Math.round(r.bottom)}`, below: Math.round(innerHeight - r.bottom), sides: `${innerWidth}x${innerHeight}` };
+};
+
+module.exports = { CONTEXTS, GAME, PRESS, ROOM, SMALL_TARGETS, STILLS, gapsOf, summary, line };

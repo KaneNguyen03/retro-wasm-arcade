@@ -44,6 +44,8 @@ const XI_DACH = "xi_dach";
 const PAGE_CARDS = { lantern_quays: "pho_nghe" };
 const PAGE_PACED = ["phone-portrait", "phone-landscape"];
 const PAGE_SAMPLE_MS = 12000;
+const PAGE_STILLS = { "phone-portrait": ["card", "contest", "list"], "tablet-portrait": ["card", "contest", "list"] };
+const PAGE_STILLS_GAME = "n=2&seed=1450";
 const XI_DACH_NATURAL = 4;
 const XI_DACH_FIVE = 100;
 const SOLITAIRE_STALLS = 0;
@@ -496,6 +498,30 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       };
       await fits(page, "start page");
       await shot(card, `${card}, its start page`);
+      const stills = PAGE_STILLS[viewport.name] || [];
+      if (stills.length) {
+        const tab = await context.newPage();
+        watch(tab);
+        try {
+          await tab.goto(`${baseUrl}${card}/?lang=en&go=1&${PAGE_STILLS_GAME}`);
+          await tab.waitForSelector("#card:not([hidden])", { timeout: 300000 });
+          await tab.evaluate(webgl.PRESS);
+          for (const still of stills) {
+            await tab.waitForSelector(webgl.STILLS[still], { state: "visible", timeout: 180000 });
+            await tab.waitForTimeout(1200);
+            const { board, below, sides } = await tab.evaluate(webgl.ROOM);
+            if (still !== "contest") {
+              check(`${card}, ${still}: the card is at the bottom, inside the window`, below >= 0 && below <= 24, `${below} px below it`);
+              await fits(tab, `${still} open`);
+            }
+            note(`${card}, ${still}: window ${sides}, card or contest at ${board}`);
+            await shot(`${card}-${still}`, `${card}, ${still}`, tab);
+            await tab.evaluate((seen) => { window.pressed.add(seen); }, still);
+          }
+        } finally {
+          await tab.close().catch(() => {});
+        }
+      }
       if (!PAGE_PACED.includes(viewport.name)) continue;
       const tab = await context.newPage();
       watch(tab);
@@ -512,6 +538,30 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         check("one WebGL context in play", inPlay === 1, `${inPlay}`);
         await fits(tab, "in play");
         await shot(`${card}-play`, `${card}, in play`, tab);
+        await tab.waitForFunction(() => parseInt(document.body.dataset.game, 10) > 0, null, { timeout: 180000 });
+        for (const how of ["the browser gives it back", "the player presses the button"]) {
+          await tab.evaluate(() => {
+            window.lose = document.querySelector("#c").getContext("webgl2").getExtension("WEBGL_lose_context");
+            window.lose.loseContext();
+          });
+          await tab.waitForSelector("#redraw", { state: "visible", timeout: 60000 });
+          const before = await tab.evaluate(webgl.GAME, "game");
+          await fits(tab, "context lost");
+          const over = await tab.evaluate(() => {
+            const r = document.querySelector("#lhome").getBoundingClientRect();
+            return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id;
+          });
+          check("with the WebGL context lost, nothing covers the way back to the hub", over === "lhome", `${over}`);
+          const byHand = how.includes("button");
+          if (!byHand) await shot(`${card}-lost`, `${card}, its WebGL context lost`, tab);
+          if (byHand) await tab.click("#redraw");
+          else await tab.evaluate(() => window.lose.restoreContext());
+          await tab.waitForFunction(() => document.body.dataset.redrawn && document.querySelector("#load").hidden, null, { timeout: 300000 });
+          const [again, contexts] = [await tab.evaluate(webgl.GAME, "redrawn"), await alive()];
+          check(`${how}: the same game goes on, by the rules' own count of turns and cash`, again === before && /^[1-9]/.test(before) && contexts === 1, `${before} then ${again}, ${contexts} contexts`);
+          if (!byHand) await shot(`${card}-restored`, `${card}, the same game after its context came back`, tab);
+          await tab.waitForTimeout(1000);
+        }
         await tab.click("#gear");
         await fits(tab, "settings");
         await tab.click("#mn");

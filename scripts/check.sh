@@ -143,10 +143,6 @@ export WASM_BUDGET_BYTES=1200000
 # The server's own wasm counts toward the Worker's size and startup limits
 # (https://developers.cloudflare.com/workers/platform/limits/).
 export SERVER_WASM_BUDGET_BYTES=262144
-# What a player downloads to open a game that is a page of its own (pages/),
-# compressed (gzip -9). Set from the first build measured, 311,453 bytes on
-# 2026-12-30 (three.js, the game and its rules in one file), plus about 6%.
-# Raise it on purpose, in its own commit.
 export PAGE_GZIP_BUDGET_BYTES=330000
 
 say() { printf '%s\n' "$*"; }

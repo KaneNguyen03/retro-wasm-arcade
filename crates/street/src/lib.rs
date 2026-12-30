@@ -246,7 +246,7 @@ pub extern "C" fn ladder(at: u32, seat: u32) {
             let step = match square(at) {
                 Square::Beach => [price(at), BEACH_RENT[n + 1]],
                 Square::City(_) => {
-                    let below = if n == 0 { 0 } else { value(at, level - 1) };
+                    let below = if n > 0 || t.game.plots()[at].level == 1 { value(at, level - 1) } else { 0 };
                     [value(at, level) - below, t.game.rent_at(seat, at, level)]
                 }
                 _ => [0, 0],
@@ -326,6 +326,37 @@ mod tests {
             return;
         }
         panic!("no game was won with three groups");
+    }
+
+    #[test]
+    fn the_ladder_shows_what_the_next_level_costs_on_bare_land_too() {
+        let mut bare = 0;
+        begin();
+        for n in 0..100_000 {
+            if read(1) == 1 {
+                begin();
+            }
+            if depart(99) == 0 {
+                roll(n * 7919 % ROLLS as u32);
+            }
+            while read(10) == 1 && read(1) == 0 {
+                assert_eq!(decide(bot(), 99, 99, 0), 1);
+            }
+            for at in (0..STOPS).filter(|&i| matches!(square(i), Square::City(_))) {
+                let (owner, level) = (read(PLOT + at * 8), read(PLOT + at * 8 + 1));
+                if owner < 0 || level >= HOTEL as i32 {
+                    continue;
+                }
+                let next = TABLE.with_borrow(|t| t.as_ref().and_then(|t| t.game.next_level(owner as usize, at)));
+                ladder(at as u32, owner as u32);
+                assert_eq!(Some(read(LADDER + (level as usize - 1) * 2)), next.map(|(_, cost)| cost as i32));
+                bare += u32::from(level == 1);
+            }
+            if bare > 0 {
+                return;
+            }
+        }
+        panic!("no roof ever leaked down to bare land");
     }
 
     #[test]
