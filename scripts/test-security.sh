@@ -228,6 +228,10 @@ for source in https://evil.example.com/x.tgz git+ssh://git@github.com/x/x.git gi
   lock_case "\"version\": \"$source\""
   expect fail "a lockfile whose version is the source $source" lockfiles "does not come from"
 done
+lock_case '"version": "git+https\u003a\u002f\u002fevil.example.com\u002fx.git"'
+expect fail "a lockfile whose version hides a source behind escapes" lockfiles "does not come from"
+lock_case '"resolved": "https://registry.npmjs.org/\u002e\u002e/x.tgz"'
+expect fail "a lockfile whose registry address holds an escape" lockfiles "does not come from"
 lock_case $'"version"\n: "https://evil.example.com/x.tgz"'
 expect fail "a lockfile with a line break between version and its source" lockfiles "does not come from"
 for version in 1 2 30; do
@@ -235,7 +239,7 @@ for version in 1 2 30; do
   sed -i.bak "s/\"lockfileVersion\": 3/\"lockfileVersion\": $version/" "$REPO/pages/game/package-lock.json"
   expect fail "a lockfile of version $version" lockfiles "lockfileVersion is not 3"
 done
-for setting in 'registry=https://evil.example.com/' '@scope:registry = https://evil.example.com/'; do
+for setting in 'registry=https://evil.example.com/' '@scope:registry = https://evil.example.com/' $'registry\t=https://evil.example.com/'; do
   lock_case '"version": "1.0.0"'
   write pages/game/.npmrc "$setting"
   commit "npmrc"

@@ -545,7 +545,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             window.lose.loseContext();
           });
           await tab.waitForSelector("#redraw", { state: "visible", timeout: 60000 });
-          const before = await tab.evaluate(webgl.GAME);
+          const before = await tab.evaluate(webgl.GAME, "game");
           await fits(tab, "context lost");
           const over = await tab.evaluate(() => {
             const r = document.querySelector("#lhome").getBoundingClientRect();
@@ -554,11 +554,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           check("with the WebGL context lost, nothing covers the way back to the hub", over === "lhome", `${over}`);
           const byHand = how.includes("button");
           if (!byHand) await shot(`${card}-lost`, `${card}, its WebGL context lost`, tab);
-          await tab.evaluate(webgl.CATCH);
           if (byHand) await tab.click("#redraw");
           else await tab.evaluate(() => window.lose.restoreContext());
-          await tab.waitForFunction(() => window.caught, null, { timeout: 300000 });
-          const [again, contexts] = [await tab.evaluate(() => window.caught), await alive()];
+          await tab.waitForFunction(() => document.body.dataset.redrawn && document.querySelector("#load").hidden, null, { timeout: 300000 });
+          const [again, contexts] = [await tab.evaluate(webgl.GAME, "redrawn"), await alive()];
           check(`${how}: the same game goes on, by the rules' own count of turns and cash`, again === before && /^[1-9]/.test(before) && contexts === 1, `${before} then ${again}, ${contexts} contexts`);
           if (!byHand) await shot(`${card}-restored`, `${card}, the same game after its context came back`, tab);
           await tab.waitForTimeout(1000);

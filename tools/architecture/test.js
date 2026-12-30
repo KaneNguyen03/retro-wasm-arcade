@@ -580,7 +580,7 @@ try {
   run("fail", "a page's HTML holds an inline script, in capitals", ({ write }) => write(HTML, page.replace("</body>", "<SCRIPT>go()</SCRIPT>\n</body>")), false, null, TAG);
   run("fail", "a page's HTML repeats a placeholder", ({ write }) => write(HTML, page.replace("</body>", '<script type="module">__JS__</script>\n</body>')), false, null, TAG);
   run("fail", "a second HTML file of a page holds a script", ({ write }) => write("pages/pho_nghe/client/more.html", "<script>go()</script>\n"), false, null, TAG);
-  for (const bad of ['<img src="x" onerror="go()">', "<svg/onload=go()>", '<a href="JavaScript:go()">x</a>', '<iframe src="x.html"></iframe>', '<object data="x"></object>', '<embed src="x">', '<base href="https://example.com/">', '<meta http-equiv="refresh" content="0">']) {
+  for (const bad of ['<img src="x" onerror="go()">', "<svg/onload=go()>", '<a href="JavaScript:go()">x</a>', '<a href="&#106;avascript:go()">x</a>', '<a href="javascript&colon;go()">x</a>', '<a href="java&Tab;script:go()">x</a>', '<iframe src="x.html"></iframe>', '<object data="x"></object>', '<embed src="x">', '<base href="https://example.com/">', '<meta http-equiv="refresh" content="0">']) {
     run("fail", `a page's HTML holds ${bad}`, ({ write }) => write(HTML, page.replace("</body>", `${bad}\n</body>`)), false, null, TAG);
   }
   run("pass", "a page imports three and a sibling", ({ write }) => write(PAGE, 'import { Group } from "three";\nimport { bits } from "./rules.js";\nexport const g = [Group, bits];\n'));

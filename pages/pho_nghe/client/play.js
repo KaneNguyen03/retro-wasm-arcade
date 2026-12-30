@@ -94,7 +94,7 @@ const layout = () => {
   if (!board) return;
   document.body.style.setProperty('--under', $('#seats').getBoundingClientRect().bottom + 'px');
   middle.at = '';
-  const { bot } = room(), below = bot - 14 - edge('b');
+  const below = Math.max(0, room().bot - 14 - edge('b'));
   $('#feed').style.height = below + 'px';
   $('#feed').classList.toggle('none', wide || below < 84);
   Object.assign(board.cfg, roomy(), wide ? { rest: 50, low: 40, whole: false } : { rest: 70, low: 50, whole: true });
@@ -988,12 +988,15 @@ const lost = () => {
   if (owed) jot(...owed);
   owed = null;
   document.body.dataset.game = digest(cur());
+  delete document.body.dataset.redrawn;
   clear();
   stuck(t('lost'), true);
 };
 const revive = async () => {
   const id = ++run;
-  if (await mount(id, true)) await play(id);
+  if (!await mount(id, true)) return;
+  document.body.dataset.redrawn = digest(cur());
+  await play(id);
 };
 async function game({ who: them, seat: own, land, moves }) {
   const id = ++run;

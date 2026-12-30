@@ -142,10 +142,10 @@ check_lockfiles() {
     while IFS= read -r hit; do
       bad "lockfiles: $lock:${hit%%:*}: a package that does not come from https://registry.npmjs.org/"
       elsewhere=1
-    done < <(grep -anoE '"(resolved|version)"([[:space:]]*:[[:space:]]*("[^"]*"?)?)?|\\u[0-9a-fA-F]{4}' -- "$lock" | grep -avE '^[0-9]+:("resolved"[[:space:]]*:[[:space:]]*"https://registry\.npmjs\.org/[^"]*"|"version"[[:space:]]*:[[:space:]]*"[^":/]*")$')
+    done < <(grep -anoE '"(resolved|version)"([[:space:]]*:[[:space:]]*("[^"]*"?)?)?|\\u[0-9a-fA-F]{4}' -- "$lock" | grep -avE '^[0-9]+:("resolved"[[:space:]]*:[[:space:]]*"https://registry\.npmjs\.org/[^"\\]*"|"version"[[:space:]]*:[[:space:]]*"[^":/\\]*")$')
   done < <(git ls-files -z -- '*package-lock.json' '*npm-shrinkwrap.json' ':!:**/node_modules/**')
   while IFS= read -r -d '' rc; do
-    if grep -aqiE "registry[\"' ]*=" -- "$rc"; then
+    if grep -aqiE "registry[\"'[:space:]]*=" -- "$rc"; then
       bad "lockfiles: $rc sets a registry"
       elsewhere=1
     fi
