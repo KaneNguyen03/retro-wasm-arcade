@@ -39,4 +39,17 @@ function line(what, gaps, contexts) {
   return `${what}: ${s.frames} frames, mean ${s.mean.toFixed(0)} ms, worst ${s.worst.toFixed(0)} ms (software renderer, not a phone); ${contexts} WebGL context${contexts === 1 ? "" : "s"} alive`;
 }
 
-module.exports = { CONTEXTS, gapsOf, summary, line };
+const SMALL_TARGETS = (least) => {
+  const out = [];
+  for (const e of document.querySelectorAll("button, a[href], input")) {
+    const box = (e.closest("label") || e).getBoundingClientRect();
+    const seen = box.width > 0 && box.height > 0 && getComputedStyle(e).visibility !== "hidden" && !e.closest("[inert]");
+    if (!seen) continue;
+    const name = e.id || e.textContent.trim().slice(0, 20) || e.className;
+    if (box.width < least - 0.5 || box.height < least - 0.5) out.push(`${name} is ${box.width.toFixed(0)}x${box.height.toFixed(0)}`);
+    if (box.left < -0.5 || box.right > innerWidth + 0.5) out.push(`${name} leaves the window`);
+  }
+  return out;
+};
+
+module.exports = { CONTEXTS, SMALL_TARGETS, gapsOf, summary, line };

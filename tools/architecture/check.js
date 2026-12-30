@@ -13,6 +13,7 @@ const CRATES = {
   "arcade-core": { workspace: ["arena", "proto"], external: false },
   proto: { workspace: [], external: false },
   rng: { workspace: [], external: false },
+  street: { workspace: [], external: false },
 };
 
 const SERVER = "server/src";
@@ -22,6 +23,7 @@ const WASM_IMPORTER = "core.ts";
 const CORE_NAMES = ["core", "coreGeneration", "guarded", "readOut"];
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
 const PURE_CRATES = { quays: "crates/quays/src", arena: "crates/arena/src", cards: "crates/cards/src", proto: "crates/proto/src", "arcade-core": "crates/core/src", rng: "crates/rng/src" };
+const PAGE_CALLS = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon", "importScripts"];
 const SOURCE = /\.[cm]?[jt]sx?$/;
 const LOCAL_SPEC = /^(file|link|portal|workspace|git\+file):|^\.{0,2}\//;
 
@@ -860,9 +862,54 @@ function checkClientFetches(root) {
   return errors;
 }
 
+function checkPages(root) {
+  const errors = [];
+  const pages = path.join(root, "pages");
+  if (!fs.existsSync(pages)) return errors;
+  for (const e of fs.readdirSync(pages, { withFileTypes: true })) {
+    const home = path.join(pages, e.name);
+    if (!e.isDirectory()) {
+      errors.push(`pages/${e.name}: pages/ holds one folder per game`);
+      continue;
+    }
+    const manifest = path.join(home, "package.json");
+    const listed = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, "utf8")) : {};
+    const files = [];
+    const symlinks = [];
+    for (const part of fs.readdirSync(home, { withFileTypes: true })) {
+      const p = path.join(home, part.name);
+      if (part.isSymbolicLink()) symlinks.push(p);
+      else if (part.isDirectory() && part.name !== "node_modules") walk(p, files, symlinks);
+      else if (part.isFile() && SOURCE.test(part.name)) files.push(p);
+    }
+    for (const s of symlinks) errors.push(`${posix(path.relative(root, s))}: symlink; a page holds real files only`);
+    for (const file of files) {
+      const rel = posix(path.relative(home, file));
+      const shown = `pages/${e.name}/${rel}`;
+      const text = fs.readFileSync(file, "utf8");
+      const client = rel.startsWith("client/");
+      const packages = Object.keys({ ...listed.dependencies, ...(client ? {} : listed.devDependencies) });
+      for (const imp of imports(text)) {
+        if (imp.spec === null) {
+          errors.push(`${shown}:${imp.line}: ${imp.kind} with a computed or unreadable source (${imp.raw}); use a plain string literal`);
+          continue;
+        }
+        const near = /^\.\.?\//.test(imp.spec) && !posix(path.relative(home, path.resolve(path.dirname(file), imp.spec))).startsWith("..");
+        const known = packages.some((p) => imp.spec === p || imp.spec.startsWith(`${p}/`)) || (!client && imp.spec.startsWith("node:"));
+        if (!near && !known) errors.push(`${shown}:${imp.line} imports "${imp.spec}": a page imports its own files and the packages in its package.json`);
+      }
+      if (!client) continue;
+      for (const t of tokenize(text)) {
+        if (t.type === "name" && PAGE_CALLS.includes(t.value)) errors.push(`${shown}:${t.line}: ${t.value}; a page calls no server`);
+      }
+    }
+  }
+  return errors;
+}
+
 /** Returns every architecture violation in the tree at `root`, given `cargo metadata --format-version 1 --no-deps` output; an empty list means the layers hold. */
 function check({ root, metadata }) {
-  return [...checkCrates(metadata), ...Object.values(PURE_CRATES).flatMap((dir) => checkPureSource(root, dir)), ...checkServer(root), ...checkServices(root), ...checkWeb(root), ...checkClientFetches(root)];
+  return [...checkCrates(metadata), ...Object.values(PURE_CRATES).flatMap((dir) => checkPureSource(root, dir)), ...checkServer(root), ...checkServices(root), ...checkWeb(root), ...checkPages(root), ...checkClientFetches(root)];
 }
 
 function main() {
@@ -888,7 +935,7 @@ function main() {
     console.log(`architecture: ${errors.length} violation${errors.length === 1 ? "" : "s"} (docs/architecture.md, "Allowed dependencies")`);
     process.exit(1);
   }
-  console.log("architecture: crate layers, the pure crates' sources, server and web imports, the server's domains and table writers, the game services' imports, SQL and calls out, the client's fetches ok");
+  console.log("architecture: crate layers, the pure crates' sources, server, web and page imports, the server's domains and table writers, the game services' imports, SQL and calls out, the client's fetches ok");
 }
 
 module.exports = { check, imports, cycleIn, DEBT, DOMAINS, EXCEPTIONS, LOOSE };

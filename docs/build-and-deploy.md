@@ -8,7 +8,7 @@ Jenkins. The arcade server's own provisioning is in [backend.md](backend.md) and
 
 - Rust with the `wasm32-unknown-unknown` target: `rustup target add wasm32-unknown-unknown`
 - [Trunk](https://trunkrs.dev) 0.21 or newer: `brew install trunk` or `cargo install trunk --locked`
-- Node.js 22.12 or newer, with npm: `trunk build` builds the pages in `pages/` with it (`scripts/build-pages.sh` runs `npm ci` and esbuild); `cargo test` runs the page's `flatten` (`web/arcade_net.js`) in it, and `scripts/check.sh` needs it (the server's pinned wrangler and miniflare need 22.12)
+- Node.js 22.12 or newer, with npm: `trunk build` builds the pages in `pages/` with it (`scripts/build-pages.sh` runs `npm ci --ignore-scripts` and esbuild); `cargo test` runs the page's `flatten` (`web/arcade_net.js`) in it, and `scripts/check.sh` needs it (the server's pinned wrangler and miniflare need 22.12)
 
 `cargo` must be the rustup-managed one, because a Homebrew `rust` install has
 no wasm32 standard library. If `which cargo` prints `/opt/homebrew/bin/cargo`,
@@ -436,8 +436,8 @@ src/common.rs            palette, view, clip, text and the font, Fx, HighScore
 src/sound.rs             sound effects and music loop, synthesised at start-up
 assets/fonts/            the font (Be Vietnam Pro SemiBold, a subset) and its licence (docs/assets.md)
 assets/i18n/             the card screens' strings, cards.en.json and cards.vi.json (docs/adr/0008)
-assets/images/           pictures of Bomb Factory and of the property page, each folder with its manifest.json
-pages/thien_nien_ky_41/  the property game in 3D: a page in three.js with its own rules crate (docs/adr/0015)
+pages/pho_nghe/          the property game in 3D, Phố Nghề: a page in three.js (docs/adr/0015)
+crates/street/           its rules and bots, built to wasm for the page
 src/page_card.rs         the lobby's card for a game that is a page of its own
 src/harness.rs           Rust side of the test hooks
 src/games/mod.rs         trait ArcadeGame and all(), the one list of games

@@ -11,36 +11,39 @@ pub struct PageCard {
     pub added: u32,
 }
 
-const MILLENNIUM: PageCard = PageCard {
-    id: "thien_nien_ky_41",
-    title: "Cờ Tỷ Phú: Thiên Niên Kỷ 41",
-    path: "thien_nien_ky_41/",
-    line: S::LineMillennium,
+const STREET: PageCard = PageCard {
+    id: "pho_nghe",
+    title: "Phố Nghề",
+    path: "pho_nghe/",
+    line: S::LineStreet,
     added: games::day(2026, 12, 29),
 };
 
 pub const PREVIEW_HEIGHT: f32 = 360.0;
 
 pub fn in_place_of(game: &str) -> Option<&'static PageCard> {
-    (game == "lantern_quays").then_some(&MILLENNIUM)
+    (game == "lantern_quays").then_some(&STREET)
 }
 
-/// A board seen from a corner, its towers and two dice, `w` wide and
+/// A board seen from a corner, its houses and two dice, `w` wide and
 /// `PREVIEW_HEIGHT` tall.
 pub fn preview(w: f32, t: f32) {
-    art::vgrad(0.0, 0.0, w, PREVIEW_HEIGHT, hex(0x0c0b16), hex(0x3a1c3f));
-    for n in 0..36 {
-        let at = vec2(art::hash(n * 3) * w, art::hash(n * 3 + 1) * 190.0);
-        art::disc(at, 1.0 + art::hash(n * 3 + 2) * 1.6, Color::new(1.0, 0.9, 0.7, 0.35 + 0.3 * (t * 2.0 + n as f32).sin().abs()));
+    art::vgrad(0.0, 0.0, w, PREVIEW_HEIGHT, hex(0x9fd6ec), hex(0xe9f3d2));
+    for n in 0..5 {
+        let x = (art::hash(n * 3) * w + t * (4.0 + n as f32)) % (w + 120.0) - 60.0;
+        let y = 30.0 + art::hash(n * 3 + 1) * 80.0;
+        for (dx, dy, r) in [(-22.0, 4.0, 13.0), (0.0, 0.0, 18.0), (22.0, 5.0, 12.0)] {
+            art::disc(vec2(x + dx, y + dy), r, Color::new(1.0, 1.0, 1.0, 0.75));
+        }
     }
     let c = vec2(w / 2.0, 232.0);
     let half = (w * 0.44).min(230.0);
     let at = |u: f32, v: f32| (c.x + (u - v) * half / 2.0, c.y + (u + v) * half / 4.0);
-    art::glow(c, half * 1.3, Color::new(0.93, 0.42, 0.12, 0.3));
-    WORLD.quad(at(-1.08, -1.08), at(1.08, -1.08), at(1.08, 1.08), at(-1.08, 1.08), hex(0x07060c));
-    WORLD.quad(at(-0.62, -0.62), at(0.62, -0.62), at(0.62, 0.62), at(-0.62, 0.62), hex(0x1d2136));
+    art::glow(c, half * 1.3, Color::new(1.0, 0.95, 0.75, 0.35));
+    WORLD.quad(at(-1.08, -1.08), at(1.08, -1.08), at(1.08, 1.08), at(-1.08, 1.08), hex(0x5b4636));
+    WORLD.quad(at(-0.62, -0.62), at(0.62, -0.62), at(0.62, 0.62), at(-0.62, 0.62), hex(0x9fcf7c));
     const TILES: usize = 6;
-    let colours = [hex(0xd8262a), hex(0x2f6fd0), hex(0x2e9e5b), hex(0xd99a1e)];
+    let colours = [hex(0xe7a04b), hex(0x3f97d6), hex(0x4fa35a), hex(0xd64f86)];
     let step = 2.0 / TILES as f32;
     for side in 0..4 {
         for i in 0..TILES {
@@ -84,5 +87,41 @@ fn die(at: Vec2, turn: f32, face: usize) {
     };
     for &(x, y) in pips {
         f.disc(x, y, 4.6, hex(0x07060c));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::tests::font_width;
+    use crate::games::all;
+    use crate::i18n::{self, tr, Lang};
+    use crate::lobby::card_room;
+    use crate::theme::ty;
+
+    #[test]
+    fn the_page_takes_the_place_of_one_listed_game_and_opens_its_own_folder() {
+        let taken: Vec<_> = all().iter().filter_map(|g| in_place_of(g.id()).map(|p| (g.id(), p.id))).collect();
+        assert_eq!(taken, [("lantern_quays", "pho_nghe")]);
+        assert_eq!(STREET.path, format!("{}/", STREET.id));
+        assert!(in_place_of("hook_miner").is_none());
+    }
+
+    #[test]
+    fn the_title_is_never_cut_on_the_narrowest_card() {
+        for (w, h) in [(320.0, 568.0), (360.0, 740.0), (390.0, 844.0), (768.0, 1024.0), (844.0, 390.0), (1100.0, 700.0)] {
+            let room = card_room(w, h);
+            assert!(font_width(STREET.title, ty::BODY) <= room, "{w}x{h}: cut in {room}");
+        }
+    }
+
+    #[test]
+    fn the_line_is_written_in_both_languages() {
+        let lines = [Lang::En, Lang::Vi].map(|lang| {
+            i18n::set_lang(lang);
+            tr(STREET.line)
+        });
+        i18n::set_lang(Lang::En);
+        assert!(lines.iter().all(|l| !l.is_empty()) && lines[0] != lines[1]);
     }
 }

@@ -1,0 +1,27 @@
+export const LEVELS = [
+  { ratio: 2, shadow: 2048, smooth: true },
+  { ratio: 1.25, shadow: 1024, smooth: true },
+  { ratio: 1, shadow: 0, smooth: false },
+  { ratio: .7, shadow: 0, smooth: false },
+];
+const SLOW_MS = 40, FRAMES = 24, FEW = 5, SPAN_MS = 1500, REST_MS = 4000, SETTLE = 3;
+
+export const watcher = (level, step) => {
+  let gaps = [], skip = SETTLE;
+  const reset = () => { gaps = []; };
+  return {
+    get level() { return level; },
+    frame(ms, drew) {
+      if (!drew || ms > REST_MS) { reset(); return; }
+      if (skip > 0) { skip--; return; }
+      gaps.push(ms);
+      const span = gaps.reduce((n, g) => n + g, 0);
+      if (gaps.length < FRAMES && !(gaps.length >= FEW && span >= SPAN_MS)) return;
+      const middle = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
+      reset();
+      if (middle <= SLOW_MS || level >= LEVELS.length - 1) return;
+      skip = SETTLE;
+      step(++level);
+    },
+  };
+};

@@ -146,6 +146,13 @@ pub fn grid(count: usize, width: f32, top: f32) -> Vec<Rect> {
     cards
 }
 
+/// The width a game card leaves its title in a window of `w` by `h`.
+#[cfg(test)]
+pub fn card_room(w: f32, h: f32) -> f32 {
+    let scale = (w.min(h) / 820.0).max(1.0);
+    grid(6, shell(w / scale, h / scale, Insets::default()).content.w, 0.0)[0].w - 24.0
+}
+
 /// The card games' section on top of the Games tab, relative to the
 /// content: the row back to a table that waits, the heading's baseline,
 /// "Nhập mã", the two game tiles, the private-room button (a third tile on

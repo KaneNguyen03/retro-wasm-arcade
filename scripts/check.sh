@@ -30,8 +30,7 @@
 #   test     cargo test (game rules, plus the contract every game must meet;
 #            Node.js too, for crates/proto's test of the page's flatten), the
 #            3,000 rounds of bots behind the arena's cap on a seat's messages
-#            (crates/core/tests/arena.rs), the property page's rules
-#            (pages/thien_nien_ky_41/rules), scripts/test-deploy.sh,
+#            (crates/core/tests/arena.rs), scripts/test-deploy.sh,
 #            scripts/test-deploy-api.sh, scripts/test-deploy-arena.sh (the
 #            deploy scripts against a fake wrangler) and
 #            scripts/test-check-live.sh (its header and page reading)
@@ -144,6 +143,9 @@ export WASM_BUDGET_BYTES=1200000
 # The server's own wasm counts toward the Worker's size and startup limits
 # (https://developers.cloudflare.com/workers/platform/limits/).
 export SERVER_WASM_BUDGET_BYTES=262144
+# What a player downloads to open a game that is a page of its own (pages/),
+# compressed (gzip -9). Raise it on purpose, in its own commit.
+export PAGE_GZIP_BUDGET_BYTES=260000
 
 say() { printf '%s\n' "$*"; }
 fail() { say "  x $*"; }
@@ -155,7 +157,7 @@ step_lint() {
     bash -n "$file" || { fail "$file: shell syntax"; bad=1; }
   done
   if command -v node >/dev/null 2>&1; then
-    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js; do
+    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js pages/*/*.mjs pages/*/client/*.js pages/*/test/*.js; do
       node --check "$file" || { fail "$file: JavaScript syntax"; bad=1; }
     done
     node tools/architecture/check.js || { fail "architecture check (above)"; bad=1; }
@@ -165,6 +167,8 @@ step_lint() {
     node --test --test-reporter=dot tools/harness/lib/arena-page.test.js || { fail "the page's Bomb Factory rooms (tools/harness/lib/arena-page.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/sockets.test.js || { fail "the browser check's socket hook (tools/harness/lib/sockets.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/pace.test.js || { fail "the browser check's frame and motion figures (tools/harness/lib/pace.test.js, above)"; bad=1; }
+    node --test --test-reporter=dot tools/harness/lib/webgl.test.js || { fail "the browser check's page figures (tools/harness/lib/webgl.test.js, above)"; bad=1; }
+    node --test --test-reporter=dot pages/*/test/*.test.js || { fail "a page's own tests (pages/*/test/, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/ws-frames.test.js || { fail "the closed-socket probe's frames (tools/harness/lib/ws-frames.test.js, above)"; bad=1; }
   else
     fail "node is not installed"
@@ -225,7 +229,6 @@ step_security() {
 step_test() {
   cargo test || return 1
   cargo test -p arcade-core --test arena -- --ignored || return 1
-  cargo test --release --manifest-path pages/thien_nien_ky_41/rules/Cargo.toml || return 1
   # deploy.sh and deploy-api.sh against a fake wrangler: no network,
   # nothing is deployed.
   scripts/test-deploy.sh || return 1
@@ -261,7 +264,7 @@ step_server() {
 
 step_build() {
   trunk build --release || return 1
-  local file
+  local file size gz
   for file in index.html retro-wasm-arcade.wasm fonts/BeVietnamPro-SemiBold.ttf fonts/OFL-BeVietnamPro.txt i18n/cards.en.json i18n/cards.vi.json; do
     [[ -s "dist/$file" ]] || { fail "dist/$file is missing or empty after the build"; return 1; }
   done
@@ -270,7 +273,14 @@ step_build() {
     grep -qE "<script src=\"([^\"]*/)?$file-[0-9a-f]{1,16}\.js\"" dist/index.html && compgen -G "dist/$file-*.js" >/dev/null \
       || { fail "dist/index.html does not load web/$file.js under a content-hashed name (<script data-trunk src> in web/index.html; cloudflare/_headers says why)"; return 1; }
   done
-  local size gz
+  local page
+  for page in pages/*/; do
+    page="dist/$(basename "$page")/index.html"
+    [[ -s "$page" ]] || { fail "$page is missing or empty after the build (scripts/build-pages.sh)"; return 1; }
+    gz="$(gzip -9 -c "$page" | wc -c | tr -d ' ')"
+    say "page size: $page $(wc -c <"$page" | tr -d ' ') bytes raw, $gz compressed (gzip -9), ceiling $PAGE_GZIP_BUDGET_BYTES"
+    [[ $gz -le $PAGE_GZIP_BUDGET_BYTES ]] || { fail "$page is over its ceiling (PAGE_GZIP_BUDGET_BYTES in scripts/check.sh)"; return 1; }
+  done
   size="$(wc -c <"$WASM" | tr -d ' ')"
   gz="$(gzip -9 -c "$WASM" | wc -c | tr -d ' ')"
   if [[ $gz -gt $WASM_GZIP_BUDGET_BYTES ]]; then

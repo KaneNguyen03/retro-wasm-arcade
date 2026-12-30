@@ -41,7 +41,7 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 const STEP_MS = 33;
 const BOMB = "bomb_factory";
 const XI_DACH = "xi_dach";
-const PAGE_CARDS = { lantern_quays: "thien_nien_ky_41" };
+const PAGE_CARDS = { lantern_quays: "pho_nghe" };
 const PAGE_PACED = ["phone-portrait", "phone-landscape"];
 const PAGE_SAMPLE_MS = 12000;
 const XI_DACH_NATURAL = 4;
@@ -481,16 +481,20 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         if (!/context was destroyed|reading '(hold|frame)'/i.test(e.message)) throw e;
       });
       await page.waitForURL(`**/${card}/**`, { timeout: 60000 });
-      await page.waitForSelector("#start:not([hidden]) #cry", { timeout: 120000 });
+      await page.waitForSelector("#start:not([hidden]) .leg img[src]", { timeout: 120000 });
       const seen = await page.evaluate(() => ({
         lang: new URL(location.href).searchParams.get("lang"),
         title: document.querySelector("#s0").textContent,
-        cry: document.querySelector("#cry").textContent,
         home: document.querySelector("#home").href,
       }));
       check("the card opens the page in the hub's language", seen.lang === "en" || seen.lang === "vi", `lang=${seen.lang}`);
-      check("the page shows its name and cry", seen.title === "Cờ Tỷ Phú: Thiên Niên Kỷ 41" && seen.cry === "For the Emperor!", `${seen.title} / ${seen.cry}`);
+      check("the page shows its name", seen.title === "Phố Nghề", seen.title);
       check("the page links back to the hub", new URL(seen.home).pathname === new URL(baseUrl).pathname, seen.home);
+      const fits = async (tab, what) => {
+        const bad = await tab.evaluate(webgl.SMALL_TARGETS, MIN_TARGET);
+        check(`${card}, ${what}: every button is at least ${MIN_TARGET} px and inside the window's width`, bad.length === 0, bad.join(", "));
+      };
+      await fits(page, "start page");
       await shot(card, `${card}, its start page`);
       if (!PAGE_PACED.includes(viewport.name)) continue;
       const tab = await context.newPage();
@@ -504,14 +508,22 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         await tab.goto(`${baseUrl}${card}/?lang=en&go=1&auto=1&speed=4&seed=${opts.seed}`);
         await tab.waitForSelector("#seats .no", { state: "attached", timeout: 300000 });
         note(webgl.line(`${card}, in play`, await webgl.gapsOf(tab, PAGE_SAMPLE_MS), await alive()));
+        const inPlay = await alive();
+        check("one WebGL context in play", inPlay === 1, `${inPlay}`);
+        await fits(tab, "in play");
         await shot(`${card}-play`, `${card}, in play`, tab);
         await tab.click("#gear");
+        await fits(tab, "settings");
         await tab.click("#mn");
         await tab.waitForTimeout(600);
         await tab.click("#mn");
         await tab.waitForSelector("#start:not([hidden])", { timeout: 60000 });
         await tab.waitForTimeout(1000);
-        note(webgl.line(`${card}, back on the start screen`, await webgl.gapsOf(tab, 3000), await alive()));
+        const after = await alive();
+        note(webgl.line(`${card}, back on the start screen`, await webgl.gapsOf(tab, 3000), after));
+        check("one WebGL context back on the start screen", after === 1, `${after}`);
+        await tab.goto(`${baseUrl}${card}/?lang=fr`);
+        check("an unknown language falls back to Vietnamese or the saved one", await tab.evaluate(() => ["vi", "en"].includes(document.documentElement.lang) && !document.querySelector("#start").hidden), "the page did not start");
       } finally {
         await tab.close().catch(() => {});
       }

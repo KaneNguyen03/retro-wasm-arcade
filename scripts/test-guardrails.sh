@@ -68,12 +68,9 @@ case_run fail "a picture straight in assets/images/" "assets/images/rock.webp" "
 case_run fail "a video next to the manifest" "assets/images/bomb_factory/clip.mp4" "assets/images/bomb_factory/manifest.json::{}"
 case_run fail "a script in the pictures' folder" "assets/images/bomb_factory/run.js" "assets/images/bomb_factory/manifest.json::{}"
 case_run fail "a Bomb Factory picture whose manifest is in another folder" "assets/images/bomb_factory/rock.webp" "assets/images/other/manifest.json::{}"
-case_run pass "a picture of the property game next to its manifest" "assets/images/thien_nien_ky_41/aid.webp" "assets/images/thien_nien_ky_41/manifest.json::{}"
-case_run fail "a property game picture with no manifest" "assets/images/thien_nien_ky_41/aid.webp"
-case_run fail "a property game picture behind Bomb Factory's manifest only" "assets/images/thien_nien_ky_41/aid.webp" "assets/images/bomb_factory/manifest.json::{}"
-case_run fail "a picture in a subfolder of the property game's" "assets/images/thien_nien_ky_41/old/aid.webp" "assets/images/thien_nien_ky_41/manifest.json::{}"
-case_run fail "the property game's picture outside its folder" "pages/thien_nien_ky_41/client/aid.webp" "assets/images/thien_nien_ky_41/manifest.json::{}"
 case_run fail "a data: URI in web/" "web/page.js::var a = 'data:image/png;base64,AAAA';"
+case_run fail "a data: URI in pages/" "pages/game/client/play.js::const a = 'data:image/png;base64,AAAA';"
+case_run fail "a picture in pages/" "pages/game/client/face.webp"
 case_run pass "include_bytes! of a licensed font" "assets/fonts/Face.ttf" "assets/fonts/OFL.txt::licence" \
   'src/common.rs::const F: &[u8] = include_bytes!("../assets/fonts/Face.ttf");'
 case_run fail "include_bytes! of a docs/ image" "docs/pic.png" \
@@ -111,6 +108,8 @@ case_run pass "a development-only variable read by the code or the harness" "ser
 case_run fail "the browser's prompt in web/" "web/arcade_net.js::var code = window.prompt(\"Code\", \"\");"
 case_run fail "a bare confirm in web/" "web/a.js::if (confirm (\"Sure?\")) go();"
 case_run fail "an alert in the page's script" "web/index.html::<script>alert(\"x\")</script>"
+case_run fail "a confirm in pages/" "pages/game/client/play.js::if (confirm('Sure?')) go();"
+case_run fail "a dialog on leaving a page" "pages/game/client/play.js::addEventListener('beforeunload', stay);"
 case_run pass "the page's own sheet, and the vendored loader's alert" "web/a.js::window.arcadeSheet.confirm(\"Sure?\"); sheet.prompt(1);" "web/gl.js::alert(message);"
 
 if [[ $failures -eq 0 ]]; then

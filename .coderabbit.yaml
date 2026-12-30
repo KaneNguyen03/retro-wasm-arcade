@@ -122,11 +122,13 @@ reviews:
     - path: "pages/**"
       instructions: |
         A game that is a page of its own (docs/adr/0015), built into dist/<name>/ by scripts/build-pages.sh. It
-        imports nothing from src/, web/ or crates/ and calls no server: flag a fetch, a WebSocket or an address
-        outside its own site. Its pictures live in assets/images/<name>/ next to manifest.json.
-        pages/thien_nien_ky_41/rules/ and the figure files client/{kit4,marine,classes,suits,heads,crew,parts,
-        legions}.js and client/w1.js to w8.js are kept byte for byte as copied (but for one function name and one
-        comment in crew.js): report a defect there, do not ask for restyling.
+        imports only its own files and the packages in its package.json, never src/, web/ or crates/, and calls no
+        server: flag a fetch, a WebSocket or an address outside its own site. No picture files, no data: URIs, no
+        native dialogs (beforeunload included). One WebGL context alive at a time.
+
+    - path: "crates/street/**"
+      instructions: |
+        The rules and bots of Phố Nghề. No dependencies, no clock and no randomness: the caller supplies every roll.
 
     - path: "crates/cards/**"
       instructions: |

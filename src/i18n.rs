@@ -143,7 +143,7 @@ strings! {
     LineTienLen => "Play out all your cards first", "Đánh hết bài trước là thắng";
     LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em, chơi bằng chip tập";
     LineQuays => "Roll, buy land and build hotels", "Cờ địa ốc · Mua đất và xây nhà";
-    LineMillennium => "Buy land, duel and own the board", "Cờ mua đất · Đấu tướng giành bàn cờ";
+    LineStreet => "Buy land and build up your street", "Cờ mua đất · Dựng nhà khắp phố";
     LineBombFactory => "Outlast your rivals on the beach", "Trụ lại sau cùng trên bãi biển";
     LineSolitaire => "Build four suits from ace to king", "Xếp bốn chất từ át đến K";
     LineXiDach => "Twenty-one against the dealer, practice chips", "Xì dách với nhà cái, chơi bằng chip tập";

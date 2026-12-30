@@ -20,13 +20,13 @@ WebAssembly.
 | Star Flock | An auto-firing glider against a sweeping flock of 24 creatures. | No |
 | Tiến lên | The Vietnamese shedding card game, against bots (easy, normal, hard). | Public tables and private rooms |
 | Poker | Texas Hold'em with practice chips, against bots. | Public tables and private rooms |
-| Cờ Tỷ Phú: Thiên Niên Kỷ 41 | A dice and property board game in 3D for 2–4 seats (you against bots) on one device, on a page of its own. | No |
+| Phố Nghề | A dice and property board game in 3D on a street of craftspeople, for 2–4 seats (you against bots) on one device, on a page of its own. | No |
 | Bomb Factory | A beach arena game against one to three bots (easy, normal), each a sea animal: drop water balloons, dodge their splashes and outlast the rest as the tide comes in ring by ring. | No |
 | Xếp bài (Solitaire) | Klondike patience, draw one: every deal is one its hints can win; a hint costs 10 points of score, an undo 5. | No |
 | Xì dách | The Vietnamese twenty-one against a dealer bot: ten hands with practice chips, xì bàng, xì dách and ngũ linh. | No |
 
-- Lantern Quays, the earlier property game, is no longer on the lobby. Its code stays,
-  and a link to one of its private rooms still opens.
+- Lantern Quays, the earlier property game, is no longer on the lobby; a link to one of
+  its open private rooms still works until it is removed.
 - A finished run with a score above zero earns points for a weekly leaderboard, up to a
   daily cap; the server computes and records them.
 - The arcade is in English and Vietnamese, and takes keyboard, mouse and touch.
@@ -67,9 +67,8 @@ with no server ([details](docs/backend.md#local-development-and-tests)).
 
 - **Client:** Rust (2021 edition) and [macroquad](https://macroquad.rs) 0.4, compiled
   to WebAssembly and built with Trunk. Every picture on screen is drawn in code (text
-  uses a font file), and the sound is synthesised. The 3D property game is the
-  exception: a page in three.js (`pages/`) with pictures in `assets/images/`, built into
-  the same `dist/`.
+  uses a font file), and the sound is synthesised. The 3D property game is a page in
+  three.js (`pages/`), built into the same `dist/`; its pictures are drawn in code too.
 - **Shared rules crates:** the card rules (`crates/cards`) and the Lantern Quays rules
   (`crates/quays`) are Rust crates that run in the browser for offline play and, compiled
   to wasm, on the server for online play. The server has no second copy of a rule.
@@ -138,12 +137,12 @@ The depth is in [docs/](docs/): start with the [engineering overview](docs/overv
   project with the open model FLUX.1-schnell (Apache-2.0) on Cloudflare's
   Workers AI; prompts and hashes in the folder's `manifest.json`
   (`docs/assets.md`).
-- [three.js](https://github.com/mrdoob/three.js) 0.188.0, MIT, used by the 3D property
-  game; the build puts its licence text at `thien_nien_ky_41/licences.txt`.
-- The 3D property game (`pages/thien_nien_ky_41/`) and its pictures
-  (`assets/images/thien_nien_ky_41/`): by minh.sys (bnhminh1010), written with an AI
-  assistant (Claude), published here under this repository's licence. Its rules grew from
-  this repository's `crates/quays`. It uses the font above.
+
+- [three.js](https://github.com/mrdoob/three.js) 0.188.0, MIT, used by Phố Nghề; the
+  build puts its licence text at `pho_nghe/licences.txt`.
+- Phố Nghề (`pages/pho_nghe/`, `crates/street/`): by minh.sys (bnhminh1010), written
+  with an AI assistant (Claude), under this repository's licence. Its rules grew from
+  this repository's `crates/quays`.
 
 ## Licence
 

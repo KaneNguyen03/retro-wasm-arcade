@@ -3,17 +3,15 @@
 # its own, for example as a pre-commit hook.
 #
 #   1. Assets: images are drawn in code, so no image or video file anywhere
-#      outside docs/, but for two folders of pictures (Bomb Factory's,
-#      docs/adr/0014; the property game's, docs/adr/0015): still images
-#      directly in assets/images/bomb_factory/ or
-#      assets/images/thien_nien_ky_41/, each next to its own manifest.json
-#      that records where the pictures came from. Fonts and
+#      outside docs/, but for the pictures the owner allowed Bomb Factory
+#      (docs/adr/0014): still images directly in assets/images/bomb_factory/,
+#      next to the manifest.json that records how each was made. Fonts and
 #      sounds are allowed in one place only,
 #      assets/fonts/ and assets/sounds/, and only next to a licence file
 #      (LICENSE*, OFL*, COPYING* or CC0*) in the same folder. The card
 #      screens' strings, fetched at start, are the only other files in
 #      assets/: JSON in assets/i18n/. No data: URI may smuggle an asset into
-#      src/ or web/.
+#      src/, web/ or pages/.
 #      Rust may embed files (include_bytes!, include_str!) only from those
 #      two folders, by a plain string literal.
 #   2. No secrets: no line that looks like a key, token or password, and no
@@ -24,9 +22,10 @@
 #      a variable meant for `wrangler dev` and the tests only (ALLOW_LOCALHOST,
 #      RANK_BUDGET_TEST, and the arena room's TEST_HOOKS and TICK_MS), so no
 #      deploy can turn one on.
-#   4. No browser dialogs: nothing in web/ but the vendored loader (gl.js)
-#      calls alert, confirm or prompt, bare or on window; the page asks
-#      through its own sheet (web/arcade_sheet.js).
+#   4. No browser dialogs: nothing in web/ or pages/ but the vendored loader (gl.js)
+#      calls alert, confirm or prompt, bare or on window, or asks before
+#      leaving (beforeunload); the hub asks through its own sheet
+#      (web/arcade_sheet.js), a page through its own buttons.
 #
 # Scans every file git would commit: tracked files, plus new files that are
 # not ignored. Paths are read NUL-separated and unquoted, so names with
@@ -93,20 +92,12 @@ imatch() {
 # An asset folder's own file: directly inside it, not in a subfolder.
 in_folder() { [[ "$1" == "$2"/* && "${1#"$2"/}" != */* ]]; }
 
-PICTURES=(assets/images/bomb_factory assets/images/thien_nien_ky_41)
-with_manifest=()
+PICTURES=assets/images/bomb_factory
+has_manifest=0
 for f in "${FILES[@]}"; do
-  for d in "${PICTURES[@]}"; do
-    [[ "$f" == "$d/manifest.json" ]] && with_manifest+=("$d")
-  done
+  [[ "$f" == "$PICTURES/manifest.json" ]] && has_manifest=1
 done
-in_pictures() {
-  local d
-  for d in ${with_manifest[@]+"${with_manifest[@]}"}; do
-    in_folder "$1" "$d" && return 0
-  done
-  return 1
-}
+in_pictures() { [[ $has_manifest -eq 1 ]] && in_folder "$1" "$PICTURES"; }
 
 images=() misplaced=() stray=() other=()
 licensed_fonts=0 licensed_sounds=0 has_fonts=0 has_sounds=0
@@ -141,7 +132,7 @@ for f in "${FILES[@]}"; do
     fi
   fi
 done
-report "image or video files outside docs/ and the pictures' folders (draw it in code instead; docs/adr/0014, 0015):" ${images[@]+"${images[@]}"}
+report "image or video files outside docs/ and the pictures' folders (draw it in code instead; docs/adr/0014):" ${images[@]+"${images[@]}"}
 report "font or sound files outside assets/fonts/ or assets/sounds/ (see docs/assets.md):" ${misplaced[@]+"${misplaced[@]}"}
 report "files in assets/ outside assets/fonts/, assets/sounds/, assets/i18n/*.json and the pictures' folders:" ${stray[@]+"${stray[@]}"}
 report "files in assets/fonts/ or assets/sounds/ that are neither fonts, sounds, a licence nor a README:" ${other[@]+"${other[@]}"}
@@ -154,15 +145,15 @@ if [[ $has_sounds -eq 1 && $licensed_sounds -eq 0 ]]; then
   bad=1
 fi
 
-# data: URIs smuggling an asset into src/ or web/.
+# data: URIs smuggling an asset into src/, web/ or pages/.
 inline=()
 for f in "${FILES[@]}"; do
-  [[ ("$f" == src/* || "$f" == web/*) && -f "$f" ]] || continue
+  [[ ("$f" == src/* || "$f" == web/* || "$f" == pages/*) && -f "$f" ]] || continue
   while IFS= read -r line; do
     inline+=("$f:$line")
   done < <(grep -nEI 'data:(image|audio|video|font)/|data:application/(x-)?font' -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)
 done
-report "data: URIs that embed an asset in src/ or web/ (put fonts and sounds in assets/ with a licence):" ${inline[@]+"${inline[@]}"}
+report "data: URIs that embed an asset in src/, web/ or pages/ (put fonts and sounds in assets/ with a licence):" ${inline[@]+"${inline[@]}"}
 
 # include_bytes!/include_str! in Rust: a plain literal into an asset folder.
 embeds=()
@@ -247,12 +238,12 @@ report "development-only variables in a deploy config or script (they belong to 
 # --- 4. Browser dialogs -------------------------------------------------------
 dialogs=()
 for f in "${FILES[@]}"; do
-  [[ "$f" == web/* && "$f" != web/gl.js && -f "$f" ]] || continue
+  [[ ("$f" == web/* || "$f" == pages/*) && "$f" != web/gl.js && -f "$f" ]] || continue
   while IFS= read -r line; do
     dialogs+=("$f:$line")
-  done < <(grep -nEI '(^|[^A-Za-z0-9_$.]|window\.)(alert|confirm|prompt)[[:space:]]*\(' -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)
+  done < <(grep -nEI '(^|[^A-Za-z0-9_$.]|window\.)(alert|confirm|prompt)[[:space:]]*\(|beforeunload' -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)
 done
-report "the browser's alert, confirm or prompt in web/ (use window.arcadeSheet, web/arcade_sheet.js):" ${dialogs[@]+"${dialogs[@]}"}
+report "the browser's alert, confirm, prompt or beforeunload in web/ or pages/ (use window.arcadeSheet, web/arcade_sheet.js, or the page's own buttons):" ${dialogs[@]+"${dialogs[@]}"}
 
-[[ $bad -eq 0 ]] && echo "guardrails: no images but the pictures of the two allowed folders next to their manifests, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy, no browser dialogs in web/"
+[[ $bad -eq 0 ]] && echo "guardrails: no images but Bomb Factory's pictures next to their manifest, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy, no browser dialogs in web/ or pages/"
 exit $bad
