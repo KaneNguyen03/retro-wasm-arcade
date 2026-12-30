@@ -597,23 +597,21 @@ fn a_bot_out_by_its_own_beam_would_have_lived_had_its_rivals_stood_still() {
 
 #[test]
 fn over_many_rounds_of_the_bots_no_animal_wins_far_more_than_another() {
-    {
-        let (players, fair) = (4, 25);
-        let mut wins = [0u32; 4];
-        let rounds = (0..MAPS.len()).flat_map(|map| (0..4).flat_map(move |turn| (1..=12u64).map(move |seed| (map, turn, seed))));
-        for (map, turn, seed) in rounds {
-            let animals: Vec<u8> = (0..players).map(|seat| ((seat + turn) % 4) as u8).collect();
-            let (_, events) = play(Arena::of(&MAPS[map], &animals), &vec![Some(NORMAL); players], seed * 31 + map as u64);
-            let ranks = places(&events);
-            let first = ranks.iter().take(players).filter(|rank| **rank == 1).count() as u32;
-            for (animal, _) in animals.iter().zip(ranks).filter(|(_, rank)| *rank == 1) {
-                wins[usize::from(*animal)] += 12 / first;
-            }
+    let (players, fair) = (4, 25);
+    let mut wins = [0u32; 4];
+    let rounds = (0..MAPS.len()).flat_map(|map| (0..4).flat_map(move |turn| (1..=12u64).map(move |seed| (map, turn, seed))));
+    for (map, turn, seed) in rounds {
+        let animals: Vec<u8> = (0..players).map(|seat| ((seat + turn) % 4) as u8).collect();
+        let (_, events) = play(Arena::of(&MAPS[map], &animals), &vec![Some(NORMAL); players], seed * 31 + map as u64);
+        let ranks = places(&events);
+        let first = ranks.iter().take(players).filter(|rank| **rank == 1).count() as u32;
+        for (animal, _) in animals.iter().zip(ranks).filter(|(_, rank)| *rank == 1) {
+            wins[usize::from(*animal)] += 12 / first;
         }
-        let shares = wins.map(|won| won * 100 / wins.iter().sum::<u32>());
-        let (least, most) = (shares.into_iter().min().unwrap(), shares.into_iter().max().unwrap());
-        assert!(least >= fair - 9 && most <= fair + 9 && most < 2 * least, "{players} seats, each animal as often on each: Crab, Whale, Turtle and Duck win {shares:?} in 100");
     }
+    let shares = wins.map(|won| won * 100 / wins.iter().sum::<u32>());
+    let (least, most) = (shares.into_iter().min().unwrap(), shares.into_iter().max().unwrap());
+    assert!(least >= fair - 9 && most <= fair + 9 && most < 2 * least, "{players} seats, each animal as often on each: Crab, Whale, Turtle and Duck win {shares:?} in 100");
 }
 
 #[test]

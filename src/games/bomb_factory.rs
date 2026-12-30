@@ -2543,7 +2543,7 @@ mod tests {
                             let arm = (1..=i32::from(reach)).map(|n| (col + dx * n, row + dy * n));
                             for at in arm.take_while(|at| arena.tile(*at) != Tile::Pillar) {
                                 let near = theirs.iter().any(|t| (t.0 - at.0).abs() + (t.1 - at.1).abs() <= margin);
-                                assert!(!near, "a canister of range {reach} of seat {seat} on ({col}, {row}) reaches {at:?}, within {margin} of seat {other}'s pocket, crates broken or not: the shortest blast must stay a tile clear of a pocket, and the longest any animal starts with out of it");
+                                assert!(!near, "a canister of range {reach} of seat {seat} on ({col}, {row}) reaches {at:?}, within {margin} of seat {other}'s pocket, crates broken or not: the Crab's blast, the one the maps were laid out for, must stay a tile clear of a pocket, and the longest any animal starts with out of it");
                             }
                         }
                     }
