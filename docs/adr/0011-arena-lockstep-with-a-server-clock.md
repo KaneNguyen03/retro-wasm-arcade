@@ -233,6 +233,36 @@ the room's arena and the judge build the same board from the number. A
 page of another wire is refused before it sits (`old_page`), so no client
 that cannot read the map reaches a round.
 
+Amended 2026-12-30 (animals). Each seat plays one of `arena::ANIMALS`,
+by number, which sets the speed, the canisters and the range its robot
+starts with; the room names each round seat's animal in `count` and
+writes them in the log (`proto::ArenaLog`, version 3: an animals byte
+after the map). A person chooses the animal and nothing else: the room
+takes a known number from the seat's own socket, and every number of the
+robot after that comes from the arena each machine steps, never from a
+message. A speed is whole units a tick, not whole tiles a second, so
+animals can differ by less than a tile a second and stay exact on every
+machine. The wire is 3: a page of wire 2 is refused before it sits.
+
+What the profiles are and are not. Every animal has the same caps (5
+canisters, range 6, 21 units a tick), so a profile is a head start:
+robots at all three caps are alike, and nothing of an animal stays
+distinct there. Among the bots the order of wins follows speed: over 864
+rounds of four Normal bots the Duck won 31.1% and the Turtle 19.7%, each
+about 4 standard errors from the fair 25%. The bots value only speed
+(at one speed, every mix of canisters and range came out at 23 to 29%),
+so what a second canister or a longer blast is worth is not measured.
+Whether the four are fair for people is the owner's call, from play.
+The maps were laid out for a first blast of range 2, which stays a tile
+clear of every other start pocket. The Whale's range 3 does not on the
+last map: from a pocket it reaches crates that border two others (never a
+pocket's own floor, on any map, with every crate broken). A robot in its
+pocket is not on a reached tile, and a beam stops at a crate, so nobody
+standing in a pocket can be hit by a first blast; what the Whale can do
+there that the others cannot is open a neighbour's pocket from outside,
+once the crate before it is gone (`every_start_pocket_on_every_map...`
+holds both rules).
+
 Amended 2026-12-28 (sending at once when idle). The owner found the game
 slow to answer a press. The page no longer holds every code for a window:
 after a window with nothing sent, a change goes out on its own tick, its

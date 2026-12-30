@@ -615,7 +615,7 @@ ticks, 405 at 5, 345 at 6 and 270 at 8.
 **The delay**, from a key press to the player's own robot moving, on a
 phone with a 100 ms round trip (ADR 0011 links here):
 
-| A client sends | Typical | Worst | Tiles walked first, at speed 4 / 7 |
+| A client sends | Typical | Worst | Tiles walked first, at 4 / 7 tiles a second |
 | --- | --- | --- | --- |
 | each change | about 160 ms | about 270 ms | 0.6 / 1.1 |
 | **at once when idle, else every 4 ticks (registered)** | **about 160 ms after a quiet window** | **about 420 ms** | **0.6 / 1.1** |
@@ -657,7 +657,7 @@ row reads "—", as for a player who stands still. It is hidden once the round i
 **What sending at once changes for a tap.** The message that goes out on
 the press has to fill its four codes, and fills them with the direction
 pressed, so a tap shorter than the window walks 4 ticks: 0.8 of a tile at
-speed 4. A direction pressed and let go inside a window already open is
+4 tiles a second (a Crab's start; 0.67 for a Turtle, 0.87 for a Duck). A direction pressed and let go inside a window already open is
 played for one tick at its end. A plant is never lost: it goes on the
 first tick of the next message.
 
@@ -734,7 +734,7 @@ measured their CPU. So:
   arena, and an eviction voids the round anyway (ADR 0011). The stepping
   interface is built (interface 16: `ar_new`, `ar_step`, `ar_state`,
   `ar_free`; `ArenaRound` in `server/src/core.ts`; since interface 17
-  `ar_new` takes the round's map too). It is the judge's own
+  `ar_new` takes the round's map too, since 18 each seat's animal). It is the judge's own
   steps (`arcade_core::arena::Round`, which `judge` and `replay` now play
   a log with), so the room's arena cannot differ from the judge's. A tick
   a log may not hold is refused and changes nothing. A trap loses every
@@ -1105,8 +1105,9 @@ the room reads as no answer.
 | Start | The host's `{"t":"start","bots":n}`: the seated people in seat order, then `n` bots, 2 to 4 seats, counted before the layout is built. The room sends `open` with that layout (a bot is `null`) and counts from there. `revoked` and `daily_hands` close the seats named (4003, 4005), the host among them; `daily_limit` and no answer are told to the room, which waits. **An `open` that got no answer** (it failed, or was cut at 4 s) is not sent again by the room: the seats are told `busy`, and the round key is saved. The host's next start with the same seats sends the same `open` again, so the platform holds that round once, whatever was lost. Other seats, another UTC day, or the day's last 130 s (where the platform's own guard must decide) get a new key. With two results unsent the room starts no round (`busy`) |
 | The wait after `ok` | `open` is cut 4 s after the room sent it, the countdown is 60 ticks (3 s), a round 120 s at most: the last tick comes at most 127 s after the room sent the `open` that was answered. An `ok` that comes later than 4 s is never seen: the seats are told `busy`, and the next start sends the same `open` (Start, above). An eviction voids the round, so the wait has no longer path. The room stays awake a little longer than the last tick: 2 s for the end messages, then the `result` call |
 | The clock | A timer in memory, a tick every 50 ms. Each tick: each seat's code, a random number, the packet to every socket, the log in memory (8 bytes a tick), and one step of the room's own arena (`ArenaRound`, the judge's steps) |
-| Maps | The host picks the round's map in the waiting room (`{"t":"pick","map":n}`): one of `proto::ARENA_MAPS` (`arena::MAPS`, the Assembly Hall first) or `ARENA_RANDOM_MAP`. A pick from anyone else, or of a map there is not, does nothing. The room keeps the pick in its record (a storage write each pick that changes it, so at most ten a sitting between two rounds, the messages a sitting may send there), tells every seat (`room`), and keeps it for the rounds after, until the host picks again. When `open` answers `ok` the room draws a map for Random from `crypto.getRandomValues`, sends it in `count`, and steps its own arena on it (`ArenaRound(players, map)`, the log's map byte), so every client and the judge play the same beach |
-| Messages | Besides the tick, the room sends `room` (`{"t":"room","code","host","you","seats":[{"seat","name"}],"playing","map"}`, to each seat after every seat report, after the host's pick and after a round), `count` (`ms` until tick 0, `players`, to each seat its own `index`, and the round's `map`), `step` (`k`, Out of step below), `over` (`n`, the ticks played), `end` (`ranks`, each round seat's place from round seat 0), `void` and `refused` (`reason`: `busy` or `open`'s answer), and reads the host's `start` (`bots`) and `pick` (`map`). Each is defined once in proto (`ArenaRoomMsg`, `ArenaStart`, `ArenaPick`), carried in `server/test/fixtures/arena-wire.json`, and read by `services/arena/src/wire.ts` (`readRoomMsg`, `readStart`, `readPick`) only as its writer writes it: a key more or one less is not read. Two numberings: `you` and `seats` are room seats, taken at sitting and kept, so they can have gaps; `index`, `players`, `ranks` and a tick's codes are round seats, the people seated at the start in room-seat order, then the bots. A seat's place is `ranks[index]` |
+| Maps | The host picks the round's map in the waiting room (`{"t":"pick","map":n}`): one of `proto::ARENA_MAPS` (`arena::MAPS`, the Assembly Hall first) or `ARENA_RANDOM_MAP`. A pick from anyone else, or of a map there is not, does nothing. The room keeps the pick in its record (a storage write each pick that changes it, so at most ten a sitting between two rounds, the messages a sitting may send there), tells every seat (`room`), and keeps it for the rounds after, until the host picks again. When `open` answers `ok` the room draws a map for Random from `crypto.getRandomValues`, sends it in `count`, and steps its own arena on it (`ArenaRound(players, map, animals)`, the log's map byte), so every client and the judge play the same beach |
+| Animals | Each seat plays one of `proto::ARENA_ANIMALS` animals (`arena::ANIMALS`: Crab, Whale, Turtle, Duck), a number. A sitting starts as its room seat's animal and may choose another in the waiting room (`{"t":"animal","id":n}`); two seats may have the same one. The room reads the number and nothing else: an animal there is not, or a key more (a speed, a range, a count), is not read and changes nothing. It keeps the choice on the socket (no storage write), tells every seat (`room`), and keeps it for the rounds after, and for a socket that replaces the account's open one (4001). It does not outlive the socket: an account that left, or whose connection dropped, and sits down again starts as its room seat's animal, and its page sends the choice again. The choice counts among the ten messages a sitting may send between two rounds, like a pick, so no cap and no budget moves; one sent in a round is a message of that round's cap and plays nothing. At the start the round's animals are the people's, in round-seat order, then for each bot the first animal nobody in the round has; the room sends them in `count` and steps its own arena with them (the log's animals byte). What an animal starts with, and every pickup after, is `crates/arena`'s alone, in the room's arena and each client's: no message carries a speed, a range or a count of balloons |
+| Messages | Besides the tick, the room sends `room` (`{"t":"room","code","host","you","seats":[{"seat","name","animal"}],"playing","map"}`, to each seat after every seat report, after the host's pick, after a seat's choice of animal and after a round), `count` (`ms` until tick 0, `players`, to each seat its own `index`, the round's `map` and its `animals` by round seat), `step` (`k`, Out of step below), `over` (`n`, the ticks played), `end` (`ranks`, each round seat's place from round seat 0), `void` and `refused` (`reason`: `busy` or `open`'s answer), and reads the host's `start` (`bots`) and `pick` (`map`) and any seat's `animal` (`id`). Each is defined once in proto (`ArenaRoomMsg`, `ArenaStart`, `ArenaPick`, `ArenaAnimal`), carried in `server/test/fixtures/arena-wire.json`, and read by `services/arena/src/wire.ts` (`readRoomMsg`, `readStart`, `readPick`, `readAnimal`) only as its writer writes it: a key more or one less is not read. Two numberings: `you` and `seats` are room seats, taken at sitting and kept, so they can have gaps; `index`, `players`, `ranks` and a tick's codes are round seats, the people seated at the start in room-seat order, then the bots. A seat's place is `ranks[index]` |
 | Inputs | Read by `services/arena/src/wire.ts`, exactly as proto's writer writes them, or not at all. A message's codes play one a tick from the next tick, and no sooner than one window after the previous message's began; the last code holds between messages, without its plant: a plant is played on its own tick only, and the sender remembers the same (`proto::ArenaSender`), so a plant held over a window is sent again |
 | The cap | A seat's message past 600 closes its socket (4008); once the seat has sent 600, it plays code 0 after its last codes, never its last code. After the round's last tick one end message is let through and does not count: the hash report whose `k` is the round's last tick. Any other report after the end counts as a message and is dropped |
 | A dropped seat | A bot takes it from the next tick (code 50 + its level), for the rest of the round: from tick 0 if the seat left in the countdown or while `open` was in flight. Only a seat no open socket holds is dropped: the late close of a socket its account replaced takes nothing. **A round nobody of its layout watches any more is played to its end at once** (PR 8d): once no person of the layout has an open socket, the room first gives every person's seat that no open socket holds to a bot, as it does a seat that left, then plays the remaining ticks 50 a turn with no clock between them (`UNWATCHED_TICKS`), skips what is left of the countdown and, if the round ends in that play, the wait for the end messages, and reports the result as any round's. The places are its own arena's on the whole log, so a person knocked out before leaving keeps that place, and a seat a bot took has `own` false and earns nothing; the platform charges the time from `open` to that `result`. A round nobody of its layout sits in when `ok` comes does not begin, and the room reports it with an empty result (`ranks` `[]`, the round's key, what the sitting cost), saved before it is sent and sent again as any result is, so the platform gives the hold back. A comeback during the round is refused: the person sits again for the next round. `own` is false if the bot played while the seat's robot stood (the judge's mask) |
@@ -1924,7 +1925,26 @@ of 20 bytes, under the 200 the room reads; a pick counts against the ten
 messages a sitting may send between rounds like any other, so the room's
 budget and its meter are as they were.
 
-**This change is the exception to the rule above**: it cannot deploy on
+Amended 2026-12-30 (animals), still v2 of the contract, wire 3: none of
+the room's calls to the platform changes, and no handler of the platform
+does. Each seat plays an animal, which sets what its robot
+starts with (`arena::ANIMALS`); a speed is now whole units a tick, so an
+animal can be a little faster or slower than another (`Animals`, in the
+table above). `room` gains `"animal":n` a seat and `count` gains
+`"animals":[...]`, at most 40 bytes more; a seat's choice is a message of
+21 bytes that counts against the ten a sitting may send between rounds.
+The log's head gains a byte (version 3) and `ar_new` an argument
+(interface 18). **Deploy the arena room by hand, then merge**, which
+deploys the page: the simulation changed, so a page and a room of
+different wires would not play the same round, and the room refuses the
+other wire (`old_page`). Between the two, every open page is told to
+reload; a page deployed before the room would be refused by the old room
+in the same words, so the room goes first. **The platform Worker is
+deployed too**: its handlers do not change, but it is built from
+`server/src/core.ts` and `server/src/gen/proto.ts`, which did (interface
+18, wire 3), with the rules wasm of the same commit.
+
+**The change of 2026-12-27 is the exception to the rule above**: it cannot deploy on
 its own. The room refuses every admit without the wire, so the platform
 must forward `v` first, and every page open across the room's deploy is
 refused until it reloads. **Deploy in this order:** the platform first

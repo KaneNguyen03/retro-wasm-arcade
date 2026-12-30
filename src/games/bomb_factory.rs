@@ -28,7 +28,7 @@ use crate::table_ui;
 use crate::theme::{self, Palette};
 use crate::ui;
 use arena::bot::{Bot, Level, EASY, NORMAL};
-use arena::{Arena, Canister, Cell, Event, Map, Tile, ASSEMBLY_HALL, BEAM_TICKS, COLS, DOWN, FUSE_TICKS, LEFT, MAPS, NEVER, NOBODY, RIGHT, ROUND_TICKS, ROWS, SEATS, SHUTDOWN_WARNING, TICKS_PER_SECOND, TILE, UP};
+use arena::{Arena, Canister, Cell, Event, Map, Tile, ASSEMBLY_HALL, BEAM_TICKS, COLS, DOWN, FUSE_TICKS, LEFT, MAPS, NEVER, NOBODY, RIGHT, ROUND_TICKS, ROWS, SEATS, SHUTDOWN_WARNING, SPEED_STEP, TICKS_PER_SECOND, TILE, UP};
 use cards::Rng;
 use macroquad::prelude::*;
 
@@ -121,6 +121,7 @@ pub struct BombFactory {
     friends: bool,
     rooms: bool,
     names: Vec<String>,
+    animals: [u8; SEATS],
     botted: u8,
     // Presentation only.
     lag: [Vec2; SEATS],
@@ -143,7 +144,7 @@ fn hue(seat: u8) -> Color {
 /// The animal of a seat as an avatar on its seat colour, `r` its radius,
 /// dimmed when `dim`; or the seat's robot face until its picture has come.
 pub(crate) fn avatar(c: Vec2, r: f32, seat: u8, dim: bool) {
-    if !beach::avatar(c, r, seat, dim) {
+    if !beach::avatar(c, r, seat, seat, dim) {
         art::disc(c, r + 2.5, hue(seat));
         art::disc(c, r, PAL.s1);
         table_ui::robot(c - vec2(0.0, r * 0.12), r * 0.8, seat, 0.0);
@@ -153,8 +154,8 @@ pub(crate) fn avatar(c: Vec2, r: f32, seat: u8, dim: bool) {
     }
 }
 
-/// The name of a seat's animal (Crab, Whale, Turtle, Duck), which a bot
-/// in that seat goes by.
+/// The name of an animal (Crab, Whale, Turtle, Duck), which a bot that
+/// plays it goes by: a seat's own animal until a round names another.
 pub(crate) fn seat_name(seat: u8) -> &'static str {
     tr(beach::NAMES[usize::from(seat) % SEATS])
 }
@@ -335,8 +336,8 @@ fn robot(c: Vec2, seat: u8, mine: bool, size: f32, t: f32, lean: Vec2) {
 
 const BADGE_LINES: [f32; 2] = [-2.0, 14.0];
 
-fn badge(c: Vec2, seat: u8, mine: bool, lines: [&str; 2], u: f32, t: f32, scale: f32, room: f32) {
-    if !beach::avatar(c, (24.0 * scale - 2.5) * u, seat, false) {
+fn badge(c: Vec2, animal: u8, seat: u8, mine: bool, lines: [&str; 2], u: f32, t: f32, scale: f32, room: f32) {
+    if !beach::avatar(c, (24.0 * scale - 2.5) * u, animal, seat, false) {
         robot(c, seat, mine, scale * u, t, Vec2::ZERO);
     }
     let (size, x) = (ui::size::LABEL * u, c.x + (24.0 * scale + 4.0) * u);
@@ -449,6 +450,7 @@ impl BombFactory {
             friends: false,
             rooms: false,
             names: Vec::new(),
+            animals: [0, 1, 2, 3],
             botted: 0,
             lag: [Vec2::ZERO; SEATS],
             glide: 0.0,
@@ -598,7 +600,7 @@ impl BombFactory {
         let next = self.arena.walked(p, self.going());
         self.lane = chosen;
         let gap = stood + (vec2(next.x as f32, next.y as f32) - stood) * part - self.stands(self.me);
-        let most = CHASE * CELL * f32::from(p.speed) * dt;
+        let most = CHASE * CELL * f32::from(p.speed) / f32::from(SPEED_STEP) * dt;
         let left = if gap.length() > CELL { Vec2::ZERO } else { gap - gap.clamp_length_max(most) };
         self.ahead = Some((self.stands(self.me) + gap - left, next));
     }
@@ -615,8 +617,12 @@ impl BombFactory {
         if seat == self.me {
             &self.name
         } else {
-            self.names.get(usize::from(seat)).map_or(seat_name(seat), String::as_str)
+            self.names.get(usize::from(seat)).map_or(seat_name(self.animal(seat)), String::as_str)
         }
+    }
+
+    fn animal(&self, seat: u8) -> u8 {
+        self.animals[usize::from(seat) % SEATS]
     }
 
     fn look(&self, at: Cell) -> u8 {
@@ -665,7 +671,8 @@ impl BombFactory {
         self.lag = [Vec2::ZERO; SEATS];
         (self.lane, self.ahead, self.shown) = (None, None, 0);
         self.map = if self.pick == RANDOM { self.rng.below(MAPS.len()) as u8 } else { self.pick };
-        self.arena = Arena::new(MAPS.get(usize::from(self.map)).unwrap_or(&ASSEMBLY_HALL), 1 + self.rivals);
+        self.animals = [0, 1, 2, 3];
+        self.arena = Arena::of(MAPS.get(usize::from(self.map)).unwrap_or(&ASSEMBLY_HALL), &self.animals[..usize::from(1 + self.rivals).min(SEATS)]);
         self.bots = vec![Bot::new(LEVELS[self.level]); usize::from(self.rivals)];
         (self.clock, self.stepped) = (0.0, 0);
         (self.axis, self.dir, self.carry, self.plant) = ((0, 0), 0, 0, false);
@@ -807,7 +814,7 @@ impl BombFactory {
         if self.rounds > 0 {
             kit::label(tr(S::BombSession), start.x, y + size, size, start.w, size, PAL.text_mid, 0.0);
             for (seat, c, room) in self.board(start, y, u) {
-                label(format_args!("{}", self.wins[usize::from(seat)]), |s| badge(c, seat, seat == self.me, [self.name_of(seat), s], u, t, BOARD, room));
+                label(format_args!("{}", self.wins[usize::from(seat)]), |s| badge(c, self.animal(seat), seat, seat == self.me, [self.name_of(seat), s], u, t, BOARD, room));
             }
         } else if self.portrait {
             kit::label(tr(S::BombRotate), FIELD.x / 2.0, y + size, size, start.w + 20.0 * u, 12.0 * u, PAL.text_mid, 0.5);
@@ -822,7 +829,7 @@ impl BombFactory {
         let order = (1..=SEATS as u8).flat_map(|place| (0..players).filter(move |&s| self.ranks[usize::from(s)] == place));
         for (k, seat) in order.enumerate() {
             let place = PLACES[usize::from(self.ranks[usize::from(seat)].clamp(1, 4) - 1)];
-            badge(vec2(w * k as f32 + 22.0 * u, 29.0 * u), seat, seat == self.me, [tr(place), self.name_of(seat)], u, t, 0.7, room);
+            badge(vec2(w * k as f32 + 22.0 * u, 29.0 * u), self.animal(seat), seat, seat == self.me, [tr(place), self.name_of(seat)], u, t, 0.7, room);
         }
     }
 
@@ -937,7 +944,7 @@ impl BombFactory {
             let Some((at, way)) = common::edge(seen, at, 16.0 * px).filter(|_| p.alive && seat != self.me && !half.contains(at)) else { continue };
             let f = Frame::new(at, way.y.atan2(way.x), px);
             f.tri((17.0, 0.0), (8.0, -7.0), (8.0, 7.0), hue(seat));
-            if !beach::avatar(at, r, seat, false) {
+            if !beach::avatar(at, r, self.animal(seat), seat, false) {
                 art::disc(at, r, hue(seat));
             }
             rivals += 1;
@@ -1262,7 +1269,7 @@ impl ArcadeGame for BombFactory {
         self.flipped.set(flipped);
         for &(at, seat, gone) in spots[..n].iter().rev() {
             let p = &seats[usize::from(seat)];
-            if !beach::animal(at, seat, on_floor(seat, sand), gone, flipped[usize::from(seat)], walking(p), t, 1.0) {
+            if !beach::animal(at, self.animal(seat), on_floor(seat, sand), gone, flipped[usize::from(seat)], walking(p), t, 1.0) {
                 robot(at - vec2(0.0, 24.0 * gone), seat, seat == self.me, 1.0 - gone, t, if seat == self.me { lean } else { Vec2::ZERO });
             }
             if small && seat == self.me && gone == 0.0 {
@@ -1789,13 +1796,20 @@ mod tests {
         assert!(apart.spots().all(|(at, seat, _)| at == vec2(apart.arena.seats[usize::from(seat)].x as f32, apart.arena.seats[usize::from(seat)].y as f32)), "robots apart are drawn where they stand");
     }
 
+    fn speeds() -> [u8; 4] {
+        let animals = arena::ANIMALS.map(|animal| animal.speed);
+        [animals.into_iter().min().unwrap(), arena::CRAB.speed, animals.into_iter().max().unwrap(), arena::MAX_SPEED]
+    }
+
     #[test]
     fn an_animal_glides_between_ticks_and_the_round_steps_as_if_it_did_not() {
         let right = Input { dx: 1, ..Input::default() };
-        for frames in [[1.0 / 60.0; 4], [1.0 / 90.0; 4], [1.0 / 24.0; 4], [0.012, 0.021, 0.017, 0.030]] {
+        let rates = [[1.0 / 60.0; 4], [1.0 / 90.0; 4], [1.0 / 24.0; 4], [0.012, 0.021, 0.017, 0.030]];
+        for (frames, speed) in rates.into_iter().flat_map(|frames| speeds().map(|speed| (frames, speed))) {
             let (mut smooth, mut plain) = (game(1, 0), game(1, 0));
+            let (tick, second) = (f32::from(speed), f32::from(speed) * TICKS_PER_SECOND as f32);
             for g in [&mut smooth, &mut plain] {
-                (g.arena.seats[0].x, g.arena.seats[0].y) = (TILE / 2, 4 * TILE + TILE / 2);
+                (g.arena.seats[0].x, g.arena.seats[0].y, g.arena.seats[0].speed) = (TILE / 2, 4 * TILE + TILE / 2, speed);
                 g.arena.tiles = [Tile::Floor; arena::CELLS];
                 g.rng = Rng::new(1);
             }
@@ -1808,7 +1822,7 @@ mod tests {
                 if seconds > 0.2 {
                     steps.push((smooth.stands(0).x - before.x) / dt);
                     let behind = smooth.arena.seats[0].x as f32 - smooth.stands(0).x;
-                    assert!((-12.01..=0.01).contains(&behind), "{frames:?}: {behind} units behind, a tick is 12: it is drawn on its way to the next one");
+                    assert!((-tick - 0.01..=0.01).contains(&behind), "{frames:?}: {behind} units behind, a tick is {tick}: it is drawn on its way to the next one");
                 }
                 if seconds > 1.5 {
                     break;
@@ -1817,16 +1831,17 @@ mod tests {
             while plain.arena.tick < smooth.arena.tick {
                 step(&mut plain, right);
             }
-            assert_eq!(smooth.arena.hash(), plain.arena.hash(), "{frames:?}: the drawing leaves the round alone");
+            assert_eq!(smooth.arena.hash(), plain.arena.hash(), "{frames:?}, speed {speed}: the drawing leaves the round alone");
             let (least, most) = steps.iter().fold((f32::MAX, 0.0f32), |(a, b), s| (a.min(*s), b.max(*s)));
-            assert!(least > 235.0 && most < 245.0, "{frames:?}: 240 units a second, drawn at {least:.0} to {most:.0}");
+            assert!(least > second * 0.98 && most < second * 1.02, "{frames:?}: {second} units a second, drawn at {least:.0} to {most:.0}");
         }
     }
 
     #[test]
     fn a_press_moves_the_animal_on_the_frame_that_reads_it_and_a_release_never_draws_it_back() {
-        for (frame, fps) in (0..12).flat_map(|frame| [30.0f32, 60.0, 144.0].map(|fps| (frame, fps))) {
+        for ((frame, fps), speed) in (0..12).flat_map(|frame| [30.0f32, 60.0, 144.0].map(|fps| (frame, fps))).flat_map(|at| speeds().map(|speed| (at, speed))) {
             let mut g = in_corridor(2);
+            g.arena.seats[0].speed = speed;
             let go = |g: &mut BombFactory, input: Input| {
                 g.update(1.0 / fps, &input);
                 g.stands(0).x
@@ -1836,10 +1851,10 @@ mod tests {
             }
             let from = g.stands(0).x;
             let mut last = go(&mut g, thumb(1, 0));
-            assert!(last > from + 0.5, "{fps} frames a second, pressed on frame {frame}: drawn at {last}, from {from}");
+            assert!(last > from + 0.5, "{fps} frames a second, speed {speed}, pressed on frame {frame}: drawn at {last}, from {from}");
             for i in 0..fps as u32 {
                 let x = go(&mut g, if i < fps as u32 / 8 { thumb(1, 0) } else { Input::default() });
-                assert!(x > last - 0.05, "{fps} frames a second, pressed on frame {frame}: from {last} back to {x}");
+                assert!(x > last - 0.05, "{fps} frames a second, speed {speed}, pressed on frame {frame}: from {last} back to {x}");
                 last = x;
             }
             assert!((last - g.arena.seats[0].x as f32).abs() < 0.05, "it stops where the round has it: {last}");
@@ -1848,10 +1863,11 @@ mod tests {
 
     #[test]
     fn the_lane_of_a_turn_is_chosen_at_the_tick_whatever_the_frame_rate() {
-        for fps in [20.0f32, 30.0, 60.0, 144.0] {
+        for (fps, speed) in [20.0f32, 30.0, 60.0, 144.0].into_iter().flat_map(|fps| speeds().map(|speed| (fps, speed))) {
             let mut g = in_corridor(4);
             g.arena.tiles[(3 * COLS + 3) as usize] = Tile::Floor;
             g.arena.seats[0].y += 5;
+            g.arena.seats[0].speed = speed;
             if fps > TICKS_PER_SECOND as f32 {
                 g.update(1.0 / fps, &thumb(1, 0));
             }
@@ -1861,7 +1877,7 @@ mod tests {
                 lanes.extend(g.lane.map(|lane| lane.to));
             }
             lanes.dedup();
-            assert_eq!((lanes, g.arena.seats[0].x / TILE), (vec![3], 3), "{fps} frames a second: the nearest opening, not the one two lanes on the way walked before");
+            assert_eq!((lanes, g.arena.seats[0].x / TILE), (vec![3], 3), "{fps} frames a second, speed {speed}: the nearest opening, not the one two lanes on the way walked before");
         }
     }
 
@@ -2269,7 +2285,7 @@ mod tests {
         };
         let (_, knockouts, status, score) = play(true);
         assert_eq!(play(true), play(true));
-        assert_eq!((knockouts, status, score), (2, Status::Won, 0), "round 7: the bot wins it with two knockouts, and a round a bot played scores nothing");
+        assert_eq!((knockouts, status, score), (0, Status::Lost, 0), "round 7: the bot, a Crab, loses it to the Whale and the Turtle, and a round a bot played scores nothing");
         assert_eq!(play(false).1, 0, "left alone the player's robot plants nothing");
     }
 
@@ -2325,17 +2341,21 @@ mod tests {
         let start = arena.seats[0];
         assert!(arena.seats.iter().all(|p| (p.stock, p.range, p.speed) == (start.stock, start.range, start.speed)), "every seat starts alike");
         assert_eq!(start.stock, 1, "one canister each at the start");
+        let longest = arena::ANIMALS.map(|animal| animal.range).into_iter().max().unwrap();
+        assert!(longest >= start.range, "the longest first blast any animal has");
         let pockets: Vec<Vec<Cell>> = (0..SEATS).map(|seat| pocket(arena, seat)).collect();
         for (seat, own) in pockets.iter().enumerate() {
             assert!(own.len() < 20, "seat {seat}'s start pocket is not closed: the floor it can walk has {} tiles", own.len());
             for (other, theirs) in pockets.iter().enumerate().filter(|(other, _)| *other != seat) {
                 assert!(own.iter().all(|tile| !theirs.contains(tile)), "seats {seat} and {other} start in one pocket");
-                for &(col, row) in own {
-                    for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
-                        let arm = (1..=i32::from(start.range)).map(|n| (col + dx * n, row + dy * n));
-                        for at in arm.take_while(|at| arena.tile(*at) != Tile::Pillar) {
-                            let beside = theirs.iter().any(|t| (t.0 - at.0).abs() + (t.1 - at.1).abs() <= 1);
-                            assert!(!beside, "a canister of seat {seat} on ({col}, {row}) reaches {at:?}, in or beside seat {other}'s pocket, crates broken or not");
+                for (reach, margin) in [(start.range, 1), (longest, 0)] {
+                    for &(col, row) in own {
+                        for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
+                            let arm = (1..=i32::from(reach)).map(|n| (col + dx * n, row + dy * n));
+                            for at in arm.take_while(|at| arena.tile(*at) != Tile::Pillar) {
+                                let near = theirs.iter().any(|t| (t.0 - at.0).abs() + (t.1 - at.1).abs() <= margin);
+                                assert!(!near, "a canister of range {reach} of seat {seat} on ({col}, {row}) reaches {at:?}, within {margin} of seat {other}'s pocket, crates broken or not: the shortest blast must stay a tile clear of a pocket, and the longest any animal starts with out of it");
+                            }
                         }
                     }
                 }
@@ -2396,8 +2416,13 @@ mod tests {
 
     #[test]
     fn a_turn_slid_to_on_the_pad_before_its_corner_goes_on_and_takes_it() {
+        speeds().into_iter().for_each(turn_slid_to);
+    }
+
+    fn turn_slid_to(speed: u8) {
         let mut game = game(1, 0);
         game.bots.clear();
+        game.arena.seats[0].speed = speed;
         for (i, t) in game.arena.tiles.iter_mut().enumerate() {
             *t = if i as i32 / COLS == 3 && i as i32 % COLS != 6 { Tile::Pillar } else { Tile::Floor };
         }
@@ -2414,7 +2439,7 @@ mod tests {
         step(&mut game, hold(0, -1));
         assert_eq!(game.arena.seats[0].x, x, "and up alone stands at the rocks");
         step(&mut game, hold(1, 0));
-        for _ in 0..40 {
+        for _ in 0..60 {
             step(&mut game, hold(0, -1));
         }
         let p = game.arena.seats[0];
@@ -2573,7 +2598,7 @@ mod tests {
     fn a_turn_asked_early_or_late_in_a_delayed_room_never_hunts_nor_loses_one_the_old_steering_took() {
         let (mut asks, mut hunts, mut lost, mut missed, mut old_missed, mut most) = (0, 0, 0, 0, 0, 0);
         for gaps in [&[4][..], &[4, 6], &[4, 7], &[4, 8], &[4, 9], &[4, 10]] {
-            for speed in [4, 5, 7] {
+            for speed in speeds() {
                 for (_, trip) in ROUND_TRIPS {
                     for late in (-120..=156).step_by(6) {
                         let old = asked_online(gaps, late, speed, trip, false, &|_, _| {});
@@ -2591,7 +2616,7 @@ mod tests {
         let mut out = format!("{asks} asks: {hunts} hunt, {lost} lost that the old steering took, {missed} never turn (old steering {old_missed}), {most} messages at most\n");
         for (ms, trip) in ROUND_TRIPS {
             for late in [0, 24, 48, 60, 72, 84] {
-                let took = |steers| asked_online(&[4], late, 4, trip, steers, &|_, _| {}).ticks.map_or("never".to_string(), |t| t.to_string());
+                let took = |steers| asked_online(&[4], late, arena::CRAB.speed, trip, steers, &|_, _| {}).ticks.map_or("never".to_string(), |t| t.to_string());
                 out += &format!("{ms} ms, one opening, {:.1} tiles late: {} ticks, old steering {}\n", late as f32 / TILE as f32, took(true), took(false));
             }
         }
@@ -2623,7 +2648,7 @@ mod tests {
                         stuck.push(("offline", burns, early, wait));
                     }
                     for (_, trip) in ROUND_TRIPS {
-                        let play = |steers: bool| asked_online(&[7], early, 4, trip, steers, &|room, since| shut(room, burns, since.is_none_or(|t| t < wait as u32)));
+                        let play = |steers: bool| asked_online(&[7], early, arena::CRAB.speed, trip, steers, &|room, since| shut(room, burns, since.is_none_or(|t| t < wait as u32)));
                         let (new, old) = (play(true), play(false));
                         if new.ticks.is_none() || new.reversals > 1 || new.messages > 3 {
                             stuck.push(("online", burns, early, wait));
@@ -2644,7 +2669,7 @@ mod tests {
             for col in [4, 8] {
                 for (_, trip) in ROUND_TRIPS {
                     for late in (18..=120).step_by(6) {
-                        let asked = asked_online(&[4, 8], late, 4, trip, true, &|room, since| {
+                        let asked = asked_online(&[4, 8], late, arena::CRAB.speed, trip, true, &|room, since| {
                             if let Some(since) = since {
                                 room.tiles[(3 * COLS + col) as usize] = if since / every % 2 == 0 { Tile::Pillar } else { Tile::Floor };
                             }

@@ -58,12 +58,12 @@
 //! (each canister out goes off once in one, at most 64 of them) and five
 //! searches over the [`CELLS`] tiles.
 
-use crate::{along, centre, index, Arena, Canister, Cell, Input, Map, Seat, Tile, ASSEMBLY_HALL, CELLS, COLS, DOWN, LEFT, NEVER, RIGHT, SEATS, TILE, UNITS_PER_TICK, UP};
+use crate::{along, centre, index, Arena, Canister, Cell, Input, Map, Seat, Tile, ASSEMBLY_HALL, CELLS, COLS, DOWN, LEFT, NEVER, RIGHT, SEATS, TILE, UP};
 use alloc::vec::Vec;
 use rng::Rng;
 
 /// [`Arena::hash`] of [`golden_round`] once it is over, on every target.
-pub const GOLDEN_HASH: u64 = 0x21a6_072d_bd4d_5aba;
+pub const GOLDEN_HASH: u64 = 0x4861_ff76_75cd_8b34;
 
 /// The round of bots the tests pin and the client plays again in the
 /// browser: Normal, Easy, Normal and Easy on the Assembly Hall from seed 7.
@@ -80,8 +80,13 @@ pub fn round_of_bots(levels: &[Level], seed: u64) -> Arena {
 /// [`round_of_bots`] on `map`, with `each` shown the arena before every
 /// tick, the bots' inputs for it, which it may change, and the tick's
 /// number.
-pub fn play_round(map: &Map, levels: &[Level], seed: u64, mut each: impl FnMut(&Arena, &mut [Input; SEATS], u32)) -> Arena {
-    let mut arena = Arena::new(map, levels.len().min(SEATS) as u8);
+pub fn play_round(map: &Map, levels: &[Level], seed: u64, each: impl FnMut(&Arena, &mut [Input; SEATS], u32)) -> Arena {
+    play_from(Arena::new(map, levels.len().min(SEATS) as u8), levels, seed, each)
+}
+
+/// [`play_round`] from `arena` on, which says who plays which animal
+/// ([`Arena::of`]): a bot of `levels` for each of its seats from seat 0.
+pub fn play_from(mut arena: Arena, levels: &[Level], seed: u64, mut each: impl FnMut(&Arena, &mut [Input; SEATS], u32)) -> Arena {
     let mut bots: Vec<Bot> = levels.iter().map(|level| Bot::new(*level)).collect();
     let (mut rng, mut events) = (Rng::new(seed), Vec::new());
     while !arena.over {
@@ -238,7 +243,7 @@ impl Bot {
         if self.whim == 0 || now.checked_rem(WHIM_TICKS) == Some(0) {
             self.whim = whim;
         }
-        let units = i32::from(me.speed.max(1)).wrapping_mul(UNITS_PER_TICK);
+        let units = i32::from(me.speed.max(1));
         let rival = |at: Cell| arena.seats.iter().zip(0u8..).any(|(p, s)| s != seat && p.alive && tile_of(p) == at);
         let lead = |from: (i32, i32), dir: u8| {
             let start = (from.0.div_euclid(TILE), from.1.div_euclid(TILE));

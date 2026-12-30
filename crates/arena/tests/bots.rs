@@ -53,7 +53,13 @@ fn a_normal_bot_alone_is_never_caught_by_its_own_canisters() {
     }
     assert!(fewest >= 30, "and it is not safe by doing nothing: {fewest} crates in its laziest round");
 
-    for (stock, range, speed) in [(5, 6, 7), (5, 2, 4), (3, 4, 5), (2, 6, 6)] {
+    for (animal, seed) in (0..ANIMALS.len() as u8).flat_map(|animal| (0..30).map(move |seed| (animal, seed))) {
+        let (arena, _) = play(Arena::of(&ASSEMBLY_HALL, &[animal]), &[Some(NORMAL)], seed);
+        let p = arena.seats[0];
+        assert!(p.alive && shutdown_tick((p.x / TILE, p.y / TILE)) == NEVER, "animal {animal}, seed {seed}: out at tick {}", p.out);
+    }
+
+    for (stock, range, speed) in [(5, 6, 21), (5, 2, 12), (3, 4, 15), (2, 6, 18)] {
         for seed in 0..20 {
             let mut arena = Arena::new(&ASSEMBLY_HALL, 1);
             arena.tick = OVERTIME_TICK - 400;
@@ -124,7 +130,7 @@ fn every_round_of_bots_ends_and_the_same_seed_plays_the_same_round() {
     }
     let (arena, events) = round(&[Some(NORMAL), Some(EASY), Some(NORMAL), Some(EASY)], 7);
     assert_eq!((arena.tick, places(&events)), (ROUND_TICKS, [1, 1, 3, 3]), "the two Easy bots went out in one tick; the two Normal ones stand at time up, level on knockouts");
-    assert_eq!(arena.hash(), 0x21a6_072d_bd4d_5aba, "the golden round of four bots came out differently: if a rule or a bot changed on purpose, pin the new hash");
+    assert_eq!(arena.hash(), 0x4861_ff76_75cd_8b34, "the golden round of four bots came out differently: if a rule or a bot changed on purpose, pin the new hash");
     assert_eq!((golden_round().hash(), GOLDEN_HASH), (arena.hash(), arena.hash()), "the round the client plays again in the browser is this one");
 }
 
@@ -206,7 +212,7 @@ fn a_bot_takes_a_near_pickup_never_plants_into_a_dead_end_and_leaves_an_empty_se
 const HALL: Map = ["#############", "#...........#", "#...........#", "#...........#", "#...........#", "#...........#", "#...........#", "#...........#", "#############"];
 
 fn robot(arena: &mut Arena, seat: usize, cell: Cell) {
-    arena.seats[seat] = Seat { x: cell.0 * TILE + TILE / 2, y: cell.1 * TILE + TILE / 2, facing: DOWN, alive: true, stock: 1, range: 2, speed: 4, kos: 0, out: 0 };
+    arena.seats[seat] = Seat { x: cell.0 * TILE + TILE / 2, y: cell.1 * TILE + TILE / 2, facing: DOWN, alive: true, stock: CRAB.stock, range: CRAB.range, speed: CRAB.speed, kos: 0, out: 0 };
 }
 
 #[test]
@@ -240,7 +246,7 @@ fn a_bot_flees_the_way_it_can_leave_its_tile_in_time() {
     let mut arena = Arena::new(&HALL, 2);
     robot(&mut arena, 0, (2, 2));
     robot(&mut arena, 1, (11, 7));
-    (arena.seats[0].x, arena.seats[0].speed) = (2 * TILE + 51, 7);
+    (arena.seats[0].x, arena.seats[0].speed) = (2 * TILE + 51, 21);
     arena.canisters.push(Canister { at: (2, 2), owner: 1, range: 0, due: 1 });
     let mut bot = Bot::new(STEADY);
     assert_eq!(bot.input(&arena, 0, 0).dir, RIGHT, "9 units from the tile to its right; up is 21 units back to the lane, whichever way its whim looks first");
@@ -250,10 +256,10 @@ fn a_bot_flees_the_way_it_can_leave_its_tile_in_time() {
     let mut arena = Arena::new(&HALL, 2);
     robot(&mut arena, 0, (1, 1));
     robot(&mut arena, 1, (11, 7));
-    arena.seats[0].speed = 5;
+    arena.seats[0].speed = 15;
     arena.canisters.push(Canister { at: (1, 1), owner: 1, range: 0, due: 1 });
     let (arena, events) = play(arena, &[Some(NORMAL), None], 0);
-    assert!(arena.seats[0].alive || !events.contains(&Event::Ko { seat: 0, by: 1 }), "at speed 5 two ticks take it down or right off its tile, 30 units: {events:?}");
+    assert!(arena.seats[0].alive || !events.contains(&Event::Ko { seat: 0, by: 1 }), "at speed 15 two ticks take it down or right off its tile, 30 units: {events:?}");
 
     const BEND: Map = ["#############", "#############", "##....#######", "##.1.########", "#############", "#############", "#############", "###########2#", "#############"];
     let mut arena = Arena::new(&BEND, 2);
@@ -347,7 +353,7 @@ fn lives_walking(arena: &Arena) -> bool {
 #[test]
 fn a_bot_gets_out_wherever_a_walk_of_two_legs_does() {
     let (mut boards, mut out, mut guards) = (0, 0, Vec::new());
-    for seed in 0..20_000 {
+    for seed in 0..30_000 {
         let mut rng = Rng::new(seed);
         let mut arena = Arena::new(&ASSEMBLY_HALL, 1);
         for tile in arena.tiles.iter_mut().filter(|t| **t == Tile::Crate) {
@@ -357,7 +363,8 @@ fn a_bot_gets_out_wherever_a_walk_of_two_legs_does() {
         }
         let mut pick = || (rng.below(COLS as usize) as i32, rng.below(ROWS as usize) as i32);
         let cell = pick();
-        let (speed, off, side) = (4 + pick().0 as u8 % 4, pick().0 * 4 - 24, pick().1 % 2 == 0);
+        let (speed, off, side) = (pick().0 as u8, pick().0 * 4 - 24, pick().1 % 2 == 0);
+        let speed = if seed < 20_000 { SPEED_STEP * (4 + speed % 4) } else { 9 + speed };
         let beside = if side { (cell.0 + off.signum(), cell.1) } else { (cell.0, cell.1 + off.signum()) };
         let free = arena.tile(cell) == Tile::Floor && arena.tile(beside) == Tile::Floor;
         robot(&mut arena, 0, cell);
@@ -388,7 +395,7 @@ fn a_bot_gets_out_wherever_a_walk_of_two_legs_does() {
     }
     println!("{boards} boards with a beam coming to the bot's tile; out where a walk of two legs lives: {out}");
     assert!(boards > 800 && out == 0, "{out} of {boards}");
-    assert_eq!(guards, [0xf90e_112c_8ab0_0c01, 0x3d98_2148_bb55_2bd1], "seeds 9438 and 15107 are the boards a bot that times its exit a tick long loses; they are not the same boards now, so find the ones that guard the timing again");
+    assert_eq!(guards, [0xaf94_b58b_46e0_378b, 0x4f73_9244_664b_e3a3], "seeds 9438 and 15107 are the boards a bot that times its exit a tick long loses; they are not the same boards now, so find the ones that guard the timing again");
 }
 
 #[test]
@@ -586,4 +593,48 @@ fn a_bot_out_by_its_own_beam_would_have_lived_had_its_rivals_stood_still() {
     assert!(own >= 100 && lost.is_empty(), "{own} by their own beam; (stream, seats, seat, tick) of those no rival was needed for: {lost:?}");
     println!("the same 600 rounds: {time_up} reach time up, {nobody_out} of them with nobody out");
     assert!(nobody_out <= 120, "{nobody_out} of 600 rounds ran to time up with nobody out: the bots wait the shutdown out on the middle tiles, but not in more than a fifth of the rounds");
+}
+
+#[test]
+fn over_many_rounds_of_the_bots_no_animal_wins_far_more_than_another() {
+    {
+        let (players, fair) = (4, 25);
+        let mut wins = [0u32; 4];
+        let rounds = (0..MAPS.len()).flat_map(|map| (0..4).flat_map(move |turn| (1..=12u64).map(move |seed| (map, turn, seed))));
+        for (map, turn, seed) in rounds {
+            let animals: Vec<u8> = (0..players).map(|seat| ((seat + turn) % 4) as u8).collect();
+            let (_, events) = play(Arena::of(&MAPS[map], &animals), &vec![Some(NORMAL); players], seed * 31 + map as u64);
+            let ranks = places(&events);
+            let first = ranks.iter().take(players).filter(|rank| **rank == 1).count() as u32;
+            for (animal, _) in animals.iter().zip(ranks).filter(|(_, rank)| *rank == 1) {
+                wins[usize::from(*animal)] += 12 / first;
+            }
+        }
+        let shares = wins.map(|won| won * 100 / wins.iter().sum::<u32>());
+        let (least, most) = (shares.into_iter().min().unwrap(), shares.into_iter().max().unwrap());
+        assert!(least >= fair - 9 && most <= fair + 9 && most < 2 * least, "{players} seats, each animal as often on each: Crab, Whale, Turtle and Duck win {shares:?} in 100");
+    }
+}
+
+#[test]
+fn in_a_round_of_two_bots_every_pair_of_animals_is_played_and_neither_wins_far_more() {
+    use std::io::Write;
+    let names = ["Crab", "Whale", "Turtle", "Duck"];
+    for (a, b) in (0..4u8).flat_map(|a| (a + 1..4).map(move |b| (a, b))) {
+        let mut wins = [0u32; 2];
+        let rounds = (0..MAPS.len()).flat_map(|map| [false, true].into_iter().flat_map(move |swapped| (1..=12u64).map(move |seed| (map, swapped, seed))));
+        for (map, swapped, seed) in rounds {
+            let animals = if swapped { [b, a] } else { [a, b] };
+            let (_, events) = play(Arena::of(&MAPS[map], &animals), &[Some(NORMAL); 2], seed * 31 + map as u64);
+            let ranks = places(&events);
+            let first = ranks.iter().take(2).filter(|rank| **rank == 1).count() as u32;
+            for (seat, _) in ranks.iter().take(2).enumerate().filter(|(_, rank)| **rank == 1) {
+                wins[usize::from(seat == 1) ^ usize::from(swapped)] += 2 / first;
+            }
+        }
+        let share = wins[0] * 100 / (wins[0] + wins[1]);
+        let line = format!("pair of two bots over 144 rounds: {} {share} in 100, {} {} in 100\n", names[usize::from(a)], names[usize::from(b)], 100 - share);
+        let _ = std::io::stderr().write_all(line.as_bytes());
+        assert!((30..=70).contains(&share), "{line}");
+    }
 }

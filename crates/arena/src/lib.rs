@@ -10,8 +10,9 @@
 //! a release build aborts on one. The lints below and `tests/determinism.rs`
 //! hold it to that.
 //!
-//! A position is in units, [`TILE`] of them to a tile, so every speed is a
-//! whole number of units per tick. A robot is always on a lane (the line
+//! A position is in units, [`TILE`] of them to a tile, and a speed is a
+//! whole number of units per tick. A robot starts with the speed, the
+//! canisters and the range of its animal ([`ANIMALS`], [`Arena::of`]). A robot is always on a lane (the line
 //! through a row's or a column's tile centres) and its tile is the one its
 //! position falls in.
 //!
@@ -84,7 +85,8 @@ pub const SEATS: usize = 4;
 /// Units to a tile: at 20 ticks a second, 3 units a tick is one tile a second.
 pub const TILE: i32 = 60;
 pub const TICKS_PER_SECOND: u32 = 20;
-const UNITS_PER_TICK: i32 = TILE / TICKS_PER_SECOND as i32;
+/// What a speed pickup adds, in units a tick: one more tile a second.
+pub const SPEED_STEP: u8 = (TILE / TICKS_PER_SECOND as i32) as u8;
 pub const FUSE_TICKS: u32 = 48;
 pub const OVERTIME_FUSE_TICKS: u32 = 32;
 pub const BEAM_TICKS: u32 = 10;
@@ -102,7 +104,34 @@ pub const SHUTDOWN_WARNING: u32 = 3 * TICKS_PER_SECOND;
 pub const NOBODY: u8 = u8::MAX;
 pub const MAX_STOCK: u8 = 5;
 pub const MAX_RANGE: u8 = 6;
-pub const MAX_SPEED: u8 = 7;
+/// In units a tick: seven tiles a second.
+pub const MAX_SPEED: u8 = 7 * SPEED_STEP;
+
+/// What a robot starts a round with. A pickup adds one canister, one tile
+/// of range or [`SPEED_STEP`] units a tick of speed, up to [`MAX_STOCK`],
+/// [`MAX_RANGE`] and [`MAX_SPEED`], the same for every animal: a profile is
+/// a head start, and robots at all three caps are alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Profile {
+    /// Units a tick ([`SPEED_STEP`] of them are a tile a second).
+    pub speed: u8,
+    /// Canisters it may have out at once.
+    pub stock: u8,
+    pub range: u8,
+}
+
+/// The all-rounder, and what every robot of [`Arena::new`] is.
+pub const CRAB: Profile = Profile { speed: 12, stock: 1, range: 2 };
+/// Slow, with the long blast.
+pub const WHALE: Profile = Profile { speed: 11, stock: 1, range: 3 };
+/// Slow, with two canisters.
+pub const TURTLE: Profile = Profile { speed: 10, stock: 2, range: 2 };
+/// Fast, with the short blast.
+pub const DUCK: Profile = Profile { speed: 13, stock: 1, range: 1 };
+/// The animals by number, as a round's start and its log name them. None is
+/// best at everything, and over many rounds of the bots none wins far more
+/// than another (`tests/bots.rs`).
+pub const ANIMALS: [Profile; 4] = [CRAB, WHALE, TURTLE, DUCK];
 /// In [`Arena::danger`]: no beam is coming.
 pub const NEVER: u32 = u32::MAX;
 
@@ -238,7 +267,7 @@ pub struct Seat {
     /// Canisters it may have out at once.
     pub stock: u8,
     pub range: u8,
-    /// Tiles a second.
+    /// Units a tick.
     pub speed: u8,
     /// Other robots its beams knocked out.
     pub kos: u8,
@@ -340,12 +369,21 @@ fn index((col, row): Cell) -> Option<usize> {
 }
 
 impl Arena {
-    /// A round on `map` for seats `0..players`, each robot on its start tile.
+    /// A round on `map` for seats `0..players`, each robot on its start tile
+    /// and every one a [`CRAB`].
     pub fn new(map: &Map, players: u8) -> Arena {
+        Arena::of(map, [0; SEATS].get(..usize::from(players).min(SEATS)).unwrap_or(&[]))
+    }
+
+    /// A round on `map` for one seat an animal of `animals` (a number of
+    /// [`ANIMALS`]; any other is the [`CRAB`]), at most [`SEATS`] of them
+    /// from seat 0, each robot on its start tile with its animal's
+    /// [`Profile`].
+    pub fn of(map: &Map, animals: &[u8]) -> Arena {
         let mut arena = Arena {
             tick: 0,
             over: false,
-            players: players.min(SEATS as u8),
+            players: animals.len().min(SEATS) as u8,
             tiles: [Tile::Floor; CELLS],
             hot: [Hot::default(); CELLS],
             seats: [Seat::default(); SEATS],
@@ -361,7 +399,8 @@ impl Arena {
             let seat = byte.wrapping_sub(b'1');
             if let Some(p) = arena.seats.get_mut(usize::from(seat)).filter(|_| seat < arena.players) {
                 let (x, y) = (centre(i.rem_euclid(COLS)), centre(i.div_euclid(COLS)));
-                *p = Seat { x, y, facing: DOWN, alive: true, stock: 1, range: 2, speed: 4, kos: 0, out: 0 };
+                let Profile { speed, stock, range } = animals.get(usize::from(seat)).and_then(|animal| ANIMALS.get(usize::from(*animal))).copied().unwrap_or(CRAB);
+                *p = Seat { x, y, facing: DOWN, alive: true, stock, range, speed, kos: 0, out: 0 };
             }
         }
         arena
@@ -430,7 +469,7 @@ impl Arena {
         p.facing = dir;
         let (mut along, mut across, sign) = if dx == 0 { (p.y, p.x, dy) } else { (p.x, p.y, dx) };
         let open = |a: i32, c: i32| self.open(if dx == 0 { (c, a) } else { (a, c) });
-        let mut left = i32::from(p.speed).wrapping_mul(UNITS_PER_TICK);
+        let mut left = i32::from(p.speed);
 
         let lane = across.div_euclid(TILE);
         let off = across.wrapping_sub(centre(lane));
@@ -610,13 +649,13 @@ impl Arena {
                 continue;
             }
             let stat = match kind {
-                Tile::Stock => Some((&mut p.stock, MAX_STOCK)),
-                Tile::Range => Some((&mut p.range, MAX_RANGE)),
-                Tile::Speed => Some((&mut p.speed, MAX_SPEED)),
+                Tile::Stock => Some((&mut p.stock, 1, MAX_STOCK)),
+                Tile::Range => Some((&mut p.range, 1, MAX_RANGE)),
+                Tile::Speed => Some((&mut p.speed, SPEED_STEP, MAX_SPEED)),
                 _ => None,
             };
-            if let Some((stat, max)) = stat {
-                *stat = stat.saturating_add(1).min(max);
+            if let Some((stat, more, max)) = stat {
+                *stat = stat.saturating_add(more).min(max);
                 self.set(at, Tile::Floor);
                 events.push(Event::Pickup { seat, at, kind });
             }

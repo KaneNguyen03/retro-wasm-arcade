@@ -1,4 +1,4 @@
-import { ARENA_BOT_TAKES, ARENA_INPUT_CODES, ARENA_MAPS, ARENA_RANDOM_MAP, ARENA_ROUND_TICKS, ARENA_SEATS, ARENA_SEND_WINDOW, ARENA_TICK_CODES } from "../../../server/src/gen/proto";
+import { ARENA_ANIMALS, ARENA_BOT_TAKES, ARENA_INPUT_CODES, ARENA_MAPS, ARENA_RANDOM_MAP, ARENA_ROUND_TICKS, ARENA_SEATS, ARENA_SEND_WINDOW, ARENA_TICK_CODES } from "../../../server/src/gen/proto";
 
 /** What a seat's client sends (proto `ArenaInput`): its codes for one send window, its hash at a tick, or both. */
 export interface ArenaInput {
@@ -15,10 +15,10 @@ export interface ArenaTick {
 
 /** What a room sends its seats besides the tick (proto `ArenaRoomMsg`), with the wire's keys in the wire's order. */
 export type RoomMsg =
-  | { t: "room"; code: string; host: boolean; you: number; seats: { seat: number; name: string }[]; playing: boolean; map: number }
+  | { t: "room"; code: string; host: boolean; you: number; seats: { seat: number; name: string; animal: number }[]; playing: boolean; map: number }
   | { t: "step"; k: number }
   | { t: "refused"; reason: string }
-  | { t: "count"; ms: number; players: number; index: number; map: number }
+  | { t: "count"; ms: number; players: number; index: number; map: number; animals: number[] }
   | { t: "over"; n: number }
   | { t: "void" }
   | { t: "end"; ranks: number[] };
@@ -98,6 +98,12 @@ export function readPick(raw: string): { map: number } | null {
   return m && m.t === "pick" && whole(m.map, 0, ARENA_RANDOM_MAP) && `{"t":"pick","map":${m.map}}` === raw ? { map: m.map as number } : null;
 }
 
+/** A seat's choice of animal (proto `ArenaAnimal`): an animal below `ARENA_ANIMALS` and nothing else, only as its writer writes it; anything else, an unknown animal or a key more among it, is null. */
+export function readAnimal(raw: string): { id: number } | null {
+  const m = parsed(raw);
+  return m && m.t === "animal" && whole(m.id, 0, ARENA_ANIMALS - 1) && `{"t":"animal","id":${m.id}}` === raw ? { id: m.id as number } : null;
+}
+
 /** The host's start (proto `ArenaStart`), only as its writer writes it; anything else is null. */
 export function readStart(raw: string): { bots: number } | null {
   const m = parsed(raw);
@@ -107,11 +113,13 @@ export function readStart(raw: string): { bots: number } | null {
 function roomMsgOf(m: Record<string, unknown>): RoomMsg | null {
   const text = (x: unknown, shape: RegExp) => typeof x === "string" && shape.test(x);
   const flags = typeof m.host === "boolean" && typeof m.playing === "boolean";
-  const seats = Array.isArray(m.seats) ? m.seats.map((s) => ({ seat: s?.seat, name: s?.name })) : [];
+  const seats = Array.isArray(m.seats) ? m.seats.map((s) => ({ seat: s?.seat, name: s?.name, animal: s?.animal })) : [];
+  const animal = (x: unknown) => whole(x, 0, ARENA_ANIMALS - 1);
+  const animals = Array.isArray(m.animals) ? m.animals : [];
   const ranks = Array.isArray(m.ranks) ? m.ranks : [];
   switch (m.t) {
     case "room": {
-      const seated = seats.length > 0 && seats.every((s, i) => whole(s.seat, i > 0 ? seats[i - 1].seat + 1 : 0, ARENA_SEATS - 1) && typeof s.name === "string" && s.name.length <= 24);
+      const seated = seats.length > 0 && seats.every((s, i) => whole(s.seat, i > 0 ? seats[i - 1].seat + 1 : 0, ARENA_SEATS - 1) && typeof s.name === "string" && s.name.length <= 24 && animal(s.animal));
       const ok = seated && flags && text(m.code, /^[A-Za-z0-9_-]{1,40}$/) && whole(m.you, 0, ARENA_SEATS - 1) && whole(m.map, 0, ARENA_RANDOM_MAP);
       return ok ? { t: "room", code: m.code as string, host: m.host as boolean, you: m.you as number, seats, playing: m.playing as boolean, map: m.map as number } : null;
     }
@@ -120,8 +128,8 @@ function roomMsgOf(m: Record<string, unknown>): RoomMsg | null {
     case "refused":
       return text(m.reason, /^[a-z_]{1,32}$/) ? { t: "refused", reason: m.reason as string } : null;
     case "count":
-      return whole(m.ms, 0, 0xffffffff) && whole(m.players, 2, ARENA_SEATS) && whole(m.index, 0, (m.players as number) - 1) && whole(m.map, 0, ARENA_MAPS - 1)
-        ? { t: "count", ms: m.ms as number, players: m.players as number, index: m.index as number, map: m.map as number }
+      return whole(m.ms, 0, 0xffffffff) && whole(m.players, 2, ARENA_SEATS) && whole(m.index, 0, (m.players as number) - 1) && whole(m.map, 0, ARENA_MAPS - 1) && animals.length === m.players && animals.every(animal)
+        ? { t: "count", ms: m.ms as number, players: m.players as number, index: m.index as number, map: m.map as number, animals }
         : null;
     case "over":
       return whole(m.n, 1, ARENA_ROUND_TICKS) ? { t: "over", n: m.n as number } : null;

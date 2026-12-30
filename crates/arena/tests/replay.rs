@@ -2,7 +2,7 @@ use arena::*;
 use rng::Rng;
 
 const SEED: u64 = 149;
-const GOLDEN: u64 = 0x994d_33ad_53ab_46d0;
+const GOLDEN: u64 = 0x7c2d_779f_90a5_fa4e;
 
 fn sound(arena: &Arena) {
     assert!(arena.tick <= ROUND_TICKS);
@@ -78,7 +78,7 @@ fn wild_inputs_never_put_a_robot_off_the_lanes_or_in_a_wall() {
         let mut rng = Rng::new(seed);
         let mut arena = Arena::new(&ASSEMBLY_HALL, 2 + rng.below(3) as u8);
         for p in &mut arena.seats {
-            (p.stock, p.range, p.speed) = (1 + rng.below(5) as u8, 2 + rng.below(5) as u8, 4 + rng.below(4) as u8);
+            (p.stock, p.range, p.speed) = (1 + rng.below(5) as u8, 2 + rng.below(5) as u8, 9 + rng.below(13) as u8);
         }
         let plants_one_in = [30, 300, 3000][rng.below(3)];
         let mut inputs = [Input::default(); SEATS];
@@ -118,7 +118,7 @@ fn the_hash_covers_every_part_of_the_state() {
         |a| a.seats[1].alive = false,
         |a| a.seats[1].stock = 2,
         |a| a.seats[1].range = 3,
-        |a| a.seats[1].speed = 5,
+        |a| a.seats[1].speed = 15,
         |a| a.seats[1].kos = 1,
         |a| a.seats[1].out = 7,
         |a| a.canisters[0].at.0 = 4,
