@@ -128,6 +128,8 @@ pub struct BombFactory {
     animals: [u8; SEATS],
     pet: Option<u8>,
     picking: bool,
+    cursor: u8,
+    had: [u8; 3],
     botted: u8,
     // Presentation only.
     lag: [Vec2; SEATS],
@@ -147,15 +149,26 @@ fn hue(seat: u8) -> Color {
     beach::HUES[usize::from(seat) % SEATS]
 }
 
-/// A robot's three numbers as the picker's bars and the HUD show them:
-/// its speed counted from the slowest animal's as 1, a step a unit a tick;
-/// its balloons; its blast.
 fn traits(speed: u8, stock: u8, range: u8) -> [u8; 3] {
     let slowest = arena::ANIMALS.map(|animal| animal.speed).into_iter().min().unwrap_or(0);
     [speed.saturating_sub(slowest) + 1, stock, range]
 }
 
-/// The animals of a round offline: the player's, then the others in order.
+fn pill(seen: Rect, k: f32) -> Rect {
+    Rect::new(seen.x + 8.0 * k, seen.bottom() - 36.0 * k, 126.0 * k, 28.0 * k)
+}
+
+fn pill_fades(pill: Rect, spot: Vec2, k: f32) -> bool {
+    Rect::new(pill.x - 30.0 * k, pill.y - 30.0 * k, pill.w + 60.0 * k, pill.h + 60.0 * k).contains(spot)
+}
+
+fn pickup_line(word: &str, gain: u8) -> String {
+    match gain {
+        0 => format!("{word} {}", tr(S::BombMax)),
+        _ => format!("{word} +{gain}"),
+    }
+}
+
 fn lineup(pet: u8) -> [u8; SEATS] {
     let mut rest = (0..SEATS as u8).filter(|animal| *animal != pet);
     std::array::from_fn(|seat| if seat == 0 { pet } else { rest.next().unwrap_or(0) })
@@ -471,8 +484,10 @@ impl BombFactory {
             rooms: false,
             names: Vec::new(),
             animals: [0, 1, 2, 3],
-            pet: u8::try_from(common::store_get(PET_KEY) - 1).ok().filter(|pet| usize::from(*pet) < SEATS),
+            pet: common::store_get(PET_KEY).checked_sub(1).and_then(|pet| u8::try_from(pet).ok()).filter(|pet| usize::from(*pet) < SEATS),
             picking: false,
+            cursor: 0,
+            had: [0; 3],
             botted: 0,
             lag: [Vec2::ZERO; SEATS],
             glide: 0.0,
@@ -702,34 +717,46 @@ impl BombFactory {
         std::array::from_fn(|i| Rect::new(x + i as f32 * (w + gap), (FIELD.y - h) / 2.0 + 16.0 * u, w, h))
     }
 
-    /// The picker's frame: the animal a card's tap or the keys chose, kept
-    /// on the device, or none while it stays open.
+    fn seat_animal(&self) -> u8 {
+        self.room_animal().unwrap_or(self.pet.unwrap_or(0))
+    }
+
+    fn open_picker(&mut self) {
+        (self.picking, self.cursor) = (true, self.seat_animal());
+    }
+
     fn pick_animal(&mut self, dt: f32, input: &Input) -> Option<u8> {
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
         let dx = if input.pointer_down { 0 } else { input.dx };
-        let now = self.pet.unwrap_or(self.animal(self.me));
-        let stepped = (dx != 0 && dx != self.axis.0).then(|| (i32::from(now) + dx).rem_euclid(SEATS as i32) as u8);
-        self.axis.0 = dx;
-        let tapped = self.picker_cards().iter().position(|r| self.taps.tapped(*r)).map(|i| i as u8);
-        let chosen = tapped.or(stepped).or(input.action_pressed.then_some(now))?;
-        self.picking = tapped.is_none() && !input.action_pressed;
-        if self.pet != Some(chosen) {
-            self.pet = Some(chosen);
-            common::store_set(PET_KEY, i32::from(chosen) + 1);
+        if dx != 0 && dx != self.axis.0 {
+            self.cursor = (i32::from(self.cursor) + dx).rem_euclid(SEATS as i32) as u8;
             sound::play(Sfx::Select);
         }
+        self.axis.0 = dx;
+        let tapped = self.picker_cards().iter().position(|r| self.taps.tapped(*r)).map(|i| i as u8);
+        let outside = tapped.is_none() && self.taps.tapped(Rect::new(0.0, 0.0, FIELD.x, FIELD.y));
+        let closed = tapped.or(input.action_pressed.then_some(self.cursor));
+        self.picking = closed.is_none() && !outside;
+        let seat = self.seat_animal();
+        let chosen = closed.filter(|animal| self.pet != Some(*animal) && (self.pet.is_some() || *animal != seat))?;
+        self.pet = Some(chosen);
+        common::store_set(PET_KEY, i32::from(chosen) + 1);
+        sound::play(Sfx::Select);
         Some(chosen)
     }
 
     fn draw_traits(&self) {
         let (seen, k) = (in_view().0, self.px.get());
         let me = self.arena.seats[usize::from(self.me) % SEATS];
-        let r = Rect::new(seen.x + 8.0 * k, seen.bottom() - 36.0 * k, 126.0 * k, 28.0 * k);
-        art::rrect(r, 14.0 * k, alpha(DARK, STRIP));
+        let r = pill(seen, k);
+        let faded = pill_fades(r, self.stands(self.me), k);
+        art::rrect(r, 14.0 * k, alpha(DARK, if faded { 0.25 } else { STRIP }));
         for (i, ((_, kind), level)) in TRAITS.into_iter().zip(traits(me.speed, me.stock, me.range)).enumerate() {
             let x = r.x + (17.0 + 40.0 * i as f32) * k;
-            chip(&Frame::new(vec2(x, r.center().y), 0.0, 0.55 * k), kind);
-            label(format_args!("{level}"), |s| common::text(s, x + 12.0 * k, r.center().y + 5.0 * k, ui::size::LABEL * k, PAL.text_hi));
+            if !faded {
+                chip(&Frame::new(vec2(x, r.center().y), 0.0, 0.55 * k), kind);
+            }
+            label(format_args!("{level}"), |s| common::text(s, x + 12.0 * k, r.center().y + 5.0 * k, ui::size::LABEL * k, alpha(PAL.text_hi, if faded { 0.5 } else { 1.0 })));
         }
     }
 
@@ -737,11 +764,10 @@ impl BombFactory {
         art::rect(0.0, 0.0, FIELD.x, FIELD.y, alpha(DARK, 0.82));
         let u = self.setup_unit();
         let cards = self.picker_cards();
-        let (size, small) = (ui::size::LABEL * u, ui::size::CAPTION * u);
+        let (size, small) = ((ui::size::LABEL * u).max(ui::size::LABEL * self.px.get()), ui::size::CAPTION * u);
         kit::label(tr(S::BombPick), FIELD.x / 2.0, cards[0].y - 14.0 * u, ui::size::HEAD * u, FIELD.x - 24.0 * u, size, PAL.text_hi, 0.5);
-        let now = self.pet.unwrap_or(self.animal(self.me));
         for (animal, r) in (0u8..).zip(cards) {
-            if animal == now {
+            if animal == self.cursor {
                 kit::armed(r, u);
             }
             kit::surface(r, 14.0 * u, PAL.s2, PAL.line);
@@ -755,7 +781,7 @@ impl BombFactory {
                 let y = r.bottom() - rows - 6.0 * u + rows * (k as f32 + 0.5) / 3.0;
                 chip(&Frame::new(vec2(r.x + 16.0 * u, y), 0.0, 0.5 * u), kind);
                 let (x, w) = (r.x + 30.0 * u, r.w - 40.0 * u);
-                kit::label(tr(word), x, y - 3.0 * u, small, w, small, PAL.text_mid, 0.0);
+                kit::label(tr(word), x, y - 3.0 * u, size, w, size, PAL.text_mid, 0.0);
                 let cell = (w - 3.0 * 3.0 * u) / f32::from(BARS);
                 for b in 0..BARS {
                     let bar = Rect::new(x + f32::from(b) * (cell + 3.0 * u), y + 2.0 * u, cell, 5.0 * u);
@@ -883,7 +909,9 @@ impl BombFactory {
             sound::play(Sfx::Select);
         }
         self.axis = (dx, dy);
-        self.picking = tapped == Some(8);
+        if tapped == Some(8) && !input.action_pressed {
+            self.open_picker();
+        }
         if tapped == Some(7) || input.action_pressed {
             (self.phase, self.wait) = (Phase::Count, 0.0);
         }
@@ -967,7 +995,7 @@ impl BombFactory {
         let since = (self.clock - f64::from(self.stepped) / f64::from(TICKS_PER_SECOND)).max(0.0);
         self.lag_behind(&from, since as f32);
         let (worth, take_part) = if self.auto.is_some() { (0, 0) } else { (proto::BOMB_BOT_SCORE[self.level], proto::BOMB_TAKE_PART) };
-        self.stepped_through(&events, quiet);
+        self.stepped_through(&from, &events, quiet);
         for &event in &events {
             match event {
                 Event::Ko { seat, by } if seat != 0 => {
@@ -988,7 +1016,9 @@ impl BombFactory {
         self.events = events;
     }
 
-    fn stepped_through(&mut self, events: &[Event], quiet: bool) {
+    fn stepped_through(&mut self, from: &[arena::Seat; SEATS], events: &[Event], quiet: bool) {
+        let me = from[usize::from(self.me) % SEATS];
+        self.had = traits(me.speed, me.stock, me.range);
         for &event in events {
             match event {
                 Event::Planted { at, .. } => {
@@ -1025,9 +1055,11 @@ impl BombFactory {
                 self.fx.ring(center(at), PAL.face, CELL * 0.5);
                 if seat == self.me {
                     sound::play(Sfx::Pick(2));
-                    let word = TRAITS.iter().find(|t| t.1 == kind).map_or(S::BombSpeed, |t| t.0);
+                    let which = TRAITS.iter().position(|t| t.1 == kind).unwrap_or(0);
+                    let me = self.arena.seats[usize::from(seat) % SEATS];
+                    let gain = traits(me.speed, me.stock, me.range)[which].saturating_sub(self.had[which]);
                     self.fx.ring(center(at), hue(seat), CELL * 0.9);
-                    label(format_args!("{} +1", tr(word)), |s| self.fx.popup(center(at) - vec2(0.0, CELL * 0.6), s.to_string(), PAL.text_hi));
+                    self.fx.popup(center(at) - vec2(0.0, CELL * 0.6), pickup_line(tr(TRAITS[which].0), gain), PAL.text_hi);
                 }
             }
             Event::Ko { seat, .. } => {
@@ -1401,6 +1433,9 @@ impl ArcadeGame for BombFactory {
             Phase::Choose if self.net.is_none() && !self.friends => self.draw_setup(t),
             Phase::Choose => {}
             Phase::Count => {
+                if common::overlaid() {
+                    self.draw_traits();
+                }
                 let n = (COUNT_SECONDS - self.wait).ceil().max(1.0) as u32;
                 let level = Some(tr(if self.net.is_none() { LEVEL_NAMES[self.level] } else { MAP_NAMES[usize::from(self.map.min(RANDOM))] }));
                 label(format_args!("{n}"), |s| common::banner(s, level, FIELD.x / 2.0, FIELD.y / 2.0, FIELD.x, 96.0, PAL.text_hi, 1.0));
@@ -1692,24 +1727,43 @@ mod tests {
             g.update(0.02, &Input { pointer: at, ..Input::default() });
         };
         press(&mut g, vec2(2.0, 2.0));
-        assert!(g.picking && g.pet.is_none(), "a tap beside the cards chooses nothing");
+        assert_eq!((g.picking, g.pet, common::store_get(PET_KEY)), (false, None, 0), "a tap beside the cards closes the picker and chooses nothing");
+        tap(&mut g, 8);
+        press(&mut g, cards[0].1.center());
+        assert_eq!((g.picking, g.pet, common::store_get(PET_KEY)), (false, None, 0), "the card of the animal it has is no change: nothing is kept");
+        tap(&mut g, 8);
         press(&mut g, cards[3].1.center());
         assert_eq!((g.picking, g.pet, common::store_get(PET_KEY)), (false, Some(3), 4), "the Duck, kept on the device");
         assert_eq!((g.animals, [0, 1, 2, 3].map(|seat| start(&g, seat))), ([3, 0, 1, 2], [arena::DUCK, arena::CRAB, arena::WHALE, arena::TURTLE]), "the round is the Duck's, and the rivals are the other three");
         assert_eq!((g.phase, BombFactory::new().pet), (Phase::Choose, Some(3)), "still in the chooser; the next visit remembers");
         tap(&mut g, 8);
-        g.update(0.02, &Input { dx: 1, ..Input::default() });
-        assert_eq!((g.picking, g.pet), (true, Some(0)), "the keys step through the animals, round to the Crab");
-        g.update(0.02, &Input { dx: 1, ..Input::default() });
-        assert_eq!(g.pet, Some(0), "a key held steps once");
         g.update(0.02, &Input { action_pressed: true, ..Input::default() });
-        assert_eq!((g.picking, g.phase, start(&g, 0)), (false, Phase::Choose, arena::CRAB), "the action key closes the picker and starts no round");
+        assert_eq!((g.picking, g.phase, g.pet), (false, Phase::Choose, Some(3)), "the action key closes the picker as it was and starts no round");
+        tap(&mut g, 8);
+        g.update(0.02, &Input { dx: 1, ..Input::default() });
+        assert_eq!((g.picking, g.cursor, g.pet), (true, 0, Some(3)), "the keys step through the cards, round to the Crab, and keep nothing yet");
+        g.update(0.02, &Input { dx: 1, ..Input::default() });
+        assert_eq!(g.cursor, 0, "a key held steps once");
+        g.update(0.02, &Input { action_pressed: true, ..Input::default() });
+        assert_eq!((g.picking, g.phase, g.pet, start(&g, 0)), (false, Phase::Choose, Some(0), arena::CRAB), "the action key takes the card the keys are on and starts no round");
+        let at = g.pet_button().center();
+        g.update(0.02, &Input { pointer: at, pointer_pressed: true, pointer_down: true, ..Input::default() });
+        g.update(0.02, &Input { pointer: at, action_pressed: true, ..Input::default() });
+        assert_eq!((g.picking, g.phase), (false, Phase::Count), "the animal button let go on the frame of the action key: the round starts with no picker over it");
+        g.picking = true;
+        g.reset();
+        assert!(!g.picking, "a new visit starts with the picker shut");
+        for stored in [0, 5, -1, i32::MIN] {
+            common::store_set(PET_KEY, stored);
+            assert_eq!(BombFactory::new().pet, None, "{stored} on the device is no animal");
+        }
     }
 
     #[test]
     fn the_bars_and_the_hud_count_each_animal_from_the_slowest_and_a_pickup_shows() {
         assert_eq!(arena::ANIMALS.map(|a| traits(a.speed, a.stock, a.range)), [[3, 1, 2], [2, 1, 3], [1, 2, 2], [4, 1, 1]], "Crab, Whale, Turtle, Duck: speed, balloons, splash");
         assert!(arena::ANIMALS.iter().all(|a| traits(a.speed, a.stock, a.range).iter().all(|level| (1..=BARS).contains(level))), "every start fits the picker's bars");
+        crate::i18n::set_lang(crate::i18n::Lang::En);
         let mut game = game(1, 0);
         let stats = |game: &BombFactory| {
             let mut out = Vec::new();
@@ -1722,7 +1776,17 @@ mod tests {
         game.arena.tiles[(at.1 * COLS + at.0) as usize] = Tile::Speed;
         step(&mut game, Input::default());
         assert!(stats(&game).contains(&Stat::Trio(S::BombTrio, [3 + arena::SPEED_STEP, 1, 2])), "a tile a second more: {:?}", stats(&game));
-        assert_eq!(game.fx.popup_count(), 1, "the pickup says what it gave");
+        assert_eq!(game.fx.popup_labels(), ["Speed +3"], "the pickup says what it gave, in the status's own numbers");
+        game.arena.seats[0].speed = arena::MAX_SPEED - 2;
+        for (tile, said) in [(Tile::Speed, "Speed +2"), (Tile::Speed, "Speed max"), (Tile::Stock, "Balloons +1")] {
+            game.arena.tiles[(at.1 * COLS + at.0) as usize] = tile;
+            step(&mut game, Input::default());
+            assert_eq!(game.fx.popup_labels().last(), Some(&said), "what was gained, or that there is no more to gain");
+        }
+        let (r, k) = (pill(Rect::new(100.0, 50.0, 400.0, 300.0), 2.0), 2.0);
+        assert_eq!((r.x, r.bottom(), r.w, r.h), (116.0, 334.0, 252.0, 56.0), "the pill sits in the view's bottom left, in CSS pixels");
+        assert!(pill_fades(r, vec2(r.right() + 59.0, r.y - 59.0), k) && pill_fades(r, r.center(), k), "it fades over a player within 30 px of it");
+        assert!(!pill_fades(r, vec2(r.right() + 61.0, r.center().y), k) && !pill_fades(r, vec2(r.center().x, r.y - 61.0), k), "and not further off");
         common::set_seen(Rect::new(0.0, 0.0, FIELD.x, FIELD.y), &[Rect::new(0.0, 0.0, 120.0, 90.0)]);
         assert!(!stats(&game).iter().any(|s| matches!(s, Stat::Trio(..))), "under the hub's controls on a phone on its side the status keeps its two lines: the numbers are drawn on the field's corner");
         common::set_seen(Rect::new(0.0, 0.0, FIELD.x, FIELD.y), &[]);

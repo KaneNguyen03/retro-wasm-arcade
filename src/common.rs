@@ -925,8 +925,8 @@ impl Fx {
     }
 
     #[cfg(test)]
-    pub fn popup_count(&self) -> usize {
-        self.popups.len()
+    pub fn popup_labels(&self) -> Vec<&str> {
+        self.popups.iter().map(|p| p.label.as_str()).collect()
     }
 
     pub fn draw_popups(&self, size: f32) {
