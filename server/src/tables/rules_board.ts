@@ -106,7 +106,7 @@ export class BoardHand {
 
   /** The game without its chances. */
   now(): BoardView {
-    return (this.seen ??= this.view(NO_CHANCES));
+    return this.live(() => (this.seen ??= this.view(NO_CHANCES)));
   }
 
   free(): void {

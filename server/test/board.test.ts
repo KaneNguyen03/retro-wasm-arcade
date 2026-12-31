@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { BOARD_MODES, CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { utcDayOf } from "../src/shared/time";
-import { BoardHand, boardBuild, boardRules, isBoardStep } from "../src/tables/board";
+import { BoardHand, boardBuild, boardRules, isBoardStep } from "../src/tables/rules_board";
 import { BOARD_MISSED_MOST, BOARD_TIME_UP, CLOCK } from "../src/tables/config";
 import { core, coreGeneration } from "../src/core";
 import type { TableState } from "../src/tables/table";
 import { freeze, setTableWrites } from "./connection-helpers";
 import { call, NOW } from "./helpers";
-import { internals, patch, seeds, snapshot, stubOf, vars, writes } from "./seams";
+import { drained, internals, patch, seeds, snapshot, stubOf, vars, writes } from "./seams";
 import { advance, banked, coins, deal, Player, plainDeals, refusal, settle, skew, until } from "./tables-helpers";
 
 const ROOMS = "/v1/tables/rooms";
@@ -213,7 +213,15 @@ describe("the end of a board game", () => {
     await vars(a.table, { TABLE_STAKES: "on", TABLE_POINTS: "on" });
     const before = await Promise.all([a, b].map(async (p) => [await coins(p.id), await banked(p.id)]));
     await deal(a, { t: "start" });
-    const made = await writes(a.table, () => play([a, b]));
+    const counted = () => snapshot(a.table, (v) => v.state!.hand!.writes!);
+    const dealt = await counted();
+    const first = await writes(a.table, async () => {
+      await play([a, b], 40);
+      await drained(a.table);
+    });
+    expect((await counted()) - dealt).toBe(first);
+    expect(first).toBeGreaterThanOrEqual(40);
+    const made = first + (await writes(a.table, () => play([a, b])));
     await until(() => a.state.phase === "results" && b.state.phase === "results", "the results");
     const { result, hand } = a.state;
     expect([hand.ply, result]).toEqual([41, { winner: 0, how: 0, aborted: null }]);
@@ -274,8 +282,8 @@ describe("the end of a board game", () => {
     }, true);
     await evictDurableObject(stubOf(a.table));
     const before = Date.now();
-    await skew(a.table, CLOCK.boardStep);
-    [a, b][seat].send({ t: "board", hand: 1, ply: moves.length, step });
+    await skew(a.table, 10 * CLOCK.boardStep);
+    expect(await refusal([a, b][seat], { t: "board", hand: 1, ply: moves.length, step }, { skew: 0 })).toBeNull();
     await until(() => a.state.phase === "results", "the cap");
     console.log(`a table played ${moves.length} steps again and answered in ${Date.now() - before} ms`);
     expect(a.state.result).toEqual({ winner, how: 4, aborted: null });
@@ -295,14 +303,18 @@ describe("the end of a board game", () => {
     }
   });
 
-  it("needs room for its own writes at the deal", async () => {
-    const [a] = await open(2);
-    const day = await snapshot(a.table, (v) => utcDayOf(v.now));
-    await setTableWrites(day, TABLE_LIMITS.writesAllTablesDay - TABLE_LIMITS.boardWritesHold + 1);
-    a.send({ t: "start" });
-    await until(() => a.closedWith !== null, "no deal");
-    expect(a.closedWith).toBe(CLOSE_TABLES_FULL);
-    await setTableWrites(day, 0);
+  it("needs room for its own 240 writes at the deal, and not one more", async () => {
+    expect(TABLE_LIMITS.boardWritesHold).toBe(240);
+    for (const room of [239, 240]) {
+      const [a] = await open(2);
+      const day = await snapshot(a.table, (v) => utcDayOf(v.now));
+      await env.DB.prepare("DELETE FROM table_holds").run();
+      await setTableWrites(day, TABLE_LIMITS.writesAllTablesDay - room);
+      a.send({ t: "start" });
+      await until(() => a.closedWith !== null || a.state.phase === "playing", "a deal or none");
+      expect([room, a.closedWith, a.state.phase === "playing"]).toEqual(room < 240 ? [room, CLOSE_TABLES_FULL, false] : [room, null, true]);
+      await setTableWrites(day, 0);
+    }
   });
 
   it("a game dealt under another build of the rules ends and is never replayed", async () => {
@@ -341,9 +353,12 @@ describe("the end of a board game", () => {
         await settle();
         await advance(a.table, CLOCK.seatHold + 1);
       },
-      silent: async ([a]) => {
+      silent: async ([a, b]) => {
         let steps = 0;
-        for (; steps < 6 * BOARD_MISSED_MOST && a.state.phase === "playing"; steps++) await advance(a.table, a.state.hand.turnTotal + 1);
+        for (; steps < 6 * BOARD_MISSED_MOST && a.state.phase === "playing"; steps++) {
+          if (steps % 5 === 0) for (const p of [a, b]) expect(await refusal(p, { t: "start" }, { skew: 0 })).toMatch(/^not_(now|host)$/);
+          await advance(a.table, a.state.hand.turnTotal + 1);
+        }
         expect(steps).toBeGreaterThan(BOARD_MISSED_MOST);
       },
     };
@@ -360,6 +375,28 @@ describe("the end of a board game", () => {
       await advance(table, CLOCK.idleClose);
       expect(await snapshot(table, (v) => v.state), how).toBeNull();
     }
+  });
+});
+
+describe("a board game everyone left with someone waiting for a seat", () => {
+  it("seats them, and with a bot there deals after the wait of any private room, not before", async () => {
+    const [a] = await open(1, LONG);
+    for (const seat of [1, 2]) a.send({ t: "seat", seat, bot: 0 });
+    await until(() => a.state.seats[2].kind === "bot", "two bots");
+    await deal(a, { t: "start" });
+    const late = await Player.make();
+    expect((await late.join(TABLE_JOIN_PATH, { code: a.state.code })).data.seat).toBe(-1);
+    a.send({ t: "leave" });
+    await settle();
+    await advance(a.table, CLOCK.away + 1);
+    const now = () => snapshot(a.table, (v) => ({ phase: v.state!.phase, hands: v.state!.hands, seats: v.state!.seats.map((x) => x.kind).sort() }));
+    const seated = { phase: "waiting", hands: 1, seats: ["bot", "empty", "human"] };
+    expect(await now()).toEqual(seated);
+    await advance(a.table, CLOCK.privateFill - 5_000);
+    expect(await now()).toEqual(seated);
+    await advance(a.table, 5_001);
+    await until(() => late.state.phase === "playing", "a game for whoever waited");
+    expect(late.state.hand.n).toBe(2);
   });
 });
 

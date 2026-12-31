@@ -40,7 +40,7 @@ const RUN_FALLBACK_MS = CHAIN_MOVES * CLOCK.bot + FALLBACK_MS;
 const IO_TIMEOUT_MS = 5_000;
 const RETRY_AFTER_TIMEOUT_MS = 30_000;
 import { coreGeneration } from "../core";
-import { BoardHand, boardBuild, boardRules, isBoardStep } from "./board";
+import { BoardHand, boardBuild, boardRules, isBoardStep } from "./rules_board";
 import { Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, QuaysHand, RULES, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
@@ -1165,7 +1165,7 @@ export class CardTable extends DurableObject<Env> {
     if (traffic.n - traffic.moves > SOCKET_LIMITS.messagesPer10s && !exempt) return this.reply(ws, kind ? { t: "refused", reason: "too_fast", for: kind } : { t: "refused", reason: "too_fast" });
     // A start that one player alone cannot use never locks the room's setup.
     if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
-    if (seatIndex >= 0 && (kind === "again" || (s.host === meta.account && HOST_COMMANDS.includes(kind ?? "")))) delete s.seats[seatIndex].missed;
+    if (seatIndex >= 0 && (gameOf(s) !== "board" || s.phase !== "playing") && (kind === "again" || (s.host === meta.account && HOST_COMMANDS.includes(kind ?? "")))) delete s.seats[seatIndex].missed;
     if (this.passAwayHost()) {
       await this.commit();
       meta.sent = (ws.deserializeAttachment() as SocketMeta).sent;

@@ -78,7 +78,7 @@ Every group may use `proto`.
 | `tables/lobby.ts` | `TableLobby` Durable Object: quick join, which account sits where. |
 | `core.ts` | The only loader of the server's wasm (`core.wasm`): `core()` makes the instance, `guarded` throws it away after a trap, `coreGeneration()` counts the restarts, `readOut` reads a JSON answer from its output buffer. |
 | `tables/rules.ts` | `Hand`, `PokerHand` and `QuaysHand` wrap the wasm exports, through `core.ts`. |
-| `tables/board.ts` | `BoardHand` wraps the property board game's exports (`bg_*`), through `core.ts`: the check of a step and of an index before they reach the wasm, a lost module, and the versions of the rules. Only `tables/table.ts` uses it. |
+| `tables/rules_board.ts` | `BoardHand` wraps the property board game's exports (`bg_*`), through `core.ts`: the check of a step and of an index before they reach the wasm, a lost module, and the versions of the rules. Only `tables/table.ts` uses it. |
 | `runs/points.ts` | Weekly points of online hands (behind `TABLE_POINTS`): banks a hand's credit in one D1 batch, a `hand_points` row per account (once only by its key) and the account and, through board's `weeklyHandCredit`, the week as a run, under the shared daily cap. Who earns and how much is `arcade_core::hand_points` in the wasm, through `Hand.points`. |
 | `coins/coins.ts` | Coin ledger rules: the daily bonus and top-up, holds, settlement and refunds, each balance change with its ledger row in one batch. |
 | `coins/api.ts` | What the rest of the server imports from coins: the router's coin routes and the clean-up's refunds, the tables' stakes. |
@@ -419,9 +419,9 @@ TypeScript (`server/src`, every `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`,
   (`tables/poker.ts`, `tables/tienLenView.ts`, `tables/poker/…`,
   `tables/games/<id>/…`, `tables/adapters/<id>.ts`). A registry (a module
   outside every game that imports several games) is exempt as a waypoint,
-  and only `tables/table.ts` and `index.ts` may import it. `tables/board.ts` is the
-  one adapter file so far (the other three games live in `table.ts` and
-  `rules.ts`); the rule guards the split listed under debts. If `GameId` stops being a union of string
+  and only `tables/table.ts` and `index.ts` may import it. There are no adapter files
+  yet (all four games live in `table.ts`, `rules.ts` and `rules_board.ts`, the
+  framework an adapter may import); the rule guards the split listed under debts. If `GameId` stops being a union of string
   literals the check fails rather than skip the rule. **(checked)**
 
 `web/`: plugins import only `./` and `../` paths inside `web/` (no absolute

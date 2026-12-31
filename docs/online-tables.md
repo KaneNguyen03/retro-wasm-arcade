@@ -369,17 +369,20 @@ at its next event. No page plays it yet.
 - **`state.result`:** `winner` (a seat, or -1), `how` and `aborted`. `how` 0 to 3
   are the rules' wins (beaches, a side, the last one left, groups), 4 the
   richest at the cap of 2,000 steps, 5 the richest when the table
-  stopped the game: after 20 minutes, or after 800 storage writes. An aborted
+  stopped the game: after 20 minutes, or after about 800 storage writes. An aborted
   game has no winner, no hand and no record: `rules_changed` (a deploy),
   `tables_full` (the day's line of writes is reached, or the game was switched
   off), or a table's own reasons.
 - **Nobody there:** when everyone left, was offline for two minutes or missed 20
   steps in a row, the game ends and the room goes back to waiting with their
-  seats free. No new game is dealt until someone sits down and starts it.
+  seats free. During a game only an accepted step counts as being there, not a
+  START or another command. Whoever was waiting for a seat gets it, and the room
+  then waits as before any first game: for START, or three minutes with two at
+  the table. With nobody waiting, no new game is dealt.
 - **Writes:** each accepted step is saved, about a write a step and an alarm
   every 20 seconds. A person's step comes at least a second after the last, and
-  a game stops at 800 writes (`TABLE_LIMITS.boardWritesMost`), so one game costs
-  at most about 805. A deal needs room for 240 (`boardWritesHold`) and the
+  a game stops at about 800 writes (`TABLE_LIMITS.boardWritesMost`, looked at
+  between steps). A deal needs room for 240 (`boardWritesHold`) and the
   writes are billed 40 at a time while the game goes on. Once a bill finds the
   day's line reached, board games end at once, so they do not eat into what is
   left before the hard stop. By the awake-time line, all board games of a day
