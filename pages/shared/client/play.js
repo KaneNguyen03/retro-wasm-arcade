@@ -169,6 +169,10 @@ const about = i => {
   else {
     list.push(el('span', '', `${name(o)} · ${levelName(i, q.level)}`), el('span', '', `${t('rent')} ${money(q.rent)}` + (q.level < HOTEL ? ` · ${t('take')} ${money(q.take)}` : '')));
     if (q.level == HOTEL) list.push(el('span', 'dim', t('nohotel')));
+    else if (kind(i) == 'land' && o == me) {
+      const next = ladder(i, o)[q.level - 1];
+      list.push(el('span', '', t('nextlevel', levelName(i, q.level + 1), money(next.cost), money(next.rent))));
+    }
   }
   if (kind(i) == 'land') list.push(el('span', 'dim', groupNote(cur(), i, o < 0 ? 0 : o, false)));
   return list;
@@ -203,6 +207,7 @@ const digest = s => [s.plies, ...s.P.map(P => P.cash)].join();
 const hud = () => {
   const s = cur();
   document.body.dataset.game = digest(s);
+  document.body.dataset.way = board.way();
   s.P.forEach((P, p) => {
     const e = seat(p), before = shown[p];
     e.classList.toggle('on', playing == p && !s.over);
@@ -357,7 +362,7 @@ const show = ({ p, verb, title, sub, note, warn, art, ladder: rungs, dice, resul
       e.dataset.i = q.i;
       e.style.setProperty('--w', q.own >= 0 ? color(q.own) : '#8d97a4');
       e.onpointerenter = () => board.mark(q.i);
-      e.onpointerleave = () => board.mark(-1);
+      e.onpointerleave = () => board.mark(asking?.pin ?? -1);
     });
     list.append(grid);
   }
@@ -381,10 +386,26 @@ const settle = () => {
   board.mark(-1);
 };
 const ask = spec => new Promise((done, stop) => {
-  const c = show(spec);
+  const c = show(spec), go = spec.confirm && c.querySelector('.rows > button.main');
   const end = f => v => { asking = null; if (spec.stay && f == done) settle(); else hide(); cue('tap'); f(v); };
-  asking = { done: end(done), auto: () => end(stop)(new Auto()), tiles: spec.tiles || [] };
-  for (const e of c.querySelectorAll('button')) e.onclick = () => asking?.done(+e.dataset.v);
+  const pick = v => {
+    const q = go && spec.tiles.find(q => q.v == v);
+    if (!q) return end(done)(v);
+    for (const e of c.querySelectorAll('[data-i]')) e.setAttribute('aria-pressed', e.dataset.i == q.i);
+    go.removeAttribute('aria-disabled');
+    go.dataset.v = v;
+    go.replaceChildren(el('b', '', spec.confirm(q.i)), el('span', '', q.note));
+    board.offer(spec.tiles.map(x => x.i), [q.i]);
+    board.mark(asking.pin = q.i);
+    go.focus({ preventScroll: true });
+    cue('tap');
+  };
+  if (go) {
+    go.setAttribute('aria-disabled', 'true');
+    for (const e of c.querySelectorAll('[data-i]')) e.setAttribute('aria-pressed', 'false');
+  }
+  asking = { done: pick, auto: () => end(stop)(new Auto()), tiles: spec.tiles || [] };
+  for (const e of c.querySelectorAll('button')) e.onclick = () => asking && e.getAttribute('aria-disabled') != 'true' && (e.dataset.i ? pick : end(done))(+e.dataset.v);
   (c.querySelector('button.main') ?? c.querySelector('button'))?.focus({ preventScroll: true });
 });
 const watch = async (spec, choice, id) => {
@@ -786,7 +807,7 @@ const askFlight = s => {
   cue('turn');
   const use = i => s.T[i].owner != p ? 1 : kind(i) == 'land' && s.T[i].level < HOTEL ? 0 : 2;
   const list = bits(s.flights).sort((a, b) => use(a) - use(b) || a - b);
-  return ask({ p, verb: t('yours'), title: t('flywhere'), sub: t('flyw'), tiles: list.map(i => tileRow(s, i, i)), back: { v: -1, label: t('rollinstead'), note: t('ticketlost') } });
+  return ask({ p, verb: t('yours'), title: t('flywhere'), sub: t('flyw'), tiles: list.map(i => tileRow(s, i, i)), confirm: i => t('flyto', spot(i)), rows: [{ v: -2, label: t('pickfirst'), main: 1 }], back: { v: -1, label: t('rollinstead'), note: t('ticketlost') } });
 };
 async function depart(s, id) {
   const p = s.turn, to = await source.flight(s, id);
@@ -1134,7 +1155,7 @@ const peek = i => {
   const e = $('#peek');
   tapped = i;
   feed();
-  board?.mark(i);
+  board?.mark(i < 0 ? asking?.pin ?? -1 : i);
   clearTimeout(e.timer);
   e.hidden = i < 0;
   e.classList.toggle('heard', $('#feed').offsetHeight > 0);
