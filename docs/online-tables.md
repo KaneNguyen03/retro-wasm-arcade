@@ -178,7 +178,7 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
 
 Lantern Quays, a property board game with private rooms on this service,
 was removed: the owner folded the hub's property board
-games into one (the chooser at `pages/board/`), whose online rooms are to
+games into one (the chooser at `pages/board/`), whose online rooms
 take over the awake-time line below. The removal added no migration and
 changed no row.
 
@@ -209,9 +209,9 @@ changed no row.
 
 ### Awake time: a metered game's daily line
 
-No table takes this hold today: Lantern Quays, which the meter was built
-for, was removed, and the property board game's rooms are to take the same
-hold under the same names. A metered game can keep its table's Durable
+The property board game's rooms take this hold (behind `TABLE_BOARD`).
+The meter was built for Lantern Quays, since removed, and keeps its names
+(`quays_ms`, `quaysAwakeMsDay`). A metered game can keep its table's Durable
 Object awake for the whole 20 minutes: about 154 GB-s at the 128 MB an awake object is billed
 for. The free plan gives the account's objects 13,000 GB-s a day
 together, and a spent day stops every object, card tables included. So the
@@ -325,6 +325,67 @@ tables count this game's awake time and stop dealing it at a line.
   - A game in play when the share was first deployed: its end gives back
     to shares that held nothing for it. A share never goes below zero,
     but one that held another game is too low by that much, once.
+
+## Board game private rooms
+
+The property board game ([ADR 0016](adr/0016-board-game-steps-and-chances.md))
+uses the same routes, tickets, socket, clocks and limits. It is behind
+`TABLE_BOARD`, "off" in `server/wrangler.toml` for production and the PoC.
+While it is off the routes answer `bad_game`, a table refuses (404
+`unknown_room`), and a room still open ends its game and closes its sockets
+at its next event. No page plays it yet.
+
+- **Open:** `POST /v1/tables/rooms` with `{"game":"board","room":"beginner",
+  "mode":"pho_nghe"}`. `mode` is one of `BOARD_MODES` (`crates/proto`), stays
+  with the room and changes no rule. `seats` is refused: a room has three.
+  There is no public table. Join by code or resume as any room. The host adds
+  bots with `{"t":"seat","seat":1,"bot":0}` and starts with two or three.
+- **The answer** to a create, join or resume also has `mode` and `rules`, the
+  version of the rules. A page whose `rules_version()` is another must not play.
+  Every `state` repeats both.
+- **A step:** `{"t":"board","hand":1,"ply":12,"step":1}`. `hand` is the game's
+  number, `ply` the steps accepted so far, `step` the number the page's
+  `step()` gives (0: roll). The seat is the socket's. A wrong `hand` or `ply` is
+  `stale`, another player's turn `not_your_turn`, a step that is not open
+  `bad_input`, and one less than a second after the last accepted step
+  `too_fast`: nothing changed, and the page sends it again. Only `ply` tells a repeat; the step's number does not.
+- **`state.hand`:** `n`, `ply`, `seated` (a mask), `order` (the seats as they
+  play, those not dealt in last), `turn`, `turnLeft`, `turnTotal` and `gameLeft`
+  in milliseconds.
+- **`state.record`:** `{"n","from":[step,chance],"steps","chances"}`: what this
+  connection has not had yet, and the index of the first of each. The page keeps
+  what is before `from` and puts the rest after it. It starts a game with
+  `join(seated, order)` and plays each step with `replay(step, chance)`.
+- **`state.result`:** `winner` (a seat, or -1), `how` and `aborted`. `how` 0 to 3
+  are the rules' wins (beaches, a side, the last one left, groups), 4 the
+  richest at the cap of 2,000 steps, 5 the richest when the table
+  stopped the game: after 20 minutes, or after about 800 storage writes. An aborted
+  game has no winner, no hand and no record: `rules_changed` (a deploy),
+  `tables_full` (the day's line of writes is reached, or the game was switched
+  off), or a table's own reasons.
+- **Nobody there:** when everyone left, was offline for two minutes or missed 20
+  steps in a row, the game ends and the room goes back to waiting with their
+  seats free. During a game only an accepted step counts as being there, not a
+  START or another command. Whoever was waiting for a seat gets it, and the room
+  then waits as before any first game: for START, or three minutes with two at
+  the table. With nobody waiting, no new game is dealt.
+- **Writes:** each accepted step is saved, about a write a step and an alarm
+  every 20 seconds. A person's step comes at least a second after the last, and
+  a game stops at about 800 writes (`TABLE_LIMITS.boardWritesMost`, looked at
+  between steps). A deal needs room for 240 (`boardWritesHold`) and the
+  writes are billed 40 at a time while the game goes on. Once a bill finds the
+  day's line reached, board games end at once, so they do not eat into what is
+  left before the hard stop. By the awake-time line, all board games of a day
+  together write at most about 25,000 of the tables' 80,000.
+- **Time:** 20 seconds a step, then the server's bot takes it; 1.5 seconds for a
+  player who left, is offline or missed two in a row.
+- **After an eviction** the table plays the stored steps again from the seed: at
+  most about 800, since each was a write. That took 0.3 s for 2,000 steps
+  in Node on a busy machine.
+- **Awake time** counts on the metered games' line and shares ("Awake time" above),
+  with a hold of the same kind.
+- It moves no coins and banks no points. The table's own meter still writes its
+  D1 rows (hands, holds, requests), as for every table.
 
 ## Poker tables
 
@@ -1913,10 +1974,16 @@ between people who talk; the caps above bound what collusion can move.
   settlement balanced), and `the_checked_in_parity_fixture_is_current`.
 - `server/test/awake-meter.test.ts`: the awake-time meter without a game:
   the line and the share as numbers, and the statements of a metered deal
-  and bill beside the card tables', pinned as they were. The tests that
-  played metered games through a table (`quays-awake.test.ts`,
-  `quays-share.test.ts`) went with Lantern Quays and are in the history at
-  384eb4e, for the next metered game to bring back.
+  and bill beside the card tables', pinned as they were.
+- `server/test/board-awake.test.ts`: the meter at a board game's table: a
+  deal takes the awake hold and is refused at the day's line with nothing
+  else changed; games in play count as their longest; a player past their
+  share is closed alone, refused by that room for the day, and the next
+  start deals to the rest; a spent line closes the whole table and holds
+  no share; a game that ends early gives back what it did not use. The
+  cases Lantern Quays' tests had beyond these (D1 stuck for whole events,
+  a bill sent twice, the UTC rollover, a clock that moves back) are in the
+  history at 384eb4e (`quays-awake.test.ts`, `quays-share.test.ts`).
 - `server/test/retired-game.test.ts`: a room stored for a removed game, in
   play and waiting: it closes at the next event, its hold released, no
   points or coins moved, the code free again.

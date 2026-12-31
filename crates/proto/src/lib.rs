@@ -245,6 +245,10 @@ pub const ROOM_CODE_ALPHABET: &str = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 /// Characters in a private room's code.
 pub const ROOM_CODE_LENGTH: usize = 8;
 
+/// The sets of names and figures the property board game is played with, by their
+/// page's folder. A room has one; it changes no rule.
+pub const BOARD_MODES: [&str; 2] = ["pho_nghe", "dac_nhiem"];
+
 /// A run's finish with its ticket in the body, `{"ticket", "score", "won", "seconds"}` (docs/backend.md, "API").
 pub const RUN_FINISH_PATH: &str = "/v1/runs/finish";
 /// A private room by its code in the body, `{"code", "game"?}` (docs/online-tables.md, "HTTP").

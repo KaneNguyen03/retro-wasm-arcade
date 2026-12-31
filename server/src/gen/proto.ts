@@ -43,6 +43,7 @@ export const CLOSE_TOO_MANY = 4008;
 export const CLOSE_TOO_LARGE = 4009;
 export const VN_OFFSET_MS = 25200000;
 export const DAY_MS = 86400000;
+export const BOARD_MODES = ["pho_nghe", "dac_nhiem"];
 export const ARENA_SEATS = 4;
 export const ARENA_ANIMALS = 4;
 export const ARENA_TICK_MS = 50;

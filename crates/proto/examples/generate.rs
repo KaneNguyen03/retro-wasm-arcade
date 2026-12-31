@@ -74,6 +74,7 @@ fn constants() -> Vec<(&'static str, String)> {
         number(CLOSE_TOO_LARGE),
         number(VN_OFFSET_MS),
         number(DAY_MS),
+        texts(BOARD_MODES),
     ]
     .into()
 }

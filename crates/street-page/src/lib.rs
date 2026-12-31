@@ -175,9 +175,17 @@ pub extern "C" fn replay(step: f64, chance: u32) -> u32 {
     })
 }
 
+/// The version of the rules this page plays (`street::rules::VERSION`). A page
+/// joins no table whose version is another.
+#[no_mangle]
+pub extern "C" fn rules_version() -> u32 {
+    VERSION
+}
+
 /// A decision as the number a table takes: `choice`, `target`, `lot` and `sell`
-/// as for `decide`. 0 stands for a roll, and `choice` 5 for a flight to `target`.
-/// -1, which no table takes, if one of them means nothing.
+/// as for `decide`. A roll is choice 0 and a flight is choice 5 with its square as
+/// `target`; both leave the rest at 99 and 0. Returns -1, which no table takes, for
+/// a choice above 63, or a target or lot that is neither a square nor 99.
 #[no_mangle]
 pub extern "C" fn step(choice: u32, target: u32, lot: u32, sell: u32) -> f64 {
     let spot = |x: u32| if x == 99 { Some(None) } else { on(x).map(Some) };
@@ -313,6 +321,27 @@ mod tests {
     }
     fn squares(mask: i32) -> impl Iterator<Item = usize> {
         (0..STOPS).filter(move |&i| mask >> i & 1 == 1)
+    }
+
+    #[test]
+    fn a_change_to_the_rules_changes_their_version() {
+        let mut hash = 0x811c_9dc5_u32;
+        for game in 0..12 {
+            assert!(!start(2 + game % 3, 0b11_10_01_00).is_null());
+            for n in 0..400 {
+                if read(1) == 1 {
+                    break;
+                }
+                if depart(99) == 0 {
+                    roll((game * 1_000 + n) * 7919 % ROLLS as u32);
+                }
+                while read(10) == 1 && read(1) == 0 {
+                    assert_eq!(decide(bot(), 99, 99, 0), 1);
+                }
+                hash = (0..320).fold(hash, |h, at| (h ^ read(at) as u32).wrapping_mul(16_777_619));
+            }
+        }
+        assert_eq!((rules_version(), hash), (1, 0x3387_008d), "raise VERSION with the new hash, or games in play drift");
     }
 
     #[test]

@@ -206,13 +206,15 @@ export function reserve(
     mine: { writes: number; rows: number };
     budgets: { d1Rows: number; writes: number; requestsStop: number };
     awakeMs?: number;
+    /** The writes this deal needs room for, when not `TABLE_LIMITS.writesPerHand`. */
+    writes?: number;
     players?: { account: string; ip: string | null }[];
   },
 ): D1PreparedStatement[] {
   const { day, utc, hold, keys, now, cost, mine, budgets, awakeMs } = deal;
   const players = awakeMs === undefined ? [] : (deal.players ?? []);
   const room = "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?";
-  const binds = [cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, budgets.writes, hold, budgets.requestsStop];
+  const binds = [cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, deal.writes ?? TABLE_LIMITS.writesPerHand, budgets.writes, hold, budgets.requestsStop];
   const shares = players.map((p) => shareKey(p.account));
   const window = shareWindow(now);
   const full = `SELECT key FROM rate_limits WHERE key IN (${shares.map(() => "?").join(", ")}) AND window_start = ? AND count + ? > ?`;
