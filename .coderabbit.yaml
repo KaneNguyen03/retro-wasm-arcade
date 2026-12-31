@@ -135,7 +135,8 @@ reviews:
         The rules and bots of the property board game, run by its pages and by the server. #![no_std], no dependencies,
         no clock and no randomness: the caller supplies every roll. Game::apply (src/rules/steps.rs) is the only way a
         host takes a step from a person: flag a check that moves out of it, chance asked for before the step is
-        accepted, or a view that tells a chance before it is used (docs/adr/0016).
+        accepted, a view that tells a chance before it is used, or a change to the game without a new VERSION
+        (docs/adr/0016).
 
     - path: "crates/street-page/**"
       instructions: |

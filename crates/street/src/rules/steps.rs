@@ -91,8 +91,7 @@ impl Game {
         let r = done.ok_or(Refused::Invalid)?;
         self.steps += 1;
         if self.steps >= STEP_CAP && self.roll.is_none() && !self.over() {
-            let left = self.order.into_iter().filter(|&s| self.alive >> s & 1 == 1);
-            self.victor = left.max_by_key(|&s| self.worth(s)).map(|s| (s, Win::Worth));
+            self.victor = self.leader().map(|s| (s, Win::Worth));
         }
         Ok(r)
     }
@@ -114,6 +113,13 @@ impl Game {
             self.roll = Roll::new(usize::from(roll.0) % OPEN + luck * OPEN);
         }
         self.decide(choice, aim, 0)
+    }
+
+    /// Who is worth most of those still in the game: the later in the order of play,
+    /// if equal.
+    pub fn leader(&self) -> Option<usize> {
+        let left = self.order.into_iter().filter(|&s| self.alive >> s & 1 == 1);
+        left.max_by_key(|&s| self.worth(s))
     }
 
     /// The step a bot takes for the active player, or for a person who is away.
@@ -303,7 +309,7 @@ mod tests {
             g.players[0].at = FAIR;
             g.roll = Roll::new(0);
             g.apply(0, main(None, None, 0), NEVER_ASKED).expect("skips");
-            assert_eq!(g.victory(), Some((winner, Win::Worth)), "{levels:?}");
+            assert_eq!((g.victory(), g.leader()), (Some((winner, Win::Worth)), Some(winner)), "{levels:?}");
         }
     }
 

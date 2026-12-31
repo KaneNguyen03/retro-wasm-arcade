@@ -73,6 +73,14 @@ export const TABLE_LIMITS = {
    *  daily counters (both games). Also the room a deal needs under
    *  `writesAllTablesDay`. */
   writesPerHand: 80,
+  /** The board game: the writes a deal needs room for, a write a step and
+   *  its alarms. Bots took 131 steps with two and 211 with three (medians). */
+  boardWritesHold: 240,
+  /** The board game: a game that has made this many writes ends at once, for
+   *  whoever is worth most: ten times `writesPerHand`, past the longest game
+   *  measured (539 steps with three). A step is saved, and at least
+   *  `CLOCK.boardStep` apart from the last, so this takes about 13 minutes. */
+  boardWritesMost: 800,
   /** A table adds its storage writes to `table_writes` at every deal, at
    *  the end of every hand, when it closes, and whenever this many are
    *  waiting (one, once the count passed `writesAllTablesDay`), so the

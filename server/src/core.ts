@@ -2,7 +2,7 @@ import coreWasm from "./core.wasm";
 import { ARENA_LOG_MAX } from "./gen/proto";
 
 /** The interface version this file speaks; crates/core-wasm ABI_VERSION. */
-export const ABI = 19;
+export const ABI = 20;
 
 /** What the server's one WebAssembly module (crates/core-wasm) exports. */
 export interface Exports {
@@ -30,6 +30,7 @@ export interface Exports {
   lq_apply(h: number, seat: number, choice: number): number;
   lq_bot(h: number): number;
   lq_view(h: number): number;
+  bg_rules(): number;
   bg_new(hi: number, lo: number, seated: number): number;
   bg_free(h: number): void;
   bg_apply(h: number, seat: number, step: number): number;

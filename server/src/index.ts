@@ -37,6 +37,8 @@ export interface Env {
   TABLE_STAKES?: string;
   /** "on": a Tiến lên hand's people bank its weekly points (runs/points.ts). Anything else: online hands earn none. */
   TABLE_POINTS?: string;
+  /** "on": friends open private rooms of the property board game. Anything else: no route, room or message of it answers, and rooms still open close. */
+  TABLE_BOARD?: string;
   /** Where a private room's share link opens, up to the code (default: the live arcade's "?room="). */
   SHARE_BASE?: string;
   /** The D1 rows tables may write in a UTC day, when not TABLE_LIMITS.d1RowsAllTablesDay (a small budget for the PoC, whose database shares the account's quota; see tableBudgets). */

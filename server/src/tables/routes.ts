@@ -6,7 +6,7 @@ import { LIMITS } from "../shared/config";
 import { sha256 } from "../shared/crypto";
 import { dayOf } from "../shared/time";
 import { dailyLimitReached, HttpError, json } from "../shared/http";
-import { gameOfId, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink } from "./config";
+import { gameOfId, isBoardMode, isGame, isRoom, isRoomCode, isTableId, newRoomCode, SHARE_BASE, shareLink } from "./config";
 import type { AdmitRequest } from "./table";
 
 function closedSocket(code: number, reason: string): Response {
@@ -64,6 +64,7 @@ function joined(env: Env, data: Record<string, unknown>): Response {
     waiting: data.waiting,
     code,
     link: code ? shareLink(env.SHARE_BASE || SHARE_BASE, code, isGame(data.game) ? data.game : "tien_len") : null,
+    ...(data.game === "board" ? { mode: data.mode, rules: data.rules } : {}),
     socket: `/v1/tables/${table}/socket`,
   });
 }
@@ -86,6 +87,8 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
   const name = account.nickname;
   if (b.game !== undefined && !isGame(b.game)) throw new HttpError(400, "bad_game");
   const game = isGame(b.game) ? b.game : "tien_len";
+  if (game === "board" && (env.TABLE_BOARD !== "on" || path === "/v1/tables/quick")) throw new HttpError(400, "bad_game");
+  if (game === "board" && b.seats !== undefined) throw new HttpError(400, "bad_seats");
   if (b.seats !== undefined && (game === "lantern_quays" || !Number.isInteger(b.seats) || Number(b.seats) < 2 || Number(b.seats) > 6)) throw new HttpError(400, "bad_seats");
   // The table keeps the key's hash (never the key) to notice a revocation,
   // and the address's salted hash (IPv6 by /56; never the address) for the
@@ -129,11 +132,12 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
   }
   if (path === "/v1/tables/rooms") {
     if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
+    if (game === "board" && !isBoardMode(b.mode)) throw new HttpError(400, "bad_mode");
     await allowed("", true);
     await limitIp(env, req, "room", LIMITS.roomsPerIpHour, now);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = newRoomCode();
-      const r = await admit(env, { account: account.id, name, kind: "private", game, size: b.seats === undefined ? undefined : Number(b.seats), room: b.room, table: `r-${code}`, code, create: true, keyHash, ipKey, ipDay, guest, lobby: attempt === 0 ? 1 : 0 });
+      const r = await admit(env, { account: account.id, name, kind: "private", game, size: b.seats === undefined ? undefined : Number(b.seats), mode: isBoardMode(b.mode) ? b.mode : undefined, room: b.room, table: `r-${code}`, code, create: true, keyHash, ipKey, ipDay, guest, lobby: attempt === 0 ? 1 : 0 });
       if (r.status === 200) return joined(env, r.data);
       if (r.status !== 409) throw new HttpError(r.status, String(r.data.error ?? "table_error"));
     }
