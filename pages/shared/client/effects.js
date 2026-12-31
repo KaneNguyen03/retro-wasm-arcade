@@ -197,13 +197,14 @@ export function effects({ scene, bake }) {
     ring(from, 0xffc83c, 2.6);
     shake(.10);
     to(fx, { crouch: 0, armL: -2.6, armR: -2.6, lean: .2 }, .22);
-    let trail = 0;
+    let trail = 0, was = 0;
     await run(d, u => {
       const e = both(u) * far;
       let i = 0;
       while (i < path.length - 2 && e > sums[i + 1]) i++;
       figure.at.lerpVectors(path[i], path[i + 1], (e - sums[i]) / (sums[i + 1] - sums[i] || 1));
-      if (i) fx.yaw += (turned(i) - fx.yaw) * .2;
+      if (i) fx.yaw += (turned(i) - fx.yaw) * (1 - Math.exp((was - u) * 30));
+      was = u;
       figure.at.y = goal.y + Math.sin(u * PI) * height;
       if (u > .62) fx.lean = mix(.2, -.1, (u - .62) / .38);
       air.fill(1);

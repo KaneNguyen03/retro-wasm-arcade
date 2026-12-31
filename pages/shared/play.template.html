@@ -89,7 +89,7 @@ h1, h2, h3, p { margin: 0 }
 .watch .picked { animation: press .3s; box-shadow: 0 0 0 3px #fff }
 .watch button:not(.picked) { opacity: .72 }
 @keyframes press { 50% { transform: scale(.93) } }
-@media (hover: hover) { #card:not(.watch) .rows button:hover { background: #ffc83c } }
+@media (hover: hover) { #card:not(.watch) .rows button:not(:disabled, [aria-disabled="true"]):hover { background: #ffc83c } }
 .grid { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; gap: 6px; max-height: 34vh; overflow: auto; overscroll-behavior: contain; padding: 2px }
 .grid button { border-left: 9px solid var(--w); text-align: left }
 .grid button[aria-pressed="true"] { background: #7ddc8a; box-shadow: 0 0 0 3px #fff }
@@ -100,7 +100,7 @@ h1, h2, h3, p { margin: 0 }
 .meter b { position: relative; display: block; text-align: center; font-size: 14px; line-height: 20px }
 .sale .rows { grid-template-columns: 1fr 1.5fr }
 .sale .rows > .note, .sale .grid, .sale .meter { grid-column: 1 / -1 }
-.rows button:disabled { background: #4a5168; color: #d9dcea; cursor: default }
+.rows button:disabled, .rows button[aria-disabled="true"] { background: #4a5168; color: #d9dcea; cursor: default }
 .wide #card.list { width: 460px }
 .wide .list .grid { grid-template-columns: repeat(3, 1fr); max-height: 30vh }
 .tall .list .grid { max-height: 25vh }

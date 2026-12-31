@@ -169,7 +169,10 @@ const about = i => {
   else {
     list.push(el('span', '', `${name(o)} · ${levelName(i, q.level)}`), el('span', '', `${t('rent')} ${money(q.rent)}` + (q.level < HOTEL ? ` · ${t('take')} ${money(q.take)}` : '')));
     if (q.level == HOTEL) list.push(el('span', 'dim', t('nohotel')));
-    else if (kind(i) == 'land') list.push(el('span', '', t('nextlevel', levelName(i, q.level + 1), money(ladder(i, o)[q.level - 1].cost), money(ladder(i, o)[q.level - 1].rent))));
+    else if (kind(i) == 'land' && o == me) {
+      const next = ladder(i, o)[q.level - 1];
+      list.push(el('span', '', t('nextlevel', levelName(i, q.level + 1), money(next.cost), money(next.rent))));
+    }
   }
   if (kind(i) == 'land') list.push(el('span', 'dim', groupNote(cur(), i, o < 0 ? 0 : o, false)));
   return list;
@@ -359,7 +362,7 @@ const show = ({ p, verb, title, sub, note, warn, art, ladder: rungs, dice, resul
       e.dataset.i = q.i;
       e.style.setProperty('--w', q.own >= 0 ? color(q.own) : '#8d97a4');
       e.onpointerenter = () => board.mark(q.i);
-      e.onpointerleave = () => board.mark(-1);
+      e.onpointerleave = () => board.mark(asking?.pin ?? -1);
     });
     list.append(grid);
   }
@@ -389,17 +392,21 @@ const ask = spec => new Promise((done, stop) => {
     const q = go && spec.tiles.find(q => q.v == v);
     if (!q) return end(done)(v);
     for (const e of c.querySelectorAll('[data-i]')) e.setAttribute('aria-pressed', e.dataset.i == q.i);
-    go.disabled = false;
+    go.removeAttribute('aria-disabled');
     go.dataset.v = v;
     go.replaceChildren(el('b', '', spec.confirm(q.i)), el('span', '', q.note));
     board.offer(spec.tiles.map(x => x.i), [q.i]);
-    board.mark(q.i);
+    board.mark(asking.pin = q.i);
+    go.focus({ preventScroll: true });
     cue('tap');
   };
-  if (go) go.disabled = true;
+  if (go) {
+    go.setAttribute('aria-disabled', 'true');
+    for (const e of c.querySelectorAll('[data-i]')) e.setAttribute('aria-pressed', 'false');
+  }
   asking = { done: pick, auto: () => end(stop)(new Auto()), tiles: spec.tiles || [] };
-  for (const e of c.querySelectorAll('button')) e.onclick = () => asking && (e.dataset.i ? pick : end(done))(+e.dataset.v);
-  (c.querySelector('button.main:enabled') ?? c.querySelector('button'))?.focus({ preventScroll: true });
+  for (const e of c.querySelectorAll('button')) e.onclick = () => asking && e.getAttribute('aria-disabled') != 'true' && (e.dataset.i ? pick : end(done))(+e.dataset.v);
+  (c.querySelector('button.main') ?? c.querySelector('button'))?.focus({ preventScroll: true });
 });
 const watch = async (spec, choice, id) => {
   const c = show(spec);
@@ -1148,7 +1155,7 @@ const peek = i => {
   const e = $('#peek');
   tapped = i;
   feed();
-  board?.mark(i);
+  board?.mark(i < 0 ? asking?.pin ?? -1 : i);
   clearTimeout(e.timer);
   e.hidden = i < 0;
   e.classList.toggle('heard', $('#feed').offsetHeight > 0);

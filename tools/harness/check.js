@@ -533,7 +533,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       if (n > 0 && viewport.name !== PAGE_FULL) continue;
       const clockwise = async (tab) => {
         const way = await tab.evaluate(() => document.body.dataset.way);
-        check(`${card}: the squares run clockwise on the screen in the order the pieces walk them`, way === "clockwise", `${way}`);
+        check(`${card}: the board is laid out clockwise on the screen: its squares in the order the pieces walk them`, way === "clockwise", `${way}`);
       };
       const within = (wait, late) => wait.then((h) => h.jsonValue(), (e) => { if (e.name !== "TimeoutError") throw e; return late; });
       if (viewport.name === "phone-landscape") {
