@@ -5,10 +5,15 @@ use std::cell::RefCell;
 const LEN: usize = 1024;
 const SEAT: usize = 16;
 const PLOT: usize = 64;
+const CHARM: usize = 320;
+const DUEL_WITH: usize = 324;
 const RECEIPT: usize = 330;
 const DRAWN: usize = 340;
 const LADDER: usize = 350;
 const DUES: usize = 380;
+const FOUGHT: usize = 390;
+/// Bit 4 of the seats of `join`: a game with craft charms and duels.
+const CHARMS_ON: u32 = 1 << 4;
 const OFFERS: usize = 400;
 
 struct Table {
@@ -37,6 +42,7 @@ fn code(a: Action) -> i32 {
         Action::Host => 13,
         Action::Flight => 14,
         Action::Card => 15,
+        Action::Duel(_) => 16,
     }
 }
 
@@ -88,6 +94,10 @@ fn write(t: &mut Table) {
             lacking as i32,
         ]);
     }
+    for (s, p) in g.players().iter().enumerate() {
+        t.buf[CHARM + s] = p.charm.map_or(-1, i32::from);
+    }
+    t.buf[DUEL_WITH] = index(g.duel());
     for (i, p) in g.plots().iter().enumerate() {
         t.buf[PLOT + i * 8..][..8].copy_from_slice(&[
             index(p.owner),
@@ -104,10 +114,10 @@ fn write(t: &mut Table) {
 
 fn receipt(t: &mut Table, r: &Receipt) {
     let other = match r.action {
-        Action::Rent(o) | Action::Takeover(o) => Some(o),
+        Action::Rent(o) | Action::Takeover(o) | Action::Duel(o) => Some(o),
         _ => None,
     };
-    t.buf[RECEIPT..][..7].copy_from_slice(&[
+    t.buf[RECEIPT..][..8].copy_from_slice(&[
         r.seat as i32,
         r.from as i32,
         r.at as i32,
@@ -115,7 +125,11 @@ fn receipt(t: &mut Table, r: &Receipt) {
         r.amount as i32,
         (r.sold | r.drawn.map_or(0, |d| d.sold)) as i32,
         index(other),
+        r.charm.map_or(-1, i32::from),
     ]);
+    t.buf[FOUGHT..][..6].copy_from_slice(&r.duel.map_or([-1; 6], |d| {
+        [d.picks[0].into(), d.picks[1].into(), d.charms[0].into(), d.charms[1].into(), d.won.into(), d.by as i32]
+    }));
     t.buf[DRAWN..][..7].copy_from_slice(&r.drawn.map_or([-1; 7], |d| {
         [
             d.card as i32,
@@ -138,12 +152,14 @@ pub extern "C" fn start(seats: u32, order: u32) -> *const i32 {
     begin(Game::new(seats as usize, 0).and_then(|g| g.in_order(order)))
 }
 
-/// Starts the game an online table dealt to the seats marked in `mask`; `order`
-/// as for `start`, the seats not dealt in last. `replay` plays it on.
+/// Starts the game an online table dealt to the seats marked in bits 0 to 3 of
+/// `mask`; `order` as for `start`, the seats not dealt in last. Bit 4 of `mask`
+/// is a game with craft charms and duels. `replay` plays it on.
 #[no_mangle]
 pub extern "C" fn join(mask: u32, order: u32) -> *const i32 {
     let order = std::array::from_fn(|k| (order >> (2 * k) & 3) as usize);
-    begin(u8::try_from(mask).ok().and_then(Game::seated).and_then(|g| g.in_order(order)))
+    let game = u8::try_from(mask & !CHARMS_ON).ok().and_then(Game::seated).and_then(|g| g.in_order(order));
+    begin(game.map(|g| if mask & CHARMS_ON == 0 { g } else { g.with_charms() }))
 }
 
 fn begin(game: Option<Game>) -> *const i32 {
@@ -330,6 +346,28 @@ mod tests {
         assert_eq!((replay(0.0, 324), replay(0.0, u32::MAX), replay(1.0, 0), replay(-1.0, 0)), (0, 0, 0, 0));
         assert!(all() == before);
         assert_eq!((replay(0.0, 1), read(SEAT), replay(1.0, 0)), (2, 3, 1));
+    }
+
+    #[test]
+    fn the_page_reads_the_charms_and_a_duel_from_the_record() {
+        assert!(!join(0b11, 0b11_10_01_00).is_null());
+        assert_eq!((replay(0.0, 324), read(CHARM), read(DUEL_WITH)), (0, -1, -1), "no charm in a game without them");
+        assert!(!join(0b11 | CHARMS_ON, 0b11_10_01_00).is_null());
+        for (n, at) in [(dice(6, 6, 0), 12), (dice(6, 6, 0), 24)] {
+            for seat in 0..2 {
+                assert_eq!((replay(0.0, n + 4 * 324), read(SEAT + seat * 12), read(RECEIPT + 7), read(CHARM + seat)), (2, at, -1, -1));
+                assert_eq!((read(DUEL_WITH), replay(1.0, 0)), (-1, 1));
+            }
+        }
+        let lap = dice(4, 5, 0) + 3 * 324;
+        assert_eq!((replay(0.0, lap), read(SEAT), read(RECEIPT + 7), read(CHARM), replay(1.0, 0)), (2, 1, 3, 3, 1));
+        assert_eq!((replay(0.0, lap), read(SEAT + 12), read(CHARM + 1), read(DUEL_WITH)), (2, 1, 3, 0));
+        let duel = Step::Duel { mine: GUARD, theirs: GUARD }.number();
+        assert_eq!((duel, replay(duel, 2)), (f64::from(6 | 2 << 6 | 2 << 12), 0), "a draw that cannot be");
+        assert_eq!(replay(duel, 1), 2);
+        assert_eq!([read(RECEIPT + 3), read(RECEIPT + 4), read(RECEIPT + 6)], [16, 180_000, 0]);
+        assert_eq!((0..6).map(|k| read(FOUGHT + k)).collect::<Vec<_>>(), [2, 2, 3, 3, 0, 2]);
+        assert_eq!([read(CHARM), read(CHARM + 1), read(DUEL_WITH), read(0)], [-1, -1, -1, 0]);
     }
 
     #[test]
