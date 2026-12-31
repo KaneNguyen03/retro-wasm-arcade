@@ -1,4 +1,4 @@
-import { S2, ball, beacon, box, cyl, ext, flag, rail, rng, tor } from '../../shared/client/parts.js';
+import { S2, ball, beacon, box, cyl, ext, flag, rail, rng, tor } from '../parts.js';
 import { CREAM, WOOD, door, lights, roof } from './village.js';
 
 const SEA = 0x3f9fba, FOAM = 0xcdeef2, BLUE = 0x5fa8cf, SAND = 0xf0dcae, CORAL = 0xe8795f;

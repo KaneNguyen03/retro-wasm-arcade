@@ -24,7 +24,7 @@ test('Vietnamese and English say the same things', () => {
 });
 
 test('the way back to the lobby is in the page before any script runs', () => {
-  const html = readFileSync(new URL('../play.template.html', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../../shared/play.template.html', import.meta.url), 'utf8');
   assert.match(html, /<a id="home" href="\.\.\/">[^<]+<\/a>/);
   assert.match(html, /id="lhome" href="\.\.\/"[^>]*>[^<]+<\/a>/);
 });

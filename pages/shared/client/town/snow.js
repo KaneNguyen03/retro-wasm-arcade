@@ -1,4 +1,4 @@
-import { S2, PI, ball, box, cyl, flag, rng, tor } from '../../shared/client/parts.js';
+import { S2, PI, ball, box, cyl, flag, rng, tor } from '../parts.js';
 import { LAMP, WOOD, door, lights, roof } from './village.js';
 
 const SNOW = 0xffffff, SHADE = 0xd6e8f2, LOG = 0xa8744a, DARK = 0x7f5636, PINE = 0x3f8f73, ICE = 0x9fd6ec, CARROT = 0xf08a3c, COAL = 0x2b2431;

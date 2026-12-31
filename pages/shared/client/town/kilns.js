@@ -1,4 +1,4 @@
-import { S2, PI, arch, ball, box, cyl, ext, flag, gwin, lathe, rail, rng } from '../../shared/client/parts.js';
+import { S2, PI, arch, ball, box, cyl, ext, flag, gwin, lathe, rail, rng } from '../parts.js';
 
 const BRICK = 0xb8603f, PALE = 0xd98a5f, STONE = 0xe6d2b0, TILE = 0x8f4a34, GLOW = 0xffb347, WOOD = 0x8a5a34, CLAY = 0xd98d5a, WATER = 0x6fb7c9;
 

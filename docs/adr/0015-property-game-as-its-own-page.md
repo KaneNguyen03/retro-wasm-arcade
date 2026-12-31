@@ -90,7 +90,8 @@ rules, and the turn goes on from there.
 
 Code shared by property-board pages (the rules wrapper, bots, turn order,
 board engine, 3D helpers, effects, dice, audio, quality watcher, page boot
-loop, and esbuild helper) lives in `pages/shared/`. Game pages import it
+loop, and esbuild helper) lives in `pages/shared/`, with the page template, the street scenery (`client/town/`), the
+board texts and the seat-colour picker. Game pages import it
 directly and supply their own theme (`maps`, `worlds`, `specialVi`, `props`,
 `build`, `model`, `names`, `text`, `saved`, `defaultPerson`) plus their own
 `play.template.html`. `pages/shared/` has no `package.json` of its own, may
