@@ -250,7 +250,11 @@ rounding. The drawn size is read only after the card's animations have
 ended: the opening one starts at 55%, and a 48 px button measured on its first
 frame is 26 px. After a lost WebGL context the step count (one for
 every roll, flight and decision, `plies` in the rules) and the cash must be the
-same, and then the game must take its next step. The stills (`-card`,
+same, and then the game must take its next step. The squares must run
+clockwise on the screen in the order the pieces walk them (the page projects
+its 32 squares through its camera into `data-way` on `body`), read in the
+flight game and before the first still, so on the phone both ways up and on
+the tablet. The stills (`-card`,
 `-contest`, `-list`) come from one fixed game (`PAGE_STILLS_GAME`). When the
 game passes the step in `PAGE_STILLS_BY` without the scene, the check
 `the game … comes to its …` fails at once. On the phone on its side a second

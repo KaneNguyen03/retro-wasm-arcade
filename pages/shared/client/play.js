@@ -169,6 +169,7 @@ const about = i => {
   else {
     list.push(el('span', '', `${name(o)} · ${levelName(i, q.level)}`), el('span', '', `${t('rent')} ${money(q.rent)}` + (q.level < HOTEL ? ` · ${t('take')} ${money(q.take)}` : '')));
     if (q.level == HOTEL) list.push(el('span', 'dim', t('nohotel')));
+    else if (kind(i) == 'land') list.push(el('span', '', t('nextlevel', levelName(i, q.level + 1), money(ladder(i, o)[q.level - 1].cost), money(ladder(i, o)[q.level - 1].rent))));
   }
   if (kind(i) == 'land') list.push(el('span', 'dim', groupNote(cur(), i, o < 0 ? 0 : o, false)));
   return list;
@@ -203,6 +204,7 @@ const digest = s => [s.plies, ...s.P.map(P => P.cash)].join();
 const hud = () => {
   const s = cur();
   document.body.dataset.game = digest(s);
+  document.body.dataset.way = board.way();
   s.P.forEach((P, p) => {
     const e = seat(p), before = shown[p];
     e.classList.toggle('on', playing == p && !s.over);
@@ -381,11 +383,23 @@ const settle = () => {
   board.mark(-1);
 };
 const ask = spec => new Promise((done, stop) => {
-  const c = show(spec);
+  const c = show(spec), go = spec.confirm && c.querySelector('.rows > button.main');
   const end = f => v => { asking = null; if (spec.stay && f == done) settle(); else hide(); cue('tap'); f(v); };
-  asking = { done: end(done), auto: () => end(stop)(new Auto()), tiles: spec.tiles || [] };
-  for (const e of c.querySelectorAll('button')) e.onclick = () => asking?.done(+e.dataset.v);
-  (c.querySelector('button.main') ?? c.querySelector('button'))?.focus({ preventScroll: true });
+  const pick = v => {
+    const q = go && spec.tiles.find(q => q.v == v);
+    if (!q) return end(done)(v);
+    for (const e of c.querySelectorAll('[data-i]')) e.setAttribute('aria-pressed', e.dataset.i == q.i);
+    go.disabled = false;
+    go.dataset.v = v;
+    go.replaceChildren(el('b', '', spec.confirm(q.i)), el('span', '', q.note));
+    board.offer(spec.tiles.map(x => x.i), [q.i]);
+    board.mark(q.i);
+    cue('tap');
+  };
+  if (go) go.disabled = true;
+  asking = { done: pick, auto: () => end(stop)(new Auto()), tiles: spec.tiles || [] };
+  for (const e of c.querySelectorAll('button')) e.onclick = () => asking && (e.dataset.i ? pick : end(done))(+e.dataset.v);
+  (c.querySelector('button.main:enabled') ?? c.querySelector('button'))?.focus({ preventScroll: true });
 });
 const watch = async (spec, choice, id) => {
   const c = show(spec);
@@ -786,7 +800,7 @@ const askFlight = s => {
   cue('turn');
   const use = i => s.T[i].owner != p ? 1 : kind(i) == 'land' && s.T[i].level < HOTEL ? 0 : 2;
   const list = bits(s.flights).sort((a, b) => use(a) - use(b) || a - b);
-  return ask({ p, verb: t('yours'), title: t('flywhere'), sub: t('flyw'), tiles: list.map(i => tileRow(s, i, i)), back: { v: -1, label: t('rollinstead'), note: t('ticketlost') } });
+  return ask({ p, verb: t('yours'), title: t('flywhere'), sub: t('flyw'), tiles: list.map(i => tileRow(s, i, i)), confirm: i => t('flyto', spot(i)), rows: [{ v: -2, label: t('pickfirst'), main: 1 }], back: { v: -1, label: t('rollinstead'), note: t('ticketlost') } });
 };
 async function depart(s, id) {
   const p = s.turn, to = await source.flight(s, id);

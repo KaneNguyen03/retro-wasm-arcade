@@ -531,6 +531,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await fits(page, `${card}, start page`);
       await shot(card, `${card}, its start page`);
       if (n > 0 && viewport.name !== PAGE_FULL) continue;
+      const clockwise = async (tab) => {
+        const way = await tab.evaluate(() => document.body.dataset.way);
+        check(`${card}: the squares run clockwise on the screen in the order the pieces walk them`, way === "clockwise", `${way}`);
+      };
       const within = (wait, late) => wait.then((h) => h.jsonValue(), (e) => { if (e.name !== "TimeoutError") throw e; return late; });
       if (viewport.name === "phone-landscape") {
         const tab = await context.newPage();
@@ -540,6 +544,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.waitForSelector("#seats .no", { state: "attached", timeout: 300000 });
           const flight = await within(tab.waitForFunction(webgl.FLEW, PAGE_FLIGHT.step, { timeout: 180000 }), "stands still after 180 s");
           check(`${card}: in the game ${PAGE_FLIGHT.game} a bot flies at step ${PAGE_FLIGHT.step} and the game goes on`, flight === "flew", `${flight}, at ${await tab.evaluate(webgl.GAME, "game")}; after a change of the rules or the bots, choose a new seed`);
+          await clockwise(tab);
         } finally {
           await tab.close().catch(() => {});
         }
@@ -557,6 +562,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             const met = await within(tab.waitForFunction(webgl.REACHED, { still: webgl.STILLS[still], last }, { timeout: 180000 }), "not reached in 180 s");
             check(`${card}: the game ${PAGE_STILLS_GAME} comes to its ${still} by step ${last}`, met === "seen", `${met}; after a change of the rules or the bots, choose a new seed`);
             if (met !== "seen") break;
+            if (still === stills[0]) await clockwise(tab);
             await tab.waitForTimeout(1200);
             const { board, below, sides } = await tab.evaluate(webgl.ROOM);
             check(`${card}, ${still}: it is at the bottom, inside the window`, below >= 0 && below <= 24, `${below} px below it`);
