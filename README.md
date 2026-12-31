@@ -143,6 +143,10 @@ The depth is in [docs/](docs/): start with the [engineering overview](docs/overv
 - Phố Nghề (`pages/pho_nghe/`, `crates/street/`): by minh.sys (bnhminh1010), written
   with an AI assistant (Claude), under this repository's licence. Its rules grew from
   this repository's `crates/quays`.
+- Cờ Tỷ Phú: Đặc Nhiệm, a working title (`pages/dac_nhiem/`): the same board, rules
+  and bots with its own figures, made for this project by minh.sys (bnhminh1010) with
+  AI assistants (Claude), under this repository's licence. It uses three.js 0.188.0;
+  the build puts its licence text at `dac_nhiem/licences.txt`.
 
 ## Licence
 

@@ -1,4 +1,4 @@
-import { T, S2, PI, ball, box, cyl, ext, holes, kit, ringPts, tor } from './parts.js';
+import { T, S2, PI, ball, box, cyl, ext, holes, kit, ringPts, tor } from '../parts.js';
 
 const RED = 0xe0564a, CREAM = 0xfbf1dc, GOLD = 0xf6c445, WOOD = 0x9a6a3e, BLUE = 0x3f97d6, GREEN = 0x5aa85a, IRON = 0xaab4bf;
 const MODELS = [

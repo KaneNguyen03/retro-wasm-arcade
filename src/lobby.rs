@@ -516,7 +516,8 @@ impl Lobby {
         match self.section {
             Section::Games => {
                 let (f, _) = featured(area.w, area.h, card_hub(area.w, area.h, self.table.1.is_some()).bottom);
-                let cards = grid(cx.games.len().saturating_sub(1 + games::CARD_GAMES.len()), area.w, f.bottom() + heading_gap(area.h));
+                let listed = cx.games.len().saturating_sub(1 + games::CARD_GAMES.len());
+                let cards = grid(listed + page_card::EXTRA.len(), area.w, f.bottom() + heading_gap(area.h));
                 cards.last().map_or(f.bottom(), |c| c.bottom()) + 24.0
             }
             Section::Ranking => match cx.ledger.board() {
@@ -809,7 +810,7 @@ impl Lobby {
         }
 
         let listed: Vec<usize> = arcade.into_iter().filter(|&i| i != fi).collect();
-        let cards = grid(listed.len(), area.w, f.bottom() - o.y + gap);
+        let cards = grid(listed.len() + page_card::EXTRA.len(), area.w, f.bottom() - o.y + gap);
         let mut hover = None;
         for (rel, &i) in cards.iter().zip(&listed) {
             let r = at(*rel);
@@ -851,6 +852,34 @@ impl Lobby {
             }
             if taps.tapped(r) {
                 chosen = open(cx.games, i);
+            }
+        }
+        for (rel, page) in cards[listed.len()..].iter().zip(&page_card::EXTRA) {
+            let r = at(*rel);
+            if r.bottom() < area.y || r.y > area.bottom() {
+                continue;
+            }
+            let held = taps.held(r);
+            let hot = taps.over(r) && !cx.touch;
+            kit::surface(r, 16.0, if held { p.s2 } else { p.s1 }, if hot { p.text_low } else { p.line });
+            let screen = Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.h - 72.0);
+            draw_scene(cx.ui, screen, area, page_card::PREVIEW_HEIGHT, |w| page_card::preview_ops(w, preview_t(cx.games.len())));
+            if held {
+                art::rect(screen.x, screen.y, screen.w, screen.h, alpha(p.bg, 0.3));
+            }
+            let room = r.w - 24.0;
+            let wide = text_width(page.title, ty::BODY) > room;
+            for (n, line) in page_card::title_lines(page.title, wide).enumerate() {
+                ui::text_fit(line, r.x + 12.0, screen.bottom() + 26.0 + n as f32 * 20.0, ty::BODY, room, p.text_hi);
+            }
+            if is_new(page.added, today) {
+                kit::tag(screen.x + 8.0, screen.y + 8.0, tr(S::New));
+            }
+            if let Some(v) = shown(r) {
+                harness::target(page.id, v, cx.ui.scale);
+            }
+            if taps.tapped(r) {
+                device::open_page(page.path);
             }
         }
         if hover.is_some() && hover != self.hover && !cx.touch {

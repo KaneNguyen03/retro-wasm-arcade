@@ -1,4 +1,4 @@
-import { S2, PI, box, cyl, flag, rng, tor } from './parts.js';
+import { S2, PI, box, cyl, flag, rng, tor } from '../parts.js';
 import { CREAM, LAMP, WOOD, cloth, door, lights, roof } from './village.js';
 
 const INDIGO = 0x4a63c9, SAFFRON = 0xf2b53a, ROSE = 0xe57a9c, GREEN = 0x6fb58a, WALL = 0xf0dcb4, BEAM = 0x7a5232;

@@ -42,6 +42,7 @@ const STEP_MS = 33;
 const BOMB = "bomb_factory";
 const XI_DACH = "xi_dach";
 const PAGE_CARDS = { lantern_quays: "pho_nghe" };
+const EXTRA_PAGES = ["dac_nhiem"];
 const PAGE_PACED = ["phone-portrait", "phone-landscape"];
 const PAGE_SAMPLE_MS = 12000;
 const PAGE_STILLS = { "phone-portrait": ["card", "contest", "list"], "tablet-portrait": ["card", "contest", "list"] };
@@ -468,7 +469,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     rec.frameMs = await d.frameTime(8);
   });
   await record("page-card", async ({ check, shot, note }) => {
-    for (const card of Object.values(PAGE_CARDS)) {
+    for (const card of [...Object.values(PAGE_CARDS), ...EXTRA_PAGES]) {
       await d.open(baseUrl, query({}));
       await d.frames(4);
       check(`the ${card} card can be scrolled to`, await d.reveal(card), "never in view");

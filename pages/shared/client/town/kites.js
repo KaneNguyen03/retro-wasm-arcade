@@ -1,4 +1,4 @@
-import { S2, PI, box, cyl, ball, ext, flag, rail, rng, tor } from './parts.js';
+import { S2, PI, box, cyl, ball, ext, flag, rail, rng, tor } from '../parts.js';
 
 const GRASS = 0x8cc66a, STRAW = 0xe8c46a, BAMBOO = 0xc9a24f, WALL = 0xf7ead0, SKY = 0x6fb9e6, DOOR = 0x8a5a34, LAMP = 0xffdf8a;
 const SAILS = [0xe8564a, 0x4a9fe0, 0xf2b53a, 0x9a6fd0];

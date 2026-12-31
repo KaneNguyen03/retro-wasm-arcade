@@ -1,36 +1,12 @@
 import { T, RES } from './kit.js';
 import { kit, lit, tile, flag, V, cyl, box, oct, beacon, rng, PI, ext, key, plateTex, hexa, holes, ringPts } from './parts.js';
-import { props } from './props.js';
-import { build } from './figure.js';
-import { photo } from './photo.js';
-import { seatColors } from './names.js';
 import { rig } from './walk.js';
 import { bake } from './bake.js';
 import { effects } from './effects.js';
 import { minis } from './minis.js';
 import { motion } from './motion.js';
 import { LEVELS, watcher } from './quality.js';
-import { kilns } from './kilns.js';
-import { market } from './market.js';
-import { snow } from './snow.js';
-import { dyes } from './dyes.js';
-import { bay } from './bay.js';
-import { dunes } from './dunes.js';
-import { flowers } from './flowers.js';
-import { kites } from './kites.js';
 
-const WORLD = {
-  kilns: ['Kiln Lane', ['Clay', 'Firewood', 'Glaze', 'Roof Tile', 'Big Kiln'], 0xf09a5c],
-  market: ['Old Market', ['Fruit', 'Rice', 'Tea', 'Noodle', 'Sweet Soup'], 0xf0b95c],
-  snow: ['Snow Hill', ['Snowball', 'Salt', 'Pine', 'Mist', 'Cabin'], 0x6cc4e6],
-  dyes: ['Dye Yard', ['Indigo', 'Turmeric', 'Thread', 'Cotton', 'Silk'], 0x6f8fe8],
-  bay: ['Windy Bay', ['Wave', 'Sail', 'Anchor', 'Buoy', 'Harbour'], 0x4fb3c9],
-  dunes: ['Sand Hills', ['Seashell', 'Pineapple', 'Breeze', 'Well', 'Lookout'], 0xe8bd5a],
-  flowers: ['Flower Wood', ['Roots', 'Moss', 'Mushroom', 'Leaf', 'Blossom'], 0xf08fb4],
-  kites: ['Kite Field', ['Grass', 'Bamboo', 'Paper', 'String', 'Whistle'], 0x8cc66a],
-};
-export const MAPS = { inner: [kilns, market, snow, dyes], outer: [bay, dunes, flowers, kites] };
-const VI = { Start: 'Khởi hành', Isle: 'Đảo', Fair: 'Hội Phố', Flight: 'Bay', Chance: 'Cơ hội', Tax: 'Thuế', Beach: 'Biển' };
 const SPECIAL = { 0: 'Start', 8: 'Isle', 16: 'Fair', 24: 'Flight', 7: 'Chance', 13: 'Chance', 19: 'Chance', 26: 'Chance', 10: 'Tax', 30: 'Tax' };
 const BEACHES = [4, 12, 20, 28];
 const HOTEL = 4;
@@ -66,9 +42,11 @@ const STANDS = SQUARES.map(({ i, s, x, z }) => {
 });
 const HUDDLE = [[], [[0, 0, 1]], [[-.68, .1, .72], [.68, .1, .72]], [[-.68, .34, .70], [.68, .34, .70], [0, -.62, .70]], [[-.68, .40, .68], [.68, .40, .68], [-.68, -.66, .68], [.68, -.66, .68]]];
 
-export async function start({ canvas, map, team, colors = seatColors(team), w, h, level = 0, smooth = true, lang }) {
+export async function start({ canvas, map, team, colors, w, h, level = 0, smooth = true, lang, theme }) {
+  const { maps: MAPS, worlds: WORLD, specialVi: VI = {}, props, build, photo } = theme;
+  const fallback = Object.keys(MAPS)[0];
   await document.fonts.load('600 20px BV');
-  const worlds = MAPS[Object.hasOwn(MAPS, map) ? map : 'inner'], seatColor = colors;
+  const worlds = MAPS[Object.hasOwn(MAPS, map) ? map : fallback], seatColor = colors;
   const names = [], info = [], tops = [], cells = [];
 
   let ended = false, dirty = true;

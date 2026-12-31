@@ -1,4 +1,4 @@
-import { T, C, S2, PI, V, ball, box, cap, cyl, dome, ext, kit, lathe, loft, tor } from './parts.js';
+import { T, C, S2, PI, V, ball, box, cap, cyl, dome, ext, kit, lathe, loft, tor } from '../../shared/client/parts.js';
 import { craftColors, craftOf } from './names.js';
 
 const HIP = [.26, 1.30, 0], KNEE = [.29, .80, .05], FOOT = [.31, .18, 0], ARM = [.52, 2.20, 0], HAND = [.86, 1.52, .16];
