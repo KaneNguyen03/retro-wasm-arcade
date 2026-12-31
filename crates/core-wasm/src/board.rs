@@ -3,37 +3,37 @@ use cards::Rng;
 use std::cell::RefCell;
 use std::fmt::Write;
 use street::rules::steps::{Refused, Step};
-use street::rules::Game;
-
-/// Bit 4 of the seats of `bg_new`: a game with craft charms and duels.
-const CHARMS: u32 = 1 << 4;
-const PICKS: u64 = 0x5bd1_e995_7b3f_2c41;
+use street::rules::{Game, DUEL, STRIKE};
 
 struct Board {
     game: Game,
     rng: Rng,
     chances: Vec<usize>,
-    seed: u64,
 }
 
 impl Board {
     fn deal(seed: u64, mask: u32) -> Option<Self> {
         let mut rng = Rng::new(seed);
-        let game = Game::seated(u8::try_from(mask & !CHARMS).ok()?)?;
+        let game = Game::dealt(mask)?;
         let (mut order, seated) = (game.order(), game.seats().count());
         rng.shuffle(&mut order[..seated]);
-        let game = game.in_order(order)?;
-        let game = if mask & CHARMS == 0 { game } else { game.with_charms() };
-        Some(Self { game, rng, chances: Vec::new(), seed })
+        Some(Self { game: game.in_order(order)?, rng, chances: Vec::new() })
     }
 
-    fn pick(&self, seat: usize) -> u8 {
-        let at = (u64::from(self.game.plies()) << 2) | (seat as u64 & 3);
-        1 + Rng::new(self.seed ^ PICKS ^ at).below(3) as u8
-    }
-
-    fn picks(&self) -> [u8; 2] {
-        [self.pick(self.game.turn()), self.pick(self.game.duel().unwrap_or_default())]
+    fn take(&mut self, step: Step) -> i32 {
+        let Board { game, rng, chances } = self;
+        let done = game.apply(game.turn(), step, |n| {
+            let c = rng.below(n);
+            chances.push(c);
+            c
+        });
+        match done {
+            Ok(_) if game.over() => 5,
+            Ok(_) => 1,
+            Err(Refused::Over) => -1,
+            Err(Refused::Turn) => -2,
+            Err(Refused::Invalid) => BAD_INPUT,
+        }
     }
 
     fn view(&self, since: usize) -> String {
@@ -74,57 +74,59 @@ pub extern "C" fn bg_free(h: u32) {
 }
 
 /// Carries out `step` (`street::rules::steps::Step::number`) for `seat`: 1, or
-/// 5 when it ended the game. A refusal (-1 the game is over, -2 not this seat's
-/// turn, -10 not a step that is open) changes nothing and draws nothing.
+/// 5 when it ended the game. A refusal changes nothing and draws nothing: -9 no
+/// such game, -1 the game is over, -2 not this seat's turn, -10 not a step that
+/// is open, in that order. A duel is never taken here, whatever the number:
+/// only `bg_fight` fights one, so that no seat sends both picks.
 #[no_mangle]
 pub extern "C" fn bg_apply(h: u32, seat: u32, step: f64) -> i32 {
-    let Some(step) = Step::from_number(step) else {
-        return BAD_INPUT;
-    };
     with(h, |b| {
-        let Board { game, rng, chances, .. } = b;
-        let done = game.apply(seat as usize, step, |n| {
-            let c = rng.below(n);
-            chances.push(c);
-            c
-        });
-        match done {
-            Ok(_) if game.over() => 5,
-            Ok(_) => 1,
-            Err(Refused::Over) => -1,
-            Err(Refused::Turn) => -2,
-            Err(Refused::Invalid) => BAD_INPUT,
+        if b.game.over() {
+            return -1;
+        }
+        if seat as usize != b.game.turn() {
+            return -2;
+        }
+        match Step::from_number(step) {
+            Some(step) if !matches!(step, Step::Duel { .. }) => b.take(step),
+            _ => BAD_INPUT,
         }
     })
     .unwrap_or(NO_TABLE)
 }
 
+/// Fights the duel that is open (`bg_duel`) for the player whose turn it is:
+/// `mine` is that player's pick and `theirs` the owner's, each 1 strike, 2 guard
+/// or 3 feint. Returns as `bg_apply` does. The host calls it once it holds both
+/// picks and has shown neither; the picks of a bot and of a person who does not
+/// answer are the host's to draw, from a source no player can work out.
+#[no_mangle]
+pub extern "C" fn bg_fight(h: u32, mine: u32, theirs: u32) -> i32 {
+    with(h, |b| match (u8::try_from(mine), u8::try_from(theirs)) {
+        (Ok(mine), Ok(theirs)) => b.take(Step::Duel { mine, theirs }),
+        _ if b.game.over() => -1,
+        _ => BAD_INPUT,
+    })
+    .unwrap_or(NO_TABLE)
+}
+
 /// The step a bot takes for the player whose turn it is, or -1 once the game is
-/// over. A duel it starts carries `bg_pick` for both seats; a host that asks a
-/// person for the owner's pick puts that in bits 12 to 17 instead.
+/// over. 6, which `bg_apply` never takes, says the bot calls a duel: the host
+/// draws the picks and calls `bg_fight`.
 #[no_mangle]
 pub extern "C" fn bg_bot(h: u32) -> f64 {
-    with(h, |b| b.game.bot_step(b.picks()).map_or(-1.0, Step::number)).unwrap_or(f64::from(NO_TABLE))
+    let step = |g: &Game| match g.bot_step([STRIKE, STRIKE]) {
+        Some(Step::Duel { .. }) => f64::from(DUEL),
+        Some(step) => step.number(),
+        None => -1.0,
+    };
+    with(h, |b| step(&b.game)).unwrap_or(f64::from(NO_TABLE))
 }
 
 /// The seat the player whose turn it is may challenge to a duel now, or -1.
 #[no_mangle]
 pub extern "C" fn bg_duel(h: u32) -> i32 {
     with(h, |b| b.game.duel().map_or(-1, |o| o as i32)).unwrap_or(NO_TABLE)
-}
-
-/// The pick (1 strike, 2 guard, 3 feint) of a bot, or of a person who did not
-/// answer, for `seat` in the duel that is open now: -10 if none is, or `seat` is
-/// neither the challenger nor the owner. It comes from the seed, the count of
-/// moves and the seat, and uses none of the game's chances, so asking changes
-/// nothing. A host tells it to nobody before the step of the duel is accepted.
-#[no_mangle]
-pub extern "C" fn bg_pick(h: u32, seat: u32) -> i32 {
-    with(h, |b| {
-        let fights = b.game.duel().is_some_and(|o| seat as usize == o || seat as usize == b.game.turn());
-        if fights { i32::from(b.pick(seat as usize)) } else { BAD_INPUT }
-    })
-    .unwrap_or(NO_TABLE)
 }
 
 /// What everyone at the table may know, as JSON: whose turn it is, whether the
@@ -139,7 +141,7 @@ pub extern "C" fn bg_view(h: u32, since: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use street::rules::{Aim, STOPS};
+    use street::rules::{Aim, CHARMED, STOPS};
 
     const TURN: i32 = -2;
 
@@ -154,8 +156,8 @@ mod tests {
     }
     fn state(p: *const i32) -> Vec<i32> {
         assert!(!p.is_null());
-        // SAFETY: `join` returns 1,024 numbers, of which this reads the first 320; they stay in place until the next game on this thread.
-        unsafe { std::slice::from_raw_parts(p, 320) }.to_vec()
+        // SAFETY: `join` returns 1,024 numbers, of which this reads the first 400; they stay in place until the next game on this thread.
+        unsafe { std::slice::from_raw_parts(p, 400) }.to_vec()
     }
 
     #[test]
@@ -164,7 +166,7 @@ mod tests {
             assert_eq!(bg_new(1, 2, mask), BAD_INPUT, "{mask}");
         }
         assert_eq!((bg_apply(77, 0, 0.0), bg_bot(77), bg_view(77, 0)), (NO_TABLE, f64::from(NO_TABLE), 0));
-        assert_eq!((bg_duel(77), bg_pick(77, 0)), (NO_TABLE, NO_TABLE));
+        assert_eq!((bg_duel(77), bg_fight(77, 1, 1), bg_fight(77, 0, 300), bg_apply(77, 0, f64::NAN)), (NO_TABLE, NO_TABLE, NO_TABLE, NO_TABLE));
         bg_free(77);
         let a = bg_new(1, 2, 3) as u32;
         let b = bg_new(1, 2, 3) as u32;
@@ -180,6 +182,8 @@ mod tests {
         let (a, b) = (bg_new(5, 6, 15) as u32, bg_new(5, 6, 15) as u32);
         let turn = with(a, |x| x.game.turn() as u32).expect("a board");
         assert_eq!(bg_apply(a, (turn + 1) % 4, 0.0), TURN);
+        assert_eq!((bg_apply(a, (turn + 1) % 4, f64::NAN), bg_apply(a, 9, 6.0)), (TURN, TURN), "the seat is checked before the number");
+        assert_eq!((bg_duel(a), bg_fight(a, 1, 2), bg_fight(a, 0, 300)), (-1, BAD_INPUT, BAD_INPUT), "no duel is open");
         for bad in [-1.0, 0.5, 1.0, 5.0, 64.0, f64::NAN, 1e15, 2f64.powi(50)] {
             assert_eq!(bg_apply(a, turn, bad), BAD_INPUT, "{bad}");
         }
@@ -192,35 +196,11 @@ mod tests {
     }
 
     #[test]
-    fn a_pick_is_drawn_apart_from_the_chances_of_the_game() {
-        let (a, b) = (bg_new(5, 6, 15 | CHARMS) as u32, bg_new(5, 6, 15 | CHARMS) as u32);
-        let mut seen_picks = [0; 4];
-        with(a, |x| {
-            for plies in 0..200u32 {
-                for seat in 0..4 {
-                    let at = (u64::from(plies) << 2) | seat;
-                    seen_picks[1 + Rng::new(x.seed ^ PICKS ^ at).below(3)] += 1;
-                }
-            }
-        })
-        .expect("a board");
-        assert!((bg_bot(a), bg_bot(a), bg_pick(a, 0), bg_duel(a)) == (0.0, 0.0, BAD_INPUT, -1));
-        assert!(seen_picks[1..].iter().all(|&n| n > 200), "{seen_picks:?}");
-        let turn = with(a, |x| x.game.turn() as u32).expect("a board");
-        assert_eq!((bg_apply(a, turn, 0.0), bg_apply(b, turn, 0.0)), (1, 1));
-        assert_eq!(seen(a), seen(b), "the picks moved no roll");
-        assert_eq!(numbers(&seen(a), "chances").len(), 1);
-        assert!(numbers(&seen(a), "chances")[0] < 324 * 5);
-        bg_free(a);
-        bg_free(b);
-    }
-
-    #[test]
     fn the_page_plays_the_same_game_from_the_steps_and_the_view() {
         let (mut contests, mut duels) = (0, 0);
         for game in 0..40u32 {
             let seats: u32 = [0b11, 0b1010, 0b0111, 0b1111][game as usize % 4];
-            let mask = if game % 8 < 4 { seats | CHARMS } else { seats };
+            let mask = if game % 8 < 4 { seats | CHARMED } else { seats };
             let h = bg_new(game, 9, mask) as u32;
             let order = numbers(&seen(h), "order");
             assert_eq!(order.iter().take(seats.count_ones() as usize).fold(0u32, |m, &s| m | 1 << s), seats);
@@ -244,25 +224,37 @@ mod tests {
                     assert_eq!(step, street_page::step(1, target as u32, 99, 0));
                 }
                 let owner = bg_duel(h);
-                if Step::from_number(step).is_some_and(|s| matches!(s, Step::Duel { .. })) {
-                    duels += 1;
-                    let picks = [bg_pick(h, turn), bg_pick(h, owner as u32)];
-                    assert!(owner >= 0 && owner as u32 != turn && picks.iter().all(|p| (1..=3).contains(p)), "game {game}: {owner}, {picks:?}");
-                    assert_eq!(step, f64::from(6 | picks[0] << 6 | picks[1] << 12), "game {game}");
-                    assert_eq!((bg_pick(h, turn), bg_bot(h), bg_pick(h, 4)), (picks[0], step, BAD_INPUT), "asking again changes nothing");
-                } else if owner < 0 {
-                    assert_eq!(bg_pick(h, turn), BAD_INPUT, "game {game}: a pick with no duel open");
-                }
-                assert!(mask & CHARMS != 0 || owner < 0, "game {game}: a duel in a game without charms");
+                assert!(mask & CHARMED != 0 || owner < 0, "game {game}: a duel in a game without charms");
                 let before = numbers(&seen(h), "chances").len();
-                let code = bg_apply(h, turn, step);
-                assert!(code == 1 || code == 5, "{code}");
+                if step == 6.0 {
+                    duels += 1;
+                    let (mine, theirs) = (1 + (game + duels) % 3, 1 + (game / 3 + duels) % 3);
+                    assert!(owner >= 0 && owner as u32 != turn, "game {game}: {owner}");
+                    if duels == 1 {
+                        let was = (with(h, |b| b.game.clone()), seen(h));
+                        for picks in 0..4_096u32 {
+                            assert_eq!(bg_apply(h, turn, f64::from(6 | picks << 6)), BAD_INPUT, "bg_apply takes no duel: picks {picks}");
+                        }
+                        assert_eq!(bg_apply(h, owner as u32, f64::from(6 | 1 << 6 | 1 << 12)), TURN);
+                        for (a, b) in [(0, 1), (1, 0), (4, 1), (1, 4), (257, 1), (1, u32::MAX)] {
+                            assert_eq!(bg_fight(h, a, b), BAD_INPUT, "picks {a} and {b}");
+                        }
+                        assert_eq!((with(h, |b| b.game.clone()), seen(h)), was, "the refusals changed nothing");
+                    }
+                    let code = bg_fight(h, mine, theirs);
+                    assert!(code == 1 || code == 5, "game {game}: {code}");
+                    assert_eq!(bg_duel(h), -1, "one duel a stop");
+                    step = Step::Duel { mine: mine as u8, theirs: theirs as u8 }.number();
+                } else {
+                    let code = bg_apply(h, turn, step);
+                    assert!(code == 1 || code == 5, "{code}");
+                }
                 assert!(numbers(&seen(h), "chances").len() <= before + 1);
                 steps.push(step);
             }
             let view = seen(h);
             assert!(view.contains(r#""over":true"#) && !view.contains("seed"));
-            assert_eq!(bg_apply(h, 0, 0.0), -1);
+            assert_eq!((bg_apply(h, 0, 0.0), bg_apply(h, 9, f64::NAN), bg_fight(h, 1, 1), bg_fight(h, 0, 300)), (-1, -1, -1, -1), "over comes first");
 
             let page = street_page::join(mask, order.iter().enumerate().fold(0u32, |m, (k, &s)| m | s << (2 * k)));
             let chances = numbers(&view, "chances");
@@ -282,9 +274,10 @@ mod tests {
             let there = state(page);
             with(h, |b| {
                 let g = &b.game;
-                assert_eq!((there[1], there[2], there[5]), (1, g.plies() as i32, g.victory().map_or(-1, |v| v.0 as i32)));
+                assert_eq!((there[1], there[2], there[5], there[324]), (1, g.plies() as i32, g.victory().map_or(-1, |v| v.0 as i32), -1));
                 for (s, p) in g.players().iter().enumerate() {
                     assert_eq!(there[16 + s * 12..][..2], [p.at as i32, p.cash as i32], "game {game}, seat {s}");
+                    assert_eq!(there[320 + s], p.charm.map_or(-1, i32::from), "game {game}, the charm of seat {s}");
                 }
                 for (i, p) in g.plots().iter().enumerate() {
                     assert_eq!(there[64 + i * 8..][..2], [p.owner.map_or(-1, |o| o as i32), i32::from(p.level)], "game {game}, square {i}");

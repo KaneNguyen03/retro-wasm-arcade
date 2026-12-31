@@ -12,8 +12,6 @@ const DRAWN: usize = 340;
 const LADDER: usize = 350;
 const DUES: usize = 380;
 const FOUGHT: usize = 390;
-/// Bit 4 of the seats of `join`: a game with craft charms and duels.
-const CHARMS_ON: u32 = 1 << 4;
 const OFFERS: usize = 400;
 
 struct Table {
@@ -158,14 +156,15 @@ pub extern "C" fn start(seats: u32, order: u32) -> *const i32 {
 #[no_mangle]
 pub extern "C" fn join(mask: u32, order: u32) -> *const i32 {
     let order = std::array::from_fn(|k| (order >> (2 * k) & 3) as usize);
-    let game = u8::try_from(mask & !CHARMS_ON).ok().and_then(Game::seated).and_then(|g| g.in_order(order));
-    begin(game.map(|g| if mask & CHARMS_ON == 0 { g } else { g.with_charms() }))
+    begin(Game::dealt(mask).and_then(|g| g.in_order(order)))
 }
 
 fn begin(game: Option<Game>) -> *const i32 {
     TABLE.with_borrow_mut(|t| {
         *t = game.map(|game| Table { game, buf: [0; LEN] });
         t.as_mut().map_or(std::ptr::null(), |t| {
+            t.buf[RECEIPT + 7] = -1;
+            t.buf[FOUGHT..][..6].fill(-1);
             write(t);
             t.buf.as_ptr()
         })
@@ -352,7 +351,8 @@ mod tests {
     fn the_page_reads_the_charms_and_a_duel_from_the_record() {
         assert!(!join(0b11, 0b11_10_01_00).is_null());
         assert_eq!((replay(0.0, 324), read(CHARM), read(DUEL_WITH)), (0, -1, -1), "no charm in a game without them");
-        assert!(!join(0b11 | CHARMS_ON, 0b11_10_01_00).is_null());
+        assert!(!join(0b11 | CHARMED, 0b11_10_01_00).is_null());
+        assert!((FOUGHT..FOUGHT + 6).chain([RECEIPT + 7]).all(|at| read(at) == -1), "nothing fought or drawn yet");
         for (n, at) in [(dice(6, 6, 0), 12), (dice(6, 6, 0), 24)] {
             for seat in 0..2 {
                 assert_eq!((replay(0.0, n + 4 * 324), read(SEAT + seat * 12), read(RECEIPT + 7), read(CHARM + seat)), (2, at, -1, -1));

@@ -3,10 +3,6 @@
 
 pub mod steps;
 
-/// Goes up with any change to what a step, a chance or a square does. A table and
-/// a page play together only on the same version.
-pub const VERSION: u32 = 2;
-
 pub const SEATS: usize = 4;
 pub const STOPS: usize = 32;
 pub const START_CASH: u32 = 2_000_000;
@@ -49,6 +45,9 @@ pub const HOST: u8 = 32;
 const LAST: u8 = HOST + STOPS as u8;
 
 pub const ROLLS: usize = 36 * 9 * 12;
+
+/// Bit 4 of the seats of [`Game::dealt`]: a game with craft charms and duels.
+pub const CHARMED: u32 = 1 << 4;
 
 /// The craft charms, 0 to 4: Búa, Lưới, Đèn, Trống, Quạt.
 pub const CHARMS: usize = 5;
@@ -253,10 +252,10 @@ pub enum Settled {
     Draw,
 }
 
-/// A duel that was fought. The first of each pair is the challenger's.
+/// A duel that was fought, with the owner in [`Action::Duel`]. The first of each
+/// pair is the challenger's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Duel {
-    pub owner: usize,
     pub picks: [u8; 2],
     pub charms: [u8; 2],
     /// Whether the challenger won.
@@ -351,6 +350,14 @@ impl Game {
         })
     }
 
+    /// A game for the seats in bits 0 to 3 of `mask`, as [`Game::seated`], with
+    /// craft charms and duels if bit 4 ([`CHARMED`]) is set. Nothing for any
+    /// other bit.
+    pub fn dealt(mask: u32) -> Option<Self> {
+        let game = Self::seated(u8::try_from(mask & !CHARMED).ok()?)?;
+        Some(if mask & CHARMED == 0 { game } else { game.with_charms() })
+    }
+
     /// The same game with the turns in another order, as the opening rolls decide.
     pub fn in_order(mut self, order: [usize; SEATS]) -> Option<Self> {
         let seats = self.alive.count_ones() as usize;
@@ -367,6 +374,7 @@ impl Game {
         self.charms = true;
         self
     }
+    /// Whether this game has craft charms and duels.
     pub fn charmed(&self) -> bool {
         self.charms
     }
@@ -798,6 +806,7 @@ impl Game {
         }
         if paid < due {
             self.alive &= !(1 << seat);
+            self.players[seat].charm = None;
             for i in 0..STOPS {
                 if self.owns(seat, i) {
                     self.vacate(i);

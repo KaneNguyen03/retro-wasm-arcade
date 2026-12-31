@@ -43,6 +43,7 @@ impl Step {
             Step::Choose { choice, aim, sell } => (choice, spot(aim.target), spot(aim.lot), sell),
             Step::Duel { mine, theirs } => (DUEL, u64::from(mine), u64::from(theirs), 0),
         };
+        debug_assert!(a < 64 && b < 64, "{self:?} does not fit its number");
         (u64::from(choice) | a << 6 | b << 12 | u64::from(sell) << 18) as f64
     }
 
@@ -124,6 +125,7 @@ impl Game {
     fn fight(&mut self, picks: [u8; 2], chance: impl FnOnce(usize) -> usize) -> Option<Receipt> {
         let owner = self.duel()?;
         let seat = self.turn;
+        self.order.iter().position(|&s| s == seat)?;
         let at = self.players[seat].at;
         let charms = [self.players[seat].charm?, self.players[owner].charm?];
         let [mine, theirs] = picks;
@@ -140,8 +142,9 @@ impl Game {
         self.players[seat].charm = None;
         self.players[owner].charm = None;
         let (amount, sold) = self.bill(seat, Some(owner), if won { 0 } else { self.duel_rent(at) }, 0);
-        self.pass(seat)?;
-        let duel = Some(Duel { owner, picks, charms, won, by });
+        let passed = self.pass(seat);
+        debug_assert!(passed.is_some(), "a seat that plays is in the order of play");
+        let duel = Some(Duel { picks, charms, won, by });
         Some(Receipt { seat, from: at, at, action: Action::Duel(owner), amount, sold, drawn: None, charm: None, duel })
     }
 
@@ -507,7 +510,7 @@ mod tests {
             let mut g = duelling(0, 1);
             let paid = if won { 0 } else { RENT * 3 / 2 };
             let r = g.apply(0, duel(mine, theirs), NEVER_ASKED).expect("a duel");
-            let fought = Duel { owner: 1, picks: [mine, theirs], charms: [0, 1], won, by };
+            let fought = Duel { picks: [mine, theirs], charms: [0, 1], won, by };
             assert_eq!((r.seat, r.at, r.action, r.amount, r.sold, r.duel), (0, 1, Action::Duel(1), paid, 0, Some(fought)), "{mine} against {theirs}");
             assert_eq!([g.players[0].cash, g.players[1].cash], [START_CASH - paid, START_CASH + paid], "{mine} against {theirs}");
             assert_eq!((g.players[0].charm, g.players[1].charm, g.turn, g.roll, g.plots[1].owner), (None, None, 1, None, Some(1)));
@@ -577,6 +580,75 @@ mod tests {
         g.roll = Roll::new(0);
         let r = g.apply(0, duel(FEINT, FEINT), |_| 1).expect("a duel");
         assert_eq!((r.amount, g.players[1].cash, g.victory()), (50_000, START_CASH + 50_000, Some((1, Win::LastStanding))));
+    }
+
+    #[test]
+    fn a_challenger_who_goes_out_of_a_game_of_four_leaves_the_turn_to_the_next() {
+        let mut g = duelling(0, 1);
+        g.plots[9] = Plot { owner: Some(0), level: 1 };
+        g.fair = Some((9, 2));
+        g.players[0].cash = 0;
+        let r = g.apply(0, duel(STRIKE, GUARD), NEVER_ASKED).expect("a duel");
+        assert_eq!((r.amount, r.sold, g.victory(), g.turn, g.roll), (value(9, 1) * 3 / 4, 1 << 9, None, 1, None));
+        assert_eq!((g.seats().count(), g.plots[9].owner, g.fair, g.players[0].charm, g.players[1].charm), (3, None, None, None, None));
+        assert!(g.apply(1, Step::Roll, |_| 0).is_ok(), "the game goes on");
+    }
+
+    #[test]
+    fn a_duel_at_the_last_step_ends_the_game_by_worth() {
+        for (mine, winner) in [(FEINT, 0), (STRIKE, 1)] {
+            let mut g = duelling(0, 1);
+            g.steps = STEP_CAP - 1;
+            g.players[0].cash += 300_000;
+            g.apply(0, duel(mine, GUARD), NEVER_ASKED).expect("a duel");
+            assert_eq!(g.victory(), Some((winner, Win::Worth)), "pick {mine}");
+        }
+    }
+
+    #[test]
+    fn a_duel_opens_on_the_square_a_balloon_or_a_ferry_brings_the_player_to() {
+        let mut g = duelling(0, 1);
+        at_card(&mut g, 0);
+        assert_eq!(g.duel(), None, "not on the chance square");
+        g.apply(0, main(Some(1), None, 0), NEVER_ASKED).expect("a balloon ride");
+        assert_eq!((g.players[0].at, g.turn, g.duel()), (1, 0, Some(1)));
+        assert!(g.apply(0, duel(FEINT, GUARD), NEVER_ASKED).is_ok());
+
+        let mut g = duelling(0, 1);
+        g.plots[11] = Plot { owner: Some(1), level: 2 };
+        g.players[0] = Player { at: ISLE, stuck: 1, ..g.players[0] };
+        g.roll = Roll::new(1);
+        assert_eq!(g.duel(), None, "not on the isle");
+        g.apply(0, Step::Choose { choice: OTHER, aim: Aim::default(), sell: 0 }, NEVER_ASKED).expect("the ferry");
+        assert_eq!((g.players[0].at, g.turn, g.duel()), (11, 0, Some(1)));
+        assert!(g.apply(0, duel(FEINT, GUARD), NEVER_ASKED).is_ok());
+    }
+
+    #[test]
+    fn games_without_charms_play_as_they_did_before_charms() {
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        let mut mix = |x: u64| hash = (hash ^ x).wrapping_mul(0x0000_0100_0000_01b3);
+        for seed in 0..8 {
+            let mut rnd = chances(seed);
+            let mut g = Game::dealt([0b11, 0b1010, 0b0111, 0b1111][seed as usize % 4]).expect("seats");
+            while let Some(step) = g.bot_step([STRIKE, STRIKE]) {
+                g.apply(g.turn, step, |n| {
+                    let c = rnd(n);
+                    mix(c as u64);
+                    c
+                })
+                .expect("an open step");
+                mix(step.number() as u64);
+            }
+            mix(g.victory().map_or(9, |v| v.0 as u64));
+        }
+        assert_eq!(hash, 0, "the steps and chances of eight bot games without charms, as on main before charms");
+    }
+
+    #[test]
+    fn a_deal_takes_the_seats_and_the_charm_bit_and_no_other() {
+        assert_eq!((Game::dealt(0b0111), Game::dealt(0b1_0111)), (Game::seated(0b0111), Game::seated(0b0111).map(Game::with_charms)));
+        assert!([0, 1, 16, 17, 32 + 3, 256 + 3, u32::MAX].iter().all(|&m| Game::dealt(m).is_none()));
     }
 
     #[test]
