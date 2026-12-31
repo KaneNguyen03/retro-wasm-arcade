@@ -309,7 +309,7 @@ mod tests {
             g.players[0].at = FAIR;
             g.roll = Roll::new(0);
             g.apply(0, main(None, None, 0), NEVER_ASKED).expect("skips");
-            assert_eq!(g.victory(), Some((winner, Win::Worth)), "{levels:?}");
+            assert_eq!((g.victory(), g.leader()), (Some((winner, Win::Worth)), Some(winner)), "{levels:?}");
         }
     }
 

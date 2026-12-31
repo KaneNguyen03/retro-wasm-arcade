@@ -44,14 +44,26 @@ function deal(seed: bigint, seated: number): number {
   });
 }
 
+const held = new Map<string, BoardHand>();
+
 /** One game of the property board game inside the wasm module. Call `free` when done. */
 export class BoardHand {
   private h: number;
   readonly generation: number;
   private seen: BoardView | null = null;
 
-  /** Boards that evicted tables left behind can fill the module: `guarded` then throws it away, as after a trap, and the second deal finds it empty. */
-  constructor(seed: bigint, seated: number) {
+  /**
+   * A board for `table`, in place of any it held before: a table that was
+   * evicted could not free its own. Those of tables that never woke here again
+   * can still fill the module: `guarded` then throws it away, as after a trap,
+   * and the second deal finds it empty.
+   */
+  constructor(
+    seed: bigint,
+    seated: number,
+    private readonly table: string,
+  ) {
+    held.get(table)?.free();
     let h: number;
     try {
       h = deal(seed, seated);
@@ -62,6 +74,7 @@ export class BoardHand {
     if (h < 0) throw new Error("bad board seats");
     this.h = h;
     this.generation = coreGeneration();
+    held.set(table, this);
   }
 
   private live<T>(f: (h: number) => T): T {
@@ -99,5 +112,6 @@ export class BoardHand {
   free(): void {
     if (this.h >= 0 && this.generation === coreGeneration()) guarded(() => core().bg_free(this.h));
     this.h = -1;
+    if (held.get(this.table) === this) held.delete(this.table);
   }
 }

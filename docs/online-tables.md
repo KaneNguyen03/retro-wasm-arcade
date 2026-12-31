@@ -357,7 +357,8 @@ at its next event. No page plays it yet.
   number, `ply` the steps accepted so far, `step` the number the page's
   `step()` gives (0: roll). The seat is the socket's. A wrong `hand` or `ply` is
   `stale`, another player's turn `not_your_turn`, a step that is not open
-  `bad_input`. Only `ply` tells a repeat; the step's number does not.
+  `bad_input`, and one less than a second after the last accepted step
+  `too_fast`: nothing changed, and the page sends it again. Only `ply` tells a repeat; the step's number does not.
 - **`state.hand`:** `n`, `ply`, `seated` (a mask), `order` (the seats as they
   play, those not dealt in last), `turn`, `turnLeft`, `turnTotal` and `gameLeft`
   in milliseconds.
@@ -367,14 +368,26 @@ at its next event. No page plays it yet.
   `join(seated, order)` and plays each step with `replay(step, chance)`.
 - **`state.result`:** `winner` (a seat, or -1), `how` and `aborted`. `how` 0 to 3
   are the rules' wins (beaches, a side, the last one left, groups), 4 the
-  richest at the cap of 2,000 steps, 5 the richest after 20 minutes. An aborted
+  richest at the cap of 2,000 steps, 5 the richest when the table
+  stopped the game: after 20 minutes, or after 800 storage writes. An aborted
   game has no winner, no hand and no record: `rules_changed` (a deploy),
-  `abandoned` (everyone left, was offline for two minutes, or missed 20 turns in
-  a row), or a table's own reasons.
+  `tables_full` (the day's line of writes is reached, or the game was switched
+  off), or a table's own reasons.
+- **Nobody there:** when everyone left, was offline for two minutes or missed 20
+  steps in a row, the game ends and the room goes back to waiting with their
+  seats free. No new game is dealt until someone sits down and starts it.
+- **Writes:** each accepted step is saved, about a write a step and an alarm
+  every 20 seconds. A person's step comes at least a second after the last, and
+  a game stops at 800 writes (`TABLE_LIMITS.boardWritesMost`), so one game costs
+  at most about 805. A deal needs room for 240 (`boardWritesHold`) and the
+  writes are billed 40 at a time while the game goes on. Once a bill finds the
+  day's line reached, board games end at once, so they do not eat into what is
+  left before the hard stop. By the awake-time line, all board games of a day
+  together write at most about 25,000 of the tables' 80,000.
 - **Time:** 20 seconds a step, then the server's bot takes it; 1.5 seconds for a
   player who left, is offline or missed two in a row.
 - **After an eviction** the table plays the stored steps again from the seed: at
-  most 2,000 and the few that finish the turn. That took 0.3 s for 2,000 steps
+  most about 800, since each was a write. That took 0.3 s for 2,000 steps
   in Node on a busy machine.
 - **Awake time** counts on Lantern Quays' line and shares ("Awake time" above),
   with a hold of the same kind.

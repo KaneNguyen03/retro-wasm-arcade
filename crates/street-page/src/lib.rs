@@ -336,7 +336,7 @@ mod tests {
                     roll((game * 1_000 + n) * 7919 % ROLLS as u32);
                 }
                 while read(10) == 1 && read(1) == 0 {
-                    decide(bot(), 99, 99, 0);
+                    assert_eq!(decide(bot(), 99, 99, 0), 1);
                 }
                 hash = (0..320).fold(hash, |h, at| (h ^ read(at) as u32).wrapping_mul(16_777_619));
             }

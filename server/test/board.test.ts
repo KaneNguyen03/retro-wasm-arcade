@@ -1,27 +1,29 @@
 import { env, evictDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
-import { BOARD_MODES, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
+import { BOARD_MODES, CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { utcDayOf } from "../src/shared/time";
 import { BoardHand, boardBuild, boardRules, isBoardStep } from "../src/tables/board";
 import { BOARD_MISSED_MOST, BOARD_TIME_UP, CLOCK } from "../src/tables/config";
 import { core, coreGeneration } from "../src/core";
-import { patch, seeds, snapshot, stubOf, vars, writes } from "./seams";
+import type { TableState } from "../src/tables/table";
+import { freeze, setTableWrites } from "./connection-helpers";
+import { call, NOW } from "./helpers";
+import { internals, patch, seeds, snapshot, stubOf, vars, writes } from "./seams";
 import { advance, banked, coins, deal, Player, plainDeals, refusal, settle, skew, until } from "./tables-helpers";
 
 const ROOMS = "/v1/tables/rooms";
 const CREATE = { game: "board", room: "beginner", mode: "dac_nhiem" };
-const SEED = 11n;
+const SEED = 37n;
+const LONG = 11n;
 
 interface Copy {
   n: number;
   steps: number[];
   chances: number[];
-  /** How many steps and chances came more than once. */
   again: number;
 }
 
-/** What a page holds after every record it was sent: each must begin where the last one ended, or at none on a new connection. */
 function copyOf(p: Player, from = 0): Copy {
   const c: Copy = { n: 0, steps: [], chances: [], again: 0 };
   for (const { record } of p.inbox.slice(from)) {
@@ -51,11 +53,10 @@ async function open(people: number, seed = SEED): Promise<Player[]> {
   return all;
 }
 
-/** Plays by the rules' own bot, from each person's own socket, until `ply` steps or the end. */
 async function play(players: Player[], plies = Infinity): Promise<void> {
   const [a] = players;
   const { n, seated } = (await a.latest()).hand;
-  const mirror = new BoardHand(SEED, seated);
+  const mirror = new BoardHand(SEED, seated, "mirror");
   for (const step of copyOf(a).steps) mirror.apply(mirror.now().turn, step);
   for (let ply = a.state.hand.ply; ply < plies && !mirror.now().over; ply++) {
     const { turn } = mirror.now();
@@ -74,14 +75,22 @@ afterEach(() => {
 });
 
 describe("the board game switched off", () => {
-  it("answers no route, opens no room and takes no message", async () => {
+  it("answers no route and opens no room", async () => {
     env.TABLE_BOARD = "off";
     const p = await Player.make();
     expect((await p.join(ROOMS, CREATE)).data.error).toBe("bad_game");
     expect((await p.join("/v1/tables/quick", CREATE)).data.error).toBe("bad_game");
     expect((await p.join(TABLE_JOIN_PATH, { code: "ABCDEFGH", game: "board" })).data.error).toBe("bad_game");
-    expect((await p.join(ROOMS, { room: "beginner" })).status).toBe(200);
-    expect(await refusal(p, { t: "board", hand: 1, ply: 0, step: 0 })).toBe("not_playing");
+    env.TABLE_BOARD = "on";
+    expect((await p.join(ROOMS, CREATE)).status).toBe(200);
+  });
+
+  it("opens no socket, not even with a ticket given before", async () => {
+    const p = await Player.make();
+    const { data } = await call("POST", ROOMS, { key: p.key, body: CREATE, now: NOW });
+    p.table = data.table;
+    await vars(p.table, { TABLE_BOARD: "off" });
+    await expect(p.connect(data.ticket)).rejects.toThrow("bad_ticket");
   });
 
   it("ends a game in play, sends everyone away and lets nobody back, by code or by seat", async () => {
@@ -128,6 +137,8 @@ describe("the board game's private rooms", () => {
     const { hand } = await a.latest();
     expect(hand).toMatchObject({ n: 1, ply: 0, seated: 3, turnTotal: CLOCK.turn.board });
     const [mover, other] = hand.turn === 0 ? [a, b] : [b, a];
+    await freeze(a.table);
+    await skew(a.table, CLOCK.boardStep);
     const step = (x: unknown, more: object = {}) => ({ t: "board", hand: 1, ply: 0, step: x, ...more });
     expect(await refusal(other, step(0, { seat: hand.turn }))).toBe("not_your_turn");
     expect(await refusal(mover, step(0, { hand: 2 }))).toBe("stale");
@@ -143,7 +154,11 @@ describe("the board game's private rooms", () => {
     await until(() => other.state.hand.ply === 1, "the roll");
     expect(copyOf(other)).toMatchObject({ steps: [0], again: 0 });
     expect(copyOf(other).chances).toHaveLength(1);
-    expect(await refusal(mover, step(0))).toBe("stale");
+    expect(await refusal(mover, step(0), { skew: 0 })).toBe("stale");
+    const next = (ply: number) => ({ t: "board", hand: 1, ply, step: 1 });
+    expect(await refusal(mover, next(1), { skew: CLOCK.boardStep })).toBe("too_fast");
+    expect(await refusal(mover, next(1), { skew: 0 })).toBeNull();
+    expect(await snapshot(a.table, (v) => v.state!.hand!.moves.length)).toBe(2);
   });
 
   it("send each step and chance once, and all of them once to a new connection, after the table forgot everything", async () => {
@@ -154,6 +169,7 @@ describe("the board game's private rooms", () => {
     b.close();
     await settle();
     await evictDurableObject(stubOf(a.table));
+    await skew(a.table, 30_000);
     const from = b.inbox.length;
     expect((await b.join(TABLE_RESUME_PATH, { table: b.table })).data).toMatchObject({ game: "board", mode: "dac_nhiem", rules: boardRules() });
     await seeds(a.table, () => SEED);
@@ -170,13 +186,24 @@ describe("the board game's private rooms", () => {
     a.send({ t: "seat", seat: 1, bot: 0 });
     await until(() => a.state.seats[1].kind === "bot", "a bot");
     await deal(a, { t: "start" });
+    const told: [number, number][] = [];
+    await internals(a.table, (t) => {
+      const tell = t.broadcast.bind(t);
+      t.broadcast = () => {
+        told.push([JSON.parse(t.lastSaved || "null")?.hand.moves.length ?? -1, t.state.hand.moves.length]);
+        tell();
+      };
+    });
     for (let i = 0; i < 12; i++) {
       const s = await a.latest();
-      const kept = await snapshot(a.table, async (v) => ((await v.stored()).state.hand.moves as unknown[]).length);
-      expect(kept).toBeGreaterThanOrEqual(s.hand.ply);
       if (s.hand.turn === s.you) await advance(a.table, CLOCK.turn.board + 1);
     }
     expect(a.state.hand.ply).toBeGreaterThan(6);
+    expect(told.length).toBeGreaterThan(6);
+    expect(told.filter(([saved, made]) => saved !== made)).toEqual([]);
+    const waits = (mine: boolean) => [...new Set(a.inbox.filter((m) => m.hand && m.phase === "playing" && (m.hand.turn === m.you) === mine).map((m) => m.hand.turnTotal))];
+    expect(waits(false)).toEqual([CLOCK.bot]);
+    expect(waits(true)).toEqual([CLOCK.turn.board, CLOCK.away]);
   });
 });
 
@@ -189,8 +216,7 @@ describe("the end of a board game", () => {
     const made = await writes(a.table, () => play([a, b]));
     await until(() => a.state.phase === "results" && b.state.phase === "results", "the results");
     const { result, hand } = a.state;
-    expect(result.aborted).toBeNull();
-    expect([0, 1, 2, 3]).toContain(result.how);
+    expect([hand.ply, result]).toEqual([41, { winner: 0, how: 0, aborted: null }]);
     expect(b.state.result).toEqual(result);
     expect(copyOf(a)).toEqual(copyOf(b));
     expect(copyOf(a)).toMatchObject({ again: 0 });
@@ -212,7 +238,7 @@ describe("the end of a board game", () => {
     const [a, b] = await open(2);
     await deal(a, { t: "start" });
     await play([a, b], 30);
-    const mirror = new BoardHand(SEED, 3);
+    const mirror = new BoardHand(SEED, 3, "test");
     for (const step of copyOf(a).steps) mirror.apply(mirror.now().turn, step);
     const { leader } = mirror.now();
     mirror.free();
@@ -227,6 +253,56 @@ describe("the end of a board game", () => {
     expect(a.state.result).toEqual({ winner: leader, how: BOARD_TIME_UP, aborted: null });
     expect(await used()).toBe(start + CLOCK.handMax);
     expect(TABLE_LIMITS.quaysAwakeMsDay).toBeGreaterThan(15 * CLOCK.handMax);
+  });
+
+  it("a game nobody buys in ends at the 2,000th step for the richest, played again from its record on the way", async () => {
+    const [a, b] = await open(2);
+    await deal(a, { t: "start" });
+    const mirror = new BoardHand(SEED, 3, "test");
+    const moves: [number, number][] = [];
+    while (!mirror.now().over) {
+      const { turn } = mirror.now();
+      const step = [2, 0, 1].find((x) => mirror.apply(turn, x).ok)!;
+      moves.push([turn, step]);
+    }
+    const { winner, how } = mirror.now();
+    mirror.free();
+    expect([moves.length, how]).toEqual([2_000, 4]);
+    const [seat, step] = moves.pop()!;
+    await patch(a.table, (s) => {
+      s.hand!.moves = moves;
+    }, true);
+    await evictDurableObject(stubOf(a.table));
+    const before = Date.now();
+    await skew(a.table, CLOCK.boardStep);
+    [a, b][seat].send({ t: "board", hand: 1, ply: moves.length, step });
+    await until(() => a.state.phase === "results", "the cap");
+    console.log(`a table played ${moves.length} steps again and answered in ${Date.now() - before} ms`);
+    expect(a.state.result).toEqual({ winner, how: 4, aborted: null });
+  });
+
+  it("a game that wrote its most ends for the richest, and one at the day's line of writes ends for nobody", async () => {
+    for (const [change, result] of [
+      [(s: TableState) => (s.hand!.writes = TABLE_LIMITS.boardWritesMost), { how: BOARD_TIME_UP, aborted: null }],
+      [(s: TableState, now: number) => (s.near = utcDayOf(now)), { how: -1, winner: -1, aborted: "tables_full" }],
+    ] as const) {
+      const [a] = await open(2);
+      await deal(a, { t: "start" });
+      const now = await snapshot(a.table, (v) => v.now);
+      await patch(a.table, (s) => void change(s, now));
+      await advance(a.table, 1);
+      expect(a.state).toMatchObject({ phase: "results", result });
+    }
+  });
+
+  it("needs room for its own writes at the deal", async () => {
+    const [a] = await open(2);
+    const day = await snapshot(a.table, (v) => utcDayOf(v.now));
+    await setTableWrites(day, TABLE_LIMITS.writesAllTablesDay - TABLE_LIMITS.boardWritesHold + 1);
+    a.send({ t: "start" });
+    await until(() => a.closedWith !== null, "no deal");
+    expect(a.closedWith).toBe(CLOSE_TABLES_FULL);
+    await setTableWrites(day, 0);
   });
 
   it("a game dealt under another build of the rules ends and is never replayed", async () => {
@@ -249,44 +325,69 @@ describe("the end of a board game", () => {
     expect(await snapshot(a.table, (v) => v.state!.hand!.build)).toBe(boardBuild());
   });
 
-  it("ends when everyone left, or sits there without a move", async () => {
-    const [a, b] = await open(2);
-    await deal(a, { t: "start" });
-    a.send({ t: "leave" });
-    await settle();
-    expect(await snapshot(a.table, (v) => v.state!.phase)).toBe("playing");
-    b.send({ t: "leave" });
-    await settle();
-    await advance(a.table, CLOCK.away + 1);
-    expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBe("abandoned");
-
-    const [c, d] = await open(2);
-    await deal(c, { t: "start" });
-    let turns = 0;
-    for (; turns < 6 * BOARD_MISSED_MOST && c.state.phase === "playing"; turns++) await advance(c.table, CLOCK.turn.board + 1);
-    expect(d.state.result.aborted).toBe("abandoned");
-    expect(turns).toBeGreaterThan(BOARD_MISSED_MOST);
+  it("ends when everyone left, went offline or sits there without a move, and then deals no other", async () => {
+    const ends: Record<string, (players: Player[]) => Promise<void>> = {
+      left: async ([a, b]) => {
+        a.send({ t: "leave" });
+        await settle();
+        expect(await snapshot(a.table, (v) => v.state!.phase)).toBe("playing");
+        b.send({ t: "leave" });
+        await settle();
+        await advance(a.table, CLOCK.away + 1);
+      },
+      offline: async ([a, b]) => {
+        a.close();
+        b.close();
+        await settle();
+        await advance(a.table, CLOCK.seatHold + 1);
+      },
+      silent: async ([a]) => {
+        let steps = 0;
+        for (; steps < 6 * BOARD_MISSED_MOST && a.state.phase === "playing"; steps++) await advance(a.table, a.state.hand.turnTotal + 1);
+        expect(steps).toBeGreaterThan(BOARD_MISSED_MOST);
+      },
+    };
+    for (const [how, end] of Object.entries(ends)) {
+      const players = await open(2, LONG);
+      const { table } = players[0];
+      await deal(players[0], { t: "start" });
+      await end(players);
+      const idle = (s: TableState) => ({ phase: s.phase, hands: s.hands, asked: s.startRequested, seats: s.seats.map((x) => x.kind), end: s.hand!.result!.aborted });
+      const left = { phase: "waiting", hands: 1, asked: false, seats: ["empty", "empty", "empty"], end: "abandoned" };
+      expect(await snapshot(table, (v) => idle(v.state!)), how).toEqual(left);
+      await advance(table, CLOCK.resultsPrivate + CLOCK.privateFill);
+      expect(await snapshot(table, (v) => idle(v.state!)), how).toEqual(left);
+      await advance(table, CLOCK.idleClose);
+      expect(await snapshot(table, (v) => v.state), how).toBeNull();
+    }
   });
 });
 
 describe("a board in the rules module", () => {
   it("refuses an index that is none, and gives no chance past the last", () => {
-    const g = new BoardHand(SEED, 3);
+    const g = new BoardHand(SEED, 3, "test");
     g.apply(g.now().turn, 0);
     for (const bad of [-1, NaN, 0.5, Infinity, -Infinity, 2 ** 32]) expect(() => g.view(bad)).toThrow(RangeError);
     expect([g.view(0), g.view(1), g.now()].map((v) => v.chances.length)).toEqual([1, 0, 0]);
     g.free();
     expect(() => g.now()).toThrow("lost");
-    expect(() => new BoardHand(SEED, 1)).toThrow("seats");
+    expect(() => new BoardHand(SEED, 1, "test")).toThrow("seats");
+  });
+
+  it("frees the board a table held before, so waking again and again fills nothing", () => {
+    const before = coreGeneration();
+    for (let i = 0; i < 80; i++) new BoardHand(SEED, 3, "test").now();
+    expect(coreGeneration()).toBe(before);
+    new BoardHand(SEED, 3, "test").free();
   });
 
   it("throws the module away when abandoned boards fill it, and a board from before is never used again", () => {
-    const first = new BoardHand(SEED, 3);
+    const first = new BoardHand(SEED, 3, "test");
     const before = coreGeneration();
     let left = 0;
     while (core().bg_new(1, left, 3) >= 0) left++;
     expect(left).toBeLessThan(64);
-    const next = new BoardHand(SEED, 3);
+    const next = new BoardHand(SEED, 3, "other");
     expect(coreGeneration()).toBe(before + 1);
     expect(next.now().over).toBe(false);
     for (const use of [() => first.now(), () => first.bot(), () => first.apply(0, 0)]) expect(use).toThrow("lost");

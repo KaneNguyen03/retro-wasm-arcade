@@ -782,7 +782,7 @@ export class CardTable extends DurableObject<Env> {
     const seed = BigInt(h.seed);
     const g = game === "lantern_quays" ? new QuaysHand(seed, h.seated ?? 0)
       : game === "poker" ? new PokerHand(seed, h.stacks!, h.button!, h.blind!)
-      : game === "board" ? new BoardHand(seed, h.seated ?? 0)
+      : game === "board" ? new BoardHand(seed, h.seated ?? 0, this.state!.id)
       : new Hand(seed, h.starter, h.seated ?? 15, h.rules ?? LEGACY_RULES);
     try {
       for (const [seat, move] of h.moves) {
@@ -1161,7 +1161,7 @@ export class CardTable extends DurableObject<Env> {
     }
     const seatIndex = s.seats.findIndex((x) => x.kind === "human" && x.account === meta.account);
     if (typeof msg.t === "string" && msg.t.length <= 16) kind = msg.t;
-    const exempt = ["ping", "play", "pass", "act", "quays", "board"].includes(kind ?? "") || (kind === "leave" && !traffic.left);
+    const exempt = ["ping", "play", "pass", "act", "quays"].includes(kind ?? "") || (kind === "leave" && !traffic.left);
     if (traffic.n - traffic.moves > SOCKET_LIMITS.messagesPer10s && !exempt) return this.reply(ws, kind ? { t: "refused", reason: "too_fast", for: kind } : { t: "refused", reason: "too_fast" });
     // A start that one player alone cannot use never locks the room's setup.
     if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
@@ -1192,6 +1192,7 @@ export class CardTable extends DurableObject<Env> {
         else if (game === "board" && msg.t === "board") {
           if (msg.hand !== s.hand.n) return refuse("stale");
           if (!isBoardStep(msg.step)) return refuse("bad_input");
+          if (now - s.hand.turnSince < CLOCK.boardStep) return this.reply(ws, { t: "refused", reason: "too_fast", for: kind });
           move = msg.step;
         }
         else return refuse("bad_input");
@@ -1726,10 +1727,14 @@ export class CardTable extends DurableObject<Env> {
           continue;
         }
         if (gameOf(s) === "board" && s.seats.every((x) => x.kind !== "human" || absent(x, now))) {
-          await this.abort("abandoned");
+          await this.abandon(now);
           continue;
         }
-        if (gameOf(s) === "board" && now - h.startedAt > CLOCK.handMax) {
+        if (gameOf(s) === "board" && s.near === utcDayOf(now)) {
+          await this.abort("tables_full");
+          continue;
+        }
+        if (gameOf(s) === "board" && (now - h.startedAt > CLOCK.handMax || (h.writes ?? 0) >= TABLE_LIMITS.boardWritesMost)) {
           await this.endBoard(true);
           continue;
         }
@@ -2152,6 +2157,23 @@ export class CardTable extends DurableObject<Env> {
     h.result = { n: h.n, plies: h.moves.length, units: s.seats.map(() => 0), coins: s.seats.map(() => null), finish: [first], instant: null, aborted: null, how: late ? BOARD_TIME_UP : how };
     s.lastWinner = first;
     await this.chargeHand(h);
+    this.showResults(h);
+  }
+
+  private async abandon(now: number): Promise<void> {
+    const s = this.state!;
+    await this.abort("abandoned");
+    for (const x of s.seats) if (x.kind === "human") Object.assign(x, { left: true, acted: false });
+    this.betweenHands(now);
+    if (!s.seats.some((x) => x.kind === "human")) s.seats = s.seats.map(emptySeat);
+    s.phase = "waiting";
+    s.since = now;
+    s.touched = now;
+    s.startRequested = false;
+  }
+
+  private showResults(h: HandState): void {
+    const s = this.state!;
     s.hands = h.n;
     s.phase = "results";
     s.since = this.now();
@@ -2223,9 +2245,7 @@ export class CardTable extends DurableObject<Env> {
     this.handEnded = true;
     await this.chargeHand(h);
     if (game !== "lantern_quays") this.addTally(units);
-    s.hands = h.n;
-    s.phase = "results";
-    s.since = this.now();
+    this.showResults(h);
   }
 
   private queuePoints(h: HandState): void {
@@ -2316,9 +2336,7 @@ export class CardTable extends DurableObject<Env> {
     for (const x of s.seats) if (x.kind === "human") x.acted = true;
     this.dropGame();
     await this.chargeHand(h);
-    s.hands = h.n;
-    s.phase = "results";
-    s.since = this.now();
+    this.showResults(h);
   }
 
   private async leave(account: string): Promise<void> {
@@ -2551,7 +2569,7 @@ export class CardTable extends DurableObject<Env> {
     const budgets = tableBudgets(this.env);
     const rows = await this.db.batch<Record<string, number | string>>([
       ...bill.statements,
-      ...reserve(this.db, { day, utc, hold, keys, keyDays, requests, now, cost, mine, budgets, awakeMs: awake ? CLOCK.handMax : undefined, players: players.map((p) => ({ account: p.account, ip: p.guest ? p.ip : null })) }),
+      ...reserve(this.db, { day, utc, hold, keys, keyDays, requests, now, cost, mine, budgets, awakeMs: awake ? CLOCK.handMax : undefined, writes: gameOf(this.state!) === "board" ? TABLE_LIMITS.boardWritesHold : undefined, players: players.map((p) => ({ account: p.account, ip: p.guest ? p.ip : null })) }),
     ]);
     const first = bill.statements.length;
     bill.done(rows.slice(0, first));

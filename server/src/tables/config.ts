@@ -39,7 +39,7 @@ export function isBoardMode(x: unknown): x is string {
 /** How a board game ended when its 20 minutes were up: after the ways of winning in the rules (`BoardView.how`). */
 export const BOARD_TIME_UP = 5;
 
-/** The board game: a connected player who missed this many turns in a row, about a minute and a half, is not there. */
+/** The board game: a connected player who missed this many steps in a row, about a minute and a half, is not there. */
 export const BOARD_MISSED_MOST = 20;
 
 /** Seats at a table of each game: the board game three, Tiến lên and Lantern Quays four, Poker up to six (a private
@@ -77,6 +77,8 @@ export const CLOCK = {
   turn: { tien_len: 20_000, poker: 15_000, lantern_quays: 12_000, board: 20_000 } satisfies Record<GameId, number>,
   /** A seat that timed out twice in a row, or whose player is offline, moves after this. */
   away: 1_500,
+  /** The board game: the least time from one accepted step to a person's next. It bounds the storage writes a script can cause. */
+  boardStep: 1_000,
   /** A bot's pause before its move. */
   bot: 900,
   /** Auto-finish (Tiến lên): the pause, with "Về!" on the mover's screen, before the server plays a sure finish; and auto-pass: the pause, seen by all, before it passes for a person holding fewer cards than any play that could beat the table's. */
