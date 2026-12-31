@@ -43,6 +43,7 @@ const BOMB = "bomb_factory";
 const XI_DACH = "xi_dach";
 const PAGE_CARDS = { lantern_quays: "pho_nghe" };
 const EXTRA_PAGES = ["dac_nhiem"];
+const PAGE_TITLES = { pho_nghe: "Phố Nghề", dac_nhiem: "Cờ Tỷ Phú: Đặc Nhiệm" };
 const PAGE_PACED = ["phone-portrait", "phone-landscape"];
 const PAGE_SAMPLE_MS = 12000;
 const PAGE_STILLS = { "phone-portrait": ["card", "contest", "list"], "tablet-portrait": ["card", "contest", "list"] };
@@ -493,7 +494,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         home: document.querySelector("#home").href,
       }));
       check("the card opens the page in the hub's language", seen.lang === "en" || seen.lang === "vi", `lang=${seen.lang}`);
-      check("the page shows its name", seen.title === "Phố Nghề", seen.title);
+      check("the page shows its name", seen.title === PAGE_TITLES[card], seen.title);
       check("the page links back to the hub", new URL(seen.home).pathname === new URL(baseUrl).pathname, seen.home);
       const fits = async (tab, what) => {
         const bad = await tab.evaluate(webgl.SMALL_TARGETS, MIN_TARGET);
