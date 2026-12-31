@@ -63,7 +63,7 @@ impl Step {
             FLY => (aim.lot.is_none() && sell == 0).then_some(Step::Fly(aim.target)),
             DUEL => {
                 let pick = |shift: u32| Some((n >> shift & 63) as u8).filter(|p| (STRIKE..=FEINT).contains(p));
-                Some(Step::Duel { mine: pick(6)?, theirs: pick(12)? }).filter(|_| sell == 0)
+                (sell == 0).then_some(Step::Duel { mine: pick(6)?, theirs: pick(12)? })
             }
             _ => Some(Step::Choose { choice, aim, sell }),
         }

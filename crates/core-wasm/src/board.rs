@@ -28,7 +28,7 @@ impl Board {
     }
 
     fn pick(&self, seat: usize) -> u8 {
-        let at = u64::from(self.game.plies()) << 2 | seat as u64 & 3;
+        let at = (u64::from(self.game.plies()) << 2) | (seat as u64 & 3);
         1 + Rng::new(self.seed ^ PICKS ^ at).below(3) as u8
     }
 
@@ -82,7 +82,7 @@ pub extern "C" fn bg_apply(h: u32, seat: u32, step: f64) -> i32 {
         return BAD_INPUT;
     };
     with(h, |b| {
-        let Board { game, rng, chances } = b;
+        let Board { game, rng, chances, .. } = b;
         let done = game.apply(seat as usize, step, |n| {
             let c = rng.below(n);
             chances.push(c);
@@ -198,7 +198,7 @@ mod tests {
         with(a, |x| {
             for plies in 0..200u32 {
                 for seat in 0..4 {
-                    let at = u64::from(plies) << 2 | seat;
+                    let at = (u64::from(plies) << 2) | seat;
                     seen_picks[1 + Rng::new(x.seed ^ PICKS ^ at).below(3)] += 1;
                 }
             }
