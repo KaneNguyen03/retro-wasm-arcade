@@ -150,6 +150,7 @@ The depth is in [docs/](docs/): start with the [engineering overview](docs/overv
 
 ## Licence
 
-[Apache License 2.0](LICENSE), with the copyright line in [NOTICE](NOTICE). Versions published before
-31 December 2026 were released under the MIT licence and stay available under it. The font in
-`assets/fonts/` keeps its own licence, the SIL Open Font License 1.1, and three.js its MIT licence.
+[Apache License 2.0](LICENSE), with the copyright line in [NOTICE](NOTICE). Versions up to and
+including commit `3f21725` were published under the MIT licence and stay available under it; later
+versions are under Apache-2.0. The font in `assets/fonts/` keeps its own licence, the SIL Open Font
+License 1.1, and three.js its MIT licence.
