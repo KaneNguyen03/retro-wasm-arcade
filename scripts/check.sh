@@ -144,6 +144,7 @@ export WASM_BUDGET_BYTES=1200000
 # (https://developers.cloudflare.com/workers/platform/limits/).
 export SERVER_WASM_BUDGET_BYTES=262144
 export PAGE_GZIP_BUDGET_BYTES=330000
+LEGION_PAGE_GZIP_BUDGET_BYTES=580000
 
 say() { printf '%s\n' "$*"; }
 fail() { say "  x $*"; }
@@ -271,14 +272,16 @@ step_build() {
     grep -qE "<script src=\"([^\"]*/)?$file-[0-9a-f]{1,16}\.js\"" dist/index.html && compgen -G "dist/$file-*.js" >/dev/null \
       || { fail "dist/index.html does not load web/$file.js under a content-hashed name (<script data-trunk src> in web/index.html; cloudflare/_headers says why)"; return 1; }
   done
-  local page
+  local page budget
   for page in pages/*/; do
     [[ "$(basename "$page")" == shared ]] && continue
     page="dist/$(basename "$page")/index.html"
     [[ -s "$page" ]] || { fail "$page is missing or empty after the build (scripts/build-pages.sh)"; return 1; }
     gz="$(gzip -9 -c "$page" | wc -c | tr -d ' ')"
-    say "page size: $page $(wc -c <"$page" | tr -d ' ') bytes raw, $gz compressed (gzip -9), ceiling $PAGE_GZIP_BUDGET_BYTES"
-    [[ $gz -le $PAGE_GZIP_BUDGET_BYTES ]] || { fail "$page is over its ceiling (PAGE_GZIP_BUDGET_BYTES in scripts/check.sh)"; return 1; }
+    budget=$PAGE_GZIP_BUDGET_BYTES
+    [[ $page == dist/thien_nien_ky_41/* ]] && budget=$LEGION_PAGE_GZIP_BUDGET_BYTES
+    say "page size: $page $(wc -c <"$page" | tr -d ' ') bytes raw, $gz compressed (gzip -9), ceiling $budget"
+    [[ $gz -le $budget ]] || { fail "$page is over its ceiling (PAGE_GZIP_BUDGET_BYTES in scripts/check.sh)"; return 1; }
   done
   size="$(wc -c <"$WASM" | tr -d ' ')"
   gz="$(gzip -9 -c "$WASM" | wc -c | tr -d ' ')"

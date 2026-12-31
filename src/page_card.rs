@@ -27,8 +27,16 @@ const OPS: PageCard = PageCard {
     added: games::day(2026, 12, 31),
 };
 
+const LEGION: PageCard = PageCard {
+    id: "thien_nien_ky_41",
+    title: "Cờ Tỷ Phú: Thiên Niên Kỷ 41",
+    path: "thien_nien_ky_41/",
+    line: S::LineLegion,
+    added: games::day(2026, 12, 31),
+};
+
 /// Pages listed after the games, each with a card of its own.
-pub const EXTRA: [PageCard; 1] = [OPS];
+pub const EXTRA: [PageCard; 2] = [OPS, LEGION];
 
 pub const PREVIEW_HEIGHT: f32 = 360.0;
 

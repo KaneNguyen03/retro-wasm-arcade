@@ -10,5 +10,10 @@ for page in pages/*/; do
   [[ "$name" == shared ]] && continue
   [[ -f "$page/build.mjs" ]] || continue
   [[ "$page/node_modules/.package-lock.json" -nt "$page/package-lock.json" ]] || npm ci --ignore-scripts --prefix "$page" --no-audit --no-fund
-  node "$page/build.mjs" target/wasm32-unknown-unknown/rules/street.wasm "$out/$name"
+  wasm=target/wasm32-unknown-unknown/rules/street.wasm
+  if [[ -f "$page/rules/Cargo.toml" ]]; then
+    cargo build --locked --release --target wasm32-unknown-unknown --manifest-path "$page/rules/Cargo.toml" --target-dir target/pages
+    wasm=target/pages/wasm32-unknown-unknown/release/quays_play.wasm
+  fi
+  node "$page/build.mjs" "$wasm" "$out/$name"
 done

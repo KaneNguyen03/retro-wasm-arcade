@@ -144,6 +144,7 @@ strings! {
     LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em, chơi bằng chip tập";
     LineQuays => "Roll, buy land and build hotels", "Cờ địa ốc · Mua đất và xây nhà";
     LineStreet => "Buy land and build up your street", "Cờ mua đất · Dựng nhà khắp phố";
+    LineLegion => "Sixteen legions fight for the land", "Cờ mua đất · Mười sáu quân đoàn";
     LineOps => "Special teams buy up the street", "Cờ mua đất · Đội đặc nhiệm";
     LineBombFactory => "Outlast your rivals on the beach", "Trụ lại sau cùng trên bãi biển";
     LineSolitaire => "Build four suits from ace to king", "Xếp bốn chất từ át đến K";
