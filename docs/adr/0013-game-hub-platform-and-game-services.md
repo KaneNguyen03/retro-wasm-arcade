@@ -1,6 +1,6 @@
 # 0013. A game hub: one platform Worker, and a service per real-time game
 
-- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, how a result reaches `bank()`, and the first game service with its two checks, below) and 2026-12-22 (what a game service's word can do to the quota; the platform's door, the admit routes and when production gets its first game service; and the PoC's pair, below)
+- Status: Accepted; amended 2026-12-20 (what the PoC measured, and deferred code updates, below) and 2026-12-21 (where the contract's platform side lives, how a result reaches `bank()`, and the first game service with its two checks, below) and 2026-12-22 (what a game service's word can do to the quota; the platform's door, the admit routes and when production gets its first game service; and the PoC's pair, below) and 2026-12-31 (the client is no longer one page, below)
 - Date: 2026-12-18
 - Source: the owner's decisions of 2026-12-18 on the game-hub plan, after three designs were compared and judged (the one that keeps today's Worker as the platform scored highest on the safety of money and of the free plan); this PR. Replaces the "one Worker" decision of [ADR 0010](0010-modular-monolith-not-microservices.md) and keeps the rest of it.
 
@@ -312,3 +312,12 @@ Amended 2026-12-22 (Bomb Factory online, PR 6b: the PoC's pair).
   the owner's split with the arena switched on, and the PoC's variables
   only lower production's lines, its 10,000 in all
   (`docs/game-services.md`, "The split at switch-on").
+
+## Amendment (2026-12-31): the client is more than one page
+
+"The client is one hub: one page" no longer holds. The hub is still one page
+with the Rust lobby and one address for the server, and it is still the only
+part of the client that reaches the platform. Beside it the site serves pages
+of their own that call no server: the property board game's pages
+([ADR 0015](0015-property-game-as-its-own-page.md)) and the small games at
+`/choi/` ([ADR 0017](0017-small-games-in-one-package.md)).

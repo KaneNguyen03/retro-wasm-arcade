@@ -188,8 +188,13 @@ new look must show at once. One gap is left: a phone that asks for a new
 script name in the seconds before Pages serves the new deploy where it is
 gets the page itself (Pages answers a missing path with `index.html`), keeps
 it under that name for the same 4 hours, and fails to load until then. A
-`404.html` would answer such a path with an error instead, but also every
-other unknown path, so there is none.
+top-level `404.html` would answer such a path with an error instead, but also
+every other unknown path, so there is none. Pages looks for the closest
+`404.html` up the tree
+(https://developers.cloudflare.com/pages/configuration/serving-pages/), so the
+one the small games have, `dist/choi/404.html`, answers unknown paths under
+`/choi/` only; its links are absolute paths because it is served at any depth.
+Do not add a top-level one.
 
 The custom domain is a Pages custom domain on the project plus one proxied
 DNS record in the `tropicalphim.com` zone, `arcade CNAME
@@ -418,6 +423,7 @@ scripts/test-deploy-api.sh  tests deploy-api.sh and deploy-api-poc.sh against a 
 scripts/deploy-arena.sh  deploy the bomb arena's game service, its PoC twin only (--poc; docs/online-tables.md, "The PoC environment")
 scripts/test-deploy-arena.sh  tests deploy-arena.sh against a fake wrangler and rules build
 scripts/build-pages.sh   builds the games that are pages of their own (pages/) into dist/; a Trunk post_build hook
+scripts/pages-check.sh   lists the pages' scripts at any depth (files) and holds every built page to its size ceiling (sizes); check.sh calls it
 scripts/check-live.sh    is the deployed site serving the wasm, and can no browser keep stale scripts?
 scripts/test-check-live.sh  tests check-live.sh's header and page reading
 scripts/new-game.sh      scaffold a new game

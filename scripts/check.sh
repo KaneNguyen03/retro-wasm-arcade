@@ -155,7 +155,7 @@ step_lint() {
     bash -n "$file" || { fail "$file: shell syntax"; bad=1; }
   done
   if command -v node >/dev/null 2>&1; then
-    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js pages/*/*.mjs pages/*/client/*.js pages/*/client/*/*.js pages/*/test/*.js; do
+    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js $(scripts/pages-check.sh files); do
       node --check "$file" || { fail "$file: JavaScript syntax"; bad=1; }
     done
     node tools/architecture/check.js || { fail "architecture check (above)"; bad=1; }
@@ -177,6 +177,7 @@ step_lint() {
   # guardrail's own tests (odd file names, include_bytes!, licences).
   scripts/guardrails.sh || bad=1
   scripts/test-guardrails.sh || bad=1
+  scripts/test-pages-check.sh || bad=1
 
   scripts/gen-proto.sh --check || { fail "a file generated from crates/proto is out of date (above)"; bad=1; }
 
@@ -271,15 +272,7 @@ step_build() {
     grep -qE "<script src=\"([^\"]*/)?$file-[0-9a-f]{1,16}\.js\"" dist/index.html && compgen -G "dist/$file-*.js" >/dev/null \
       || { fail "dist/index.html does not load web/$file.js under a content-hashed name (<script data-trunk src> in web/index.html; cloudflare/_headers says why)"; return 1; }
   done
-  local page
-  for page in pages/*/; do
-    [[ "$(basename "$page")" == shared ]] && continue
-    page="dist/$(basename "$page")/index.html"
-    [[ -s "$page" ]] || { fail "$page is missing or empty after the build (scripts/build-pages.sh)"; return 1; }
-    gz="$(gzip -9 -c "$page" | wc -c | tr -d ' ')"
-    say "page size: $page $(wc -c <"$page" | tr -d ' ') bytes raw, $gz compressed (gzip -9), ceiling $PAGE_GZIP_BUDGET_BYTES"
-    [[ $gz -le $PAGE_GZIP_BUDGET_BYTES ]] || { fail "$page is over its ceiling (PAGE_GZIP_BUDGET_BYTES in scripts/check.sh)"; return 1; }
-  done
+  scripts/pages-check.sh sizes || return 1
   size="$(wc -c <"$WASM" | tr -d ' ')"
   gz="$(gzip -9 -c "$WASM" | wc -c | tr -d ' ')"
   if [[ $gz -gt $WASM_GZIP_BUDGET_BYTES ]]; then
