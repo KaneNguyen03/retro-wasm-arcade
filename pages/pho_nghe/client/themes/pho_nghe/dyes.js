@@ -1,4 +1,4 @@
-import { S2, PI, box, cyl, flag, rng, tor } from './parts.js';
+import { S2, PI, box, cyl, flag, rng, tor } from '../../parts.js';
 import { CREAM, LAMP, WOOD, cloth, door, lights, roof } from './village.js';
 
 const INDIGO = 0x4a63c9, SAFFRON = 0xf2b53a, ROSE = 0xe57a9c, GREEN = 0x6fb58a, WALL = 0xf0dcb4, BEAM = 0x7a5232;
@@ -17,7 +17,8 @@ const rack = (k, parent, at, w, h, colors, turn = 0, lean = 0) => {
 };
 
 export const dyes = {
-  id: 'dyes', name: 'Xưởng Nhuộm', city: ['Chàm', 'Nghệ', 'Tơ', 'Vải', 'Lụa'],
+  id: 'dyes', glow: 0x6f8fe8, name: { en: 'Dye Yard', vi: 'Xưởng Nhuộm' },
+  city: { en: ['Indigo', 'Turmeric', 'Thread', 'Cotton', 'Silk'], vi: ['Chàm', 'Nghệ', 'Tơ', 'Vải', 'Lụa'] },
   ground: 0xd6bd92, spot: 0xe6d2ab, body: 0x8a6a48, rim: 0x8f9fe6, deck: 0xecd9b4, seaTag: 0x3a50b0,
   mini(k, g) {
     rack(k, g, [-2.6, 0, -.9], 3.4, 3.0, [INDIGO, ROSE, SAFFRON], -1.1, -.5);

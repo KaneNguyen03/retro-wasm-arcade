@@ -1,4 +1,4 @@
-import { S2, PI, ball, box, cyl, dome, flag, rail, rng, tor } from './parts.js';
+import { S2, PI, ball, box, cyl, dome, flag, rail, rng, tor } from '../../parts.js';
 import { CREAM, LAMP, WOOD, door, lights } from './village.js';
 
 const LEAF = 0x6fb85a, DARK = 0x4f9a4c, PINK = 0xf48fb1, SUN = 0xffd166, LILAC = 0xb79ae0, CORAL = 0xf28a6a, WALL = 0xfff0d6, GLASS = 0xcfeee6;
@@ -20,7 +20,8 @@ const pots = (k, g, y, w, z) => {
 };
 
 export const flowers = {
-  id: 'flowers', name: 'Rừng Hoa', city: ['Rễ', 'Rêu', 'Nấm', 'Lá', 'Hoa'],
+  id: 'flowers', glow: 0xf08fb4, name: { en: 'Flower Wood', vi: 'Rừng Hoa' },
+  city: { en: ['Roots', 'Moss', 'Mushroom', 'Leaf', 'Blossom'], vi: ['Rễ', 'Rêu', 'Nấm', 'Lá', 'Hoa'] },
   ground: 0x7fbf6a, spot: 0x98d080, body: 0x6f8a4a, rim: PINK, deck: 0xbfe0a0, seaTag: 0x3f8f7a,
   mini(k, g) {
     tree(k, g, [-3.4, 0, -.5], 3.6);

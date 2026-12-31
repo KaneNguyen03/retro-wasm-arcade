@@ -1,4 +1,4 @@
-import { S2, PI, ball, box, cyl, ext, flag, lathe, rng, tor } from './parts.js';
+import { S2, PI, ball, box, cyl, ext, flag, lathe, rng, tor } from '../../parts.js';
 import { CREAM, WOOD, door, lights, palm } from './village.js';
 
 const SAND = 0xf0d28e, DEEP = 0xe0b866, WALL = 0xfff3d9, LEAF = 0xc9a65a, SHELL = 0xf7b9a6;
@@ -29,7 +29,8 @@ const mill = (k, g, own) => {
 };
 
 export const dunes = {
-  id: 'dunes', name: 'Đồi Cát', city: ['Sò', 'Dứa', 'Gió', 'Giếng', 'Chòi'],
+  id: 'dunes', glow: 0xe8bd5a, name: { en: 'Sand Hills', vi: 'Đồi Cát' },
+  city: { en: ['Seashell', 'Pineapple', 'Breeze', 'Well', 'Lookout'], vi: ['Sò', 'Dứa', 'Gió', 'Giếng', 'Chòi'] },
   ground: SAND, spot: 0xf7e0a8, body: 0xb98a4a, rim: 0xf2c96a, deck: 0xf7e2b0, seaTag: 0x2f8fa3,
   mini(k, g) {
     [[-4.0, 2.4, .15], [-1.2, 3.0, -.1], [3.6, 2.7, .2]].forEach(([x, h, t]) => palm(k, g, [x, 0, 0], h, t));

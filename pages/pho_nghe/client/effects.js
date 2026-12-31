@@ -1,5 +1,5 @@
 import { T } from './kit.js';
-import { kit, V, C, ball, box, cyl, holes, ringPts, PI } from './parts.js';
+import { kit, V, C, box, holes, ringPts, PI } from './parts.js';
 import { motion } from './motion.js';
 
 const INK = '#07060c';
@@ -46,7 +46,7 @@ function starTexture(word, fill, rim) {
   return texture;
 }
 
-export function effects({ scene, bake }) {
+export function effects({ scene, bake, tools, dirt }) {
   const acts = [];
   const pool = new Map();
   const stars = new Map();
@@ -88,7 +88,7 @@ export function effects({ scene, bake }) {
   const k = kit(2.2);
   const shape = build => () => { const g = new T.Group(); build(g); return bake(g); };
 
-  const dust = (at, n = 8, size = 1, color = 0xe9dcc0) => {
+  const dust = (at, n = 8, size = 1, color = dirt) => {
     if (motion.calm) return;
     const puff = shape(g => k.F(g, C('puff', () => new T.IcosahedronGeometry(.5, 2)), color));
     for (let i = 0; i < n; i++) {
@@ -142,13 +142,9 @@ export function effects({ scene, bake }) {
     });
   };
 
-  const mallet = shape(g => {
-    k.A(g, cyl(.11, .13, 2.7, 12), 0x8a5a30, [-1.2, 0, 0], { r: [0, 0, PI / 2] });
-    k.A(g, box(1.0, 1.7, 1.1, .10), 0xb9c4d0, [-2.45, 0, 0]);
-    for (const y of [-.72, .72]) k.F(g, box(1.12, .26, 1.22, .06), 0xffc83c, [-2.45, y, 0]);
-  });
+  const tool = shape(g => tools.hammer(k, g));
   const hammer = async (at, heights, hit, size = 1) => {
-    const m = borrow('mallet', mallet);
+    const m = borrow('hammer', tool);
     m.scale.setScalar(size);
     m.rotation.z = -1.2;
     for (let i = 0; i < heights.length; i++) {
@@ -160,23 +156,19 @@ export function effects({ scene, bake }) {
       hit(i);
       await run(.07);
     }
-    run(.2, u => { m.rotation.z = -1.4 * u; m.scale.setScalar(size * (1.001 - u)); if (u >= 1) give('mallet', m); });
+    run(.2, u => { m.rotation.z = -1.4 * u; m.scale.setScalar(size * (1.001 - u)); if (u >= 1) give('hammer', m); });
   };
 
-  const balloon = shape(g => {
-    k.A(g, ball(1.25, 22), 0xe0564a, [0, 2.3, 0], { s: [1, 1.08, 1] });
-    for (const a of [0, PI / 3, -PI / 3]) k.F(g, new T.TorusGeometry(1.26, .05, 8, 36), 0xfbf1dc, [0, 2.3, 0], { r: [0, a, 0], s: [1, 1.08, 1] });
-    for (const x of [-1, 1]) k.F(g, cyl(.03, .03, 1.7, 6), 0x9a6a3e, [x * .4, .5, 0], { r: [0, 0, x * -.24] });
-  });
+  const craft = shape(g => tools.lift(k, g));
   const lift = figure => {
-    const m = borrow('balloon', balloon);
+    const m = borrow('lift', craft);
     return {
       fill(power) {
         const s = figure.g.scale.x;
         m.position.copy(figure.g.position).add(V(0, 3.9 * s, 0));
         m.scale.setScalar(.001 + s * power);
       },
-      off() { give('balloon', m); },
+      off() { give('lift', m); },
     };
   };
   const fly = async (figure, from, goal, cue, height = 7.5) => {

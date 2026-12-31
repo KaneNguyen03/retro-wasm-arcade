@@ -1,7 +1,7 @@
-import { T, S2, PI, ball, box, cyl, ext, holes, kit, ringPts, tor } from './parts.js';
+import { T, S2, PI, ball, box, cyl, ext, holes, ringPts, tor } from '../../parts.js';
 
 const RED = 0xe0564a, CREAM = 0xfbf1dc, GOLD = 0xf6c445, WOOD = 0x9a6a3e, BLUE = 0x3f97d6, GREEN = 0x5aa85a, IRON = 0xaab4bf;
-const MODELS = [
+export const pictures = [
   (k, g) => {
     k.A(g, ball(.95, 26), RED, [0, .55, 0], { s: [1, 1.08, 1] });
     for (const a of [-.5, .5]) k.F(g, new T.TorusGeometry(.96, .05, 8, 40), CREAM, [0, .55, 0], { r: [0, a, 0], s: [1, 1.08, 1] });
@@ -51,9 +51,3 @@ const MODELS = [
     k.F(g, holes('tkring', ringPts(.2, 16), [ringPts(.1, 12)], .08, .01), BLUE, [-.7, -.4, .3]);
   },
 ];
-
-export const model = n => {
-  const g = new T.Group();
-  MODELS[n](kit(3.4), g);
-  return g;
-};

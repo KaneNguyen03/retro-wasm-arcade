@@ -1,4 +1,4 @@
-import { S2, PI, arch, ball, box, cyl, ext, flag, gwin, holes, oct, rng } from './parts.js';
+import { S2, PI, arch, ball, box, cyl, ext, flag, gwin, holes, oct, rng } from '../../parts.js';
 
 const CREAM = 0xf4e3bf, WOOD = 0x9a6a3e, ROOF = 0xc9573c, LAMP = 0xffd27a, LEAF = 0x5fa85a, POND = 0x5fb8c4;
 const FRUIT = [0xf2a03a, 0xe0564a, 0x8cc152];
@@ -23,7 +23,8 @@ const lamps = (k, g, y, w, z) => {
 };
 
 export const market = {
-  id: 'market', name: 'Chợ Cũ', city: ['Trái Cây', 'Gạo', 'Trà', 'Bún', 'Chè'],
+  id: 'market', glow: 0xf0b95c, name: { en: 'Old Market', vi: 'Chợ Cũ' },
+  city: { en: ['Fruit', 'Rice', 'Tea', 'Noodle', 'Sweet Soup'], vi: ['Trái Cây', 'Gạo', 'Trà', 'Bún', 'Chè'] },
   ground: 0xd9bd8c, spot: 0xe8d2a6, body: 0xa9764a, rim: 0xf0b95c, deck: 0xf2e2c0, seaTag: 0x24788a,
   mini(k, g) {
     [[-3.6, 0, 1.3], [0, .4, 1.5], [3.6, 0, 1.3]].forEach(([x, z, s], i) => stall(k, g, [x, 0, z], s, [ROOF, 0x3f8fb8, LEAF][i]));

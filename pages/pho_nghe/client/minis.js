@@ -1,4 +1,4 @@
-import { T, RES, mat } from './kit.js';
+import { T, RES, toon } from './kit.js';
 import { cyl } from './parts.js';
 
 const HALF = 512;
@@ -93,7 +93,7 @@ const ink = px => new T.ShaderMaterial({
 });
 
 export const minis = ({ scene, fx, people, colors, stands, cell = .12 }) => {
-  const paint = new T.MeshToonMaterial({ vertexColors: true, gradientMap: mat(0xffffff).gradientMap, side: T.DoubleSide }), line = ink(2.2);
+  const paint = toon({ vertexColors: true }), line = ink(2.2);
   const group = new T.Group(), state = stands.map(p => p && { seat: -1, want: -1, size: 0, y: 0, turn: 0 });
   group.renderOrder = 9;
   scene.add(group);

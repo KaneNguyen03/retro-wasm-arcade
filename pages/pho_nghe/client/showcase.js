@@ -1,6 +1,6 @@
 import { T, RES } from './kit.js';
 import { cyl, kit, lit } from './parts.js';
-import { build } from './figure.js';
+import { theme } from './theme.js';
 import { bake } from './bake.js';
 import { photo } from './photo.js';
 import { motion } from './motion.js';
@@ -10,15 +10,15 @@ export const showcase = (canvas, { level, smooth }, { lost, back, graded }) => {
   const quality = watcher(level, n => { seen = ''; graded(n); });
   const re = new T.WebGLRenderer({ canvas, antialias: smooth && (devicePixelRatio || 1) < 2, alpha: true }), scene = new T.Scene(), stand = new T.Group(), cam = new T.PerspectiveCamera(20, 1, 1, 160), ready = new Map(), queue = [];
   re.setClearColor(0, 0);
-  lit(scene, 5).castShadow = false;
+  lit(scene, 5, theme.studio).castShadow = false;
   scene.add(stand);
   let now = null, turn = .25, last = 0, gone = false, seen = '', held = false, from = 0, before = 0, drew = false;
   const figure = id => {
     if (ready.has(id)) return ready.get(id);
-    const g = build(id, 4), { size, tall } = g.userData.joints, q = new T.Group(), one = bake(g);
+    const g = theme.build(id, 4), { size, tall } = g.userData.joints, q = new T.Group(), one = bake(g);
     one.scale.setScalar(size);
     q.add(one);
-    kit(3).A(q, cyl(1.5, 1.6, .22, 40), 0xe6cf9f, [0, -.12, 0]);
+    kit(3).A(q, cyl(1.5, 1.6, .22, 40), theme.paint.stage, [0, -.12, 0]);
     q.userData.tall = tall;
     ready.set(id, q);
     return q;

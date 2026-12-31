@@ -1,4 +1,4 @@
-import { S2, ball, beacon, box, cyl, ext, flag, rail, rng, tor } from './parts.js';
+import { S2, ball, beacon, box, cyl, ext, flag, rail, rng, tor } from '../../parts.js';
 import { CREAM, WOOD, door, lights, roof } from './village.js';
 
 const SEA = 0x3f9fba, FOAM = 0xcdeef2, BLUE = 0x5fa8cf, SAND = 0xf0dcae, CORAL = 0xe8795f;
@@ -21,7 +21,8 @@ const ring = (k, g, p) => {
 };
 
 export const bay = {
-  id: 'bay', name: 'Vịnh Gió', city: ['Sóng', 'Buồm', 'Neo', 'Phao', 'Cảng'],
+  id: 'bay', glow: 0x4fb3c9, name: { en: 'Windy Bay', vi: 'Vịnh Gió' },
+  city: { en: ['Wave', 'Sail', 'Anchor', 'Buoy', 'Harbour'], vi: ['Sóng', 'Buồm', 'Neo', 'Phao', 'Cảng'] },
   ground: 0x58b4c9, spot: 0x74c5d6, body: 0x8a6a48, rim: 0x5fa8cf, deck: 0xdcb98a, seaTag: 0x1f6f8f,
   mini(k, g) {
     boat(k, g, [-3.2, 0, .3], 1.7, .3, CORAL);

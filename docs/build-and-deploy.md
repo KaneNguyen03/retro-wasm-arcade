@@ -450,7 +450,7 @@ src/common.rs            palette, view, clip, text and the font, Fx, HighScore
 src/sound.rs             sound effects and music loop, synthesised at start-up
 assets/fonts/            the font (Be Vietnam Pro SemiBold, a subset) and its licence (docs/assets.md)
 assets/i18n/             the card screens' strings, cards.en.json and cards.vi.json (docs/adr/0008)
-pages/pho_nghe/          the property game in 3D, Phố Nghề: a page in three.js (docs/adr/0015)
+pages/pho_nghe/          the property game in 3D, a page in three.js (docs/adr/0015); its looks, Phố Nghề and Vành Đêm, in client/themes/
 crates/street/           its rules and bots, built to wasm for the page
 src/page_card.rs         the lobby's card for a game that is a page of its own
 src/harness.rs           Rust side of the test hooks

@@ -6,7 +6,7 @@ had to solve, how it is put together and how it is tested.
 ## What the arcade offers
 
 One page holds a lobby and its games; you switch between them without a page reload. One
-game, Phố Nghề, is a page of its own that the lobby opens
+game is a page of its own that the lobby opens, in two looks, Phố Nghề and Vành Đêm
 ([ADR 0015](adr/0015-property-game-as-its-own-page.md)).
 The README's table lists the games.
 

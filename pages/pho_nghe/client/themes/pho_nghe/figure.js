@@ -1,7 +1,7 @@
-import { T, C, S2, PI, V, ball, box, cap, cyl, dome, ext, kit, lathe, loft, tor } from './parts.js';
-import { craftColors, craftOf } from './names.js';
+import { C, S2, PI, ball, box, cyl, dome, ext, lathe, loft, tor } from '../../parts.js';
+import { ARM, FOOT, HAND, HIP, KNEE, body, jointed, link, side } from '../../body.js';
+import { craftColors, craftOf } from '../../names.js';
 
-const HIP = [.26, 1.30, 0], KNEE = [.29, .80, .05], FOOT = [.31, .18, 0], ARM = [.52, 2.20, 0], HAND = [.86, 1.52, .16];
 const SKIN = [0xf6cfa4, 0xe8b384, 0xc98d5e], HAIR = { black: 0x2b2431, brown: 0x6b4430, grey: 0xb9b6bd };
 const EYE = 0x2b2431, BLUSH = 0xf2938c, SHOE = 0x5b4436, STRAW = 0xe6c983, WOOD = 0x9a6a3e, CREAM = 0xfbf1dc, IRON = 0xaab4bf;
 
@@ -31,12 +31,6 @@ const LOOKS = {
   'music.trong': { hair: 'bald', tint: 'black', hat: 'band', hold: 'drum', size: 1.06, skin: 2 },
   'music.dan': { hair: 'long', tint: 'brown', hat: 'star', hold: 'lute' },
 };
-
-const link = (k, g, a, b, r, c) => {
-  const from = V(...a), way = V(...b).sub(from), m = k.A(g, cap(r, +way.length().toFixed(3)), c, from.clone().addScaledVector(way, .5).toArray());
-  m.quaternion.setFromUnitVectors(V(0, 1, 0), way.normalize());
-};
-const side = (s, [x, y, z]) => [s * x, y, z];
 
 const HAIRS = {
   bald() {},
@@ -77,8 +71,7 @@ const TOOLS = {
 
 export const build = (id, px) => {
   const look = LOOKS[id], [main, second] = craftColors(id), skin = SKIN[look.skin ?? 0];
-  const k = kit(px), root = new T.Group(), torso = k.grp(root);
-  const b = { torso, arm: S2.map(() => k.grp(torso)), apron: k.grp(torso), leg: S2.map(() => ({ thigh: k.grp(root), shin: k.grp(root), foot: k.grp(root) })) };
+  const { k, root, torso, b } = body(px);
   k.A(torso, C('coat', () => loft([[1.12, .52, .42], [1.24, .60, .50], [1.62, .61, .51], [2.02, .52, .43], [2.34, .30, .28]].map(r => [...r, 0, 0, 2.2]), 30)), main);
   k.F(torso, tor(.30, .08), second, [0, 2.32, .02], { r: [PI / 2, 0, 0] });
   k.A(b.apron, C('apron', () => loft([[1.02, .36, .05, .50], [1.5, .40, .06, .55], [2.0, .30, .05, .47]].map(r => [...r, 0, 3.4]), 24)), craftOf(id) == 'bake' ? CREAM : second);
@@ -104,6 +97,5 @@ export const build = (id, px) => {
   HAIRS[look.hair](k, head, HAIR[look.tint]);
   HATS[look.hat](k, head, second);
   TOOLS[look.hold](k, k.grp(b.arm[1], HAND), main, second);
-  root.userData.joints = { b, HIP, KNEE, FOOT, ARM, APRON: [0, 1.9, .46], hip: 1.3, size: look.size ?? 1, reach: .46, top: 4.7, tall: 4.5, look: 3.12 };
-  return root;
+  return jointed(root, b, { size: look.size ?? 1 });
 };

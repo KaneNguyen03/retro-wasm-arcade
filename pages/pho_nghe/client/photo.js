@@ -1,16 +1,16 @@
 import { T, RES } from './kit.js';
-import { lit } from './parts.js';
-import { build } from './figure.js';
-import { model } from './tokens.js';
+import { kit, lit } from './parts.js';
+import { theme } from './theme.js';
 
 const taken = new Map();
 
 export const photo = (renderer, what, w, h) => {
   const key = [what, w, h].join();
   if (taken.has(key)) return taken.get(key);
-  const room = new T.Scene(), light = lit(room, 5), person = typeof what == 'string', figure = person ? build(what, 3.4) : model(what);
+  const room = new T.Scene(), light = lit(room, 5, theme.studio), person = typeof what == 'string', figure = person ? theme.build(what, 3.4) : new T.Group();
+  if (!person) theme.pictures[what](kit(3.4), figure);
   light.castShadow = false;
-  const { size = 1 } = figure.userData.joints ?? {}, at = person ? 3.0 * size : 0, lens = new T.PerspectiveCamera(person ? 9.2 : 11, w / h, 1, 40);
+  const { size = 1, eye = 0 } = figure.userData.joints ?? {}, at = eye * size, lens = new T.PerspectiveCamera(person ? 9.2 : 11, w / h, 1, 40);
   figure.scale.setScalar(size);
   figure.rotation.y = person ? .16 : -.35;
   room.add(figure);

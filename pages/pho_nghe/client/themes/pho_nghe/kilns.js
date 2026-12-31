@@ -1,4 +1,4 @@
-import { S2, PI, arch, ball, box, cyl, ext, flag, gwin, lathe, rail, rng } from './parts.js';
+import { S2, PI, arch, ball, box, cyl, ext, flag, gwin, lathe, rail, rng } from '../../parts.js';
 
 const BRICK = 0xb8603f, PALE = 0xd98a5f, STONE = 0xe6d2b0, TILE = 0x8f4a34, GLOW = 0xffb347, WOOD = 0x8a5a34, CLAY = 0xd98d5a, WATER = 0x6fb7c9;
 
@@ -17,7 +17,8 @@ const logs = (k, g, p) => {
 };
 
 export const kilns = {
-  id: 'kilns', name: 'Lò Gốm', city: ['Đất', 'Củi', 'Men', 'Ngói', 'Lò'],
+  id: 'kilns', glow: 0xf09a5c, name: { en: 'Kiln Lane', vi: 'Lò Gốm' },
+  city: { en: ['Clay', 'Firewood', 'Glaze', 'Roof Tile', 'Big Kiln'], vi: ['Đất', 'Củi', 'Men', 'Ngói', 'Lò'] },
   ground: 0xc98f63, spot: 0xdba77c, body: 0x9a5a3c, rim: 0xd98a5f, deck: 0xe9d0a8, seaTag: 0x2f7f95,
   mini(k, g) {
     kiln(k, g, [-2.4, 0, -.6], 1.5, 0x6b3a2a);

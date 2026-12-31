@@ -44,7 +44,10 @@ const XI_DACH = "xi_dach";
 const PAGE_CARDS = { lantern_quays: "pho_nghe" };
 const PAGE_PACED = ["phone-portrait", "phone-landscape"];
 const PAGE_SAMPLE_MS = 12000;
-const PAGE_STILLS = { "phone-portrait": ["card", "contest", "list"], "tablet-portrait": ["card", "contest", "list"] };
+const PAGES = {
+  pho_nghe: { title: "Phố Nghề", whole: true, stills: { "phone-portrait": ["card", "contest", "list"], "tablet-portrait": ["card", "contest", "list"] } },
+  vanh_dem: { title: "Vành Đêm", whole: false, stills: { "phone-portrait": ["card", "contest", "list"], "tablet-portrait": ["card"] } },
+};
 const PAGE_STILLS_GAME = "n=2&seed=1450";
 const PAGE_FLIGHT = { game: "n=2&seed=1177", step: 9 };
 const PAGE_STILLS_BY = { card: 1, contest: 3, list: 5 };
@@ -468,7 +471,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     rec.frameMs = await d.frameTime(8);
   });
   await record("page-card", async ({ check, shot, note }) => {
-    for (const card of Object.values(PAGE_CARDS)) {
+    for (const [card, { title, whole, stills: wanted }] of Object.entries(PAGES)) {
       await d.open(baseUrl, query({}));
       await d.frames(4);
       check(`the ${card} card can be scrolled to`, await d.reveal(card), "never in view");
@@ -492,7 +495,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         home: document.querySelector("#home").href,
       }));
       check("the card opens the page in the hub's language", seen.lang === "en" || seen.lang === "vi", `lang=${seen.lang}`);
-      check("the page shows its name", seen.title === "Phố Nghề", seen.title);
+      check(`${card}: the page shows its name`, seen.title === title, seen.title);
       check("the page links back to the hub", new URL(seen.home).pathname === new URL(baseUrl).pathname, seen.home);
       const fits = async (tab, what) => {
         const bad = await tab.evaluate(webgl.SMALL_TARGETS, MIN_TARGET);
@@ -501,7 +504,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       await fits(page, "start page");
       await shot(card, `${card}, its start page`);
       const within = (wait, late) => wait.then((h) => h.jsonValue(), (e) => { if (e.name !== "TimeoutError") throw e; return late; });
-      if (viewport.name === "phone-landscape") {
+      if (whole && viewport.name === "phone-landscape") {
         const tab = await context.newPage();
         watch(tab);
         try {
@@ -513,7 +516,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.close().catch(() => {});
         }
       }
-      const stills = PAGE_STILLS[viewport.name] || [];
+      const stills = wanted[viewport.name] || [];
       if (stills.length) {
         const tab = await context.newPage();
         watch(tab);
@@ -544,20 +547,23 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const alive = () => tab.evaluate(() => window.liveContexts());
       try {
         await tab.addInitScript(webgl.CONTEXTS);
-        await tab.goto(`${baseUrl}${card}/?lang=en`);
-        await tab.waitForSelector("#start:not([hidden]) .leg", { timeout: 120000 });
-        note(webgl.line(`${card}, start screen`, await webgl.gapsOf(tab, PAGE_SAMPLE_MS), await alive()));
+        if (whole) {
+          await tab.goto(`${baseUrl}${card}/?lang=en`);
+          await tab.waitForSelector("#start:not([hidden]) .leg", { timeout: 120000 });
+          note(webgl.line(`${card}, start screen`, await webgl.gapsOf(tab, PAGE_SAMPLE_MS), await alive()));
+        }
         await tab.goto(`${baseUrl}${card}/?lang=en&go=1&auto=1&speed=4&seed=${opts.seed}`);
         await tab.waitForSelector("#seats .no", { state: "attached", timeout: 300000 });
         note(webgl.line(`${card}, in play`, await webgl.gapsOf(tab, PAGE_SAMPLE_MS), await alive()));
         const inPlay = await alive();
-        check("one WebGL context in play", inPlay === 1, `${inPlay}`);
+        check(`${card}: one WebGL context in play`, inPlay === 1, `${inPlay}`);
         await fits(tab, "in play");
         if (viewport.name === "phone-portrait") {
           const here = await within(tab.waitForFunction(webgl.NAMED, null, { timeout: 120000 }), "not shown in 120 s");
-          check("the panel under the board names the piece's square in 20 px or more", Boolean(here.name) && here.px >= 20, JSON.stringify(here));
+          check(`${card}: the panel under the board names the piece's square in 20 px or more`, Boolean(here.name) && here.px >= 20, JSON.stringify(here));
         }
         await shot(`${card}-play`, `${card}, in play`, tab);
+        if (!whole) continue;
         await tab.waitForFunction(() => parseInt(document.body.dataset.game, 10) > 0, null, { timeout: 180000 });
         for (const how of ["the browser gives it back", "the player presses the button"]) {
           await tab.evaluate(() => {

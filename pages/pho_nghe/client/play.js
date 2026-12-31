@@ -1,10 +1,11 @@
 import { motion, setCalm } from './motion.js';
-import { MAPS, start } from './board.js';
+import { start } from './board.js';
+import { theme } from './theme.js';
 import { forget } from './kit.js';
 import { cut, tidy } from './nick.js';
 import { craftColors, craftName, craftOf, crafts, isPerson, peopleOf, personLine, personName, seatColors } from './names.js';
 import { showcase } from './showcase.js';
-import { TEXT } from './text.js';
+import { words } from './text.js';
 import * as sound from './sound.js';
 import { trays, tickTrays } from './dice.js';
 import { rank } from './order.js';
@@ -19,7 +20,7 @@ const el = (tag, name, text) => {
   if (text != null) e.textContent = text;
   return e;
 };
-const TILE = 96, SAVED = 'retro-wasm-arcade:pho_nghe.';
+const TILE = 96, SAVED = `retro-wasm-arcade:${theme.id}.`, TEXT = words(theme.text), MAPS = Object.keys(theme.maps);
 const css = n => '#' + n.toString(16).padStart(6, '0');
 const Q = new URLSearchParams(location.search);
 const keep = (key, value) => {
@@ -33,13 +34,14 @@ let lang = [Q.get('lang'), keep('lang')].find(x => x == 'vi' || x == 'en') ?? 'v
 let speed = [Q.get('speed'), keep('speed')].map(Number).find(x => [1, 2, 4].includes(x)) ?? 1;
 let auto = Q.get('auto') == '1';
 let loud = keep('sound') != 'off';
-let count = 4, map = 'inner', seats = 4, me = 0, mine = isPerson(keep('person')) ? keep('person') : 'bake.nep';
+let count = 4, map = MAPS[0], seats = 4, me = 0, mine = isPerson(keep('person')) ? keep('person') : Object.keys(theme.people)[0];
 let nick = tidy(Q.get('name') ?? keep('name'));
 let board = null, run = 0, team = [], colors = [], faces = [], asking = null, log = [], shown = {}, near = '', playing = 0;
 let W = 0, H = 0, wide = false;
-let source = null, moving = null, ground = 'inner', order = null, owed = [], here = 0, tapped = -1;
+let source = null, moving = null, ground = map, order = null, owed = [], here = 0, tapped = -1;
 
 const t = (key, ...a) => { const v = TEXT[lang][key]; return typeof v == 'function' ? v(...a) : v; };
+const { icons } = theme;
 const line = (key, ...a) => TEXT[lang].l[key](...a);
 const money = n => n >= 1e6 ? +(n / 1e6).toFixed(2) + 'M' : Math.round(n / 1e3) + 'K';
 const color = p => css(colors[p]);
@@ -178,11 +180,6 @@ const feed = () => {
 };
 
 const seat = p => $('#seats').children[p];
-const AIMS = [
-  '<path d="M1 6q2-3 4 0t4 0 4 0 2 0M1 11q2-3 4 0t4 0 4 0 2 0" fill="none" stroke="#6fd0f0" stroke-width="2"/>',
-  '<path d="M2 14V7l6-5 6 5v7z" fill="#ffc83c"/>',
-  '<path d="M.5 11V6.500L4 2.500l3.500 4V11zm8 0V6.500l3.500-4 3.500 4V11zM.5 12.500h15V15H.5z" fill="#8cf08c"/>',
-];
 const nearly = P => !P.alive ? [] : [P.beaches == 3 && 'bybeach', P.need - P.have == 1 && 'byside', P.lacking == 1 && 'bygroups'].filter(Boolean);
 const alarm = (text, p, ms, key) => {
   const e = $('#alarm');
@@ -207,7 +204,7 @@ const hud = () => {
     aim.querySelectorAll('i').forEach((x, k) => { x.textContent = aims[k].slice(1).join('/'); });
     aim.title = aims.map(([key, have, need]) => `${t(key)} ${have}/${need}`).join(', ');
     aim.setAttribute('aria-label', aim.title);
-    e.querySelector('.tag').textContent = (P.guard ? '🍀' : '') + (P.flight >= 0 ? '✈' : '');
+    e.querySelector('.tag').textContent = (P.guard ? icons.guard : '') + (P.flight >= 0 ? icons.ticket : '');
     e.querySelector('.tag').title = [P.guard ? t('guard') : '', P.flight >= 0 ? t('booked') : ''].filter(Boolean).join(', ');
     if (before != null && P.alive && before != P.cash) {
       const d = P.cash - before, f = el('em', d > 0 ? 'up' : 'down', (d > 0 ? '+' : '−') + money(Math.abs(d)));
@@ -291,15 +288,12 @@ const banner = (text, p, ms = 2600) => {
   e.timer = setTimeout(() => { e.hidden = true; }, ms / speed);
 };
 
-const HOUSE = '<path d="M2 12 12 3l10 9v10H2z" fill="currentColor" stroke="#07060c" stroke-width="2" stroke-linejoin="round"/>';
-const INN = '<path d="M3 22V5h18v17z" fill="currentColor" stroke="#07060c" stroke-width="2"/><path d="M7 8h3v3H7zm7 0h3v3h-3zm-7 5h3v3H7zm7 0h3v3h-3zm-4 5h4v4h-4z" fill="#07060c"/><path d="m12 0 1.4 2.8 3 .4-2.2 2.1.6 3L12 6.900 9.200 8.300l.6-3L7.600 3.200l3-.4z" fill="#ffd23a" stroke="#07060c"/>';
-const WAVE = '<path d="M1 9q4-5 8 0t8 0 6 0v12H1z" fill="currentColor" stroke="#07060c" stroke-width="2" stroke-linejoin="round"/>';
 const steps = ({ at, seat, have, next }) => {
   const sea = kind(at) == 'beach', box = el('div', 'steps');
   box.style.setProperty('--own', color(seat));
   ladder(at, seat).forEach((x, n) => {
     const e = el('div', n + 1 == next ? 'next' : n + 1 <= have ? 'have' : '');
-    e.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${sea ? WAVE : n == 3 ? INN : HOUSE}${sea || n == 3 ? '' : `<text x="12" y="19.500" text-anchor="middle" font-size="11" fill="#07060c">${n + 1}</text>`}</svg>`;
+    e.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${sea ? icons.sea : n == 3 ? icons.inn : icons.house}${sea || n == 3 ? '' : `<text x="12" y="19.500" text-anchor="middle" font-size="11" fill="#07060c">${n + 1}</text>`}</svg>`;
     e.append(el('b', '', sea ? t('nth', n + 1) : n == 3 ? t('hotel') : t('h', n + 1)));
     if (!sea) e.append(el('span', '', `${t('price')} ${money(x.cost)}`));
     e.append(el('span', 'rent', `${t('rent')} ${money(x.rent)}`));
@@ -985,7 +979,7 @@ const finish = (id, again) => {
 };
 
 const alone = () => {
-  const others = crafts.filter(k => k != craftOf(mine));
+  const others = crafts().filter(k => k != craftOf(mine));
   let them = [mine];
   if (Q.has('team')) them = Q.get('team').split(',').filter(isPerson).slice(0, count);
   while (them.length < count) { const some = peopleOf(others.splice(random(others.length), 1)[0]); them.push(some[random(some.length)]); }
@@ -1083,7 +1077,7 @@ async function mount(id, again) {
     e.style.setProperty('--own', color(p));
     face.src = faces[p];
     face.alt = '';
-    aim.innerHTML = AIMS.map(x => `<span><svg viewBox="0 0 16 16">${x}</svg><i></i></span>`).join('');
+    aim.innerHTML = icons.aims.map(x => `<span><svg viewBox="0 0 16 16">${x}</svg><i></i></span>`).join('');
     aim.setAttribute('role', 'img');
     e.append(face, el('b', 'nm', label(p)), el('div', 'cash', '2M'), aim, el('span', 'tag'));
     return e;
@@ -1181,7 +1175,7 @@ const people = () => {
   const craft = craftOf(mine), pick = id => { mine = id; keep('person', id); people(); };
   const focus = document.activeElement?.closest('#legs, #folk')?.id;
   if (!stage) setStage();
-  $('#legs').replaceChildren(...crafts.map(c => tileOf(c, peopleOf(c)[0], craftName(c, lang), c == craft, () => { if (c != craft) pick(peopleOf(c)[0]); })));
+  $('#legs').replaceChildren(...crafts().map(c => tileOf(c, peopleOf(c)[0], craftName(c, lang), c == craft, () => { if (c != craft) pick(peopleOf(c)[0]); })));
   $('#folk').replaceChildren(...peopleOf(craft).map(id => tileOf(id, id, personName(id), id == mine, () => pick(id))));
   $('#wn').textContent = personName(mine);
   $('#wt').textContent = personLine(mine, lang);
@@ -1223,7 +1217,10 @@ const front = () => {
     front();
   });
 };
-const maps = () => chips($('#maps'), [['inner', t('inner')], ['outer', t('outer')]], () => map, v => { map = v; });
+const maps = () => {
+  $('#land').hidden = MAPS.length < 2;
+  chips($('#maps'), MAPS.map(m => [m, t(m)]), () => map, v => { map = v; });
+};
 const quit = () => {
   source = null;
   me = 0;
@@ -1310,7 +1307,7 @@ setCalm((Q.get('motion') || keep('motion')) == 'less');
 layout();
 front();
 if (Q.get('go') == '1') {
-  if (Object.hasOwn(MAPS, Q.get('map'))) map = Q.get('map');
+  if (MAPS.includes(Q.get('map'))) map = Q.get('map');
   if ([2, 3, 4].includes(+Q.get('n'))) count = +Q.get('n');
   if (isPerson(Q.get('me'))) mine = Q.get('me');
   alone();

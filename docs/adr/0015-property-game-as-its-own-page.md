@@ -1,6 +1,6 @@
 # 0015. The property game is a page of its own
 
-- Status: Accepted
+- Status: Accepted, amended 2026-12-31 (a second look, below)
 - Date: 2026-12-30
 - Source: the pull request that adds `pages/pho_nghe/`
 
@@ -64,6 +64,22 @@ When the browser takes the WebGL context away, the page says so and offers to
 draw the board again, beside the link to the lobby. That button, or the
 browser giving the context back, builds a new board from the state of the
 rules, and the turn goes on from there.
+
+**Amended 2026-12-31: one game, two looks.** The owner asked for a dark
+science-fiction look beside Phố Nghề. The page's code is shared; what differs
+is a theme in `client/themes/<id>/`: names, regions, characters, colours,
+lights, models, card pictures, texts, icons, title and styles. Its `index.js`
+hands the theme to `client/theme.js`, and no module outside the folder names a
+theme. `scripts/build-pages.sh` builds every theme into `dist/<id>/`, each with
+its own size ceiling check and its own localStorage prefix
+(`retro-wasm-arcade:<id>.`). The rules, the sounds and the camera are the same.
+A theme can offer one map or several. The folder keeps the name `pho_nghe`.
+
+The second theme is Vành Đêm (Rim of Night): on a moon without sunrise, eight
+working crews in heavy armour light up a ring of outposts. Its setting, names,
+three-lamp sign, plate shapes and colours were made for this project. Its lobby
+card comes after the listed games (`page_card::MORE`), because no game gives up
+its place for it; it has no number key and is never the featured game.
 
 ## Consequences
 

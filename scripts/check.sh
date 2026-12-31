@@ -155,7 +155,7 @@ step_lint() {
     bash -n "$file" || { fail "$file: shell syntax"; bad=1; }
   done
   if command -v node >/dev/null 2>&1; then
-    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js pages/*/*.mjs pages/*/client/*.js pages/*/test/*.js; do
+    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js pages/*/*.mjs pages/*/client/*.js pages/*/client/themes/*/*.js pages/*/test/*.js; do
       node --check "$file" || { fail "$file: JavaScript syntax"; bad=1; }
     done
     node tools/architecture/check.js || { fail "architecture check (above)"; bad=1; }
@@ -272,7 +272,7 @@ step_build() {
       || { fail "dist/index.html does not load web/$file.js under a content-hashed name (<script data-trunk src> in web/index.html; cloudflare/_headers says why)"; return 1; }
   done
   local page
-  for page in pages/*/; do
+  for page in pages/*/client/themes/*/; do
     page="dist/$(basename "$page")/index.html"
     [[ -s "$page" ]] || { fail "$page is missing or empty after the build (scripts/build-pages.sh)"; return 1; }
     gz="$(gzip -9 -c "$page" | wc -c | tr -d ' ')"

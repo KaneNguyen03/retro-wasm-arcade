@@ -1,7 +1,6 @@
 import { T, RES } from './kit.js';
-import { kit, lit, tile, flag, V, cyl, box, oct, beacon, rng, PI, ext, key, plateTex, hexa, holes, ringPts } from './parts.js';
-import { props } from './props.js';
-import { build } from './figure.js';
+import { kit, lit, tile, V, cyl, box, rng, PI, ext, key, plateTex, hexa, holes, ringPts } from './parts.js';
+import { theme } from './theme.js';
 import { photo } from './photo.js';
 import { seatColors } from './names.js';
 import { rig } from './walk.js';
@@ -10,27 +9,7 @@ import { effects } from './effects.js';
 import { minis } from './minis.js';
 import { motion } from './motion.js';
 import { LEVELS, watcher } from './quality.js';
-import { kilns } from './kilns.js';
-import { market } from './market.js';
-import { snow } from './snow.js';
-import { dyes } from './dyes.js';
-import { bay } from './bay.js';
-import { dunes } from './dunes.js';
-import { flowers } from './flowers.js';
-import { kites } from './kites.js';
 
-const WORLD = {
-  kilns: ['Kiln Lane', ['Clay', 'Firewood', 'Glaze', 'Roof Tile', 'Big Kiln'], 0xf09a5c],
-  market: ['Old Market', ['Fruit', 'Rice', 'Tea', 'Noodle', 'Sweet Soup'], 0xf0b95c],
-  snow: ['Snow Hill', ['Snowball', 'Salt', 'Pine', 'Mist', 'Cabin'], 0x6cc4e6],
-  dyes: ['Dye Yard', ['Indigo', 'Turmeric', 'Thread', 'Cotton', 'Silk'], 0x6f8fe8],
-  bay: ['Windy Bay', ['Wave', 'Sail', 'Anchor', 'Buoy', 'Harbour'], 0x4fb3c9],
-  dunes: ['Sand Hills', ['Seashell', 'Pineapple', 'Breeze', 'Well', 'Lookout'], 0xe8bd5a],
-  flowers: ['Flower Wood', ['Roots', 'Moss', 'Mushroom', 'Leaf', 'Blossom'], 0xf08fb4],
-  kites: ['Kite Field', ['Grass', 'Bamboo', 'Paper', 'String', 'Whistle'], 0x8cc66a],
-};
-export const MAPS = { inner: [kilns, market, snow, dyes], outer: [bay, dunes, flowers, kites] };
-const VI = { Start: 'Khởi hành', Isle: 'Đảo', Fair: 'Hội Phố', Flight: 'Bay', Chance: 'Cơ hội', Tax: 'Thuế', Beach: 'Biển' };
 const SPECIAL = { 0: 'Start', 8: 'Isle', 16: 'Fair', 24: 'Flight', 7: 'Chance', 13: 'Chance', 19: 'Chance', 26: 'Chance', 10: 'Tax', 30: 'Tax' };
 const BEACHES = [4, 12, 20, 28];
 const HOTEL = 4;
@@ -68,7 +47,7 @@ const HUDDLE = [[], [[0, 0, 1]], [[-.68, .1, .72], [.68, .1, .72]], [[-.68, .34,
 
 export async function start({ canvas, map, team, colors = seatColors(team), w, h, level = 0, smooth = true, lang }) {
   await document.fonts.load('600 20px BV');
-  const worlds = MAPS[Object.hasOwn(MAPS, map) ? map : 'inner'], seatColor = colors;
+  const { maps, paint } = theme, worlds = maps[Object.hasOwn(maps, map) ? map : Object.keys(maps)[0]], seatColor = colors;
   const names = [], info = [], tops = [], cells = [];
 
   let ended = false, dirty = true;
@@ -80,7 +59,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
   canvas.addEventListener('webglcontextlost', () => { if (!ended) api.lost(); });
   canvas.addEventListener('webglcontextrestored', () => { if (!ended) api.back(); });
   const scene = new T.Scene();
-  const sun = lit(scene, 26, { a: 0x9a96b8, ai: 1.05, c: 0xfff2de, ci: 3.0, r: 0xff9a5a, ri: .8, p: [-4.6, 9.6, 6.2] });
+  const sun = lit(scene, 26, theme.light);
   sun.shadow.normalBias = .06;
   const sunAt = sun.position.clone();
   const shade = () => {
@@ -92,7 +71,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
   };
   shade();
   const camera = new T.PerspectiveCamera(30, 1, 10, 560);
-  const fx = effects({ scene, bake });
+  const fx = effects({ scene, bake, tools: theme.tools, dirt: paint.dust });
   let owners = null;
   const k = kit(3.0), { A, F, N } = k;
 
@@ -135,12 +114,12 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
   const cityOf = i => worlds[SQUARES[i].s];
   const nameOf = i => {
     const sq = SQUARES[i];
-    let raw = SPECIAL[i] || (BEACHES.includes(i) && 'Beach');
+    const raw = SPECIAL[i] || (BEACHES.includes(i) && 'Beach');
     if (!raw) {
       const before = Array.from({ length: i - sq.s * SIDE }, (_, j) => sq.s * SIDE + j).filter(j => !SPECIAL[j] && !BEACHES.includes(j)).length;
-      raw = (lang == 'vi' ? cityOf(i).city : WORLD[cityOf(i).id][1])[before];
+      return cityOf(i).city[lang][before];
     }
-    return lang == 'vi' ? VI[raw] || raw : raw;
+    return theme.squares[raw][lang];
   };
   const draw = (parent, i, owner) => {
     const sq = SQUARES[i], U = cityOf(i), special = SPECIAL[i], sea = BEACHES.includes(i);
@@ -152,7 +131,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
       turn.scale.set(ex, 1, ez);
       turn.position.set(-ex * (b.min.x + b.max.x) / 2, 0, -.33 - ez * (b.min.z + b.max.z) / 2);
     } };
-    if (special) Object.assign(look, { body: 0x3a3648, rim: sq.corner || special == 'Chance' ? 0xe2b063 : 0x8d97a4, deck: 0x5a566c, floor: null });
+    if (special) Object.assign(look, { body: paint.shelf, rim: sq.corner || special == 'Chance' ? paint.trim : paint.plain, deck: paint.deck, floor: null });
     const q = tile(k, parent, sq.x, sq.z, sq.w, sq.d, look, { own: color, sea });
     if (!sea) {
       if (sq.wide) N(q, box(sq.w / 2 - .30, .03, sq.d - .26, .01), look.deck, [Math.sign(sq.x) * (sq.w / 4 + .02), .085, 0]);
@@ -162,7 +141,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
     plate(q, sq, names[i], color != null ? hexa(color) : sea ? hexa(U.seaTag) : '#15131c', color != null ? (light ? '#15131c' : '#fff4dc') : sea && U.seaInk || '#fff4dc');
     const o = k.grp(q, [0, 0, 0]);
     if (special) {
-      props(k, o, special);
+      theme.props(k, o, special);
       fit(q, o, special == 'Fair' ? [3.1, 3.0, 2.8] : sq.corner ? [2.7, 2.6, 2.6] : [2.4, 2.1, 2.3], sq.plot);
     } else if (owner?.[1]) {
       if (owner[1] < HOTEL) {
@@ -173,15 +152,15 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
         tops[i] = fit(q, o, [2.95, 2.3, 3.8], sq.plot);
       }
     } else if (owner) {
-      flag(k, o, [0, 0, 0], color, 1.7);
+      theme.claim(k, o, color);
       tops[i] = fit(q, o, [1.3, 1.3, 1.7], sq.plot);
     }
     return o;
   };
 
   const still = new T.Group(), hub = EDGE - D / 2 - .12;
-  A(still, box(2 * EDGE + D + .36, .8, 2 * EDGE + D + .36, .1), 0x2a2734, [0, -1.1, 0]);
-  for (const a of [PI / 4, -PI / 4]) A(still, box(hub * 2.83, .22, .34, .04), 0x2a2734, [0, -.30, 0], { r: [0, a, 0] });
+  A(still, box(2 * EDGE + D + .36, .8, 2 * EDGE + D + .36, .1), paint.base, [0, -1.1, 0]);
+  for (const a of [PI / 4, -PI / 4]) A(still, box(hub * 2.83, .22, .34, .04), paint.base, [0, -.30, 0], { r: [0, a, 0] });
   worlds.forEach((U, s) => {
     const g = k.grp(still, [0, 0, 0], [0, -s * PI / 2, 0]), rand = rng(s * 31 + 7);
     N(g, ext(key('wq', s), [[-hub, -hub], [hub, -hub], [0, 0]], .3, .001), U.ground, [0, -.52, 0], { r: [-PI / 2, 0, 0] });
@@ -191,24 +170,16 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
     }
     U.mini(k, k.grp(g, [0, -.35, hub * .62], [0, s == 2 ? PI : 0, 0], .70));
   });
-  {
-    const q = k.grp(still, [0, -.35, 0], [0, 0, 0], .82);
-    A(q, oct(2.0, .5), 0x4a4658, [0, .25, 0]);
-    A(q, oct(1.5, .5), 0x5d586c, [0, .7, 0]);
-    A(q, oct(.92, 4.2, .66), 0xe9dcc0, [0, 2.9, 0]);
-    for (const y of [1.9, 3.5]) F(q, oct(1.0 - (y - 1.9) * .09, .5), 0xc2452f, [0, y, 0]);
-    A(q, oct(1.1, .26), 0x3a3648, [0, 5.1, 0]);
-    beacon(k, q, [0, 5.2, 0], 2.3, 0x3a3648, 0xffd86a);
-  }
+  theme.centre(k, k.grp(still, [0, -.35, 0], [0, 0, 0], .82));
   SHELF.forEach(({ y, out, size }, s) => {
     const list = STANDS.filter((q, i) => q && SQUARES[i].s == s), side = s % 2, long = 7 * (W + GAP) - .3, deep = 2 * out + .06, x = [0, -1, 0, 1][s], z = [1, 0, -1, 0][s], far = RIM + deep / 2 - .06;
-    A(still, side ? box(deep, .34, long, .08) : box(long, .34, deep, .08), 0x3a3648, [x * far, y - .17, z * far]);
-    for (const { at } of list) F(still, holes('std', ringPts(1.36, 26), [ringPts(1.05, 26)], .05, .01), 0x6a6580, [at.x, y + .02, at.z], { r: [-PI / 2, 0, 0], s: size, px: 1.4 });
+    A(still, side ? box(deep, .34, long, .08) : box(long, .34, deep, .08), paint.shelf, [x * far, y - .17, z * far]);
+    for (const { at } of list) F(still, holes('std', ringPts(1.36, 26), [ringPts(1.05, 26)], .05, .01), paint.stand, [at.x, y + .02, at.z], { r: [-PI / 2, 0, 0], s: size, px: 1.4 });
   });
   SQUARES.forEach(({ i, s }) => {
     const sea = BEACHES.includes(i);
     names[i] = nameOf(i);
-    info[i] = { name: names[i], world: lang == 'vi' ? worlds[s].name : WORLD[worlds[s].id][0], seat: -1, level: 0, kind: SPECIAL[i] ? 'special' : sea ? 'beach' : 'land' };
+    info[i] = { name: names[i], world: worlds[s].name[lang], seat: -1, level: 0, kind: SPECIAL[i] ? 'special' : sea ? 'beach' : 'land' };
     if (SPECIAL[i]) draw(still, i);
   });
   scene.add(bake(still));
@@ -295,7 +266,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
   const topOf = i => tops[i] ?? 1;
 
   const men = team.map((n, p) => {
-    const m = rig(build(n, 2.4), seatColor[p], bake);
+    const m = rig(theme.build(n, 2.4), seatColor[p], bake);
     Object.assign(m, { i: 0, o: V(0, 0, 0), size: 1, fx: null, posed: false });
     m.at = spot(m.i);
     scene.add(m.g);
@@ -693,7 +664,7 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
   const api = {
     st, cfg, men, team, size, tick, names, info, look, cue: () => {}, graded: () => {}, passed: () => {}, lost: () => {}, back: () => {},
     draw() { dirty = true; tick(0); },
-    world: i => { const [name, , color] = WORLD[cityOf(i).id]; return { name: lang == 'vi' ? cityOf(i).name : name, color }; },
+    world: i => ({ name: cityOf(i).name[lang], color: cityOf(i).glow }),
     snap(turn, zoom = 0) {
       Object.assign(st, { turn, run: null, focus: zoom, zoom, vz: 0, vy: 0, look: -1 });
       for (const m of men) if (m.i >= 0) { m.at = spot(m.i); settle(m); }
@@ -757,9 +728,9 @@ export async function start({ canvas, map, team, colors = seatColors(team), w, h
       else if (special == 'Tax') { api.cue('coinOut'); fx.debris(at.clone().setY(1.2), [0xffc83c, 0xffe08a, 0xd8901a], 14, .8); fx.ring(at, 0xe8342a, 3.2); }
       else if (special == 'Fair') { api.cue('cheer'); fx.debris(at.clone().setY(1.6), [0xe8342a, 0xffc83c, 0x6fd0f0, 0x8cf08c], 22, 1); fx.ring(at, 0xffc83c, 4.2); }
       else if (special == 'Flight') { api.cue('ignite'); fx.dust(at, 14, 1.5); fx.ring(at, 0x6fd0f0, 3.8); }
-      else if (special == 'Isle') { api.cue('stop'); fx.debris(middle, [0x3d9bd0, 0x7fcbe8, 0xffffff], 14, .8); fx.ring(at, 0x6fd0f0, 4); }
+      else if (special == 'Isle') { api.cue('stop'); fx.debris(middle, paint.splash, 14, .8); fx.ring(at, 0x6fd0f0, 4); }
       else if (special == 'Start') { api.cue('coinIn'); fx.debris(middle, [0xffc83c, 0xffe08a], 14, .9); fx.ring(middle, 0xffc83c, 4); }
-      else if (kind == 'beach') { api.cue('home'); fx.debris(middle, [0x3d9bd0, 0x7fcbe8, 0xffffff], 12, .7); fx.ring(middle, 0x6fd0f0, 3.6); }
+      else if (kind == 'beach') { api.cue('home'); fx.debris(middle, paint.splash, 12, .7); fx.ring(middle, 0x6fd0f0, 3.6); }
       else { fx.ring(middle, 0xfff4dc, 3.2); fx.dust(here, 6, .8); }
       await fx.run(.5);
     },

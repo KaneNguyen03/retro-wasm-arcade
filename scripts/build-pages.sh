@@ -7,4 +7,7 @@ out="${1:-${TRUNK_STAGING_DIR:?}}"
 page=pages/pho_nghe
 [[ "$page/node_modules/.package-lock.json" -nt "$page/package-lock.json" ]] || npm ci --ignore-scripts --prefix "$page" --no-audit --no-fund
 cargo build --locked --profile rules --target wasm32-unknown-unknown -p street
-node "$page/build.mjs" target/wasm32-unknown-unknown/rules/street.wasm "$out/pho_nghe"
+for theme in "$page"/client/themes/*/; do
+  theme="$(basename "$theme")"
+  node "$page/build.mjs" target/wasm32-unknown-unknown/rules/street.wasm "$theme" "$out/$theme"
+done

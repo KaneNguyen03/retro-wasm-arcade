@@ -1,4 +1,4 @@
-import { S2, PI, ball, box, cyl, flag, rng, tor } from './parts.js';
+import { S2, PI, ball, box, cyl, flag, rng, tor } from '../../parts.js';
 import { LAMP, WOOD, door, lights, roof } from './village.js';
 
 const SNOW = 0xffffff, SHADE = 0xd6e8f2, LOG = 0xa8744a, DARK = 0x7f5636, PINE = 0x3f8f73, ICE = 0x9fd6ec, CARROT = 0xf08a3c, COAL = 0x2b2431;
@@ -26,7 +26,8 @@ const snowy = (k, g, y, w, d, h, own) => {
 };
 
 export const snow = {
-  id: 'snow', name: 'Đồi Tuyết', city: ['Tuyết', 'Muối', 'Thông', 'Sương', 'Lều'],
+  id: 'snow', glow: 0x6cc4e6, name: { en: 'Snow Hill', vi: 'Đồi Tuyết' },
+  city: { en: ['Snowball', 'Salt', 'Pine', 'Mist', 'Cabin'], vi: ['Tuyết', 'Muối', 'Thông', 'Sương', 'Lều'] },
   ground: 0xe3f1f8, spot: 0xf5fbff, body: 0x6f93a8, rim: 0xa9d8ea, deck: 0xf4fafd, seaTag: 0x2f7fa6,
   mini(k, g) {
     [[-4.2, 3.0], [-2.2, 3.8], [3.0, 3.6], [4.8, 2.8]].forEach(([x, h]) => pine(k, g, [x, 0, -.4], h));

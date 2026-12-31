@@ -1,0 +1,6 @@
+body { --paper: #cfd6e2; --panel: #10131b; --well: #1f2634; --back: #07080d; --main: #f0a02c; --stage: #33405c; --stage-edge: #0d1018; --dim: #0d1018 }
+#sky { opacity: .30 }
+.seat, .roller, .leg, #who, .panel, #card, .side, .rows button, .steps > div, #feed, #world, #flash, #peek, #alarm, #tools button, .chip, .plain, .field, #home, #go, #again { border-radius: 3px }
+.seat > img, .roller img, .side img { border-radius: 0 }
+#card, .panel { box-shadow: 0 8px 0 rgba(7, 6, 12, .55), 0 0 0 2px var(--own), 0 0 34px rgba(143, 230, 255, .16) }
+.coin { border-radius: 4px; rotate: 45deg; background: #ffd98a }

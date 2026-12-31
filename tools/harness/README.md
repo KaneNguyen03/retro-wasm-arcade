@@ -247,6 +247,10 @@ game passes the step in `PAGE_STILLS_BY` without the scene, the check
 `the game … comes to its …` fails at once. On the phone on its side a second
 fixed game (`PAGE_FLIGHT`) has a bot fly, and the game must go on after it.
 After a change of the rules or the bots, choose new seeds for both.
+`PAGES` lists the pages. Phố Nghề gets all of the above (`whole`). A page that
+shares its code and rules, Vành Đêm, gets what its look can break: its lobby
+card, its name, the button sizes, one WebGL context in play, and the stills
+listed for it.
 
 **Solitaire** (`solitaire`). It must be in `window.arcade.games`, its card
 must show in the lobby (photographed: `-lobby`), and its link without

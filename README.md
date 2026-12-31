@@ -21,6 +21,7 @@ WebAssembly.
 | Tiến lên | The Vietnamese shedding card game, against bots (easy, normal, hard). | Public tables and private rooms |
 | Poker | Texas Hold'em with practice chips, against bots. | Public tables and private rooms |
 | Phố Nghề | A dice and property board game in 3D on a street of craftspeople, for 2–4 seats (you against bots) on one device, on a page of its own. | No |
+| Vành Đêm (Rim of Night) | The same board game rules in a dark science-fiction look: heavy armoured crews light up a ring of outposts on a moon without sunrise, for 2–4 seats (you against bots) on one device, on a page of its own. | No |
 | Bomb Factory | A beach arena game against one to three bots (easy, normal), each a sea animal with its own speed, balloon count and splash: drop water balloons, dodge their splashes and outlast the rest as the tide comes in ring by ring. | No |
 | Xếp bài (Solitaire) | Klondike patience, draw one: every deal is one its hints can win; a hint costs 10 points of score, an undo 5. | No |
 | Xì dách | The Vietnamese twenty-one against a dealer bot: ten hands with practice chips, xì bàng, xì dách and ngũ linh. | No |
@@ -138,8 +139,8 @@ The depth is in [docs/](docs/): start with the [engineering overview](docs/overv
   Workers AI; prompts and hashes in the folder's `manifest.json`
   (`docs/assets.md`).
 
-- [three.js](https://github.com/mrdoob/three.js) 0.188.0, MIT, used by Phố Nghề; the
-  build puts its licence text at `pho_nghe/licences.txt`.
+- [three.js](https://github.com/mrdoob/three.js) 0.188.0, MIT, used by Phố Nghề and
+  Vành Đêm; the build puts its licence text at `licences.txt` in each page's folder.
 - Phố Nghề (`pages/pho_nghe/`, `crates/street/`): by minh.sys (bnhminh1010), written
   with an AI assistant (Claude), under this repository's licence. Its rules grew from
   this repository's `crates/quays`.
