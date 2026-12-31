@@ -31,6 +31,7 @@ pub mod arena;
 pub mod board;
 pub mod market;
 pub mod poker;
+mod slots;
 
 use cards::bot::{self, Level};
 use cards::tien_len::{Instant, Kind, Move, Outcome, Refusal, Rules, SeatView, Table, SEATS};

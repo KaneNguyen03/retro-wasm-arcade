@@ -34,7 +34,7 @@ export interface Exports {
   bg_free(h: number): void;
   bg_apply(h: number, seat: number, step: number): number;
   bg_bot(h: number): number;
-  bg_view(h: number): number;
+  bg_view(h: number, since: number): number;
   pk_new(hi: number, lo: number, seats: number, button: number, blind: number, a: number, b: number, c: number, d: number, e: number, f: number): number;
   pk_free(h: number): void;
   pk_check(h: number, seat: number, move: number): number;

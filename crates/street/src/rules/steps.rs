@@ -3,6 +3,11 @@
 //! and the steps with the chances they used are enough to play the game again.
 use super::*;
 
+/// The steps after which a game ends with the turn in play, for whoever is worth
+/// most (the later in the order of play, if equal). A safety net for a game that
+/// nobody wins: bots need 670 at most in the games measured.
+pub const STEP_CAP: u32 = 2_000;
+
 const ROLL: u8 = 0;
 const FLY: u8 = 5;
 const END: u64 = 1 << 50;
@@ -83,7 +88,13 @@ impl Game {
             Step::Fly(to) => self.depart(to),
             Step::Choose { choice, aim, sell } => self.choose(choice, aim, sell, chance),
         };
-        done.ok_or(Refused::Invalid)
+        let r = done.ok_or(Refused::Invalid)?;
+        self.steps += 1;
+        if self.steps >= STEP_CAP && self.roll.is_none() && !self.over() {
+            let left = self.order.into_iter().filter(|&s| self.alive >> s & 1 == 1);
+            self.victor = left.max_by_key(|&s| self.worth(s)).map(|s| (s, Win::Worth));
+        }
+        Ok(r)
     }
 
     fn choose(&mut self, choice: u8, aim: Aim, sell: u32, chance: impl FnOnce(usize) -> usize) -> Option<Receipt> {
@@ -258,6 +269,56 @@ mod tests {
         assert_eq!(g.clone().in_order([3, 1, 2, 0]).map(|g| g.turn), Some(3));
         assert_eq!(g.clone().in_order([0, 1, 3, 2]), None);
         assert_eq!(Game::seated(0b111), Game::new(3, 0));
+    }
+
+    #[test]
+    fn a_game_nobody_buys_in_ends_at_the_cap_for_the_richest() {
+        let (mut g, mut rnd, mut steps) = (four(), chances(3), 0);
+        while !g.over() {
+            let step = match g.bot_step().expect("a game in play") {
+                Step::Choose { .. } => {
+                    let choice = if g.offer(OTHER).is_some_and(|r| r.action == Action::Skip) { OTHER } else { MAIN };
+                    Step::Choose { choice, aim: Aim::default(), sell: 0 }
+                }
+                step => step,
+            };
+            g.apply(g.turn, step, &mut rnd).expect("an open step");
+            steps += 1;
+            assert!(steps < STEP_CAP + 5, "the cap does not end it");
+        }
+        assert!(steps >= STEP_CAP);
+        let (winner, how) = g.victory().expect("a winner");
+        assert_eq!(how, Win::Worth);
+        assert!(g.seats().all(|s| g.worth(s) <= g.worth(winner)));
+        assert_eq!(g.apply(g.turn, Step::Roll, NEVER_ASKED), Err(Refused::Over));
+    }
+
+    #[test]
+    fn the_cap_counts_property_and_gives_a_tie_to_the_later_player() {
+        for (levels, winner) in [([2, 5], 1), ([5, 2], 0), ([3, 3], 1)] {
+            let mut g = Game::seated(0b11).expect("seats");
+            g.plots[1] = Plot { owner: Some(0), level: levels[0] };
+            g.plots[2] = Plot { owner: Some(1), level: levels[1] };
+            g.steps = STEP_CAP - 1;
+            g.players[0].at = FAIR;
+            g.roll = Roll::new(0);
+            g.apply(0, main(None, None, 0), NEVER_ASKED).expect("skips");
+            assert_eq!(g.victory(), Some((winner, Win::Worth)), "{levels:?}");
+        }
+    }
+
+    #[test]
+    fn money_and_fairs_stop_at_the_most_they_can_hold() {
+        let mut g = four();
+        g.players[0].cash = u32::MAX;
+        g.players[0].at = 31;
+        g.held = u8::MAX;
+        g.plots[1] = Plot { owner: Some(0), level: 2 };
+        g.apply(0, Step::Roll, |_| 0).expect("passes Start");
+        assert_eq!((g.players[0].cash, g.worth(0), g.next_fair()), (u32::MAX, u32::MAX, FAIR_MAX));
+        g.players[0].at = FAIR;
+        g.apply(0, Step::Choose { choice: HOST + 1, aim: Aim::default(), sell: 0 }, NEVER_ASKED).expect("hosts");
+        assert_eq!((g.held, g.fair()), (u8::MAX, Some((1, FAIR_MAX))));
     }
 
     #[test]

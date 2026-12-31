@@ -1,4 +1,4 @@
-use super::{list, seed_of, set_out, BAD_INPUT, NO_TABLE};
+use super::{list, seed_of, set_out, slots::Slots, BAD_INPUT, NO_TABLE};
 use cards::Rng;
 use std::cell::RefCell;
 use std::fmt::Write;
@@ -20,24 +20,24 @@ impl Board {
         Some(Self { game: game.in_order(order)?, rng, chances: Vec::new() })
     }
 
-    fn view(&self) -> String {
+    fn view(&self, since: usize) -> String {
         let g = &self.game;
         let mut out = String::from(r#"{"turn":"#);
         let _ = write!(out, r#"{},"over":{},"winner":{},"order":"#, g.turn(), g.over(), g.victory().map_or(-1, |v| v.0 as i32));
         list(&mut out, g.order());
         out.push_str(r#","chances":"#);
-        list(&mut out, &self.chances);
+        list(&mut out, self.chances.iter().skip(since));
         out.push('}');
         out
     }
 }
 
 thread_local! {
-    static BOARDS: RefCell<Vec<Option<Board>>> = const { RefCell::new(Vec::new()) };
+    static BOARDS: RefCell<Slots<Board>> = const { RefCell::new(Slots::new()) };
 }
 
 fn with<R>(h: u32, f: impl FnOnce(&mut Board) -> R) -> Option<R> {
-    BOARDS.with(|s| s.borrow_mut().get_mut(h as usize).and_then(Option::as_mut).map(f))
+    BOARDS.with_borrow_mut(|s| s.get(h).map(f))
 }
 
 /// Deals a board game to the seats marked in `mask` (two or more of four) from
@@ -47,24 +47,13 @@ pub extern "C" fn bg_new(hi: u32, lo: u32, mask: u32) -> i32 {
     let Some(board) = Board::deal(seed_of(hi, lo), mask) else {
         return BAD_INPUT;
     };
-    BOARDS.with(|s| {
-        let mut s = s.borrow_mut();
-        let i = s.iter().position(Option::is_none).unwrap_or(s.len());
-        if i == s.len() {
-            s.push(None);
-        }
-        s[i] = Some(board);
-        i as i32
-    })
+    BOARDS.with_borrow_mut(|s| s.put(board))
 }
 
+/// Ends the use of a handle, which a later deal may give out again.
 #[no_mangle]
 pub extern "C" fn bg_free(h: u32) {
-    BOARDS.with(|s| {
-        if let Some(b) = s.borrow_mut().get_mut(h as usize) {
-            *b = None;
-        }
-    })
+    BOARDS.with_borrow_mut(|s| s.free(h));
 }
 
 /// Carries out `step` (`street::rules::steps::Step::number`) for `seat`: 1, or
@@ -100,11 +89,12 @@ pub extern "C" fn bg_bot(h: u32) -> f64 {
 }
 
 /// What everyone at the table may know, as JSON: whose turn it is, whether the
-/// game is over and who won, the order of play, and the chances used so far.
-/// With the steps the table accepted, that is the whole game. Never the seed.
+/// game is over and who won, the order of play, and the chances used so far, but
+/// for the first `since`. With the steps the table accepted, all of them are the
+/// whole game. Never the seed.
 #[no_mangle]
-pub extern "C" fn bg_view(h: u32) -> u32 {
-    with(h, |b| set_out(b.view())).unwrap_or(0)
+pub extern "C" fn bg_view(h: u32, since: u32) -> u32 {
+    with(h, |b| set_out(b.view(since as usize))).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -115,7 +105,7 @@ mod tests {
     const TURN: i32 = -2;
 
     fn seen(h: u32) -> String {
-        assert!(bg_view(h) > 0);
+        assert!(bg_view(h, 0) > 0);
         super::super::OUT.with_borrow(Clone::clone)
     }
     fn numbers(view: &str, key: &str) -> Vec<u32> {
@@ -125,7 +115,7 @@ mod tests {
     }
     fn state(p: *const i32) -> Vec<i32> {
         assert!(!p.is_null());
-        // SAFETY: `join` returns its 1,024 numbers, which stay in place until the next game on this thread.
+        // SAFETY: `join` returns 1,024 numbers, of which this reads the first 320; they stay in place until the next game on this thread.
         unsafe { std::slice::from_raw_parts(p, 320) }.to_vec()
     }
 
@@ -134,7 +124,7 @@ mod tests {
         for mask in [0, 1, 8, 16, 19, 256 + 3, u32::MAX] {
             assert_eq!(bg_new(1, 2, mask), BAD_INPUT, "{mask}");
         }
-        assert_eq!((bg_apply(77, 0, 0.0), bg_bot(77), bg_view(77)), (NO_TABLE, f64::from(NO_TABLE), 0));
+        assert_eq!((bg_apply(77, 0, 0.0), bg_bot(77), bg_view(77, 0)), (NO_TABLE, f64::from(NO_TABLE), 0));
         bg_free(77);
         let a = bg_new(1, 2, 3) as u32;
         let b = bg_new(1, 2, 3) as u32;
@@ -200,6 +190,11 @@ mod tests {
 
             let page = street_page::join(mask, order.iter().enumerate().fold(0u32, |m, (k, &s)| m | s << (2 * k)));
             let chances = numbers(&view, "chances");
+            for since in [1, chances.len() - 1, chances.len(), chances.len() + 1, usize::MAX >> 32] {
+                assert!(bg_view(h, since as u32) > 0);
+                let rest = numbers(&super::super::OUT.with_borrow(Clone::clone), "chances");
+                assert_eq!(rest, chances[since.min(chances.len())..]);
+            }
             let mut used = 0;
             for &step in &steps {
                 match street_page::replay(step, chances.get(used).copied().unwrap_or(9_999)) {

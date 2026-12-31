@@ -177,9 +177,14 @@ pub extern "C" fn replay(step: f64, chance: u32) -> u32 {
 
 /// A decision as the number a table takes: `choice`, `target`, `lot` and `sell`
 /// as for `decide`. 0 stands for a roll, and `choice` 5 for a flight to `target`.
+/// -1, which no table takes, if one of them means nothing.
 #[no_mangle]
 pub extern "C" fn step(choice: u32, target: u32, lot: u32, sell: u32) -> f64 {
-    Step::Choose { choice: choice as u8 & 63, aim: Aim { target: on(target), lot: on(lot) }, sell }.number()
+    let spot = |x: u32| if x == 99 { Some(None) } else { on(x).map(Some) };
+    let (Some(target), Some(lot), true) = (spot(target), spot(lot), choice < 64) else {
+        return -1.0;
+    };
+    Step::Choose { choice: choice as u8, aim: Aim { target, lot }, sell }.number()
 }
 
 /// Rolls for the active player. Returns 0 if it is not time to roll.
@@ -308,6 +313,23 @@ mod tests {
     }
     fn squares(mask: i32) -> impl Iterator<Item = usize> {
         (0..STOPS).filter(move |&i| mask >> i & 1 == 1)
+    }
+
+    #[test]
+    fn the_page_writes_a_step_only_for_what_means_something() {
+        assert_eq!([step(0, 99, 99, 0), step(5, 99, 99, 0), step(5, 1, 99, 0), step(1, 99, 99, 0)], [0.0, 5.0, 133.0, 1.0]);
+        assert_eq!([step(64, 99, 99, 0), step(65, 99, 99, 0), step(5, 40, 99, 0), step(1, 99, 32, 0)], [-1.0; 4]);
+        assert_eq!(Step::from_number(-1.0), None);
+    }
+
+    #[test]
+    fn a_chance_that_cannot_be_leaves_the_game_as_it_was() {
+        assert!(!join(0b11, 0b11_10_01_00).is_null());
+        let all = || TABLE.with_borrow(|t| t.as_ref().map(|t| (t.game.clone(), t.buf)));
+        let before = all();
+        assert_eq!((replay(0.0, 324), replay(0.0, u32::MAX), replay(1.0, 0), replay(-1.0, 0)), (0, 0, 0, 0));
+        assert!(all() == before);
+        assert_eq!((replay(0.0, 1), read(SEAT), replay(1.0, 0)), (2, 3, 1));
     }
 
     #[test]

@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { core, readOut } from "../src/core";
+import coreWasm from "../src/core.wasm";
 import { mulberry32 } from "./tables-helpers";
 
-function view(h: number): { turn: number; over: boolean; winner: number; order: number[]; chances: number[] } {
-  return JSON.parse(readOut(core().bg_view(h)));
+function view(h: number, since = 0): { turn: number; over: boolean; winner: number; order: number[]; chances: number[] } {
+  return JSON.parse(readOut(core().bg_view(h, since)));
 }
 
 describe("the property board game in the rules module", () => {
+  it("exports the server's own functions and none of the page's", () => {
+    const names = WebAssembly.Module.exports(coreWasm).map((x) => x.name);
+    expect(names).toContain("bg_apply");
+    expect(names.filter((n) => ["start", "join", "roll", "depart", "decide", "replay", "step", "dues", "bot", "offers", "ladder"].includes(n))).toEqual([]);
+  });
+
   it("plays whole games by bot steps, tells no seed, and gives the same game from the same seed and steps", () => {
     for (const [g, mask] of [3, 7, 15, 9, 10].entries()) {
       const a = core().bg_new(g + 1, 4_000_000_000 + g, mask);
@@ -25,12 +32,15 @@ describe("the property board game in the rules module", () => {
         expect(steps.length).toBeLessThan(3_000);
       }
       expect(view(a)).toEqual(view(b));
+      const { chances } = view(a);
+      expect(view(a, chances.length - 2).chances).toEqual(chances.slice(-2));
+      expect(view(a, chances.length + 9).chances).toEqual([]);
       expect(Object.keys(view(a)).sort()).toEqual(["chances", "order", "over", "turn", "winner"]);
       expect(view(a).over && seated.includes(view(a).winner)).toBe(true);
       expect(core().bg_apply(a, view(a).turn, 0)).toBe(-1);
       core().bg_free(a);
       core().bg_free(b);
-      expect(core().bg_view(a)).toBe(0);
+      expect(core().bg_view(a, 0)).toBe(0);
     }
   });
 

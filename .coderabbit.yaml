@@ -204,8 +204,8 @@ reviews:
     - path: "crates/core-wasm/**"
       instructions: |
         The thin C-like WebAssembly boundary the server loads (server/src/core.ts, the one loader; the card
-        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/coins/settle.ts). It may depend on the cards, quays, proto and arcade-core
-        (crates/core) crates only. It translates numbers and JSON in and out; it holds no game rule or server
+        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/coins/settle.ts). It may depend on the cards, quays, street, proto and
+        arcade-core (crates/core) crates only. It translates numbers and JSON in and out; it holds no game rule or server
         decision of its own.
         Flag: rule logic here (it belongs in crates/cards, crates/quays or crates/street, a server decision in crates/core); a change to an exported function or refusal code
         without the matching change in server/src/core.ts (Exports, ABI) and server/src/tables/rules.ts, or without re-running

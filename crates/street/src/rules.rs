@@ -181,6 +181,8 @@ pub enum Win {
     Side,
     LastStanding,
     Groups,
+    /// The richest once [`steps::STEP_CAP`] stopped the game.
+    Worth,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -247,6 +249,7 @@ pub struct Game {
     turn: usize,
     roll: Option<Roll>,
     plies: u32,
+    steps: u32,
     players: [Player; SEATS],
     plots: [Plot; STOPS],
     fair: Option<(usize, u8)>,
@@ -277,6 +280,7 @@ impl Game {
             turn: order[0],
             roll: None,
             plies: 0,
+            steps: 0,
             players: core::array::from_fn(|s| Player {
                 cash: if mask >> s & 1 == 1 { START_CASH } else { 0 },
                 ..Player::default()
@@ -319,7 +323,7 @@ impl Game {
     }
     /// The multiplier of the next Street Fair: 2, then one more each time.
     pub fn next_fair(&self) -> u8 {
-        (self.held + 2).min(FAIR_MAX)
+        self.held.saturating_add(2).min(FAIR_MAX)
     }
     /// The square hosting the Street Fair and how it multiplies the rent.
     pub fn fair(&self) -> Option<(usize, u8)> {
@@ -341,7 +345,7 @@ impl Game {
         (0..STOPS).filter(move |&i| self.owns(s, i))
     }
     pub fn worth(&self, s: usize) -> u32 {
-        self.players[s].cash + self.holdings(s).map(|i| value(i, self.plots[i].level)).sum::<u32>()
+        self.holdings(s).fold(self.players[s].cash, |n, i| n.saturating_add(value(i, self.plots[i].level)))
     }
     pub fn beaches(&self, s: usize) -> usize {
         BEACHES.iter().filter(|&&i| self.owns(s, i)).count()
@@ -526,7 +530,7 @@ impl Game {
             player.stuck = ISLE_TRIES;
         }
         let amount = if player.at < from { SALARY } else { 0 };
-        player.cash += amount;
+        player.cash = player.cash.saturating_add(amount);
         let at = player.at;
         self.roll = Some(roll);
         self.plies += 1;
@@ -627,7 +631,7 @@ impl Game {
             }
             Action::Takeover(owner) => {
                 self.players[seat].cash -= r.amount;
-                self.players[owner].cash += self.rent(r.at) + value(r.at, self.plots[r.at].level);
+                self.earn(owner, self.rent(r.at) + value(r.at, self.plots[r.at].level));
                 self.plots[r.at].owner = Some(seat);
                 self.victor = self.won(seat);
             }
@@ -647,7 +651,7 @@ impl Game {
             Action::Host => {
                 self.players[seat].cash -= r.amount;
                 self.fair = Some((r.at, self.next_fair()));
-                self.held += 1;
+                self.held = self.held.saturating_add(1);
             }
             Action::Card => {
                 r.drawn = Some(self.play(seat, roll, aim, sell));
@@ -655,7 +659,7 @@ impl Game {
                     return Some(r);
                 }
             }
-            Action::Reward => self.players[seat].cash += r.amount,
+            Action::Reward => self.earn(seat, r.amount),
             Action::Move | Action::Fly | Action::Skip => {}
         }
         self.roll = None;
@@ -667,8 +671,13 @@ impl Game {
         Some(r)
     }
 
+    fn earn(&mut self, seat: usize, n: u32) {
+        let cash = &mut self.players[seat].cash;
+        *cash = cash.saturating_add(n);
+    }
+
     fn sell(&mut self, seat: usize, at: usize) {
-        self.players[seat].cash += self.sale(at);
+        self.earn(seat, self.sale(at));
         self.vacate(at);
     }
 
@@ -690,7 +699,7 @@ impl Game {
         let paid = due.min(self.players[seat].cash);
         self.players[seat].cash -= paid;
         if let Some(o) = to {
-            self.players[o].cash += paid;
+            self.earn(o, paid);
         }
         if paid < due {
             self.alive &= !(1 << seat);
@@ -779,7 +788,7 @@ impl Game {
         }
         let Some(t) = target else {
             d.hit = Hit::Missed;
-            self.players[seat].cash += NO_TARGET;
+            self.earn(seat, NO_TARGET);
             return d;
         };
         let victim = match card {
@@ -832,7 +841,7 @@ impl Game {
     fn pay(&mut self, from: usize, to: usize) -> (usize, usize, u32) {
         let n = self.players[from].cash.min(CARD_CASH);
         self.players[from].cash -= n;
-        self.players[to].cash += n;
+        self.earn(to, n);
         (from, to, n)
     }
 

@@ -29,11 +29,15 @@ is one whole number below 2^50, so a table can store and send it like a card
 mask. `apply` checks the seat, the choice, the aim of a card and the squares
 sold. Only then does it ask for chance, at most once: the dice and the card for
 a roll, or the luck of a contest when its opponent is named. A refused step
-changes nothing and draws nothing.
+changes nothing and draws nothing. After 2,000 steps (`STEP_CAP`) the game ends
+with the turn in play, for whoever is worth most: a safety net, so that players
+who never buy cannot keep a table and its record growing. It holds for steps
+taken through `apply` only. How a timed game ends is not decided here.
 
 The seed stays in the table. The order of play is drawn from it too. The public
 record is the seats, that order, the accepted steps and the chances used so
-far. A page plays them again with `join` and `replay`.
+far. A host asks for the chances after those it has already sent. A page plays
+the record again with `join` and `replay`.
 
 The bill of an invited player online is settled by the rules' own pick, because
 one step has one author. On one device the player still picks.
@@ -50,6 +54,8 @@ this record.
   cryptographic generator: a player who recovered its state from the public
   chances would know the next rolls. No points or coins hang on this game.
   Revisit before anything does.
+- A win by worth is a fifth kind of win (`Win::Worth`). A page needs words for it
+  before it plays online games.
 - A change to the rules, to a step's number or to what a chance means breaks
   games in play and older pages. The table must then drain or refuse them.
 - Revisit the invited player's pick if players miss it: it needs a second
