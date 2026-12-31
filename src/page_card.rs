@@ -133,7 +133,7 @@ mod tests {
             i18n::set_lang(lang);
             for (w, h) in [(320.0, 568.0), (360.0, 740.0), (390.0, 844.0), (768.0, 1024.0), (844.0, 390.0), (1100.0, 700.0)] {
                 let room = card_room(w, h);
-                assert!(font_width(tr(BOARD.title), ty::BODY) <= room, "{w}x{h}: cut in {room}");
+                assert!(font_width(tr(BOARD.title), ty::BODY) <= room, "{w}x{h}: {} cut in {room}", tr(BOARD.title));
             }
         }
         for s in [BOARD.title, BOARD.line] {
