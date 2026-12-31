@@ -3,7 +3,7 @@ name = "core-wasm"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-description = "Card and market rules and the server's decisions (proto, arcade-core) as a small C-like WebAssembly interface, loaded by the server (server/src/core.ts)."
+description = "Card, market and board-game rules and the server's decisions (proto, arcade-core) as a small C-like WebAssembly interface, loaded by the server (server/src/core.ts)."
 publish = false
 
 [lib]
@@ -16,6 +16,10 @@ arcade-core = { path = "../core" }
 cards = { path = "../cards" }
 proto = { path = "../proto" }
 quays = { path = "../quays" }
+street = { path = "../street" }
+
+[dev-dependencies]
+street-page = { path = "../street-page" }
 
 [lints.clippy]
 missing_safety_doc = "allow"
