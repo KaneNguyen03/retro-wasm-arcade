@@ -96,8 +96,8 @@ board engine, 3D helpers, effects, dice, audio, quality watcher, page boot
 loop, and esbuild helper) lives in `pages/shared/`, with the page template, the street scenery (`client/town/`), the
 board texts and the seat-colour picker. Game pages import it
 directly and supply their own theme (`maps`, `worlds`, `specialVi`, `props`,
-`build`, `model`, `names`, `text`, `saved`, `defaultPerson`) plus their own
-`play.template.html`. `pages/shared/` has no `package.json` of its own, may
+`build`, `model`, `names`, `text`, `saved`, `defaultPerson`); the page template
+is the shared one. `pages/shared/` has no `package.json` of its own, may
 not import from a game page, and may use only packages declared by every game
 page. `pages/dac_nhiem/` is the second such page: its own figures, names and
 lead, the rest shared. `scripts/build-pages.sh` compiles `crates/street-page` (over `crates/street`) once and builds each

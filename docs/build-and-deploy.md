@@ -452,7 +452,7 @@ assets/fonts/            the font (Be Vietnam Pro SemiBold, a subset) and its li
 assets/i18n/             the card screens' strings, cards.en.json and cards.vi.json (docs/adr/0008)
 pages/board/             the property board game's mode chooser: lists the game pages below (client/modes.js)
 pages/pho_nghe/          the property game in 3D, Phố Nghề: a page in three.js (docs/adr/0015)
-pages/dac_nhiem/         the same game with special-team figures (working title)
+pages/dac_nhiem/         the same game with special-team figures
 pages/shared/            board, rules wrapper, bots, scenery and page template of both
 crates/street/           its rules and bots, for the page and the server
 crates/street-page/      their interface for the pages, built to wasm

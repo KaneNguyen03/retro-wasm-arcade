@@ -20,7 +20,7 @@ WebAssembly.
 | Star Flock | An auto-firing glider against a sweeping flock of 24 creatures. | No |
 | Tiến lên | The Vietnamese shedding card game, against bots (easy, normal, hard). | Public tables and private rooms |
 | Poker | Texas Hold'em with practice chips, against bots. | Public tables and private rooms |
-| Property board game (Cờ mua đất) | A dice and property board game in 3D for 2–4 seats (you against bots) on one device. Its lobby card opens a mode chooser, a page of its own (`pages/board/`), with two modes today, each a page of its own: Phố Nghề, a street of craftspeople, and Cờ Tỷ Phú: Đặc Nhiệm (a working title), the same street with special teams. | No |
+| Property board game (Cờ mua đất) | A dice and property board game in 3D for 2–4 seats (you against bots) on one device. Its lobby card opens a mode chooser, a page of its own (`pages/board/`), with two modes today, each a page of its own: Phố Nghề, a street of craftspeople, and Cờ Tỷ Phú: Đặc Nhiệm, the same street with special teams. | No |
 | Bomb Factory | A beach arena game against one to three bots (easy, normal), each a sea animal with its own speed, balloon count and splash: drop water balloons, dodge their splashes and outlast the rest as the tide comes in ring by ring. | No |
 | Xếp bài (Solitaire) | Klondike patience, draw one: every deal is one its hints can win; a hint costs 10 points of score, an undo 5. | No |
 | Xì dách | The Vietnamese twenty-one against a dealer bot: ten hands with practice chips, xì bàng, xì dách and ngũ linh. | No |
@@ -142,7 +142,7 @@ The depth is in [docs/](docs/): start with the [engineering overview](docs/overv
 - Phố Nghề (`pages/pho_nghe/`, `crates/street/`): by minh.sys (bnhminh1010), written
   with an AI assistant (Claude), under this repository's licence. Its rules grew from
   Lantern Quays' rules crate (`crates/quays`, since removed).
-- Cờ Tỷ Phú: Đặc Nhiệm, a working title (`pages/dac_nhiem/`): the same board, rules
+- Cờ Tỷ Phú: Đặc Nhiệm (`pages/dac_nhiem/`): the same board, rules
   and bots with its own figures, made for this project by minh.sys (bnhminh1010) with
   AI assistants (Claude), under this repository's licence. It uses three.js 0.188.0;
   the build puts its licence text at `dac_nhiem/licences.txt`.
