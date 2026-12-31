@@ -179,11 +179,15 @@ export function effects({ scene, bake }) {
       off() { give('balloon', m); },
     };
   };
-  const fly = async (figure, from, goal, cue, height = 7.5) => {
-    const fx = figure.fx = { yaw: figure.yaw };
-    const far = from.distanceTo(goal), d = Math.min(2.1, 1.1 + far * .045), air = lift(figure);
-    const heading = Math.atan2(goal.x - from.x, goal.z - from.z);
-    const around = fx.yaw + Math.atan2(Math.sin(heading - fx.yaw), Math.cos(heading - fx.yaw));
+  const fly = async (figure, path, cue, height = 7.5) => {
+    const fx = figure.fx = { yaw: figure.yaw }, from = path[0], goal = path.at(-1), sums = [0];
+    for (let i = 1; i < path.length; i++) sums.push(sums[i - 1] + path[i].distanceTo(path[i - 1]));
+    const far = sums.at(-1), d = Math.min(2.8, 1.1 + far * .045), air = lift(figure);
+    const turned = i => {
+      const by = Math.atan2(path[i + 1].x - path[i].x, path[i + 1].z - path[i].z) - fx.yaw;
+      return fx.yaw + Math.atan2(Math.sin(by), Math.cos(by));
+    };
+    const around = turned(0);
     cue('ignite');
     dust(from, 8, .9);
     run(.42, u => air.fill(back(u)));
@@ -193,10 +197,14 @@ export function effects({ scene, bake }) {
     ring(from, 0xffc83c, 2.6);
     shake(.10);
     to(fx, { crouch: 0, armL: -2.6, armR: -2.6, lean: .2 }, .22);
-    let trail = 0;
+    let trail = 0, was = 0;
     await run(d, u => {
-      const e = both(u);
-      figure.at.lerpVectors(from, goal, e);
+      const e = both(u) * far;
+      let i = 0;
+      while (i < path.length - 2 && e > sums[i + 1]) i++;
+      figure.at.lerpVectors(path[i], path[i + 1], (e - sums[i]) / (sums[i + 1] - sums[i] || 1));
+      if (i) fx.yaw += (turned(i) - fx.yaw) * (1 - Math.exp((was - u) * 30));
+      was = u;
       figure.at.y = goal.y + Math.sin(u * PI) * height;
       if (u > .62) fx.lean = mix(.2, -.1, (u - .62) / .38);
       air.fill(1);
