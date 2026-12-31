@@ -85,7 +85,7 @@ rules, and the turn goes on from there.
 - The lobby offers no board game with online rooms for now, and keeps no best
   score for this one.
 - Revisit when Lantern Quays is removed, or when online rooms are added.
-- 2027-01-01: Lantern Quays was removed. The card is no longer drawn in a
+- Since then Lantern Quays was removed. The card is no longer drawn in a
   listed game's place: the lobby gives it a place of its own among the
   arcade games (`page_card::PLACE`).
 

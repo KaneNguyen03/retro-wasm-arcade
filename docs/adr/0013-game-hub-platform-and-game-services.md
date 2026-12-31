@@ -7,7 +7,8 @@
 ## Context
 
 The arcade becomes a game hub, and shipping games comes first. Five games
-are live, Lantern Quays is on `main` with private rooms, and the bomb arena
+are live, Lantern Quays is on `main` with private rooms (it was removed
+later, when the hub kept one property board game), and the bomb arena
 has its rules and bots
 ([ADR 0011](0011-arena-lockstep-with-a-server-clock.md)) but no room on the
 server.

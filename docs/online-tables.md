@@ -1,7 +1,7 @@
 # Online tables
 
 The table service runs the two card games, Tiến lên and Poker. Lantern
-Quays' private rooms ran on it until January 2027:
+Quays' private rooms ran on it until the game was removed:
 [what is left of them](#rooms-of-a-game-that-was-removed).
 
 Friends sit at one Tiến lên or Poker table from their own phones: one opens a private
@@ -177,7 +177,7 @@ TableLobby Durable Object "lobby": which public tables have seats (quick join)
 ## Rooms of a game that was removed
 
 Lantern Quays, a property board game with private rooms on this service,
-was removed in January 2027: the owner folded the hub's property board
+was removed: the owner folded the hub's property board
 games into one (the chooser at `pages/board/`), whose online rooms are to
 take over the awake-time line below. The removal added no migration and
 changed no row.
@@ -191,7 +191,12 @@ changed no row.
   hand: that releases its hold and gives each player's share back the
   awake time the game did not use, in the bill a table always sent. Then
   the table closes as any table does: its last bill, sockets closed with
-  4002, the lobby told, its storage deleted. A join by its code is then
+  4002, the lobby told, its storage deleted. While that last bill fails
+  the table waits out the close's usual backoff (`closeAt`, 15 minutes,
+  doubling) with one alarm set for it, and answers 503 until then. A
+  crash after that bill and before the storage is deleted repeats the
+  abort and its bill once: the shared budgets are counted twice, nothing
+  is given back twice. A join by its code is then
   404 `unknown_room` and a resume 404 `not_seated`. The game never held
   coins and never banked table points, so there is nothing else to give
   back.

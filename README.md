@@ -101,7 +101,7 @@ They are the rule for every pull request the coordinating agent merges:
 
 One game, Lantern Quays, came from a collaborator's pull request
 ([#175](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/175)) that was merged
-before review, and was reviewed after the merge. In January 2027 the owner folded the
+before review, and was reviewed after the merge. Later the owner folded the
 hub's property board games into one, and Lantern Quays was retired; the board game that replaced it grew from its rules.
 Since that merge every
 pull request is reviewed before the coordinating agent merges it.
@@ -141,7 +141,7 @@ The depth is in [docs/](docs/): start with the [engineering overview](docs/overv
   build puts its licence text at `pho_nghe/licences.txt`.
 - Phố Nghề (`pages/pho_nghe/`, `crates/street/`): by minh.sys (bnhminh1010), written
   with an AI assistant (Claude), under this repository's licence. Its rules grew from
-  Lantern Quays' rules crate (`crates/quays`, retired in January 2027).
+  Lantern Quays' rules crate (`crates/quays`, since removed).
 - Cờ Tỷ Phú: Đặc Nhiệm, a working title (`pages/dac_nhiem/`): the same board, rules
   and bots with its own figures, made for this project by minh.sys (bnhminh1010) with
   AI assistants (Claude), under this repository's licence. It uses three.js 0.188.0;

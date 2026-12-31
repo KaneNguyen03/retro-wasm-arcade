@@ -431,7 +431,7 @@ export class CardTable extends DurableObject<Env> {
           await this.load();
           if (this.unread) return limited();
         }
-        if (this.state && !isGame(gameOf(this.state)) && !(await this.retire())) return limited();
+        if ((this.state?.game as string | undefined) === "lantern_quays" && !(await this.retire())) return limited();
         await this.replayable();
         await this.recover();
         const result = await fn();
@@ -2224,10 +2224,14 @@ export class CardTable extends DurableObject<Env> {
 
   private async retire(): Promise<boolean> {
     const s = this.state!;
-    if (s.phase === "playing" && s.hand) await this.abort("tables_full");
+    if (this.now() < (s.closeAt ?? 0)) return false;
+    if (s.phase === "playing" && s.hand) await this.abort("game_removed");
     await this.close();
-    if (this.state) await this.commit(false);
-    return this.state === null;
+    if (!this.state) return true;
+    await this.save();
+    await this.ctx.storage.setAlarm(s.closeAt! - this.clockSkew);
+    this.countWrite();
+    return false;
   }
 
   private async leave(account: string): Promise<void> {
