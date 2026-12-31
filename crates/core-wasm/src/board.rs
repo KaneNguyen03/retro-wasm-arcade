@@ -154,7 +154,9 @@ mod tests {
         assert_eq!((bg_new(1, 99, 3), bg_new(1, 99, 1)), (FULL, BAD_INPUT));
         bg_free(all[5]);
         assert_eq!(bg_new(1, 99, 3), all[5] as i32);
-        all.into_iter().for_each(bg_free);
+        for h in all {
+            bg_free(h);
+        }
     }
 
     #[test]
