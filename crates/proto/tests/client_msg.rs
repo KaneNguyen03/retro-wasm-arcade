@@ -68,7 +68,7 @@ fn shape(msg: &ClientMsg) -> &'static str {
     }
 }
 
-const SHAPES: usize = 21;
+const SHAPES: usize = 20;
 
 fn texts() -> Vec<String> {
     let mut texts: Vec<String> = (0..0x20u32).map(|c| char::from_u32(c).unwrap().to_string()).collect();
