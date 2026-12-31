@@ -875,16 +875,34 @@ function pageHtml(dir) {
   });
 }
 
+const SHARED_PAGE = "shared";
+
+function pagePackageLists(pages) {
+  const games = fs.readdirSync(pages, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== SHARED_PAGE);
+  const lists = games.map((e) => {
+    const manifest = path.join(pages, e.name, "package.json");
+    return fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, "utf8")) : {};
+  });
+  const intersect = (sets) => (sets.length ? [...sets[0]].filter((k) => sets.every((s) => s.has(k))) : []);
+  return {
+    deps: intersect(lists.map((p) => new Set(Object.keys(p.dependencies || {})))),
+    all: intersect(lists.map((p) => new Set(Object.keys({ ...p.dependencies, ...p.devDependencies })))),
+  };
+}
+
 function checkPages(root) {
   const errors = [];
   const pages = path.join(root, "pages");
   if (!fs.existsSync(pages)) return errors;
+  const sharedHome = path.join(pages, SHARED_PAGE);
+  const sharedPkgs = pagePackageLists(pages);
   for (const e of fs.readdirSync(pages, { withFileTypes: true })) {
     const home = path.join(pages, e.name);
     if (!e.isDirectory()) {
       errors.push(`pages/${e.name}: pages/ holds one folder per game`);
       continue;
     }
+    const isShared = e.name === SHARED_PAGE;
     const manifest = path.join(home, "package.json");
     const listed = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, "utf8")) : {};
     const files = [];
@@ -907,15 +925,16 @@ function checkPages(root) {
       const shown = `pages/${e.name}/${rel}`;
       const text = fs.readFileSync(file, "utf8");
       const client = rel.startsWith("client/");
-      const packages = Object.keys({ ...listed.dependencies, ...(client ? {} : listed.devDependencies) });
+      const packages = isShared ? (client ? sharedPkgs.deps : sharedPkgs.all) : Object.keys({ ...listed.dependencies, ...(client ? {} : listed.devDependencies) });
       for (const imp of imports(text)) {
         if (imp.spec === null) {
           errors.push(`${shown}:${imp.line}: ${imp.kind} with a computed or unreadable source (${imp.raw}); use a plain string literal`);
           continue;
         }
-        const near = /^\.\.?\//.test(imp.spec) && !posix(path.relative(home, path.resolve(path.dirname(file), imp.spec))).startsWith("..");
+        const resolved = path.resolve(path.dirname(file), imp.spec);
+        const near = /^\.\.?\//.test(imp.spec) && (!posix(path.relative(home, resolved)).startsWith("..") || (!isShared && !posix(path.relative(sharedHome, resolved)).startsWith("..")));
         const known = packages.some((p) => imp.spec === p || imp.spec.startsWith(`${p}/`)) || (!client && imp.spec.startsWith("node:"));
-        if (!near && !known) errors.push(`${shown}:${imp.line} imports "${imp.spec}": a page imports its own files and the packages in its package.json`);
+        if (!near && !known) errors.push(`${shown}:${imp.line} imports "${imp.spec}": a page imports its own files, pages/shared, and the packages in its package.json`);
       }
       if (!client) continue;
       for (const t of tokenize(text)) {

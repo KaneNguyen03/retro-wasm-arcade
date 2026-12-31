@@ -1,4 +1,4 @@
-import { S2, PI, ball, box, cyl, ext, gwin } from './parts.js';
+import { S2, PI, ball, box, cyl, ext, gwin } from '../../shared/client/parts.js';
 
 export const LAMP = 0xffd98a, WOOD = 0x9a6a3e, CREAM = 0xfbf1dc;
 

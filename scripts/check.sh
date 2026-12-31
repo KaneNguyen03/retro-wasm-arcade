@@ -273,6 +273,7 @@ step_build() {
   done
   local page
   for page in pages/*/; do
+    [[ "$(basename "$page")" == shared ]] && continue
     page="dist/$(basename "$page")/index.html"
     [[ -s "$page" ]] || { fail "$page is missing or empty after the build (scripts/build-pages.sh)"; return 1; }
     gz="$(gzip -9 -c "$page" | wc -c | tr -d ' ')"

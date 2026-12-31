@@ -1,12 +1,10 @@
 import { T, RES } from './kit.js';
 import { cyl, kit, lit } from './parts.js';
-import { build } from './figure.js';
 import { bake } from './bake.js';
-import { photo } from './photo.js';
 import { motion } from './motion.js';
 import { LEVELS, watcher } from './quality.js';
 
-export const showcase = (canvas, { level, smooth }, { lost, back, graded }) => {
+export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { build, photo }) => {
   const quality = watcher(level, n => { seen = ''; graded(n); });
   const re = new T.WebGLRenderer({ canvas, antialias: smooth && (devicePixelRatio || 1) < 2, alpha: true }), scene = new T.Scene(), stand = new T.Group(), cam = new T.PerspectiveCamera(20, 1, 1, 160), ready = new Map(), queue = [];
   re.setClearColor(0, 0);

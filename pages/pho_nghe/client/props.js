@@ -1,4 +1,4 @@
-import{T,C,box,cyl,ball,tor,ext,oct,arch,holes,ringPts,beacon,crag,PI,S2}from'./parts.js';
+import{T,C,box,cyl,ball,tor,ext,oct,arch,holes,ringPts,beacon,crag,PI,S2}from'../../shared/client/parts.js';
 const K='#07060c';
 const qtex=(()=>{const q=document.createElement('canvas');q.width=q.height=160;const c=q.getContext('2d');c.fillStyle='#ff8a1c';c.fillRect(0,0,160,160);c.fillStyle='#fff4dc';c.strokeStyle=K;c.lineWidth=14;c.lineJoin='round';c.font='600 150px BV';c.textAlign='center';c.textBaseline='middle';c.strokeText('?',80,90);c.fillText('?',80,90);const t=new T.CanvasTexture(q);t.colorSpace=T.SRGBColorSpace;return t})();
 export const props=(k,g,n)=>{const{A,F,N}=k;

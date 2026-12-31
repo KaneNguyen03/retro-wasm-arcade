@@ -1,4 +1,4 @@
-import { S2, PI, arch, ball, box, cyl, ext, flag, gwin, holes, oct, rng } from './parts.js';
+import { S2, PI, arch, ball, box, cyl, ext, flag, gwin, holes, oct, rng } from '../../shared/client/parts.js';
 
 const CREAM = 0xf4e3bf, WOOD = 0x9a6a3e, ROOF = 0xc9573c, LAMP = 0xffd27a, LEAF = 0x5fa85a, POND = 0x5fb8c4;
 const FRUIT = [0xf2a03a, 0xe0564a, 0x8cc152];

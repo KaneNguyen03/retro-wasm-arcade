@@ -85,3 +85,15 @@ rules, and the turn goes on from there.
 - The lobby offers no board game with online rooms for now, and keeps no best
   score for this one.
 - Revisit when Lantern Quays is removed, or when online rooms are added.
+
+## Amendment (2026-12-31)
+
+Code shared by property-board pages (the rules wrapper, bots, turn order,
+board engine, 3D helpers, effects, dice, audio, quality watcher, page boot
+loop, and esbuild helper) lives in `pages/shared/`. Game pages import it
+directly and supply their own theme (`maps`, `worlds`, `specialVi`, `props`,
+`build`, `model`, `names`, `text`, `saved`, `defaultPerson`) plus their own
+`play.template.html`. `pages/shared/` has no `package.json` of its own, may
+not import from a game page, and may use only packages declared by every game
+page. `scripts/build-pages.sh` compiles `crates/street` once and builds each
+game page folder beside `pages/shared/`.

@@ -585,6 +585,12 @@ try {
   }
   run("pass", "a page's HTML holds words that only look like entities", ({ write }) => write(HTML, page.replace("</body>", "<p>R&Tables, Q&Colony, java script: no</p>\n</body>")));
   run("pass", "a page imports three and a sibling", ({ write }) => write(PAGE, 'import { Group } from "three";\nimport { bits } from "./rules.js";\nexport const g = [Group, bits];\n'));
+  run("pass", "a page imports shared modules", ({ write }) => write(PAGE, 'import { bits } from "../../shared/client/rules.js";\nexport const g = bits;\n'));
+  run("fail", "a page imports another game page", ({ write }) => write(PAGE, 'import { x } from "../../other/client/x.js";\nexport const g = x;\n'), false, null, "a page imports its own files");
+  run("fail", "pages/shared imports a game page", ({ write }) => write("pages/shared/client/extra.js", 'import { x } from "../../pho_nghe/client/names.js";\nexport const g = x;\n'), false, null, "a page imports its own files");
+  run("fail", "pages/shared fetches", ({ write }) => write("pages/shared/client/extra.js", 'export const f = () => fetch("https://example.com/x");\n'), false, null, "a page calls no server");
+  run("fail", "pages/shared imports an unlisted package", ({ write }) => write("pages/shared/client/extra.js", 'import x from "left-pad";\nexport const g = x;\n'), false, null, "a page imports its own files");
+  run("fail", "pages/shared holds an HTML script", ({ write }) => write("pages/shared/more.html", "<script>go()</script>\n"), false, null, TAG);
   run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
 
   run("pass", "a web plugin imports a sibling", ({ write }) => {
