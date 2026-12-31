@@ -127,6 +127,8 @@ reviews:
         and packages declared by every game page, never a game page. Neither imports src/, web/ or crates/,
         and neither calls a server: flag a fetch, a WebSocket or an address outside its own site. No picture
         files, no data: URIs, no native dialogs (beforeunload included). One WebGL context alive at a time.
+        pages/board/ is the mode chooser: no package, no WebGL; a mode is one entry in its client/modes.js
+        and one game page folder, never a change in pages/shared/.
 
     - path: "crates/street/**"
       instructions: |

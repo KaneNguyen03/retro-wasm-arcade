@@ -41,8 +41,9 @@ const STORAGE_PREFIX = "retro-wasm-arcade:best.";
 const STEP_MS = 33;
 const BOMB = "bomb_factory";
 const XI_DACH = "xi_dach";
-const PAGE_CARDS = { lantern_quays: "pho_nghe" };
-const EXTRA_PAGES = ["dac_nhiem"];
+const PAGE_CHOOSER = "board";
+const PAGE_CARDS = { lantern_quays: PAGE_CHOOSER };
+const PAGE_MODES = fs.readdirSync(path.join(REPO, "pages")).filter((name) => !["shared", PAGE_CHOOSER].includes(name) && fs.existsSync(path.join(REPO, "pages", name, "build.mjs"))).sort();
 const PAGE_PACED = ["phone-portrait", "phone-landscape"];
 const PAGE_SAMPLE_MS = 12000;
 const PAGE_STILLS = { "phone-portrait": ["card", "contest", "list"], "tablet-portrait": ["card", "contest", "list"] };
@@ -469,22 +470,53 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     rec.frameMs = await d.frameTime(8);
   });
   await record("page-card", async ({ check, shot, note }) => {
-    for (const card of [...Object.values(PAGE_CARDS), ...EXTRA_PAGES]) {
-      await d.open(baseUrl, query({}));
-      await d.frames(4);
-      check(`the ${card} card can be scrolled to`, await d.reveal(card), "never in view");
-      const r = await d.target(card);
-      const at = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
-      if (d.touch) await d.touches([at], 2);
-      else {
-        await page.mouse.move(at.x, at.y);
-        await page.mouse.down();
-        await d.frames(2);
-        await page.mouse.up();
-      }
-      await d.grant(2).catch((e) => {
-        if (!/context was destroyed|reading '(hold|frame)'/i.test(e.message)) throw e;
-      });
+    const fits = async (tab, what) => {
+      const bad = await tab.evaluate(webgl.SMALL_TARGETS, MIN_TARGET);
+      check(`${what}: every button is at least ${MIN_TARGET} px and inside the window's width`, bad.length === 0, bad.join(", "));
+    };
+    await d.open(baseUrl, query({}));
+    await d.frames(4);
+    check(`the ${PAGE_CHOOSER} card can be scrolled to`, await d.reveal(PAGE_CHOOSER), "never in view");
+    const own = [];
+    for (const mode of PAGE_MODES) if (await d.reveal(mode)) own.push(mode);
+    check("the lobby has one card for the property board game, none for a mode", own.length === 0, own.join(", "));
+    check(`the ${PAGE_CHOOSER} card comes back into view`, await d.reveal(PAGE_CHOOSER), "never in view");
+    const at = await d.target(PAGE_CHOOSER).then((t) => ({ x: t.x + t.w / 2, y: t.y + t.h / 2 }));
+    if (d.touch) await d.touches([at], 2);
+    else {
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await d.frames(2);
+      await page.mouse.up();
+    }
+    await d.grant(2).catch((e) => {
+      if (!/context was destroyed|reading '(hold|frame)'/i.test(e.message)) throw e;
+    });
+    await page.waitForURL(`**/${PAGE_CHOOSER}/**`, { timeout: 60000 });
+    await page.waitForSelector("#modes .mode canvas", { timeout: 60000 });
+    await page.evaluate(() => document.fonts.ready.then(() => {}));
+    const chooser = await page.evaluate(() => ({
+      lang: new URL(location.href).searchParams.get("lang"),
+      shown: document.documentElement.lang,
+      home: document.querySelector("#home").href,
+      modes: [...document.querySelectorAll("#modes .mode")].map((a) => {
+        const c = a.querySelector("canvas");
+        const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+        const colours = new Set();
+        for (let i = 0; i < data.length; i += 4 * 97) colours.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+        return { id: a.id, href: a.href, name: a.querySelector("b").textContent, line: a.querySelector("span").textContent, colours: colours.size };
+      }),
+    }));
+    check("the card opens the chooser in the hub's language", (chooser.lang === "en" || chooser.lang === "vi") && chooser.shown === chooser.lang, `lang=${chooser.lang}, shown in ${chooser.shown}`);
+    check("the chooser links back to the hub", new URL(chooser.home).pathname === new URL(baseUrl).pathname, chooser.home);
+    check("the chooser shows every mode in pages/", chooser.modes.map((m) => m.id).sort().join() === PAGE_MODES.join() && PAGE_MODES.length >= 2, `${chooser.modes.map((m) => m.id).join()} for ${PAGE_MODES.join()}`);
+    const bare = chooser.modes.filter((m) => !m.name || !m.line || m.colours < 6).map((m) => `${m.id}: ${JSON.stringify(m.name)}, ${JSON.stringify(m.line)}, ${m.colours} colours`);
+    check("each mode has its name, a line and a drawn picture", bare.length === 0, bare.join("; "));
+    await fits(page, "mode chooser");
+    await shot(PAGE_CHOOSER, "the mode chooser");
+    for (const [n, { id: card, href, name }] of chooser.modes.entries()) {
+      if (n === 0) await page.click(`#${card}`);
+      else await page.goto(href);
       await page.waitForURL(`**/${card}/**`, { timeout: 60000 });
       await page.waitForSelector("#start:not([hidden]) .leg img[src]", { timeout: 120000 });
       const seen = await page.evaluate(() => ({
@@ -492,14 +524,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         title: document.querySelector("#s0").textContent,
         home: document.querySelector("#home").href,
       }));
-      check("the card opens the page in the hub's language", seen.lang === "en" || seen.lang === "vi", `lang=${seen.lang}`);
-      check("the page shows its name", seen.title === "Phố Nghề", seen.title);
-      check("the page links back to the hub", new URL(seen.home).pathname === new URL(baseUrl).pathname, seen.home);
-      const fits = async (tab, what) => {
-        const bad = await tab.evaluate(webgl.SMALL_TARGETS, MIN_TARGET);
-        check(`${card}, ${what}: every button is at least ${MIN_TARGET} px and inside the window's width`, bad.length === 0, bad.join(", "));
-      };
-      await fits(page, "start page");
+      check(`${card}: the chooser opens the mode in its own language`, seen.lang === chooser.lang, `lang=${seen.lang}`);
+      check(`${card}: the page shows the name the chooser gave it`, seen.title === name, `${seen.title} for ${name}`);
+      check(`${card}: the page links back to the hub`, new URL(seen.home).pathname === new URL(baseUrl).pathname, seen.home);
+      await fits(page, `${card}, start page`);
       await shot(card, `${card}, its start page`);
       const within = (wait, late) => wait.then((h) => h.jsonValue(), (e) => { if (e.name !== "TimeoutError") throw e; return late; });
       if (viewport.name === "phone-landscape") {
@@ -530,7 +558,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             await tab.waitForTimeout(1200);
             const { board, below, sides } = await tab.evaluate(webgl.ROOM);
             check(`${card}, ${still}: it is at the bottom, inside the window`, below >= 0 && below <= 24, `${below} px below it`);
-            if (still !== "contest") await fits(tab, `${still} open`);
+            if (still !== "contest") await fits(tab, `${card}, ${still} open`);
             note(`${card}, ${still}: window ${sides}, card or contest at ${board}`);
             await shot(`${card}-${still}`, `${card}, ${still}`, tab);
             await tab.evaluate((seen) => { window.pressed.add(seen); }, still);
@@ -553,7 +581,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         note(webgl.line(`${card}, in play`, await webgl.gapsOf(tab, PAGE_SAMPLE_MS), await alive()));
         const inPlay = await alive();
         check("one WebGL context in play", inPlay === 1, `${inPlay}`);
-        await fits(tab, "in play");
+        await fits(tab, `${card}, in play`);
         if (viewport.name === "phone-portrait") {
           const here = await within(tab.waitForFunction(webgl.NAMED, null, { timeout: 120000 }), "not shown in 120 s");
           check("the panel under the board names the piece's square in 20 px or more", Boolean(here.name) && here.px >= 20, JSON.stringify(here));
@@ -567,7 +595,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           });
           await tab.waitForSelector("#redraw", { state: "visible", timeout: 60000 });
           const before = await tab.evaluate(webgl.GAME, "game");
-          await fits(tab, "context lost");
+          await fits(tab, `${card}, context lost`);
           const over = await tab.evaluate(() => {
             const r = document.querySelector("#lhome").getBoundingClientRect();
             return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id;
@@ -586,7 +614,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.waitForTimeout(1000);
         }
         await tab.click("#gear");
-        await fits(tab, "settings");
+        await fits(tab, `${card}, settings`);
         await tab.click("#mn");
         await tab.waitForTimeout(600);
         await tab.click("#mn");
