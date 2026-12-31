@@ -2,6 +2,7 @@
 name = "street"
 version = "0.1.0"
 edition = "2021"
+license = "Apache-2.0"
 description = "The rules and the bots of Phố Nghề, the property game in pages/pho_nghe, with a small C-like WebAssembly interface for its page."
 publish = false
 
