@@ -450,6 +450,7 @@ src/common.rs            palette, view, clip, text and the font, Fx, HighScore
 src/sound.rs             sound effects and music loop, synthesised at start-up
 assets/fonts/            the font (Be Vietnam Pro SemiBold, a subset) and its licence (docs/assets.md)
 assets/i18n/             the card screens' strings, cards.en.json and cards.vi.json (docs/adr/0008)
+pages/board/             the property board game's mode chooser: lists the game pages below (client/modes.js)
 pages/pho_nghe/          the property game in 3D, Phố Nghề: a page in three.js (docs/adr/0015)
 pages/dac_nhiem/         the same game with special-team figures (working title)
 pages/shared/            board, rules wrapper, bots, scenery and page template of both

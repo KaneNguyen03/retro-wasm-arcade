@@ -99,3 +99,13 @@ not import from a game page, and may use only packages declared by every game
 page. `pages/dac_nhiem/` is the second such page: its own figures, names and
 lead, the rest shared. `scripts/build-pages.sh` compiles `crates/street` once and builds each
 game page folder beside `pages/shared/`.
+
+Since 31 December 2026 the lobby has one card for the property board game. It
+opens `pages/board/`, a chooser of about 3 KB compressed with no package of its
+own, that lists the game pages as modes (`client/modes.js`) and links to them.
+Each mode stays a page of its own, with its own address and storage prefix, so
+no saved game moves and every page stays under its size ceiling. A new set is
+one folder beside `pages/shared/` and one entry in that list. One page that
+loads the chosen set was not built: it would hold every set's figures in one
+file (an estimate of 315,000 of the 330,000 bytes with two sets, which leaves
+no room for a third) or need a second way to load code.

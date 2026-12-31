@@ -878,11 +878,8 @@ function pageHtml(dir) {
 const SHARED_PAGE = "shared";
 
 function pagePackageLists(pages) {
-  const games = fs.readdirSync(pages, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== SHARED_PAGE);
-  const lists = games.map((e) => {
-    const manifest = path.join(pages, e.name, "package.json");
-    return fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, "utf8")) : {};
-  });
+  const manifests = fs.readdirSync(pages, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== SHARED_PAGE).map((e) => path.join(pages, e.name, "package.json"));
+  const lists = manifests.filter((manifest) => fs.existsSync(manifest)).map((manifest) => JSON.parse(fs.readFileSync(manifest, "utf8")));
   const intersect = (sets) => (sets.length ? [...sets[0]].filter((k) => sets.every((s) => s.has(k))) : []);
   return {
     deps: intersect(lists.map((p) => new Set(Object.keys(p.dependencies || {})))),
