@@ -642,7 +642,7 @@ mod tests {
             }
             mix(g.victory().map_or(9, |v| v.0 as u64));
         }
-        assert_eq!(hash, 0, "the steps and chances of eight bot games without charms, as on main before charms");
+        assert_eq!(hash, 16_185_371_431_168_350_785, "the steps and chances of eight bot games without charms, as on main before charms");
     }
 
     #[test]
