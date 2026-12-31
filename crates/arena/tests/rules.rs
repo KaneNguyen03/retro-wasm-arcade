@@ -303,10 +303,9 @@ fn reach(arena: &Arena, at: Cell, range: i32) -> (Vec<Cell>, Vec<Cell>) {
 }
 
 #[test]
-fn every_map_but_the_first_gives_every_seat_as_many_crates_in_reach_and_safe_tiles() {
-    for (m, map) in MAPS.iter().enumerate() {
+fn every_map_but_the_first_gives_every_seat_as_many_crates_in_reach_and_safe_tiles_at_every_starting_range() {
+    for ((m, map), range) in MAPS.iter().enumerate().flat_map(|map| ANIMALS.map(|animal| (map, i32::from(animal.range)))) {
         let arena = Arena::new(map, 4);
-        let range = i32::from(arena.seats[0].range);
         let seats: Vec<(usize, usize, usize)> = (0..SEATS)
             .map(|seat| {
                 let start = (arena.seats[seat].x / TILE, arena.seats[seat].y / TILE);
@@ -319,10 +318,10 @@ fn every_map_but_the_first_gives_every_seat_as_many_crates_in_reach_and_safe_til
                 (hit.len(), one, pocket.iter().filter(|at| !blast.contains(at)).count())
             })
             .collect();
-        if m == 0 {
+        if m > 0 {
+            assert!(seats.iter().all(|s| *s == seats[0]), "map {m} at range {range}, a range some animal starts with, by seat: crates a canister in the pocket can break, the most one canister there breaks, the pocket's tiles out of a first canister's blast on the start tile: {seats:?}");
+        } else if range == i32::from(CRAB.range) {
             assert_eq!(seats, [(4, 2, 2), (4, 2, 2), (6, 2, 6), (6, 2, 6)], "the Assembly Hall's side seats reach two crates more and have four safe tiles more: kept as it was, for its golden rounds");
-        } else {
-            assert!(seats.iter().all(|s| *s == seats[0]), "map {m}, by seat: crates a canister in the pocket can break, the most one canister there breaks, the pocket's tiles out of a first canister's blast on the start tile: {seats:?}");
         }
     }
 }

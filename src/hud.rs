@@ -584,7 +584,7 @@ impl Layout {
 /// The name of a stat, as its label in the panel.
 fn stat_name(stat: &Stat) -> &'static str {
     match *stat {
-        Stat::Stage(s, _) | Stat::Count(s, _) | Stat::Robots { name: s, .. } => tr(s),
+        Stat::Stage(s, _) | Stat::Count(s, _) | Stat::Trio(s, _) | Stat::Robots { name: s, .. } => tr(s),
         Stat::Lives(_) => tr(S::Lives),
         Stat::Time { .. } => tr(S::Time),
         Stat::Goal { .. } => tr(S::Goal),
@@ -711,26 +711,30 @@ fn draw_stat(stat: &Stat, c: Rect, column: bool, clock: f32) {
                 None => line("—"),
             };
         }
+        Stat::Trio(_, [a, b, c]) => {
+            label(format_args!("{a} {b} {c}"), |s| text(s, lx, vy, ui::fit_number(s, vs, room), p.text_hi));
+        }
         Stat::Robots { count, out, .. } if inline => {
             let standing = (1..=count).filter(|s| out & 1 << s == 0).count();
             label(format_args!("{standing}"), |s| text(s, lx, vy, ui::fit_number(s, vs, room), p.text_hi));
         }
-        Stat::Robots { count, out, .. } => robots(count, out, Rect::new(lx, label_y + 6.0, room, c.bottom() - label_y - 6.0)),
+        Stat::Robots { count, out, animals, .. } => robots(count, out, animals, Rect::new(lx, label_y + 6.0, room, c.bottom() - label_y - 6.0)),
     }
 }
 
 /// The rivals of seats 1 to `count` side by side in `r`: Bomb Factory's
 /// animal of each seat on its seat colour over the animal's name; dimmed,
 /// the name struck through, once knocked out (bit `seat` of `out`).
-fn robots(count: u8, out: u8, r: Rect) {
+fn robots(count: u8, out: u8, animals: [u8; 4], r: Rect) {
     let p = CHROME;
     let w = r.w / f32::from(count.max(1));
     let radius = clampf((r.h - size::LABEL * 1.6) / 2.4, 7.0, 13.0).min(w / 2.0 - 4.0);
     for seat in 1..=count {
         let gone = out & 1 << seat != 0;
         let c = vec2(r.x + w * (f32::from(seat) - 0.5), r.y + radius + 5.0);
-        crate::games::bomb_factory::avatar(c, radius, seat, gone);
-        let (name, fs) = ui::fitted(crate::games::bomb_factory::seat_name(seat), size::LABEL, w - 6.0);
+        let animal = animals[usize::from(seat) % 4];
+        crate::games::bomb_factory::avatar(c, radius, animal, seat, gone);
+        let (name, fs) = ui::fitted(crate::games::bomb_factory::seat_name(animal), size::LABEL, w - 6.0);
         let y = c.y + radius + 6.0 + fs;
         text_center(&name, c.x, y, fs, if gone { p.text_low } else { p.text_hi });
         if gone {
