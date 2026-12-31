@@ -11,7 +11,7 @@ pub struct PageCard {
     pub added: u32,
 }
 
-const BOARD: PageCard = PageCard {
+pub const BOARD: PageCard = PageCard {
     id: "board",
     title: S::TitleBoard,
     path: "board/",
@@ -21,9 +21,8 @@ const BOARD: PageCard = PageCard {
 
 pub const PREVIEW_HEIGHT: f32 = 360.0;
 
-pub fn in_place_of(game: &str) -> Option<&'static PageCard> {
-    (game == "lantern_quays").then_some(&BOARD)
-}
+/// Where the card sits among the lobby's arcade games.
+pub const PLACE: usize = 3;
 
 /// A board seen from a corner, its houses and two dice, `w` wide and
 /// `PREVIEW_HEIGHT` tall.
@@ -120,11 +119,9 @@ mod tests {
     use crate::theme::ty;
 
     #[test]
-    fn the_page_takes_the_place_of_one_listed_game_and_opens_its_own_folder() {
-        let taken: Vec<_> = all().iter().filter_map(|g| in_place_of(g.id()).map(|p| (g.id(), p.id))).collect();
-        assert_eq!(taken, [("lantern_quays", "board")]);
+    fn the_page_is_no_listed_game_and_opens_its_own_folder() {
+        assert!(all().iter().all(|g| g.id() != BOARD.id));
         assert_eq!(BOARD.path, format!("{}/", BOARD.id));
-        assert!(in_place_of("hook_miner").is_none());
     }
 
     #[test]

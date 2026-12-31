@@ -9,7 +9,6 @@ pub mod link_tiles;
 pub mod star_flock;
 pub mod tien_len;
 pub mod poker;
-pub mod lantern_quays;
 pub mod bomb_factory;
 pub mod solitaire;
 pub mod xi_dach;
@@ -365,8 +364,6 @@ pub fn card_start(start: crate::tables::Start) -> (&'static str, crate::tables::
     let strip = |s: String| {
         if let Some(code) = s.strip_prefix("bomb_factory:") {
             ("bomb_factory", code.to_string())
-        } else if let Some(code) = s.strip_prefix("lantern_quays:") {
-            ("lantern_quays", code.to_string())
         } else if let Some(code) = s.strip_prefix("poker:") {
             ("poker", code.to_string())
         } else {
@@ -390,7 +387,6 @@ pub fn card_start(start: crate::tables::Start) -> (&'static str, crate::tables::
 pub fn open_online(id: &str, start: crate::tables::Start) {
     match id {
         "poker" => poker::open_online(start),
-        "lantern_quays" => lantern_quays::open_online(start),
         "bomb_factory" => bomb_factory::open_online(start),
         _ => tien_len::open_online(start),
     }
@@ -414,7 +410,6 @@ pub fn all() -> Vec<Box<dyn ArcadeGame>> {
         Box::new(star_flock::StarFlock::new()),
         Box::new(tien_len::TienLen::new()),
         Box::new(poker::Poker::new()),
-        Box::new(lantern_quays::LanternQuays::new()),
         Box::new(bomb_factory::BombFactory::new()),
         Box::new(solitaire::Solitaire::new()),
         Box::new(xi_dach::XiDach::new()),

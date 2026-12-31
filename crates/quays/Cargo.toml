@@ -1,9 +1,0 @@
-[package]
-name = "quays"
-version = "0.1.0"
-edition = "2021"
-description = "Deterministic city property rules for Neon Arcade"
-publish = false
-
-[dependencies]
-proto = { path = "../proto" }

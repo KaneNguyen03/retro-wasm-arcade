@@ -497,7 +497,7 @@ impl Lobby {
         }
         if self.sheet.is_none() && self.pick.is_none() && taps.enabled {
             let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
-            for (i, k) in keys.iter().enumerate().take(cx.games.len()) {
+            for (i, k) in keys.iter().enumerate().take(cx.games.len() + 1) {
                 if is_key_pressed(*k) {
                     start = open(cx.games, i);
                 }
@@ -516,7 +516,7 @@ impl Lobby {
         match self.section {
             Section::Games => {
                 let (f, _) = featured(area.w, area.h, card_hub(area.w, area.h, self.table.1.is_some()).bottom);
-                let listed = cx.games.len().saturating_sub(1 + games::CARD_GAMES.len());
+                let listed = cx.games.len().saturating_sub(games::CARD_GAMES.len());
                 let cards = grid(listed, area.w, f.bottom() + heading_gap(area.h));
                 cards.last().map_or(f.bottom(), |c| c.bottom()) + 24.0
             }
@@ -736,9 +736,10 @@ impl Lobby {
         // Featured.
         let (f, side) = featured(area.w, area.h, hub.bottom);
         let f = at(f);
-        let arcade: Vec<usize> = (0..cx.games.len()).filter(|i| !card(i)).collect();
+        let mut arcade: Vec<usize> = (0..cx.games.len()).filter(|i| !card(i)).collect();
+        arcade.insert(page_card::PLACE.min(arcade.len()), cx.games.len());
         let fi = arcade[self.featured % arcade.len()];
-        let game = &cx.games[fi];
+        let game = cx.games.get(fi).map(|g| g.as_ref());
         let strip = side && f.h <= FEATURED_STRIP;
         let pad = if strip { 8.0 } else { 12.0 };
         let screen = if side {
@@ -765,23 +766,23 @@ impl Lobby {
         let play = Rect::new(play_x, play_y, play_w, play_h);
         let held_play = taps.held(play);
         kit::surface(f, 16.0, if taps.held(f) && !held_play { p.s2 } else { p.s1 }, p.line);
-        let page = page_card::in_place_of(game.id());
-        draw_card(game.as_ref(), cx.ui, screen, area, preview_t(fi));
+        let page = &page_card::BOARD;
+        draw_card(game, cx.ui, screen, area, preview_t(fi));
         let chip = tr(S::Featured);
         let chip_r = kit::chip(screen.x + 8.0 + text_width(chip, ty::LABEL) + 24.0, screen.y + 22.0, chip, p.text_hi);
-        if is_new(page.map_or(game.added(), |p| p.added), today) {
+        if is_new(game.map_or(page.added, |g| g.added()), today) {
             kit::tag(chip_r.right() + 6.0, chip_r.center().y - 10.5, tr(S::New));
         }
         if !cx.touch {
             key_number(screen, fi + 1);
         }
-        ui::text_fit(page.map_or(game.title(), |p| tr(p.title)), tx, title_y, title_size, room, p.text_hi);
-        ui::text_fit(page.map(|p| p.line).or_else(|| i18n::game_line(game.id())).map_or("", tr), tx, line_y, line_size, room, p.text_mid);
-        if keys && page.is_none() {
+        ui::text_fit(game.map_or(tr(page.title), |g| g.title()), tx, title_y, title_size, room, p.text_hi);
+        ui::text_fit(game.map_or(Some(page.line), |g| i18n::game_line(g.id())).map_or("", tr), tx, line_y, line_size, room, p.text_mid);
+        if let (true, Some(game)) = (keys, game) {
             let [keys, more] = i18n::game_hint(game.id(), game.controls_hint());
             label(format_args!("{keys} · {more}"), |s| ui::text_fit(s, tx, line_y + 26.0, ty::LABEL, room, p.text_low));
         }
-        let best = if page.is_some() { 0 } else { cx.best[fi].best() };
+        let best = cx.best.get(fi).map_or(0, |b| b.best());
         let (bx, best_room) = if side { (play.right() + 14.0, f.right() - play.right() - 30.0) } else { (tx, play.x - tx - 12.0) };
         if best > 0 && best_room > 40.0 {
             label(format_args!("{} {best}", tr(S::Record)), |s| ui::text_fit(s, bx, play.center().y + 5.0, ty::LABEL, best_room, p.text_mid));
@@ -819,23 +820,22 @@ impl Lobby {
             }
             let held = taps.held(r);
             let hot = taps.over(r) && !cx.touch;
-            let game = &cx.games[i];
+            let game = cx.games.get(i).map(|g| g.as_ref());
             if hot {
                 hover = Some(i);
             }
             kit::surface(r, 16.0, if held { p.s2 } else { p.s1 }, if hot { p.text_low } else { p.line });
             let screen = Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.h - 72.0);
-            let page = page_card::in_place_of(game.id());
-            draw_card(game.as_ref(), cx.ui, screen, area, preview_t(i));
+            draw_card(game, cx.ui, screen, area, preview_t(i));
             if held {
                 art::rect(screen.x, screen.y, screen.w, screen.h, alpha(p.bg, 0.3));
             }
             if !cx.touch {
                 key_number(screen, i + 1);
             }
-            ui::text_fit(page.map_or(game.title(), |p| tr(p.title)), r.x + 12.0, screen.bottom() + 26.0, ty::BODY, r.w - 24.0, p.text_hi);
+            ui::text_fit(game.map_or(tr(page.title), |g| g.title()), r.x + 12.0, screen.bottom() + 26.0, ty::BODY, r.w - 24.0, p.text_hi);
             let row = screen.bottom() + 34.0;
-            let best = if page.is_some() { 0 } else { cx.best[i].best() };
+            let best = cx.best.get(i).map_or(0, |b| b.best());
             let mut x = r.x + 12.0;
             if best > 0 {
                 x += label(format_args!("{} {best}", tr(S::Record)), |s| {
@@ -844,11 +844,11 @@ impl Lobby {
                     text_width(s, size) + 8.0
                 });
             }
-            if is_new(page.map_or(game.added(), |p| p.added), today) && x + 48.0 < r.right() {
+            if is_new(game.map_or(page.added, |g| g.added()), today) && x + 48.0 < r.right() {
                 kit::tag(x, row, tr(S::New));
             }
             if let Some(v) = shown(r) {
-                harness::target(page.map_or(game.id(), |p| p.id), v, cx.ui.scale);
+                harness::target(game.map_or(page.id, |g| g.id()), v, cx.ui.scale);
             }
             if taps.tapped(r) {
                 chosen = open(cx.games, i);
@@ -1361,16 +1361,18 @@ pub fn draw_preview(game: &dyn ArcadeGame, ui: &View, screen: Rect, area: Rect, 
     draw_scene(ui, screen, area, game.preview_height(), |w| game.preview(t, w));
 }
 
-fn draw_card(game: &dyn ArcadeGame, ui: &View, screen: Rect, area: Rect, t: f32) {
-    match page_card::in_place_of(game.id()) {
-        Some(_) => draw_scene(ui, screen, area, page_card::PREVIEW_HEIGHT, |w| page_card::preview(w, t)),
-        None => draw_preview(game, ui, screen, area, t),
+fn draw_card(game: Option<&dyn ArcadeGame>, ui: &View, screen: Rect, area: Rect, t: f32) {
+    match game {
+        None => draw_scene(ui, screen, area, page_card::PREVIEW_HEIGHT, |w| page_card::preview(w, t)),
+        Some(game) => draw_preview(game, ui, screen, area, t),
     }
 }
 
 fn open(games: &[Box<dyn ArcadeGame>], i: usize) -> Option<usize> {
-    let Some(page) = page_card::in_place_of(games[i].id()) else { return Some(i) };
-    device::open_page(page.path);
+    if i < games.len() {
+        return Some(i);
+    }
+    device::open_page(page_card::BOARD.path);
     None
 }
 
@@ -1573,8 +1575,6 @@ mod tests {
     #[test]
     fn a_stored_table_or_link_names_its_game() {
         use crate::tables::Start;
-        assert_eq!(games::card_start(Start::Room("lantern_quays:ABCDEFGH".into())), ("lantern_quays", Start::Room("ABCDEFGH".into())));
-        assert_eq!(games::card_start(Start::Table("lantern_quays:r-ABCD".into())), ("lantern_quays", Start::Table("r-ABCD".into())));
         assert_eq!(games::card_start(Start::Table("poker:t-1".into())), ("poker", Start::Table("t-1".into())));
         assert_eq!(games::card_start(Start::Room("ABCDEFGH".into())), ("tien_len", Start::Room("ABCDEFGH".into())));
         assert_eq!(games::card_start(Start::Create), ("tien_len", Start::Create));

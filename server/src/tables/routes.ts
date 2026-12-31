@@ -86,7 +86,7 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
   const name = account.nickname;
   if (b.game !== undefined && !isGame(b.game)) throw new HttpError(400, "bad_game");
   const game = isGame(b.game) ? b.game : "tien_len";
-  if (b.seats !== undefined && (game === "lantern_quays" || !Number.isInteger(b.seats) || Number(b.seats) < 2 || Number(b.seats) > 6)) throw new HttpError(400, "bad_seats");
+  if (b.seats !== undefined && (!Number.isInteger(b.seats) || Number(b.seats) < 2 || Number(b.seats) > 6)) throw new HttpError(400, "bad_seats");
   // The table keeps the key's hash (never the key) to notice a revocation,
   // and the address's salted hash (IPv6 by /56; never the address) for the
   // daily hands cap per address.
@@ -106,7 +106,6 @@ export async function tables(env: Env, req: Request, key: string, b: Record<stri
     if (!r.ok) throw new HttpError(409, r.error ?? "too_many_tables", r.error === "too_many_rooms" ? "you already host two open rooms" : "you are already at two tables");
   };
   if (path === "/v1/tables/quick") {
-    if (game === "lantern_quays") throw new HttpError(400, "bad_game");
     if (!isRoom(b.room)) throw new HttpError(400, "bad_room");
     const exclude: string[] = [];
     const tries = 4;

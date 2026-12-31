@@ -27,8 +27,6 @@ mod client_msg;
 pub use client_msg::{json_string, ClientMsg};
 mod fields;
 pub use fields::Fields;
-mod quays;
-pub use quays::{QuaysView, QuaysHand};
 mod poker;
 pub use poker::{PokerHand, PokerView, POKER_SEATS};
 mod tien_len;
@@ -75,7 +73,7 @@ pub const BOARD_RANK_CAP: u32 = 1000;
 
 /// The games that earn points, by `ArcadeGame::id`: the server keeps limits
 /// for exactly these and refuses a run of any other.
-pub const GAME_IDS: [&str; 9] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "lantern_quays", "bomb_factory", "solitaire", "xi_dach"];
+pub const GAME_IDS: [&str; 8] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "bomb_factory", "solitaire", "xi_dach"];
 
 /// Bomb Factory against bots: points for a bot by its level, Easy then
 /// Normal. A bot gives them once when the player's own beam knocks it out
@@ -132,13 +130,6 @@ pub const XI_DACH_LAST_HAND: u32 = 500 + 10;
 /// rather than settled at the deal 0.5 s more. 4 s is a judgment under that
 /// floor.
 pub const XI_DACH_MIN_WIN_SECONDS: u32 = 4;
-
-pub const QUAYS_SEATS: usize = 4;
-pub const QUAYS_ROUNDS: u8 = 12;
-pub const QUAYS_BUILD_SCORE: u32 = 40;
-pub const QUAYS_RENT_SCORE: u32 = 20;
-pub const QUAYS_WIN_SCORE: u32 = 120;
-pub const QUAYS_MAX_SCORE: u32 = QUAYS_ROUNDS as u32 * (QUAYS_BUILD_SCORE + (QUAYS_SEATS as u32 - 1) * QUAYS_RENT_SCORE) + QUAYS_WIN_SCORE;
 
 /// The shortest a run that scored may last on the server's clock, counted
 /// from its ticket (every game's `min_seconds` in `arcade_core::GAME_RULES`).

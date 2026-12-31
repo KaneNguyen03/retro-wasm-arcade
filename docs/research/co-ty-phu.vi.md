@@ -90,7 +90,7 @@ Arcade chỉ mượn cơ chế ở mức thể loại. Tên ô, bàn cờ, hình
 
 ## Ứng dụng cho Neon Arcade
 
-[Lantern Quays](../lantern-quays.md) là trò chơi mua đất cho 2–4 người. Ảnh tham chiếu cho thấy bàn nhìn chéo, quân xuất phát cùng một góc, bốn bảng người chơi, số dư 2.000.000 và đồng hồ gần 20 phút. Ảnh tĩnh không cho biết công thức tiền thuê, xác suất sự kiện hay điều kiện thắng. Các con số dưới đây là lựa chọn thiết kế của Arcade. Nhân vật, địa danh, công trình và giao diện được vẽ bằng mã.
+Lantern Quays (đã gỡ khỏi Arcade tháng 1 năm 2027) là trò chơi mua đất cho 2–4 người. Ảnh tham chiếu cho thấy bàn nhìn chéo, quân xuất phát cùng một góc, bốn bảng người chơi, số dư 2.000.000 và đồng hồ gần 20 phút. Ảnh tĩnh không cho biết công thức tiền thuê, xác suất sự kiện hay điều kiện thắng. Các con số dưới đây là lựa chọn thiết kế của Arcade. Nhân vật, địa danh, công trình và giao diện được vẽ bằng mã.
 
 - **Bàn cờ** có 32 ô, gồm 22 địa danh chia thành tám nhóm màu, bốn ô cơ hội, hai ô thuế và bốn góc: xuất phát, đảo hoang, lễ hội và sân bay. Cả bàn xuất phát cùng chỗ. Qua ô xuất phát nhận 300.000. Đứng đúng ô nhận thêm 100.000. Mỗi lượt đi theo tổng hai xúc xắc. Gieo đôi không được thêm lượt.
 - **Đầu tư** cho phép mua đất hoặc mua luôn nhà. Quay lại đất của mình có thể nâng cấp đến khách sạn hoặc bán cả lô lấy 75% vốn. Mỗi cấp có cùng chi phí trên một lô. Nếu giá đất là 150.000 thì đất trống, nhà và khách sạn lần lượt thu 50.000, 150.000 và 300.000. Đủ nhóm màu thu gấp đôi ở mọi cấp.
