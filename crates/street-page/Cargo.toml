@@ -1,0 +1,12 @@
+[package]
+name = "street-page"
+version = "0.1.0"
+edition = "2021"
+description = "The rules of the property board game (crates/street) behind a small C-like WebAssembly interface, for its page."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+street = { path = "../street" }
