@@ -96,5 +96,6 @@ directly and supply their own theme (`maps`, `worlds`, `specialVi`, `props`,
 `build`, `model`, `names`, `text`, `saved`, `defaultPerson`) plus their own
 `play.template.html`. `pages/shared/` has no `package.json` of its own, may
 not import from a game page, and may use only packages declared by every game
-page. `scripts/build-pages.sh` compiles `crates/street` once and builds each
+page. `pages/dac_nhiem/` is the second such page: its own figures, names and
+lead, the rest shared. `scripts/build-pages.sh` compiles `crates/street` once and builds each
 game page folder beside `pages/shared/`.
