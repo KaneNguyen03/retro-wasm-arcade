@@ -1,6 +1,6 @@
 # 0016. The board game online: checked steps, public chances
 
-- Status: Accepted (the rules side; no table plays it yet)
+- Status: Accepted, amended 2026-12-31 (private rooms, switched off)
 - Date: 2026-12-31
 - Source: the pull request that adds `crates/street-page` and `crates/core-wasm/src/board.rs`
 
@@ -30,9 +30,11 @@ mask. `apply` checks the seat, the choice, the aim of a card and the squares
 sold. Only then does it ask for chance, at most once: the dice and the card for
 a roll, or the luck of a contest when its opponent is named. A refused step
 changes nothing and draws nothing. After 2,000 steps (`STEP_CAP`) the game ends
-with the turn in play, for whoever is worth most: a safety net, so that players
+with the turn in play, for whoever is worth most, cash and what was spent on
+their squares together; if two are worth the same, the later of them in the order
+of play. It is a safety net, so that players
 who never buy cannot keep a table and its record growing. It holds for steps
-taken through `apply` only. How a timed game ends is not decided here.
+taken through `apply` only.
 
 The seed stays in the table. The order of play is drawn from it too. The public
 record is the seats, that order, the accepted steps and the chances used so
@@ -44,6 +46,23 @@ one step has one author. On one device the player still picks.
 
 The names and figures of the game (its mode) are no part of the rules or of
 this record.
+
+**Amended 2026-12-31: private rooms.** Rooms run on the shared card table
+([0002](0002-server-authoritative-tables-on-durable-objects.md)) through one
+adapter, `server/src/tables/board.ts`, behind `TABLE_BOARD`, off in every
+deployment until the room's page exists. A room has two or three people and
+bots the host adds. By the owner's decision a game still open after 20 minutes
+ends for whoever is worth most, by the rule and the tie rule of the step cap.
+
+- **One version of the rules.** `street::rules::VERSION` goes up with any change
+  to what a step, a chance or a square does; a test holds it to a fingerprint of
+  twelve games. The join answer names it, and a page with another refuses to
+  play. A game remembers the build it was dealt under (the interface version and
+  the rules' version) and ends, unplayed, when the server's is another.
+- **The record is sent once.** Each connection gets the steps and chances it has
+  not had, with the index of the first. A new connection gets them all.
+- **It uses Lantern Quays' line of awake time**, 20 minutes held at the deal and
+  the unused part given back. It awards nothing.
 
 ## Consequences
 

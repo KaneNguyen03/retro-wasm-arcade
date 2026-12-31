@@ -336,6 +336,51 @@ tables count this game's awake time and stop dealing it at a line.
     to shares that held nothing for it. A share never goes below zero,
     but one that held another game is too low by that much, once.
 
+## Board game private rooms
+
+The property board game ([ADR 0016](adr/0016-board-game-steps-and-chances.md))
+uses the same routes, tickets, socket, clocks and limits. It is behind
+`TABLE_BOARD`, "off" in `server/wrangler.toml` for production and the PoC.
+While it is off the routes answer `bad_game`, a table refuses (404
+`unknown_room`), and a room still open ends its game and closes its sockets
+at its next event. No page plays it yet.
+
+- **Open:** `POST /v1/tables/rooms` with `{"game":"board","room":"beginner",
+  "mode":"pho_nghe"}`. `mode` is one of `BOARD_MODES` (`crates/proto`), stays
+  with the room and changes no rule. `seats` is refused: a room has three.
+  There is no public table. Join by code or resume as any room. The host adds
+  bots with `{"t":"seat","seat":1,"bot":0}` and starts with two or three.
+- **The answer** to a create, join or resume also has `mode` and `rules`, the
+  version of the rules. A page whose `rules_version()` is another must not play.
+  Every `state` repeats both.
+- **A step:** `{"t":"board","hand":1,"ply":12,"step":1}`. `hand` is the game's
+  number, `ply` the steps accepted so far, `step` the number the page's
+  `step()` gives (0: roll). The seat is the socket's. A wrong `hand` or `ply` is
+  `stale`, another player's turn `not_your_turn`, a step that is not open
+  `bad_input`. Only `ply` tells a repeat; the step's number does not.
+- **`state.hand`:** `n`, `ply`, `seated` (a mask), `order` (the seats as they
+  play, those not dealt in last), `turn`, `turnLeft`, `turnTotal` and `gameLeft`
+  in milliseconds.
+- **`state.record`:** `{"n","from":[step,chance],"steps","chances"}`: what this
+  connection has not had yet, and the index of the first of each. The page keeps
+  what is before `from` and puts the rest after it. It starts a game with
+  `join(seated, order)` and plays each step with `replay(step, chance)`.
+- **`state.result`:** `winner` (a seat, or -1), `how` and `aborted`. `how` 0 to 3
+  are the rules' wins (beaches, a side, the last one left, groups), 4 the
+  richest at the cap of 2,000 steps, 5 the richest after 20 minutes. An aborted
+  game has no winner, no hand and no record: `rules_changed` (a deploy),
+  `abandoned` (everyone left, was offline for two minutes, or missed 20 turns in
+  a row), or a table's own reasons.
+- **Time:** 20 seconds a step, then the server's bot takes it; 1.5 seconds for a
+  player who left, is offline or missed two in a row.
+- **After an eviction** the table plays the stored steps again from the seed: at
+  most 2,000 and the few that finish the turn. That took 0.3 s for 2,000 steps
+  in Node on a busy machine.
+- **Awake time** counts on Lantern Quays' line and shares ("Awake time" above),
+  with a hold of the same kind.
+- It moves no coins and banks no points. The table's own meter still writes its
+  D1 rows (hands, holds, requests), as for every table.
+
 ## Poker tables
 
 Poker runs inside the same `CardTable` and `TableLobby` objects, request routes,

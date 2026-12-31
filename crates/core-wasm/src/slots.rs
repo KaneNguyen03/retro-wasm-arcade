@@ -1,10 +1,12 @@
-/// Games held in the module, each addressed by its place in the list; a freed
-/// place is used again.
 pub struct Slots<T>(Vec<Option<T>>);
 
 impl<T> Slots<T> {
     pub const fn new() -> Self {
         Self(Vec::new())
+    }
+
+    pub fn live(&self) -> usize {
+        self.0.iter().flatten().count()
     }
 
     pub fn put(&mut self, x: T) -> i32 {

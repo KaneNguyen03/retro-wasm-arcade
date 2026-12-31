@@ -1,7 +1,7 @@
 // The rooms and the clocks of the online tables, in one place.
 // docs/online-tables.md says why each value.
 
-import { QUAYS_SEATS, PRACTICE_BLINDS, PRACTICE_CHIPS, PRACTICE_DEFAULT_POINTS, PRACTICE_POINTS, REACTIONS, ROOM_CODE_ALPHABET as CODE_ALPHABET, ROOM_CODE_LENGTH as CODE_LENGTH } from "../gen/proto";
+import { BOARD_MODES, QUAYS_SEATS, PRACTICE_BLINDS, PRACTICE_CHIPS, PRACTICE_DEFAULT_POINTS, PRACTICE_POINTS, REACTIONS, ROOM_CODE_ALPHABET as CODE_ALPHABET, ROOM_CODE_LENGTH as CODE_LENGTH } from "../gen/proto";
 
 export type RoomId = "beginner" | "standard" | "masters";
 
@@ -25,15 +25,26 @@ export const ROOMS: Record<RoomId, RoomRules> = {
 
 /** Games supported by tables. A table's game is fixed when it opens; tables
  *  stored before Poker existed have none and are Tiến lên. */
-export type GameId = "tien_len" | "poker" | "lantern_quays";
+export type GameId = "tien_len" | "poker" | "lantern_quays" | "board";
 
 export function isGame(x: unknown): x is GameId {
-  return x === "tien_len" || x === "poker" || x === "lantern_quays";
+  return x === "tien_len" || x === "poker" || x === "lantern_quays" || x === "board";
 }
 
-/** Seats at a table of each game: Tiến lên and Lantern Quays four, Poker up to six (a private
+/** Whether `x` names a set of names and figures of the property board game. */
+export function isBoardMode(x: unknown): x is string {
+  return typeof x === "string" && BOARD_MODES.includes(x);
+}
+
+/** How a board game ended when its 20 minutes were up: after the ways of winning in the rules (`BoardView.how`). */
+export const BOARD_TIME_UP = 5;
+
+/** The board game: a connected player who missed this many turns in a row, about a minute and a half, is not there. */
+export const BOARD_MISSED_MOST = 20;
+
+/** Seats at a table of each game: the board game three, Tiến lên and Lantern Quays four, Poker up to six (a private
  *  room may choose 2 to 6). */
-export const SEATS: Record<GameId, number> = { tien_len: 4, poker: 6, lantern_quays: QUAYS_SEATS };
+export const SEATS: Record<GameId, number> = { tien_len: 4, poker: 6, lantern_quays: QUAYS_SEATS, board: 3 };
 
 export interface PokerRoom {
   /** The big blind in practice chips (the small blind is half). */
@@ -63,7 +74,7 @@ export function isRoom(x: unknown): x is RoomId {
 /** Timers, in milliseconds. */
 export const CLOCK = {
   /** A connected player's time to move, by game; then a bot plays for them. */
-  turn: { tien_len: 20_000, poker: 15_000, lantern_quays: 12_000 } satisfies Record<GameId, number>,
+  turn: { tien_len: 20_000, poker: 15_000, lantern_quays: 12_000, board: 20_000 } satisfies Record<GameId, number>,
   /** A seat that timed out twice in a row, or whose player is offline, moves after this. */
   away: 1_500,
   /** A bot's pause before its move. */
@@ -138,7 +149,7 @@ export const PRACTICE = {
 
 /** The highest bot level a host may choose, by game: Tiến lên Easy, Normal,
  *  Hard (0 to 2); Poker Easy, Normal (0 to 1). */
-export const MAX_BOT_LEVEL: Record<GameId, number> = { tien_len: 2, poker: 1, lantern_quays: 0 };
+export const MAX_BOT_LEVEL: Record<GameId, number> = { tien_len: 2, poker: 1, lantern_quays: 0, board: 0 };
 
 /** A player who makes no move of their own for this many hands in a row gives up the seat, "play again" or not. */
 export const IDLE_HANDS = 2;

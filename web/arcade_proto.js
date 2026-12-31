@@ -46,4 +46,5 @@ var ARCADE_PROTO = Object.freeze({
   CLOSE_TOO_LARGE: 4009,
   VN_OFFSET_MS: 25200000,
   DAY_MS: 86400000,
+  BOARD_MODES: ["pho_nghe", "dac_nhiem"],
 });
