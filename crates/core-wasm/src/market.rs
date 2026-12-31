@@ -1,4 +1,4 @@
-use super::{list, seed_of, set_out, BAD_INPUT, NO_TABLE};
+use super::{list, seed_of, set_out, slots::Slots, BAD_INPUT, NO_TABLE};
 use cards::Rng;
 use quays::{Error, Game, Roll, ROLLS};
 use std::cell::RefCell;
@@ -25,16 +25,11 @@ impl Market {
 }
 
 thread_local! {
-    static MARKETS: RefCell<Vec<Option<Market>>> = const { RefCell::new(Vec::new()) };
+    static MARKETS: RefCell<Slots<Market>> = const { RefCell::new(Slots::new()) };
 }
 
 fn with<R>(h: u32, f: impl FnOnce(&mut Market) -> R) -> Option<R> {
-    MARKETS.with(|s| {
-        s.borrow_mut()
-            .get_mut(h as usize)
-            .and_then(Option::as_mut)
-            .map(f)
-    })
+    MARKETS.with_borrow_mut(|s| s.get(h).map(f))
 }
 
 #[no_mangle]
@@ -43,27 +38,12 @@ pub extern "C" fn lq_new(hi: u32, lo: u32, mask: u32) -> i32 {
     let Some(game) = u8::try_from(mask).ok().and_then(Game::new) else {
         return BAD_INPUT;
     };
-    let rolls = Vec::new();
-    let m = Some(Market { game, rng, rolls });
-    MARKETS.with(|s| {
-        let mut s = s.borrow_mut();
-        let i = s.iter().position(Option::is_none).unwrap_or(s.len());
-        if i == s.len() {
-            s.push(m)
-        } else {
-            s[i] = m
-        }
-        i as i32
-    })
+    MARKETS.with_borrow_mut(|s| s.put(Market { game, rng, rolls: Vec::new() }))
 }
 
 #[no_mangle]
 pub extern "C" fn lq_free(h: u32) {
-    MARKETS.with(|s| {
-        if let Some(m) = s.borrow_mut().get_mut(h as usize) {
-            *m = None
-        }
-    })
+    MARKETS.with_borrow_mut(|s| s.free(h));
 }
 
 #[no_mangle]

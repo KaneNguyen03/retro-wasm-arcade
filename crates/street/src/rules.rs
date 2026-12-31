@@ -1,5 +1,7 @@
-//! The rules of Phố Nghề and the bots that play them. There is no clock and
-//! no randomness here: the caller supplies every roll.
+//! The rules of the property board game and the bots that play them. There is
+//! no clock and no randomness here: the caller supplies every roll.
+
+pub mod steps;
 
 pub const SEATS: usize = 4;
 pub const STOPS: usize = 32;
@@ -51,6 +53,8 @@ const RESERVE: u32 = 400_000;
 const TEMPO: i64 = 500_000;
 
 const LANDED: Roll = Roll(0);
+const INVITATION: usize = 3;
+const CONTEST: usize = 4;
 
 /// Two dice, a chance card and the luck of a contest in one number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +181,8 @@ pub enum Win {
     Side,
     LastStanding,
     Groups,
+    /// The richest once [`steps::STEP_CAP`] stopped the game.
+    Worth,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,7 +212,7 @@ pub struct Drawn {
 }
 
 /// A person's own aim for a card; the bots' pick is used where it is empty.
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Aim {
     pub target: Option<usize>,
     pub lot: Option<usize>,
@@ -243,6 +249,7 @@ pub struct Game {
     turn: usize,
     roll: Option<Roll>,
     plies: u32,
+    steps: u32,
     players: [Player; SEATS],
     plots: [Plot; STOPS],
     fair: Option<(usize, u8)>,
@@ -256,14 +263,26 @@ impl Game {
         if !(2..=SEATS).contains(&seats) || first >= seats {
             return None;
         }
+        Self::seated((1 << seats) - 1)?.in_order(core::array::from_fn(|k| if k < seats { (first + k) % seats } else { k }))
+    }
+
+    /// A game for the seats marked in `mask`, two or more, in the order of their
+    /// numbers; the other seats hold nothing and never play.
+    pub fn seated(mask: u8) -> Option<Self> {
+        if mask >> SEATS != 0 || mask.count_ones() < 2 {
+            return None;
+        }
+        let mut order: [usize; SEATS] = core::array::from_fn(|k| k);
+        order.sort_unstable_by_key(|&s| (mask >> s & 1 == 0, s));
         Some(Self {
-            alive: (1 << seats) - 1,
-            order: std::array::from_fn(|k| if k < seats { (first + k) % seats } else { k }),
-            turn: first,
+            alive: mask,
+            order,
+            turn: order[0],
             roll: None,
             plies: 0,
-            players: std::array::from_fn(|s| Player {
-                cash: if s < seats { START_CASH } else { 0 },
+            steps: 0,
+            players: core::array::from_fn(|s| Player {
+                cash: if mask >> s & 1 == 1 { START_CASH } else { 0 },
                 ..Player::default()
             }),
             plots: [Plot::default(); STOPS],
@@ -277,12 +296,16 @@ impl Game {
     /// The same game with the turns in another order, as the opening rolls decide.
     pub fn in_order(mut self, order: [usize; SEATS]) -> Option<Self> {
         let seats = self.alive.count_ones() as usize;
-        let fits = (0..SEATS).all(|s| order.contains(&s)) && order[..seats].iter().all(|&s| s < seats);
+        let fits = (0..SEATS).all(|s| order.contains(&s)) && order[..seats].iter().all(|&s| self.alive >> s & 1 == 1);
         self.order = order;
         self.turn = order[0];
         fits.then_some(self)
     }
 
+    /// The seats in the order they play; those not dealt in come last.
+    pub fn order(&self) -> [usize; SEATS] {
+        self.order
+    }
     pub fn turn(&self) -> usize {
         self.turn
     }
@@ -300,7 +323,7 @@ impl Game {
     }
     /// The multiplier of the next Street Fair: 2, then one more each time.
     pub fn next_fair(&self) -> u8 {
-        (self.held + 2).min(FAIR_MAX)
+        self.held.saturating_add(2).min(FAIR_MAX)
     }
     /// The square hosting the Street Fair and how it multiplies the rent.
     pub fn fair(&self) -> Option<(usize, u8)> {
@@ -322,7 +345,7 @@ impl Game {
         (0..STOPS).filter(move |&i| self.owns(s, i))
     }
     pub fn worth(&self, s: usize) -> u32 {
-        self.players[s].cash + self.holdings(s).map(|i| value(i, self.plots[i].level)).sum::<u32>()
+        self.holdings(s).fold(self.players[s].cash, |n, i| n.saturating_add(value(i, self.plots[i].level)))
     }
     pub fn beaches(&self, s: usize) -> usize {
         BEACHES.iter().filter(|&&i| self.owns(s, i)).count()
@@ -340,7 +363,7 @@ impl Game {
     pub fn best_side(&self, s: usize) -> (usize, usize) {
         (0..4)
             .map(|d| (side(d).filter(|&i| self.done(s, i)).count(), side(d).count()))
-            .min_by_key(|&(have, need)| (need - have, std::cmp::Reverse(have)))
+            .min_by_key(|&(have, need)| (need - have, core::cmp::Reverse(have)))
             .unwrap_or_default()
     }
 
@@ -348,7 +371,7 @@ impl Game {
     /// A group is whole when all its cities are owned, as for the rent: bare
     /// land counts here, although a side needs a house in every city.
     pub fn groups(&self, s: usize) -> (usize, usize) {
-        let mut lacking: [usize; 8] = std::array::from_fn(|n| cities(n).filter(|&i| !self.owns(s, i)).count());
+        let mut lacking: [usize; 8] = core::array::from_fn(|n| cities(n).filter(|&i| !self.owns(s, i)).count());
         lacking.sort_unstable();
         (lacking.iter().filter(|&&n| n == 0).count(), lacking[..WINNING_GROUPS].iter().sum())
     }
@@ -507,7 +530,7 @@ impl Game {
             player.stuck = ISLE_TRIES;
         }
         let amount = if player.at < from { SALARY } else { 0 };
-        player.cash += amount;
+        player.cash = player.cash.saturating_add(amount);
         let at = player.at;
         self.roll = Some(roll);
         self.plies += 1;
@@ -608,7 +631,7 @@ impl Game {
             }
             Action::Takeover(owner) => {
                 self.players[seat].cash -= r.amount;
-                self.players[owner].cash += self.rent(r.at) + value(r.at, self.plots[r.at].level);
+                self.earn(owner, self.rent(r.at) + value(r.at, self.plots[r.at].level));
                 self.plots[r.at].owner = Some(seat);
                 self.victor = self.won(seat);
             }
@@ -628,7 +651,7 @@ impl Game {
             Action::Host => {
                 self.players[seat].cash -= r.amount;
                 self.fair = Some((r.at, self.next_fair()));
-                self.held += 1;
+                self.held = self.held.saturating_add(1);
             }
             Action::Card => {
                 r.drawn = Some(self.play(seat, roll, aim, sell));
@@ -636,7 +659,7 @@ impl Game {
                     return Some(r);
                 }
             }
-            Action::Reward => self.players[seat].cash += r.amount,
+            Action::Reward => self.earn(seat, r.amount),
             Action::Move | Action::Fly | Action::Skip => {}
         }
         self.roll = None;
@@ -648,8 +671,13 @@ impl Game {
         Some(r)
     }
 
+    fn earn(&mut self, seat: usize, n: u32) {
+        let cash = &mut self.players[seat].cash;
+        *cash = cash.saturating_add(n);
+    }
+
     fn sell(&mut self, seat: usize, at: usize) {
-        self.players[seat].cash += self.sale(at);
+        self.earn(seat, self.sale(at));
         self.vacate(at);
     }
 
@@ -671,7 +699,7 @@ impl Game {
         let paid = due.min(self.players[seat].cash);
         self.players[seat].cash -= paid;
         if let Some(o) = to {
-            self.players[o].cash += paid;
+            self.earn(o, paid);
         }
         if paid < due {
             self.alive &= !(1 << seat);
@@ -760,7 +788,7 @@ impl Game {
         }
         let Some(t) = target else {
             d.hit = Hit::Missed;
-            self.players[seat].cash += NO_TARGET;
+            self.earn(seat, NO_TARGET);
             return d;
         };
         let victim = match card {
@@ -782,7 +810,7 @@ impl Game {
                 p.stuck = ISLE_TRIES;
                 p.flight = false;
             }
-            3 => {
+            INVITATION => {
                 let own = aim.lot.filter(|&i| i < STOPS && self.owns(seat, i));
                 d.lot = own.or_else(|| self.holdings(seat).max_by_key(|&i| self.rent(i)));
                 if let Some(i) = d.lot {
@@ -795,7 +823,7 @@ impl Game {
                     d.sold = sold;
                 }
             }
-            4 => match roll.luck() {
+            CONTEST => match roll.luck() {
                 0..=4 => d.paid = Some(self.pay(t, seat)),
                 5..=9 => d.paid = Some(self.pay(seat, t)),
                 _ => {}
@@ -813,7 +841,7 @@ impl Game {
     fn pay(&mut self, from: usize, to: usize) -> (usize, usize, u32) {
         let n = self.players[from].cash.min(CARD_CASH);
         self.players[from].cash -= n;
-        self.players[to].cash += n;
+        self.earn(to, n);
         (from, to, n)
     }
 
@@ -838,7 +866,7 @@ impl Game {
             _ => 0,
         };
         let need = |i| self.missing(s, i);
-        let mut groups: [u32; 8] = std::array::from_fn(|n| cities(n).filter(|&i| !self.owns(s, i)).map(need).sum());
+        let mut groups: [u32; 8] = core::array::from_fn(|n| cities(n).filter(|&i| !self.owns(s, i)).map(need).sum());
         groups.sort_unstable();
         worth(BEACHES.into_iter().map(need).sum())
             + (0..4).map(|d| worth(side(d).map(need).sum())).sum::<i64>()
@@ -894,7 +922,7 @@ impl Game {
         match square(self.players[seat].at) {
             Square::Start => {
                 let sites = self.holdings(seat).map(|i| HOST + i as u8).filter(|&c| self.offer(c).is_some());
-                self.best(seat, std::iter::once(MAIN).chain(sites)).0
+                self.best(seat, core::iter::once(MAIN).chain(sites)).0
             }
             Square::Isle if self.leaves(seat) => OTHER,
             Square::Fair => self
@@ -920,6 +948,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{vec, vec::Vec};
 
     fn dice(a: usize, b: usize, card: usize) -> Roll {
         Roll::new((a - 1) * 6 + b - 1 + card * 36).expect("in range")

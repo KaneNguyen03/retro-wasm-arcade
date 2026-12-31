@@ -97,7 +97,7 @@ directly and supply their own theme (`maps`, `worlds`, `specialVi`, `props`,
 `play.template.html`. `pages/shared/` has no `package.json` of its own, may
 not import from a game page, and may use only packages declared by every game
 page. `pages/dac_nhiem/` is the second such page: its own figures, names and
-lead, the rest shared. `scripts/build-pages.sh` compiles `crates/street` once and builds each
+lead, the rest shared. `scripts/build-pages.sh` compiles `crates/street-page` (over `crates/street`) once and builds each
 game page folder beside `pages/shared/`.
 
 Since 31 December 2026 the lobby has one card for the property board game. It

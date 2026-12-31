@@ -8,7 +8,8 @@
 //! `vn_day`, `vn_week`, `vn_week_start`), the judge of a run's result of
 //! `arcade_core` (`run_judge`), and the weekly points of a finished hand
 //! (`tl_points`, `arcade_core::hand_points`). The judge of a bomb arena
-//! round and its points are in `arena` (`ar_judge`, `ar_points`).
+//! round and its points are in `arena` (`ar_judge`, `ar_points`). The property
+//! board game of `street` is in `board` (`bg_*`); no table plays it yet.
 //!
 //! Numbers only cross the boundary: a set of cards is its 52-bit mask as an
 //! `f64` (exact: below 2^53), a seed is two `u32` halves, and the larger
@@ -27,8 +28,10 @@
 //! no such table, 10 bad input.
 
 pub mod arena;
+pub mod board;
 pub mod market;
 pub mod poker;
+mod slots;
 
 use cards::bot::{self, Level};
 use cards::tien_len::{Instant, Kind, Move, Outcome, Refusal, Rules, SeatView, Table, SEATS};
@@ -38,7 +41,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `server/src/core.ts` checks it.
-pub const ABI_VERSION: u32 = 18;
+pub const ABI_VERSION: u32 = 19;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;

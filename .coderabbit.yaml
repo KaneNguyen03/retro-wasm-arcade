@@ -132,7 +132,14 @@ reviews:
 
     - path: "crates/street/**"
       instructions: |
-        The rules and bots of Phố Nghề. No dependencies, no clock and no randomness: the caller supplies every roll.
+        The rules and bots of the property board game, run by its pages and by the server. #![no_std], no dependencies,
+        no clock and no randomness: the caller supplies every roll. Game::apply (src/rules/steps.rs) is the only way a
+        host takes a step from a person: flag a check that moves out of it, chance asked for before the step is
+        accepted, or a view that tells a chance before it is used (docs/adr/0016).
+
+    - path: "crates/street-page/**"
+      instructions: |
+        The C-like wasm interface of crates/street for its pages. No rule here.
 
     - path: "crates/cards/**"
       instructions: |
@@ -199,10 +206,10 @@ reviews:
     - path: "crates/core-wasm/**"
       instructions: |
         The thin C-like WebAssembly boundary the server loads (server/src/core.ts, the one loader; the card
-        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/coins/settle.ts). It may depend on the cards, quays, proto and arcade-core
-        (crates/core) crates only. It translates numbers and JSON in and out; it holds no game rule or server
+        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/coins/settle.ts). It may depend on the cards, quays, street, proto and
+        arcade-core (crates/core) crates only. It translates numbers and JSON in and out; it holds no game rule or server
         decision of its own.
-        Flag: rule logic here (it belongs in crates/cards or crates/quays, a server decision in crates/core); a change to an exported function or refusal code
+        Flag: rule logic here (it belongs in crates/cards, crates/quays or crates/street, a server decision in crates/core); a change to an exported function or refusal code
         without the matching change in server/src/core.ts (Exports, ABI) and server/src/tables/rules.ts, or without re-running
         `cargo run -p core-wasm --example parity` (the fixtures are filtered from this review; say so if the
         PR description does not mention it); unsafe without a stated invariant; output that could expose a
