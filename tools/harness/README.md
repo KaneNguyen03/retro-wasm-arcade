@@ -236,7 +236,11 @@ must have one card for it (`board`) and none for a mode. The card opens the
 mode chooser (`pages/board/`), which must show every game page folder in
 `pages/` with its name, its line and a drawn picture; the first mode is opened
 by its card, the others by their card's address. A new mode is checked without
-a change here.
+a change here. The first mode is played in full at every window size (the
+stills, the flight, the frame times and the lost context below, which are
+`pages/shared/` code); every other mode is played in full on the upright phone
+(`PAGE_FULL`) and elsewhere only opened: its name, its language, its way back
+and its start page's targets and still.
 Every button, link and field must be 44 px or more, read twice. Its layout
 size (`offsetWidth`, `offsetHeight`) ignores transforms, so a button cannot
 pass because an animation shows it larger; an element with no layout size

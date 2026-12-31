@@ -44,6 +44,7 @@ const XI_DACH = "xi_dach";
 const PAGE_CHOOSER = "board";
 const PAGE_CARDS = { lantern_quays: PAGE_CHOOSER };
 const PAGE_MODES = fs.readdirSync(path.join(REPO, "pages")).filter((name) => !["shared", PAGE_CHOOSER].includes(name) && fs.existsSync(path.join(REPO, "pages", name, "build.mjs"))).sort();
+const PAGE_FULL = "phone-portrait";
 const PAGE_PACED = ["phone-portrait", "phone-landscape"];
 const PAGE_SAMPLE_MS = 12000;
 const PAGE_STILLS = { "phone-portrait": ["card", "contest", "list"], "tablet-portrait": ["card", "contest", "list"] };
@@ -529,6 +530,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check(`${card}: the page links back to the hub`, new URL(seen.home).pathname === new URL(baseUrl).pathname, seen.home);
       await fits(page, `${card}, start page`);
       await shot(card, `${card}, its start page`);
+      if (n > 0 && viewport.name !== PAGE_FULL) continue;
       const within = (wait, late) => wait.then((h) => h.jsonValue(), (e) => { if (e.name !== "TimeoutError") throw e; return late; });
       if (viewport.name === "phone-landscape") {
         const tab = await context.newPage();

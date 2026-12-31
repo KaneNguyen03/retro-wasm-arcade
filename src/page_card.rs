@@ -11,7 +11,6 @@ pub struct PageCard {
     pub added: u32,
 }
 
-/// The property board game: a page that offers its modes, each a page of its own.
 const BOARD: PageCard = PageCard {
     id: "board",
     title: S::TitleBoard,

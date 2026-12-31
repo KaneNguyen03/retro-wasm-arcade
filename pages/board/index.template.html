@@ -17,8 +17,10 @@ h2 { margin: 16px 0 8px; font-size: 16px; color: #ffd76a }
 a { color: #07060c; text-decoration: none }
 a:focus-visible { outline: 3px solid #fff; outline-offset: 1px }
 #home { display: inline-flex; align-items: center; min-height: 46px; margin-bottom: 8px; padding: 0 16px; border: 2.5px solid #07060c; border-radius: 10px; background: #efe3c6 }
-#modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px }
+#modes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px }
 .mode { display: grid; gap: 2px; padding: 8px 8px 12px; border: 2.5px solid #07060c; border-radius: 12px; background: #efe3c6 }
+.mode:hover { background: #fff7df }
+.mode:active { background: #dccfae }
 .mode canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 7px; margin-bottom: 6px }
 .mode b { font-size: 18px; overflow-wrap: anywhere }
 .mode span { font-size: 14px; color: #3a3550 }
@@ -29,7 +31,7 @@ a:focus-visible { outline: 3px solid #fff; outline-offset: 1px }
   <a id="home" href="../">← Sảnh game</a>
   <h1 id="title">Cờ mua đất</h1><p id="lead"></p>
   <h2 id="pick"></h2>
-  <div id="modes"></div>
+  <ul id="modes">__MODES__</ul>
 </main>
 <script type="module">__JS__</script>
 </body>

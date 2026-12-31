@@ -32,7 +32,7 @@ test('the built page holds every mode and nothing left to fill in', () => {
     execFileSync(process.execPath, [join(pages, 'board/build.mjs'), '', out]);
     const page = readFileSync(join(out, 'index.html'), 'utf8');
     assert.ok(!/__[A-Z]+__/.test(page));
-    for (const mode of MODES) assert.ok(page.includes(JSON.stringify(mode.id)));
+    for (const mode of MODES) assert.ok(page.includes(`<a class="mode" id="${mode.id}" href="../${mode.id}/"><b>${mode.name}</b>`));
   } finally {
     rmSync(out, { recursive: true });
   }

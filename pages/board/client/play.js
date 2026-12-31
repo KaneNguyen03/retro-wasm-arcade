@@ -9,6 +9,7 @@ const picture = ({ sky, colors }) => {
   const canvas = document.createElement('canvas'), scale = Math.min(devicePixelRatio || 1, 2), g = canvas.getContext('2d');
   canvas.width = W * scale;
   canvas.height = H * scale;
+  canvas.setAttribute('aria-hidden', 'true');
   g.scale(scale, scale);
   const fill = g.createLinearGradient(0, 0, 0, H);
   fill.addColorStop(0, sky[0]);
@@ -48,21 +49,12 @@ const picture = ({ sky, colors }) => {
   return canvas;
 };
 
-const put = (parent, tag, text) => {
-  const e = parent.appendChild(document.createElement(tag));
-  e.textContent = text;
-  return e;
-};
-
 document.documentElement.lang = lang;
 document.title = t.title;
 for (const [id, key] of [['home', 'home'], ['title', 'title'], ['lead', 'lead'], ['pick', 'pick']]) document.getElementById(id).textContent = t[key];
 for (const mode of MODES) {
-  const card = document.getElementById('modes').appendChild(document.createElement('a'));
-  card.className = 'mode';
-  card.id = mode.id;
+  const card = document.getElementById(mode.id);
   card.href = `../${mode.id}/?lang=${lang}`;
-  card.append(picture(mode));
-  put(card, 'b', mode.name);
-  put(card, 'span', mode[lang]);
+  card.prepend(picture(mode));
+  card.querySelector('span').textContent = mode[lang];
 }

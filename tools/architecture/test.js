@@ -590,6 +590,7 @@ try {
   run("fail", "pages/shared imports a game page", ({ write }) => write("pages/shared/client/extra.js", 'import { x } from "../../pho_nghe/client/names.js";\nexport const g = x;\n'), false, null, "a page imports its own files");
   run("fail", "pages/shared fetches", ({ write }) => write("pages/shared/client/extra.js", 'export const f = () => fetch("https://example.com/x");\n'), false, null, "a page calls no server");
   run("fail", "pages/shared imports an unlisted package", ({ write }) => write("pages/shared/client/extra.js", 'import x from "left-pad";\nexport const g = x;\n'), false, null, "a page imports its own files");
+  run("pass", "a page with no package.json takes no package away from pages/shared", ({ write }) => write("pages/menu/client/play.js", "export const a = 1;\n"));
   run("fail", "pages/shared holds an HTML script", ({ write }) => write("pages/shared/more.html", "<script>go()</script>\n"), false, null, TAG);
   run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
 
