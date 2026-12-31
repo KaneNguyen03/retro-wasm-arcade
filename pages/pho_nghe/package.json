@@ -2,7 +2,7 @@
   "name": "pho-nghe",
   "version": "1.0.0",
   "private": true,
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "dependencies": {
     "three": "0.188.0"

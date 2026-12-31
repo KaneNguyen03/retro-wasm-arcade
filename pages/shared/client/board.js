@@ -6,11 +6,11 @@ import { effects } from './effects.js';
 import { minis } from './minis.js';
 import { motion } from './motion.js';
 import { LEVELS, watcher } from './quality.js';
+import { SIDE, COUNT, ahead, clockwise } from './ring.js';
 
 const SPECIAL = { 0: 'Start', 8: 'Isle', 16: 'Fair', 24: 'Flight', 7: 'Chance', 13: 'Chance', 19: 'Chance', 26: 'Chance', 10: 'Tax', 30: 'Tax' };
 const BEACHES = [4, 12, 20, 28];
 const HOTEL = 4;
-const SIDE = 8, COUNT = SIDE * 4;
 const W = 3.2, D = 4.8, GAP = .10;
 const EDGE = ((SIDE - 1) * (W + GAP) - GAP) / 2 + GAP + D / 2;
 const SWING = 1.05;
@@ -703,14 +703,14 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       st.run = { speed: (W + GAP) / (n < 5 ? .46 : n < 9 ? .38 : .33), path, sums, length: sums[n], from, passed: 0, d: 0, v: 0, t: 0, wait, face: m.yaw, done };
     }),
     async fly(p, i) {
-      const m = men[p], from = m.at.clone();
+      const m = men[p], from = m.at.clone(), path = [from, ...ahead(m.i, i).map(spot)];
       m.i = i;
       const turn = st.turn;
       st.turn = p;
       st.look = -1;
       st.f.copy(from);
       st.focus = .55;
-      await fx.fly(m, from, spot(i), api.cue);
+      await fx.fly(m, path, api.cue);
       api.passed(i);
       st.turn = turn;
     },
@@ -857,6 +857,7 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       const v = V(SQUARES[i].x, up, SQUARES[i].z).project(camera);
       return [(v.x + 1) / 2, (1 - v.y) / 2];
     },
+    way: () => clockwise(SQUARES.map(q => api.xy(q.i, 0))) ? 'clockwise' : 'counter',
     center() {
       const v = V(0, .4, 0).project(camera);
       return [(v.x + 1) / 2, (1 - v.y) / 2];

@@ -150,4 +150,8 @@ The depth is in [docs/](docs/): start with the [engineering overview](docs/overv
 
 ## Licence
 
-[MIT](LICENSE). The font in `assets/fonts/` keeps its own licence, the SIL Open Font License 1.1.
+[Apache License 2.0](LICENSE), with the copyright line in [NOTICE](NOTICE). Versions published before
+the change of licence (the commit that replaced the MIT text in `LICENSE` with the Apache License 2.0)
+were released under the MIT licence and stay available under it; versions from that commit on are
+under Apache-2.0. The font in `assets/fonts/` keeps its own licence, the SIL Open Font License 1.1,
+and three.js its MIT licence.
