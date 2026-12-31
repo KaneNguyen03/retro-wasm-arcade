@@ -5,44 +5,24 @@ use macroquad::prelude::*;
 
 pub struct PageCard {
     pub id: &'static str,
-    pub title: &'static str,
+    pub title: S,
     pub path: &'static str,
     pub line: S,
     pub added: u32,
 }
 
-const STREET: PageCard = PageCard {
-    id: "pho_nghe",
-    title: "Phố Nghề",
-    path: "pho_nghe/",
-    line: S::LineStreet,
-    added: games::day(2026, 12, 29),
-};
-
-const OPS: PageCard = PageCard {
-    id: "dac_nhiem",
-    title: "Cờ Tỷ Phú: Đặc Nhiệm",
-    path: "dac_nhiem/",
-    line: S::LineOps,
+const BOARD: PageCard = PageCard {
+    id: "board",
+    title: S::TitleBoard,
+    path: "board/",
+    line: S::LineBoard,
     added: games::day(2026, 12, 31),
 };
 
-/// Pages listed after the games, each with a card of its own.
-pub const EXTRA: [PageCard; 1] = [OPS];
-
 pub const PREVIEW_HEIGHT: f32 = 360.0;
 
-/// A title too wide for its card breaks after its colon.
-pub fn title_lines(title: &str, wide: bool) -> impl Iterator<Item = &str> {
-    let (head, tail) = match title.find(": ") {
-        Some(i) if wide => (&title[..=i], Some(&title[i + 2..])),
-        _ => (title, None),
-    };
-    std::iter::once(head).chain(tail)
-}
-
 pub fn in_place_of(game: &str) -> Option<&'static PageCard> {
-    (game == "lantern_quays").then_some(&STREET)
+    (game == "lantern_quays").then_some(&BOARD)
 }
 
 /// A board seen from a corner, its houses and two dice, `w` wide and
@@ -61,23 +41,6 @@ pub fn preview(w: f32, t: f32) {
     let half = board(w, colours);
     for (u, v, tall, colour) in towers {
         tower(on_board(w, u, v), half / 230.0, tall, colours[colour]);
-    }
-    dice(w, t);
-}
-
-/// The same board at night with four helmeted figures, one per team colour.
-pub fn preview_ops(w: f32, t: f32) {
-    let teams = [hex(0x1f9496), hex(0xab3a2b), hex(0xd5762c), hex(0x9aaa3e)];
-    art::vgrad(0.0, 0.0, w, PREVIEW_HEIGHT, hex(0x141a2e), hex(0x4a3a52));
-    for n in 0..24 {
-        let at = vec2(art::hash(n * 3) * w, art::hash(n * 3 + 1) * 120.0);
-        art::disc(at, 1.6, Color::new(1.0, 1.0, 1.0, 0.45 + 0.3 * (t * 1.7 + n as f32).sin()));
-    }
-    let half = board(w, teams);
-    for (i, (u, v)) in [(-0.82, -0.5), (0.3, -0.82), (0.82, 0.3), (-0.3, 0.82)].into_iter().enumerate() {
-        let foot = on_board(w, u, v);
-        let bob = (t * 2.0 + i as f32 * 1.6).sin() * 3.0;
-        trooper(foot, half / 230.0 * 1.25, bob, teams[i]);
     }
     dice(w, t);
 }
@@ -134,24 +97,6 @@ fn tower(foot: (f32, f32), scale: f32, tall: f32, colour: Color) {
     }
 }
 
-fn trooper(foot: (f32, f32), scale: f32, bob: f32, colour: Color) {
-    let f = art::Frame::new(vec2(foot.0, foot.1), 0.0, scale);
-    let ink = hex(0x07060c);
-    let dark = art::tint(colour, -0.35);
-    for x in [-14.0, 3.0] {
-        f.rrect(x - 2.0, -26.0, 15.0, 30.0, 6.0, ink);
-        f.rrect(x, -24.0, 11.0, 26.0, 5.0, dark);
-    }
-    f.rrect(-23.0, -66.0 + bob, 46.0, 46.0, 14.0, ink);
-    f.rrect(-20.0, -63.0 + bob, 40.0, 40.0, 12.0, colour);
-    f.rrect(-13.0, -50.0 + bob, 26.0, 18.0, 5.0, dark);
-    f.disc(0.0, -78.0 + bob, 19.0, ink);
-    f.disc(0.0, -78.0 + bob, 16.0, colour);
-    f.rrect(-12.0, -81.0 + bob, 24.0, 10.0, 4.0, ink);
-    f.disc(-5.0, -76.0 + bob, 3.4, hex(0x9fe8ff));
-    f.disc(5.0, -76.0 + bob, 3.4, hex(0x9fe8ff));
-}
-
 fn die(at: Vec2, turn: f32, face: usize) {
     let f = art::Frame::new(at, turn, 1.0);
     f.rrect(-27.0, -27.0, 54.0, 54.0, 12.0, hex(0x07060c));
@@ -177,48 +122,27 @@ mod tests {
     #[test]
     fn the_page_takes_the_place_of_one_listed_game_and_opens_its_own_folder() {
         let taken: Vec<_> = all().iter().filter_map(|g| in_place_of(g.id()).map(|p| (g.id(), p.id))).collect();
-        assert_eq!(taken, [("lantern_quays", "pho_nghe")]);
-        assert_eq!(STREET.path, format!("{}/", STREET.id));
+        assert_eq!(taken, [("lantern_quays", "board")]);
+        assert_eq!(BOARD.path, format!("{}/", BOARD.id));
         assert!(in_place_of("hook_miner").is_none());
     }
 
     #[test]
-    fn an_extra_page_opens_its_own_folder_and_takes_no_game_away() {
-        for page in &EXTRA {
-            assert_eq!(page.path, format!("{}/", page.id));
-            assert!(all().iter().all(|g| g.id() != page.id));
-        }
-    }
-
-    #[test]
-    fn an_extra_title_fits_in_two_lines_on_the_narrowest_card() {
-        for (w, h) in [(320.0, 568.0), (360.0, 740.0), (390.0, 844.0), (768.0, 1024.0), (844.0, 390.0), (1100.0, 700.0)] {
-            let room = card_room(w, h);
-            for page in &EXTRA {
-                for line in title_lines(page.title, font_width(page.title, ty::BODY) > room) {
-                    assert!(font_width(line, ty::BODY) <= room, "{w}x{h}: {line} cut in {room}");
-                }
+    fn the_title_and_line_are_in_both_languages_and_the_title_is_never_cut() {
+        for lang in [Lang::En, Lang::Vi] {
+            i18n::set_lang(lang);
+            for (w, h) in [(320.0, 568.0), (360.0, 740.0), (390.0, 844.0), (768.0, 1024.0), (844.0, 390.0), (1100.0, 700.0)] {
+                let room = card_room(w, h);
+                assert!(font_width(tr(BOARD.title), ty::BODY) <= room, "{w}x{h}: {} cut in {room}", tr(BOARD.title));
             }
         }
-    }
-
-    #[test]
-    fn the_title_is_never_cut_on_the_narrowest_card() {
-        for (w, h) in [(320.0, 568.0), (360.0, 740.0), (390.0, 844.0), (768.0, 1024.0), (844.0, 390.0), (1100.0, 700.0)] {
-            let room = card_room(w, h);
-            assert!(font_width(STREET.title, ty::BODY) <= room, "{w}x{h}: cut in {room}");
-        }
-    }
-
-    #[test]
-    fn the_line_is_written_in_both_languages() {
-        for page in EXTRA.iter().chain([&STREET]) {
-            let lines = [Lang::En, Lang::Vi].map(|lang| {
+        for s in [BOARD.title, BOARD.line] {
+            let both = [Lang::En, Lang::Vi].map(|lang| {
                 i18n::set_lang(lang);
-                tr(page.line)
+                tr(s)
             });
-            i18n::set_lang(Lang::En);
-            assert!(lines.iter().all(|l| !l.is_empty()) && lines[0] != lines[1]);
+            assert!(both.iter().all(|l| !l.is_empty()) && both[0] != both[1]);
         }
+        i18n::set_lang(Lang::En);
     }
 }

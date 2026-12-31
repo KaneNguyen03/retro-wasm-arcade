@@ -9,6 +9,6 @@ for page in pages/*/; do
   name="$(basename "$page")"
   [[ "$name" == shared ]] && continue
   [[ -f "$page/build.mjs" ]] || continue
-  [[ "$page/node_modules/.package-lock.json" -nt "$page/package-lock.json" ]] || npm ci --ignore-scripts --prefix "$page" --no-audit --no-fund
+  [[ ! -f "$page/package-lock.json" || "$page/node_modules/.package-lock.json" -nt "$page/package-lock.json" ]] || npm ci --ignore-scripts --prefix "$page" --no-audit --no-fund
   node "$page/build.mjs" target/wasm32-unknown-unknown/rules/street_page.wasm "$out/$name"
 done
