@@ -11,6 +11,33 @@
    "sha256": "de7950c45d6a5670e7a258890f2f0b294d14f1e8357d30706c83a9135df17633"
   },
   {
+   "file": "quan_mi.webp",
+   "game": "quan_mi",
+   "commit": "9c6f996",
+   "from": "the cover pose of tools/harness/small/quan_mi.js in the pictures job, run 53174923841",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 35518,
+   "sha256": "b64125085c05b86675099d9819bb82c0fd05205e596c53cc0f56acf0f25df8d1"
+  },
+  {
+   "file": "cau_bay.webp",
+   "game": "cau_bay",
+   "commit": "904f6c0",
+   "from": "the cover pose of tools/harness/small/cau_bay.js in the pictures job, run 53174447548",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 25844,
+   "sha256": "31d1fce10e66287db32d809b6bd2933914ae11ef9610bbafe4bde398ecaea614"
+  },
+  {
+   "file": "thu_len_dieu.webp",
+   "game": "thu_len_dieu",
+   "commit": "0f3c6fd",
+   "from": "the cover pose of tools/harness/small/thu_len_dieu.js in the pictures job, run 53174462894",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 37718,
+   "sha256": "837966afcec2f3ad080d9c235fdf8081255fb4f482b188ce5eb195a53e0882ac"
+  },
+  {
    "file": "tron_ngu_trua.webp",
    "game": "tron_ngu_trua",
    "commit": "d54f8ad",
