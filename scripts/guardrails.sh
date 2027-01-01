@@ -26,6 +26,8 @@
 #      calls alert, confirm or prompt, bare or on window, or asks before
 #      leaving (beforeunload); the hub asks through its own sheet
 #      (web/arcade_sheet.js), a page through its own buttons.
+#   5. No installed packages: no path with a node_modules folder in it, which
+#      the other checks do not look into.
 #
 # Scans every file git would commit: tracked files, plus new files that are
 # not ignored. Paths are read NUL-separated and unquoted, so names with
@@ -251,5 +253,12 @@ for f in "${FILES[@]}"; do
 done
 report "the browser's alert, confirm, prompt or beforeunload in web/ or pages/ (use window.arcadeSheet, web/arcade_sheet.js, or the page's own buttons):" ${dialogs[@]+"${dialogs[@]}"}
 
-[[ $bad -eq 0 ]] && echo "guardrails: no images but Bomb Factory's pictures next to their manifest, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy, no browser dialogs in web/ or pages/"
+# --- 5. Installed packages ----------------------------------------------------
+packages=()
+for f in "${FILES[@]}"; do
+  [[ "/$f/" == */node_modules/* ]] && packages+=("$f")
+done
+report "files under a node_modules folder (npm ci installs them; never commit them):" ${packages[@]+"${packages[@]}"}
+
+[[ $bad -eq 0 ]] && echo "guardrails: no images but Bomb Factory's pictures next to their manifest, fonts and sounds only in assets/ with a licence, no secret-looking strings, no development-only variables in a deploy, no browser dialogs in web/ or pages/, no node_modules"
 exit $bad
