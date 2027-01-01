@@ -9,12 +9,13 @@ export const openAt = saved => {
 };
 const SLOW_MS = 40, FRAMES = 24, FEW = 5, SPAN_MS = 1500, REST_MS = 4000, SETTLE = 3;
 
-export const watcher = (level, step) => {
-  let gaps = [], skip = SETTLE;
+export const watcher = (level, step, slow = SLOW_MS, undo = false) => {
+  let gaps = [], skip = SETTLE, was = 0, done = false;
   const reset = () => { gaps = []; };
   return {
     get level() { return level; },
     frame(ms, drew) {
+      if (done) return;
       if (!drew || ms > REST_MS) { reset(); return; }
       if (skip > 0) { skip--; return; }
       gaps.push(ms);
@@ -22,8 +23,15 @@ export const watcher = (level, step) => {
       if (gaps.length < FRAMES && !(gaps.length >= FEW && span >= SPAN_MS)) return;
       const middle = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
       reset();
-      if (middle <= SLOW_MS || level >= LEVELS.length - 1) return;
+      if (undo && was && middle > was * .9) {
+        done = true;
+        step(--level);
+        return;
+      }
+      was = 0;
+      if (middle <= slow || level >= LEVELS.length - 1) return;
       skip = SETTLE;
+      was = middle;
       step(++level);
     },
   };

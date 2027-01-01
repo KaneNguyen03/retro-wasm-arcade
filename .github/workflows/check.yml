@@ -18,6 +18,49 @@ defaults:
     shell: bash
 
 jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NODE_VERSION: "26.13.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            pages/choi/package-lock.json
+            tools/harness/package-lock.json
+
+      - name: Packages and Chromium
+        run: |
+          npm ci --ignore-scripts --prefix pages/choi --no-audit --no-fund
+          npm ci --ignore-scripts --prefix tools/harness --no-audit --no-fund
+          cd tools/harness && npx playwright install --with-deps chromium
+
+      - name: Build the small games
+        run: |
+          mkdir -p dist/fonts
+          cp assets/fonts/BeVietnamPro-SemiBold.ttf dist/fonts/
+          node pages/choi/build.mjs "" dist/choi
+
+      - name: Pictures of the small games
+        run: node tools/harness/small-games.js dist harness-out/small-games
+
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: small-games-pictures
+          path: harness-out/small-games/
+          retention-days: 7
+          if-no-files-found: warn
+          overwrite: true
+
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
