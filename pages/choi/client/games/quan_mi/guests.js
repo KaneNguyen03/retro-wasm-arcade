@@ -37,7 +37,7 @@ const WEARS = {
 
 function guest(parent, kind) {
   const { top, sleeve, size } = LOOKS[kind], k = kit(3), root = k.grp(parent, GUEST_AT, [0, 0, 0], size);
-  k.A(root, lathe('qm-body', [[.3, 1.72], [.44, 1.55], [.5, 1.1], [.52, .5], [0, .5]], 24), top);
+  k.A(root, lathe('qm-body', [[.3, 1.72], [.44, 1.55], [.5, 1.1], [.52, .5], [.48, .02], [0, .02]], 24), top);
   for (const s of S2) {
     k.F(root, cap(.13, .42), sleeve, [s * .5, 1.3, .1], { r: [-.5, 0, s * .22] });
     k.F(root, ball(.13, 12), SKIN, [s * .54, 1.1, .36]);
