@@ -188,7 +188,11 @@ export function play(game) {
   }
 
   function again(button) {
-    if (!state.ended || !told || (!button && performance.now() - toldAt < GUARD_MS)) return;
+    if (!state.ended || !told) return;
+    if (!button && performance.now() - toldAt < GUARD_MS) {
+      toldAt = performance.now();
+      return;
+    }
     game.renew?.(state);
     round += 1;
     state = fresh();
@@ -251,7 +255,7 @@ export function play(game) {
     }
     if (pick && !started) return;
     if (key ? keys.includes(id) && !held.has(id) : !follows || !held.size) {
-      held.add(id);
+      if (started || game.move || !game.release) held.add(id);
       if (started || game.move) game.press?.(state, at(event));
     }
     if (!started) write(how, '');

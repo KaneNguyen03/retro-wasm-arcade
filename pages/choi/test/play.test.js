@@ -23,9 +23,10 @@ const node = () => {
   return one;
 };
 const byId = id => made.findLast(one => one.id == id);
-let heard = {}, frames = [], now = 0, stored = {}, returned = false;
+let heard = {}, frames = [], now = 1000, stored = {}, returned = false;
 const listen = (type, fn) => (heard[type] ??= []).push(fn);
 
+Object.defineProperty(globalThis, 'performance', { value: { now: () => now } });
 Object.assign(globalThis, {
   window: globalThis,
   document: { documentElement: {}, head: node(), body: node(), hidden: false, createElement: node, querySelector: () => byId('main'), addEventListener: listen },
@@ -46,10 +47,12 @@ const finger = (type, pointerId, x = 0) => send(type, { pointerId, clientX: x, c
 const run = (times = 1) => {
   for (let i = 0; i < times; i++) frames.pop()(now += 50);
 };
+const pass = ms => {
+  now += ms;
+};
 
 function open(search, give = {}) {
   [heard, frames, stored, returned] = [{}, [], give.stored ?? {}, false];
-  now = performance.now() + 1e6 * made.length;
   location.search = search;
   delete globalThis.choi;
   Object.assign(node(), { id: 'main' });
@@ -91,14 +94,14 @@ test('a game that follows a finger gets one press at a time and the release of t
   finger('pointerup', 2, 22);
   finger('pointerup', 1, 12);
   finger('pointerup', 1, 13);
-  assert.deepStrictEqual(log, ['release 5,10', 'press 10', 'release 12,24']);
+  assert.deepStrictEqual(log, ['press 10', 'release 12,24']);
   send('pointerdown', { pointerId: 1, clientX: 30, target: { closest: () => ({}) } });
   send('keydown', { code: 'KeyA' });
   send('keydown', { code: 'Space', repeat: true });
-  assert.strictEqual(log.length, 3, 'not on a button, not a foreign key, not a repeat');
+  assert.strictEqual(log.length, 2, 'not on a button, not a foreign key, not a repeat');
   send('keydown', { code: 'Space' });
   send('keyup', { code: 'Space' });
-  assert.deepStrictEqual(log.slice(3), ['press 0', 'release 0,0']);
+  assert.deepStrictEqual(log.slice(2), ['press 0', 'release 0,0']);
 });
 
 test('a game with neither move nor release gets the press of every finger', () => {
@@ -122,11 +125,11 @@ test('a pause tells the game to let go, and nothing is pressed under the panel',
   assert.ok(!byId('panel').hidden);
   finger('pointerup', 1);
   finger('pointerdown', 2);
-  assert.deepStrictEqual(log, ['release', 'press', 'drop false']);
+  assert.deepStrictEqual(log, ['press', 'drop false']);
   send('keydown', { code: 'Escape' });
   finger('pointerdown', 2);
   finger('pointercancel', 2);
-  assert.deepStrictEqual(log.slice(3), ['press', 'drop false']);
+  assert.deepStrictEqual(log.slice(2), ['press', 'drop false']);
 });
 
 test('a lost focus forgives only while a round runs: not before the start and not after the end', () => {
@@ -142,7 +145,7 @@ test('a lost focus forgives only while a round runs: not before the start and no
   assert.deepStrictEqual(log.slice(1), ['drop true']);
   assert.ok(!byId('panel').hidden);
   byId('go').onclick();
-  run(20);
+  run(40);
   assert.ok(!byId('card').hidden);
   send('blur');
   send('visibilitychange');
@@ -237,7 +240,7 @@ test('every key of the game has its own press and release, several at once; held
   const log = [];
   const { shell } = open('', { game: { keys: ['Space', 'ArrowLeft'], press: (s, at) => log.push(`press ${at.key || 'finger'}`), release: (s, at) => log.push(`release ${at.key || 'finger'}`) } });
   send('keydown', { code: 'ArrowLeft' });
-  assert.ok(shell.started && shell.held, 'a key of the game starts the round');
+  assert.ok(shell.started && !shell.held, 'a key of the game starts the round');
   send('keyup', { code: 'ArrowLeft' });
   send('keydown', { code: 'ArrowLeft' });
   send('keydown', { code: 'Space' });
@@ -250,7 +253,7 @@ test('every key of the game has its own press and release, several at once; held
   assert.ok(shell.held);
   finger('pointerup', 1);
   assert.ok(!shell.held);
-  assert.deepStrictEqual(log, ['release ArrowLeft', 'press ArrowLeft', 'press Space', 'press finger', 'release ArrowLeft', 'release Space', 'release finger']);
+  assert.deepStrictEqual(log, ['press ArrowLeft', 'press Space', 'press finger', 'release ArrowLeft', 'release Space', 'release finger']);
   send('keydown', { code: 'Space' });
   finger('pointerdown', 1);
   shell.letGo();
@@ -260,14 +263,14 @@ test('every key of the game has its own press and release, several at once; held
   send('keydown', { code: 'ArrowLeft' });
   send('keydown', { code: 'Escape' });
   assert.ok(!shell.held, 'a pause forgets them all');
-  assert.strictEqual(log.length, 10);
+  assert.strictEqual(log.length, 9);
 });
 
-test('after the end only Space or a tap plays again, not another key of the game', async () => {
+test('after the end only Space or a tap plays again, not another key of the game', () => {
   const { log } = open('', { end: 3, game: { keys: ['Space', 'ArrowLeft'] } });
   finger('pointerdown', 1);
   run(20);
-  await new Promise(done => setTimeout(done, 450));
+  pass(450);
   send('keydown', { code: 'ArrowLeft' });
   assert.ok(!byId('card').hidden);
   send('keydown', { code: 'Space' });
@@ -277,7 +280,7 @@ test('after the end only Space or a tap plays again, not another key of the game
 
 test('the picture is drawn before the start; ms is 0 while paused, and running stays true after the end until a pause', () => {
   const { drawn } = open('', { end: 3 });
-  run(2);
+  run();
   assert.deepStrictEqual([drawn.at(-1).running, drawn.at(-1).ms], [false, 50]);
   finger('pointerdown', 1);
   run(20);
@@ -288,14 +291,13 @@ test('the picture is drawn before the start; ms is 0 while paused, and running s
   assert.deepStrictEqual([drawn.at(-1).running, drawn.at(-1).ms], [false, 0]);
 });
 
-test('the touch or key that starts the round is held until it is let go, without a press', () => {
-  const log = [];
-  const { shell } = open('', { end: 30, game: { press: () => log.push('press'), release: () => log.push('release') } });
+test('the touch or key that starts the round is held until it is let go, without a press, in a game that reads held', () => {
+  const { shell, log } = open('', { end: 30 });
   finger('pointerdown', 1);
   assert.ok(shell.started && shell.held);
   finger('pointerup', 1);
   assert.ok(!shell.held);
-  assert.deepStrictEqual(log, ['release']);
+  assert.deepStrictEqual(log, ['create 1 false free']);
   const keyed = open('', { end: 3 });
   send('keydown', { code: 'Space' });
   assert.ok(keyed.shell.held);
@@ -304,11 +306,39 @@ test('the touch or key that starts the round is held until it is let go, without
   assert.deepStrictEqual(keyed.log, ['create 1 false free']);
 });
 
+test('in a game with release and no move the starting tap takes no finger: a second finger presses while the first is still down', () => {
+  const log = [];
+  const { shell } = open('', { game: { press: (s, at) => log.push(`press ${at.x}`), release: (s, at) => log.push(`release ${at.x}`) } });
+  finger('pointerdown', 1, 5);
+  assert.ok(shell.started && !shell.held);
+  finger('pointerdown', 2, 20);
+  finger('pointerup', 1, 5);
+  assert.ok(shell.held);
+  finger('pointerup', 2, 21);
+  assert.deepStrictEqual(log, ['press 20', 'release 21']);
+});
+
+test('a player still tapping fast does not skip the results card: each refused tap starts the guard again', () => {
+  const { log } = open('', { end: 3 });
+  finger('pointerdown', 1);
+  for (let i = 0; i < 40 && byId('card').hidden; i++) run();
+  assert.ok(!byId('card').hidden);
+  for (let i = 0; i < 4; i++) {
+    pass(250);
+    finger('pointerdown', 1);
+    finger('pointerup', 1);
+  }
+  assert.ok(!byId('card').hidden, 'taps 250 ms apart never get through');
+  pass(450);
+  finger('pointerdown', 1);
+  assert.ok(byId('card').hidden);
+  assert.strictEqual(log.length, 2);
+});
+
 test('a first frame timed before the page began gives the game no negative time', () => {
   const { drawn } = open('');
-  const early = performance.now() - 1000;
-  frames.pop()(early);
+  frames.pop()(now - 1000);
   assert.deepStrictEqual([drawn[0].ms, drawn[0].whole, drawn[0].time], [0, 0, 0]);
-  frames.pop()(early + 50);
-  assert.deepStrictEqual([Math.round(drawn[1].ms), Math.round(1000 * drawn[1].time)], [50, 50]);
+  frames.pop()(now - 950);
+  assert.deepStrictEqual([drawn[1].ms, drawn[1].time], [50, .05]);
 });
