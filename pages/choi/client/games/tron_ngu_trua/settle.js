@@ -5,7 +5,7 @@ export function settle(group) {
   for (const part of moving) group.remove(part);
   const still = bake(group);
   group.clear();
-  group.add(...still.children, ...moving);
+  for (const part of [...still.children, ...moving]) group.add(part);
   for (const part of moving) settle(part);
   return group;
 }

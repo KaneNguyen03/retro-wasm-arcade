@@ -49,8 +49,9 @@ const lifted = [];
 const liftedTile = odd => (lifted[odd] ??= new T.MeshLambertMaterial({ map: Object.assign(floorMap().clone(), { needsUpdate: true, repeat: new T.Vector2(1, DEPTH), offset: new T.Vector2(0, odd * DEPTH) }) }));
 const TOP = new T.PlaneGeometry(.96, DEPTH - .04);
 
-const SHADE = new T.MeshBasicMaterial({ color: 0x51617f, transparent: true, opacity: .3, depthWrite: false });
-const SQUARE = new T.PlaneGeometry(.94, DEPTH - .04);
+const SEED = 0xe2b063, HUSK = 0x6b4430;
+let floorMaterial = null;
+const floors = {};
 
 function gate(k, g, z) {
   const wall = k.grp(g, [0, 0, z]);
@@ -109,11 +110,10 @@ function wallThings(k, g, far) {
 }
 
 export function house(parent, tiles) {
-  const k = kit(2.6), g = k.grp(parent), still = new T.Group(), n = tiles.length, far = -(n * DEPTH + 1), long = BEHIND - far, mid = (BEHIND + far) / 2;
-  const map = floorMap().clone();
-  map.needsUpdate = true;
-  map.repeat.set(HALF * 2, long);
-  const floor = new T.Mesh(new T.PlaneGeometry(HALF * 2, long), new T.MeshLambertMaterial({ map }));
+  const k = kit(2.6), g = k.grp(parent), still = new T.Group(), n = tiles.length, far = -(n * DEPTH + .3), long = BEHIND - far, mid = (BEHIND + far) / 2;
+  floorMaterial ??= new T.MeshLambertMaterial({ map: Object.assign(floorMap().clone(), { needsUpdate: true }) });
+  floorMaterial.map.repeat.set(HALF * 2, long);
+  const floor = new T.Mesh(floors[n] ??= new T.PlaneGeometry(HALF * 2, long), floorMaterial);
   floor.rotation.x = -PI / 2;
   floor.position.z = mid;
   floor.receiveShadow = true;
@@ -133,9 +133,9 @@ export function house(parent, tiles) {
   shown.cicadas.push(tree(g, [1.25, 0, far - 2.4]));
   shown.bike.push(motorbike(g, [0, 0, far - 1.2]), table(k, still, g, [1.12, 0, -Math.round(n * .36) * DEPTH - .2]));
 
-  const granny = grandmother(g, [-1.05, 1.6, far + 2.55]);
-  const heard = { fan: [1.05, 1.95, far + 2.9], cicadas: [1.25, 4.9, far - 2.4], bike: [0, 2.35, far + .3] };
-  let bird = null;
+  const granny = grandmother(g, [-1.1, 1.6, far + 2.2]);
+  const heard = { fan: [1.05, 1.95, far + 2.9], cicadas: [.35, 2.55, far], bike: [-.35, 1.7, far + .3] };
+  let bird = null, puss = null;
   tiles.forEach((kind, i) => {
     const z = -(i + .5) * DEPTH;
     if (kind == 'creak') {
@@ -151,12 +151,9 @@ export function house(parent, tiles) {
       top.receiveShadow = true;
       lid.add(top);
     }
-    if (kind == 'cat') cat(still, [.2, .02, z]);
+    if (kind == 'cat') puss = cat(g, [.2, .02, z]);
     if (kind == 'bird') {
-      const mark = new T.Mesh(SQUARE, SHADE);
-      mark.rotation.x = -PI / 2;
-      mark.position.set(0, .014, z);
-      g.add(mark);
+      for (let j = 0; j < 9; j++) k.N(still, box(.035, .016, .022, .006), j % 3 ? SEED : HUSK, [.42 * Math.sin(i * 7 + j * 2.4), .01, z + .2 * Math.cos(i * 5 + j * 1.7)], { r: [0, j, 0] });
       if (tiles[i - 1] == 'bird') {
         k.F(still, box(.9, .05, .05, .02), IRON, [HALF - .45, 2.2, z + DEPTH / 2]);
         rod(k, still, [.62, 2.2, z + DEPTH / 2], [.62, 1.98, z + DEPTH / 2], .012, IRON);
@@ -165,5 +162,5 @@ export function house(parent, tiles) {
     }
   });
   g.add(...bake(still).children);
-  return { group: g, floor, shown, granny, bird, mid, heard };
+  return { group: g, shown, granny, bird, puss, mid, heard };
 }

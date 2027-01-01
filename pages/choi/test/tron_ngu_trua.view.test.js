@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { FULL, PATIENCE, TILE, WARN, create, step } from '../client/games/tron_ngu_trua/rules.js';
-import { CAMERA, DEPTH, WIDEST, camera, childZ, covering, follow, fov, laneX, nap, pose, puff, spans } from '../client/games/tron_ngu_trua/view.js';
+import { CAMERA, DEPTH, LESSON, RISE, WIDEST, bump, camera, childZ, covering, follow, fov, laneX, lesson, nap, pose, puff, spans, startled, within } from '../client/games/tron_ngu_trua/view.js';
 
 const SCREENS = [390 / 844, 360 / 640, 844 / 390, 1];
 
@@ -116,4 +116,50 @@ test('the child steps round the cat and walks the middle of the tiles everywhere
   assert.deepStrictEqual([laneX(tiles, 0), laneX(tiles, -.95), laneX(tiles, -2.6), laneX(['plain', 'creak'], -.75)], [0, 0, 0, 0]);
   assert.ok(Math.abs(laneX(tiles, -1.75) + .3) < 1e-9 && Math.abs(laneX(tiles, -1.5) + .27) < 1e-9);
   for (let z = 0; z > -3.5; z -= .01) assert.ok(Math.abs(laneX(tiles, z) - laneX(tiles, z - .01)) < .0061);
+});
+
+test('the child steps up on a lifted tile and down again, without a jump at its edges', () => {
+  const tiles = ['plain', 'creak', 'plain', 'creak', 'creak', 'plain'];
+  assert.deepStrictEqual([bump(tiles, 0), bump(tiles, -.25), bump(tiles, -1.2), bump(tiles, -2.9)], [0, 0, 0, 0]);
+  assert.strictEqual(bump(tiles, -.75), RISE);
+  assert.ok(bump(tiles, -.55) > 0 && bump(tiles, -.55) < RISE / 2);
+  for (let z = 0; z > -3; z -= .005) assert.ok(Math.abs(bump(tiles, z) - bump(tiles, z - .005)) < .012, `at ${z}`);
+});
+
+test('the cat stirs only while the child creeps over its tile with no noise on', () => {
+  const state = create(1);
+  state.tiles = ['plain', 'cat', 'plain'];
+  state.covers = [{ kind: 'fan', left: 0, warn: 0, off: 50 }];
+  state.pos = TILE * 1.5;
+  assert.deepStrictEqual([startled(state, true), startled(state, false)], [true, false]);
+  state.covers[0].left = 40;
+  assert.strictEqual(startled(state, true), false);
+  state.covers[0].left = 0;
+  state.pos = TILE * 2.5;
+  assert.strictEqual(startled(state, true), false);
+  state.pos = TILE * 1.5;
+  state.ended = 'caught';
+  assert.strictEqual(startled(state, true), false);
+});
+
+test('the teaching line has done its work once the player crept under a noise and then stood through a quiet', () => {
+  const house = left => ({ covers: [{ kind: 'fan', left }] });
+  let seen = { crept: false, stood: 0 };
+  for (let i = 0; i < 200; i++) seen = lesson(seen, house(0), false);
+  for (let i = 0; i < 200; i++) seen = lesson(seen, house(0), true);
+  assert.deepStrictEqual(seen, { crept: false, stood: 0 });
+  seen = lesson(seen, house(50), true);
+  for (let i = 0; i < 200; i++) seen = lesson(seen, house(50), false);
+  assert.deepStrictEqual(seen, { crept: true, stood: 0 });
+  for (let i = 0; i < LESSON - 1; i++) seen = lesson(seen, house(0), false);
+  assert.ok(seen.stood < LESSON);
+  assert.strictEqual(lesson(seen, house(0), false).stood, LESSON);
+});
+
+test('a sound word stays below the top bar and away from the edges, on a short window too', () => {
+  assert.deepStrictEqual(within([200, 300], 390, 664, 180), [200, 300]);
+  assert.deepStrictEqual(within([200, 40], 390, 664, 180), [200, 194]);
+  assert.deepStrictEqual(within([-30, 700], 390, 664, 180), [44, 574]);
+  assert.deepStrictEqual(within([800, 250], 390, 664, 180), [346, 250]);
+  assert.deepStrictEqual(within([50, 50], 60, 100, 180), [44, 194]);
 });

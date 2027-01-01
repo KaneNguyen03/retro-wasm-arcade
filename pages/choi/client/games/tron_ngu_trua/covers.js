@@ -3,7 +3,7 @@ import { PI, S2, ball, box, cyl, kit, tor } from '../../../../shared/client/part
 import { settle } from './settle.js';
 
 const IRON = 0xaab4bf, FAN = 0x6fb3b8, CLOTH = 0xf6eeda, HEM = 0xd8503f, LEAF = 0x6fae5a, LEAF_LIGHT = 0x9acb6a, TRUNK = 0x8a5a3a, SHADOW = 0x4a3f52, CUP = 0xfbf1dc, POT = 0xd98a4e;
-const RIBBONS = [0xd8503f, 0xf2b632, 0xd8503f];
+const RIBBONS = [0xd8503f, 0xf2b632, 0xd8503f], HELMET = 0xd8503f;
 
 const wave = (time, speed, calm) => (calm ? 0 : Math.sin(time * speed));
 
@@ -28,7 +28,9 @@ export function fan(parent, at) {
     apply({ power, left }, time, calm, seconds) {
       spin += power * seconds * 22;
       blades.rotation.z = spin;
-      head.rotation.set(power ? 0 : .35, -.9 + (power ? (1 - 2 * left) * .7 : 0), 0);
+      const ease = 1 - Math.exp(-5 * seconds);
+      head.rotation.x += ((power ? 0 : .35) - head.rotation.x) * ease;
+      head.rotation.y += (-.9 + (power ? (1 - 2 * left) * .7 : 0) - head.rotation.y) * ease;
       ribbons.forEach((ribbon, i) => ribbon.rotation.set((1 - power) * 1.5 + .14 * power * wave(time + i, 19, calm), .1 * power * wave(time + 2 * i, 13, calm), 0));
     },
   };
@@ -58,9 +60,15 @@ export function tree(parent, at) {
   k.F(crown, ball(1.15, 14), LEAF, [0, .3, 0]);
   k.F(crown, ball(.8, 14), LEAF_LIGHT, [-.9, -.1, .1]);
   k.F(crown, ball(.75, 14), LEAF_LIGHT, [.85, 0, .1]);
+  const branch = k.grp(g, [-.55, 2.8, 2.1]);
+  k.F(branch, cyl(.03, .05, .8, 6), TRUNK, [-.1, -.1, 0], { r: [0, 0, -1.1] });
+  k.F(branch, ball(.24, 10), LEAF, [-.45, -.3, 0]);
+  k.F(branch, ball(.2, 10), LEAF_LIGHT, [-.72, -.42, .04]);
+  k.F(branch, ball(.17, 10), LEAF, [-.25, -.42, .05]);
   settle(g);
   return {
     apply({ power }, time, calm) {
+      branch.rotation.z = power * (calm ? .12 : .16 * Math.sin(time * 27));
       crown.rotation.z = .09 * power * wave(time, 23, calm);
       crown.scale.setScalar(1 + .05 * power * (calm ? 1 : Math.abs(Math.sin(time * 17))));
     },
@@ -72,7 +80,7 @@ export function motorbike(parent, at) {
   for (const s of S2) k.N(g, cyl(.26, .26, .08, 16), SHADOW, [s * .5, .26, 0], { r: [PI / 2, 0, 0], ...dark });
   k.N(g, box(1.05, .3, .1, .05), SHADOW, [0, .52, 0], dark);
   k.N(g, box(.34, .62, .1, .05), SHADOW, [-.05, .98, 0], { r: [0, 0, -.12], ...dark });
-  k.N(g, ball(.19, 12), SHADOW, [.02, 1.45, 0], dark);
+  k.N(g, ball(.2, 12), HELMET, [.02, 1.46, 0], dark);
   k.N(g, box(.08, .5, .1, .02), SHADOW, [.42, .78, 0], { r: [0, 0, .5], ...dark });
   settle(g);
   return { apply({ on, left }) { g.visible = on; g.position.x = at[0] + 2.6 * (left - .5); } };

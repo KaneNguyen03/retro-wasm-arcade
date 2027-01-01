@@ -48,8 +48,8 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
 
 ## Consequences
 
-- A new small game is one folder, one entry in `games.js`, one rules test and
-  one cover, with no new package and no change in `src/`, `crates/` or
+- A new small game is one folder, one entry in `games.js`, one rules test, one
+  pictures file in `tools/harness/small/` and one cover, with no new package and no change in `src/`, `crates/` or
   `server/`.
 - The checks: `checkPages` covers the package as any page, lets it import only
   `client/kit.js`, `client/parts.js`, `client/quality.js` and

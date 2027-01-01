@@ -59,6 +59,43 @@ module.exports = async function pictures(first, open) {
   await gate.shot("8-noon-5-near-the-gate-noise-ending");
   await gate.close();
 
+  for (const [width, height, query] of [[390, 664, {}], [844, 390, {}], [390, 844, { lang: "en" }]]) {
+    const noisy = await open(width, height, { noon: 5, ...query });
+    await noisy.start();
+    await noisy.change(MIDDLE);
+    await noisy.ticks(6);
+    await noisy.freeze(true);
+    await noisy.wait(1200);
+    await noisy.shot(query.lang ? "10-english-every-noise" : "10-every-noise");
+    await noisy.close();
+  }
+
+  const loose = await open(390, 844, { noon: 3 });
+  await loose.start();
+  await loose.change((s) => {
+    s.pos = s.tiles.indexOf("creak") * 60 + 30;
+    s.stir = 0;
+    for (const c of s.covers) Object.assign(c, { left: 300, off: 0, warn: 0 });
+  });
+  await loose.down();
+  await loose.ticks(2);
+  await loose.freeze(true);
+  await loose.wait(1200);
+  await loose.shot("11-on-a-loose-tile");
+  await loose.up();
+  await loose.close();
+
+  const late = await open(360, 640, { noon: 5 });
+  await late.start();
+  await late.change((s) => {
+    s.pos = (s.tiles.length - 1) * 60;
+    s.timeLeft = 3;
+  });
+  await late.until((s) => s.ended == "time");
+  await late.wait(1800);
+  await late.shot("12-time-is-over-near-the-gate");
+  await late.close();
+
   for (const [width, height] of [[844, 390], [360, 640], [1280, 800]]) {
     const third = await open(width, height, { noon: 3 });
     await third.start();

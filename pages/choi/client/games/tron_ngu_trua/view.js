@@ -17,6 +17,27 @@ export const laneX = (tiles, z) => {
   return cat < 0 ? 0 : 0 - .3 * clamp(1.4 - Math.abs(-z / DEPTH - cat - .5));
 };
 
+export const RISE = .15;
+export const bump = (tiles, z) => {
+  const along = -z / DEPTH, at = Math.floor(along);
+  if (tiles[at] != 'creak') return 0;
+  const edge = clamp(Math.min(along - at, at + 1 - along) / .25);
+  return RISE * edge * edge * (3 - 2 * edge);
+};
+
+export const startled = (state, holding) => {
+  const at = (state.pos - state.pos % TILE) / TILE;
+  return holding && !state.ended && state.tiles[at] == 'cat' && !state.covers.some(c => c.left > 0);
+};
+
+export const LESSON = 30;
+export const lesson = (seen, state, holding) => {
+  const covered = state.covers.some(c => c.left > 0), crept = seen.crept || (holding && covered);
+  return { crept, stood: crept && !holding && !covered ? seen.stood + 1 : seen.stood };
+};
+
+export const within = ([x, y], wide, tall, top) => [clamp(x, 44, Math.max(44, wide - 44)), clamp(y, top + 14, Math.max(top + 14, tall - 90))];
+
 export const spans = (before, covers) => Object.fromEntries(covers.map(c => [c.kind, c.left > 0 ? Math.max(before[c.kind] || 0, c.left) : 0]));
 
 export const covering = (cover, span) => ({

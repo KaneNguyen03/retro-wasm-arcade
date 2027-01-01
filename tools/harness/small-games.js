@@ -30,8 +30,10 @@ const COUNT = () => {
   requestAnimationFrame(tick);
 };
 
-const READ = () => {
+const READ = async () => {
   const seen = window.__seen;
+  Object.assign(seen, { calls: 0, triangles: 0, frames: 0 });
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   const gaps = seen.gaps.slice().sort((a, b) => a - b);
   const flat = (v) => (Array.isArray(v) ? v.map((x) => (x && typeof x == "object" ? Object.values(x).join(":") : x)).join(" ") : v);
   const page = document.documentElement;
@@ -43,7 +45,7 @@ const READ = () => {
     triangles: Math.round(seen.triangles / Math.max(1, seen.frames)),
     frameMs: gaps.length ? Math.round(gaps[gaps.length >> 1]) : null,
   };
-  Object.assign(seen, { calls: 0, triangles: 0, frames: 0, gaps: [] });
+  seen.gaps = [];
   return read;
 };
 
@@ -54,6 +56,10 @@ async function main() {
   }
   fs.mkdirSync(out, { recursive: true });
   const { GAMES } = await import(pathToFileURL(path.join(__dirname, "../../pages/choi/client/games.js")));
+  if (!GAMES.length) {
+    console.error("small games: pages/choi/client/games.js lists no game");
+    process.exit(1);
+  }
   const server = await serve(site);
   const browser = await chromium.launch({ args: ARGS });
   const began = Date.now();
@@ -95,11 +101,11 @@ async function main() {
         },
         up: () => page.mouse.up(),
         async shot(name) {
-          await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
           const read = await page.evaluate(READ);
           await page.screenshot({ path: path.join(out, `${id}-${name}-${width}x${height}.png`) });
           say(`${id}-${name}-${width}x${height}`, `${read.calls} draw calls, ${read.triangles} triangles, ${read.frameMs} ms a frame`, JSON.stringify(read.state));
           if (read.lost) fail(`${where}, ${name}: the lost-picture panel is up`);
+          if (!read.calls || !read.triangles) fail(`${where}, ${name}: nothing was drawn`);
           if (read.scrolls) fail(`${where}, ${name}: the page scrolls`);
         },
         async start() {

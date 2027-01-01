@@ -1,7 +1,7 @@
 import { FULL, STEP, TICKS, TILE, create, level, step } from './rules.js';
 import { stage } from './stage.js';
 import { TEXT } from './text.js';
-import { covering, spans } from './view.js';
+import { LESSON, covering, lesson, spans, within } from './view.js';
 
 const asked = new URLSearchParams(location.search);
 const lang = asked.get('lang') == 'en' ? 'en' : 'vi';
@@ -20,13 +20,14 @@ canvas, #flash { position: fixed; inset: 0; width: 100%; height: 100%; display: 
 #top a { margin: 0; padding: 0 12px; min-height: 44px; font-size: 13px }
 .chip { padding: 5px 10px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff7df; font-size: 14px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #meters { grid-column: 1 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
-#heard b { position: fixed; left: 0; top: 0; margin: -12px 0 0 -40px; width: 80px; text-align: center; font-size: 15px; white-space: nowrap; color: #07060c; text-shadow: 0 0 3px #fff7df, 0 0 3px #fff7df, 0 0 6px #fff7df; pointer-events: none; will-change: transform, opacity }
+#heard b { position: fixed; left: 0; top: 0; margin: -13px 0 0 -60px; width: 120px; text-align: center; font-size: 18px; white-space: nowrap; color: #07060c; text-shadow: 1.5px 0 #fff7df, -1.5px 0 #fff7df, 0 1.5px #fff7df, 0 -1.5px #fff7df, 1px 1px #fff7df, -1px 1px #fff7df, 1px -1px #fff7df, -1px -1px #fff7df; pointer-events: none; will-change: transform, opacity }
 .meter { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; font-size: 13px }
 .bar { height: 12px; border: 2.5px solid #07060c; border-radius: 7px; background: #fff7df; overflow: hidden }
 .bar i { display: block; height: 100%; width: 0 }
 #words { grid-column: 1 / 3; display: grid; gap: 6px; justify-items: center; text-align: center; pointer-events: none }
 #words p { margin: 0; color: #07060c; font-size: 15px; white-space: normal }
 #words p:empty { display: none }
+#words p[role]:empty { display: block; position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%) }
 #strip { position: absolute; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; pointer-events: none }
 #strip > div { padding: 3px 6px 5px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff7df; font-size: 13px; text-align: center }
 #strip > div[hidden] { display: none }
@@ -34,6 +35,7 @@ canvas, #flash { position: fixed; inset: 0; width: 100%; height: 100%; display: 
 #gone { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 20px; background: #f3bd90; text-align: center }
 #gone[hidden] { display: none }
 #gone p { color: #07060c; font-size: 16px }
+#gone a { margin: 0 }
 #gone button { min-height: 46px; padding: 0 18px; border: 2.5px solid #07060c; border-radius: 10px; background: #efe3c6; color: #07060c; font: inherit }
 @media (min-aspect-ratio: 1/1) {
   main { width: 100vw }
@@ -93,6 +95,7 @@ const gone = el('div', main, '', 'gone');
 gone.hidden = true;
 el('p', gone, t.lost);
 el('button', gone, t.reload).onclick = () => location.reload();
+el('a', gone, t.hub).href = '../../';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lost = () => { gone.hidden = false; };
@@ -105,7 +108,7 @@ try {
 
 function fresh() {
   const run = create(seed ?? Date.now());
-  for (let noon = Math.min(asked.get('noon') | 0, 40); seed !== null && run.noon < noon;) {
+  for (let noon = Math.min(asked.get('noon') | 0, 11); seed !== null && run.noon < noon;) {
     run.stir = 0;
     run.pos = run.tiles.length * TILE - STEP;
     step(run, true);
@@ -120,6 +123,7 @@ let holder = null;
 let endedAt = 0;
 let notedAt = 0;
 let frozen = false;
+let learned = { crept: false, stood: 0 };
 let last = performance.now();
 let owed = 0;
 
@@ -129,9 +133,11 @@ function note(text) {
 }
 
 function tick() {
+  learned = lesson(learned, state, holder !== null);
   step(state, holder !== null);
   if (state.event == 'gate') {
     known = {};
+    holder = null;
     note(`${t.noon} ${state.noon}`);
     flash.style.transition = 'none';
     flash.style.opacity = 1;
@@ -142,7 +148,7 @@ function tick() {
 }
 
 function hud(now) {
-  write(count, `${t.noon} ${state.noon} · ${state.score} ${t.score}`);
+  write(count, started ? `${t.noon} ${state.noon} · ${state.score} ${t.score}` : t.title);
   stir.fill.style.cssText = `width: ${100 * state.stir / FULL}%; background: #d64f86`;
   time.fill.style.cssText = `width: ${100 * state.timeLeft / level(state.noon).time}%; background: #3f97d6`;
   write(time.name, `${t.time} ${Math.ceil(state.timeLeft / TICKS)}`);
@@ -151,26 +157,28 @@ function hud(now) {
     cell.hidden = !cover;
     if (!cover) continue;
     const show = covering(cover, known[kind] || 0);
-    fill.style.cssText = `width: ${100 * (kind == 'cicadas' ? +show.on : show.left)}%; background: ${show.ending ? '#e7a04b' : '#4fa35a'}`;
+    fill.style.cssText = `width: ${100 * (kind == 'cicadas' ? show.power : show.left)}%; background: ${show.ending ? '#c8640f' : '#4fa35a'}`;
   }
-  write(hint, !started ? t.start : state.noon == 1 && !state.ended && !said.textContent ? t.how : '');
+  write(hint, !started ? t.start : learned.stood < LESSON && !state.ended && !said.textContent ? t.how : '');
   if (state.ended && now - endedAt >= BEAT_MS) write(said, `${state.ended == 'caught' ? t.caught : t.timeUp} ${t.again}`);
   else if (now - notedAt >= NOTE_MS) write(said, '');
 }
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const ms = Math.min(now - last, 100);
+  const whole = now - last, ms = Math.min(whole, 100);
   last = now;
-  if (started && !frozen && !state.ended && !document.hidden) owed = Math.min(owed + ms * TICKS / 1000, 6);
+  if (started && !frozen && gone.hidden && !state.ended && !document.hidden) owed = Math.min(owed + ms * TICKS / 1000, 6);
   for (; owed >= 1 && !state.ended; owed -= 1) tick();
   if (state.ended) owed = 0;
   hud(now);
-  const heard = view?.draw(state, known, holder !== null, owed, ms, now / 1000);
+  const heard = view?.draw(state, known, holder !== null, owed, ms, now / 1000, whole);
+  const free = heard && top.getBoundingClientRect().bottom;
   for (const kind of KINDS) {
     const cover = state.covers.find(c => c.kind == kind), power = cover && heard?.[kind] ? covering(cover, known[kind] || 0).power : 0;
+    const [x, y] = power ? within(heard[kind], innerWidth, innerHeight, free) : [0, 0];
     const shake = calm ? 0 : 2 * Math.sin(now / 45 + kind.length);
-    words[kind].style.cssText = power ? `opacity: ${Math.min(1, power * 1.5)}; transform: translate(${heard[kind][0]}px, ${heard[kind][1] + shake}px) scale(${.5 + .5 * power})` : 'opacity: 0';
+    words[kind].style.cssText = power ? `opacity: ${Math.min(1, power * 1.5)}; transform: translate(${x}px, ${y + shake}px) scale(${.7 + .3 * power})` : 'opacity: 0';
   }
 }
 

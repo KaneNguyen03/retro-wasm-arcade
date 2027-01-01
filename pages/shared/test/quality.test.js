@@ -27,6 +27,22 @@ test('the caller may ask for less than 40 ms a frame', () => {
   assert.deepStrictEqual([board, game.length > 0, fast], [[], true, []]);
 });
 
+test('a caller may ask to undo a step that did not help, as on a phone held at 30 frames by its power saving', () => {
+  const capped = [], w = watcher(0, n => capped.push(n), 22, true);
+  run(w, 33, 2000);
+  assert.deepStrictEqual([capped, w.level], [[1, 0], 0]);
+
+  const slow = [], helped = watcher(0, n => slow.push(n), 22, true);
+  run(helped, 40, 30);
+  assert.deepStrictEqual(slow, [1]);
+  run(helped, 20, 500);
+  assert.deepStrictEqual([slow, helped.level], [[1], 1]);
+
+  const board = [];
+  run(watcher(0, n => board.push(n)), 70, 2000);
+  assert.deepStrictEqual(board, [1, 2]);
+});
+
 test('a very slow device steps down within seconds, not after two dozen frames', () => {
   const steps = [], w = watcher(0, n => steps.push(n));
   run(w, 400, 8);

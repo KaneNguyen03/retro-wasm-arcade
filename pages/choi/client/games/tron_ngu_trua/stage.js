@@ -4,7 +4,7 @@ import { LEVELS, watcher } from '../../../../shared/client/quality.js';
 import { house } from './house.js';
 import { release } from './settle.js';
 import { child } from './people.js';
-import { camera, childZ, covering, follow, fov, laneX, nap, pose, puff } from './view.js';
+import { bump, camera, childZ, covering, follow, fov, laneX, nap, pose, puff, startled } from './view.js';
 
 const SLOW_MS = 22;
 const SUN = [4.5, 8, 2.5];
@@ -28,7 +28,7 @@ export function stage(canvas, calm, lost, best) {
     sun.shadow.map = null;
     if (shadow) sun.shadow.mapSize.set(shadow, shadow);
     size = '';
-  }, SLOW_MS);
+  }, SLOW_MS, true);
 
   const fit = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight, sharp = Math.min(LEVELS[quality.level].ratio, devicePixelRatio || 1), now = `${w}x${h}x${sharp}`;
@@ -46,9 +46,6 @@ export function stage(canvas, calm, lost, best) {
     if (home) {
       scene.remove(home.group);
       release(home.group);
-      home.floor.material.map.dispose();
-      home.floor.material.dispose();
-      home.floor.geometry.dispose();
     }
     home = house(scene, tiles);
     built = tiles;
@@ -64,7 +61,7 @@ export function stage(canvas, calm, lost, best) {
   });
 
   return {
-    draw(state, known, holding, part, ms, time) {
+    draw(state, known, holding, part, ms, time, whole) {
       if (gone) return;
       if (state.tiles != built) build(state.tiles);
       fit();
@@ -73,16 +70,17 @@ export function stage(canvas, calm, lost, best) {
         const show = covering(state.covers.find(c => c.kind == kind) ?? OFF, known[kind] || 0);
         for (const thing of home.shown[kind]) thing.apply(show, time, calm, seconds);
       }
-      kid.root.position.set(laneX(state.tiles, z), 0, z);
+      kid.root.position.set(laneX(state.tiles, z), bump(state.tiles, z), z);
       kid.apply(pose(state, holding));
       home.granny.apply(nap(state.stir, state.ended), time, calm);
       home.bird?.apply(puff(state, holding), time, calm);
+      home.puss?.apply(+startled(state, holding), time, calm);
       eye = follow(eye, z, seconds, calm);
       const { at, to } = camera(eye);
       cam.position.set(...at);
       cam.lookAt(...to);
       renderer.render(scene, cam);
-      if (!best) quality.frame(ms, true);
+      if (!best) quality.frame(whole, true);
       for (const kind in home.heard) {
         spot.set(...home.heard[kind]).project(cam);
         heard[kind] = [(spot.x + 1) / 2 * canvas.clientWidth, (1 - spot.y) / 2 * canvas.clientHeight];
