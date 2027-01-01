@@ -2,6 +2,15 @@
  "note": "Covers of the small games' home page: screenshots of our own games, made by the checks themselves (docs/adr/0018). No picture from elsewhere.",
  "covers": [
   {
+   "file": "ngap_roi.webp",
+   "game": "ngap_roi",
+   "commit": "1b7e1fb4",
+   "from": "the cover pose of tools/harness/small/ngap_roi.js in the pictures job, run 53174460586",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 39144,
+   "sha256": "9dad8747eec0d70a97f767b26751e0eb6520c01ed6dfc207c4ac08e27fbe26f3"
+  },
+  {
    "file": "tron_ngu_trua.webp",
    "game": "tron_ngu_trua",
    "commit": "d54f8ad",
