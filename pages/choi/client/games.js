@@ -3,10 +3,10 @@ export const GAMES = [
     id: 'quan_mi',
     vi: 'À Mà Thôi',
     en: 'On Second Thought',
-    listed: false,
+    listed: true,
     players: 1,
     minutes: 2,
-    how: { vi: 'Nấu mì cho khách hay đổi ý: nhìn mắt khách mà đoán', en: 'Cook noodles for guests who change their mind: watch their eyes' },
+    how: { vi: 'Nấu mì cho khách hay đổi ý: nhìn mắt khách mà đoán', en: 'Guests keep changing their order: watch their eyes and cook' },
   },
   {
     id: 'tron_ngu_trua',
