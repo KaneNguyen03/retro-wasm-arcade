@@ -76,7 +76,6 @@
     /* no override */
   }
   var arena = Boolean(base);
-  // The board game's rooms: every server but the live one until its switch-on.
   var board = Boolean(base) && base !== API_BASE;
 
   var requests = {};

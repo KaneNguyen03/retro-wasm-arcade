@@ -878,6 +878,7 @@ function pageHtml(dir) {
 
 const SHARED_PAGE = "shared";
 const PAGE_ROOM = "client/room.js";
+const PAGE_FLAG = /^(\? ?)?\. board\b/;
 const PAGE_TABLES = /^arcade(Net|NetNickname|Tables)$/;
 
 function pagePackageLists(pages) {
@@ -940,7 +941,7 @@ function checkPages(root) {
       const tokens = tokenize(text);
       for (const [i, t] of tokens.entries()) {
         if (t.type === "name" && PAGE_CALLS.includes(t.value)) errors.push(`${shown}:${t.line}: ${t.value}; a page calls no server`);
-        if (["name", "string"].includes(t.type) && PAGE_TABLES.test(t.value) && !(isShared && rel === PAGE_ROOM) && !(t.value === "arcadeNet" && tokens[i + 1]?.value === "." && tokens[i + 2]?.value === "board")) errors.push(`${shown}:${t.line}: ${t.value}; only pages/${SHARED_PAGE}/${PAGE_ROOM} talks to the tables, through web/arcade_tables.js`);
+        if (["name", "string"].includes(t.type) && PAGE_TABLES.test(t.value) && !(isShared && rel === PAGE_ROOM) && !(t.value === "arcadeNet" && PAGE_FLAG.test(tokens.slice(i + 1, i + 4).map((x) => x.value).join(" ")))) errors.push(`${shown}:${t.line}: ${t.value}; only pages/${SHARED_PAGE}/${PAGE_ROOM} talks to the tables, through web/arcade_tables.js`);
       }
     }
   }

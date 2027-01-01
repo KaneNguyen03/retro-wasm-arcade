@@ -62,7 +62,7 @@ const point = friends => {
 };
 button.textContent = t.friends;
 note.textContent = t.with;
-button.hidden = !window.arcadeNet.board;
+button.hidden = !window.arcadeNet?.board;
 button.onclick = () => point(button.getAttribute('aria-pressed') != 'true');
 point(false);
 for (const mode of MODES) {

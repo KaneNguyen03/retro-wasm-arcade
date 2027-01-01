@@ -18,7 +18,7 @@
 #      file that holds secrets by convention (.env, .dev.vars, a private key
 #      or keystore). scripts/security.sh adds gitleaks when it is installed.
 #   3. Development-only variables: no Wrangler config (server/wrangler.*,
-#      services/*/wrangler.*) and no deploy script (scripts/deploy*.sh) names
+#      services/*/wrangler.*), no deploy script (scripts/deploy*.sh) and no Jenkinsfile names
 #      a variable meant for `wrangler dev` and the tests only (ALLOW_LOCALHOST,
 #      RANK_BUDGET_TEST, BOARD_WRITES_MOST, and the arena room's TEST_HOOKS and TICK_MS), so no
 #      deploy can turn one on.
@@ -228,7 +228,7 @@ DEV_ONLY='(^|[^A-Za-z0-9_])(ALLOW_LOCALHOST|RANK_BUDGET_TEST|BOARD_WRITES_MOST|T
 dev=()
 for f in "${FILES[@]}"; do
   [[ -f "$f" ]] || continue
-  [[ "$f" =~ ^(server|services/[^/]+)/wrangler\.(toml|json|jsonc)$ || "$f" =~ ^scripts/deploy[^/]*\.sh$ ]] || continue
+  [[ "$f" =~ ^(server|services/[^/]+)/wrangler\.(toml|json|jsonc)$ || "$f" =~ ^scripts/deploy[^/]*\.sh$ || "$f" == Jenkinsfile ]] || continue
   while IFS= read -r line; do
     dev+=("$f:$line")
   done < <(grep -nEI -e "$DEV_ONLY" -- "$f" 2>/dev/null | grep -v 'guardrails:allow' | cut -d: -f1)

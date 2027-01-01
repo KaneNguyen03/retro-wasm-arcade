@@ -70,21 +70,23 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
     launched = 0;
     view = '';
     note('');
+    const shut = key == 'eoff';
     draw('message', key, () => [
       el('h1', '', t(key)[0]), el('p', '', t(key)[1]),
       ...(key == 'eoldpage' ? [button('reload', t('reload'), () => location.reload(), 'big')] : []),
       ...(retry ? [button('retry', t(label), retry, 'big')] : []),
-      button('menu', t('friends'), () => { gone(); menu(); }, retry || key == 'eoldpage' ? 'plain' : 'big'),
-      button('boards', t('toboards'), () => api.leave()),
+      ...(shut ? [] : [button('menu', t('friends'), () => { gone(); menu(); }, retry || key == 'eoldpage' ? 'plain' : 'big')]),
+      button('boards', t('toboards'), () => api.leave(), shut ? 'big' : 'plain'),
     ]);
   };
   const busy = key => draw('busy', key, () => [el('h1', '', t(key)), button('cancel', t('cancel'), () => { gone(); menu(); })]);
 
   const on = () => { clearInterval(timer); timer = setInterval(tick, TICK); };
   const off = () => { clearInterval(timer); asking = quiet = false; state = null; launched = 0; note(''); };
-  const start = (kind, arg) => {
+  const start = (kind, arg, unseen = false) => {
     off();
-    busy(kind == 2 ? 'opening' : 'joining');
+    quiet = unseen;
+    if (!quiet) busy(kind == 2 ? 'opening' : 'joining');
     net.listen(heard, nick());
     net.join(kind, arg);
     on();
@@ -166,7 +168,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
       else if (more) interrupt();
       return;
     }
-    if (you < 0 && msg.waiting < 0) { const played = launched; if (played) stop(); gone(); say(played ? 'eabandoned' : 'eseatlost'); return; }
+    if (you < 0 && msg.waiting < 0) { const played = launched; if (played) stop(); gone(); say(!played ? 'eseatlost' : msg.seats.some(x => x.kind == 'human') ? 'eputout' : 'eabandoned'); return; }
     if (launched) { stop(); launched = 0; view = ''; front(); }
     waiting();
   };
@@ -186,8 +188,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
       const why = net.error(), table = why == 'unreachable' && state && net.table(), silent = quiet;
       if (!silent && why != 'no_name') say(whyKey(why), table ? () => { busy('joining'); net.join(4, table); on(); } : null);
       off();
-      if (silent) hide();
-      else if (why == 'no_name') menu();
+      if (!silent && why == 'no_name') menu();
       return;
     }
     const now = performance.now(), playing = view == 'play' && state?.hand && state.phase == 'playing';
@@ -195,11 +196,13 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
     else if (view == 'play') time(-1, 0);
     const whole = playing ? Math.max(0, Math.ceil((state.hand.gameLeft - (now - heardAt)) / 1000)) : Infinity;
     const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    note(status == 4 ? t('reconnecting') : sending ? t('sendingstep') : whole <= LAST_MINUTES ? t('lastminutes', clock(whole)) : '');
+    note(quiet ? '' : status == 4 ? t('reconnecting') : sending ? t('sendingstep') : whole <= LAST_MINUTES ? t('lastminutes', clock(whole)) : '');
     const soon = state?.startsIn == null ? 0 : Math.max(0, Math.ceil((state.startsIn - (now - heardAt)) / 1000));
     const line = $('#room .soon');
     if (view == 'wait' && line) line.textContent = state.phase == 'waiting' && state.seats.filter(x => x.kind != 'empty').length > 1 ? t('startsin', clock(soon)) : '';
-    if (view == 'play' && state?.phase == 'results' && $('#again').disabled) $('#again').textContent = t('waitagain', clock(soon));
+    const next = view == 'play' && state?.phase == 'results' && state.seats.filter(x => x.kind != 'empty').length > 1;
+    $('#enext').hidden = !next;
+    if (next) $('#enext').textContent = t('nextin', clock(soon));
   };
 
   const api = {
@@ -210,9 +213,11 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
     again() {
       net.send({ t: 'again' });
       $('#again').disabled = true;
+      $('#again').textContent = t('waitagain');
       $('#eleave').focus({ preventScroll: true });
       tick();
     },
+    solo() { if (quiet) gone(); },
     leave() {
       gone();
       setTimeout(() => location.assign(chooser()), 150);
@@ -223,7 +228,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
       const linked = net.linked(), kept = net.stored();
       if (linked && !allowed) say('eoff');
       else if (linked) start(3, 'board:' + linked);
-      else if (allowed && kept && (asked.has('friends') || kept.mode == mode)) { start(4, kept.table); quiet = !asked.has('friends'); }
+      else if (allowed && kept && (asked.has('friends') || kept.mode == mode)) start(4, kept.table, !asked.has('friends'));
       else if (allowed && asked.has('friends')) menu();
     },
   };

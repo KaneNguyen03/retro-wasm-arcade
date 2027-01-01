@@ -387,9 +387,9 @@ one (`arcadeNet.board`): switching production on takes that line as well as
 - **Nobody there:** when everyone left, was offline for two minutes or missed 20
   steps in a row, the game ends and the room goes back to waiting with their
   seats free. During a game only an accepted step counts as being there, not a
-  START or another command. Steps missed while offline count too: after 60 since
-  the last one they took, a player is not there even if they keep reconnecting
-  (the two minutes a seat is held hold about 50). Whoever was waiting for a seat gets it, and the room
+  START or another command. Steps missed while offline count too: after 80 since
+  the last one they took or the deal, a player is not there even if they keep
+  reconnecting (80 is the most the two minutes a seat is held can hold). Whoever was waiting for a seat gets it, and the room
   then waits as before any first game: for START, or three minutes with two at
   the table. With nobody waiting, no new game is dealt.
 - **Writes:** each accepted step is saved, about a write a step and an alarm

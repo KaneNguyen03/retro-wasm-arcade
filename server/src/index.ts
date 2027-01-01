@@ -39,7 +39,7 @@ export interface Env {
   TABLE_POINTS?: string;
   /** "on": friends open private rooms of the property board game. Anything else: no route, room or message of it answers, and rooms still open close. */
   TABLE_BOARD?: string;
-  /** Development only (the online check's `wrangler dev`): ends a board game after fewer storage writes than `TABLE_LIMITS.boardWritesMost`, never more. Production and the PoC never set it (`scripts/guardrails.sh`). */
+  /** Development only (the online check's `wrangler dev`; read only with ALLOW_LOCALHOST "true"): ends a board game after fewer storage writes than `TABLE_LIMITS.boardWritesMost`, never more. Production and the PoC never set it (`scripts/guardrails.sh`). */
   BOARD_WRITES_MOST?: string;
   /** Where a private room's share link opens, up to the code (default: the live arcade's "?room="). */
   SHARE_BASE?: string;

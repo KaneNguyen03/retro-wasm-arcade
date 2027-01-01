@@ -154,7 +154,7 @@ describe("the board game's rooms: each account's share of the day's awake time",
   });
 
   it("a player the deal counts past the day's hands, or whose requests were spent, holds no time, and the game's end leaves their share alone", async () => {
-    for (const [hands, requests] of [[TABLE_LIMITS.handsPerAccountDay, 0], [0, tableBudgets(env).guestShare]]) {
+    for (const [hands, requests] of [[TABLE_LIMITS.handsPerAccountDay, 0], [0, tableBudgets({}).guestShare]]) {
       const [a, b, c] = await room(3);
       const at = await snapshot(a.table, (v) => v.now);
       await counted(b.id, at, hands, requests);
@@ -174,10 +174,10 @@ describe("the board game's rooms: each account's share of the day's awake time",
     const [a, b] = await room();
     const at = await snapshot(a.table, (v) => v.now);
     const ip = await snapshot(a.table, (v) => v.state!.seats[1].ipKey);
-    await counted(`ip:${ip}`, at, 0, tableBudgets(env).addressShare);
+    await counted(`ip:${ip}`, at, 0, tableBudgets({}).addressShare);
     a.send(START);
     await until(() => b.closedWith !== null, "the guest is closed");
-    expect(await share(b.id)).toBeNull();
+    expect([a.closedWith, await share(b.id)]).toEqual([null, null]);
   });
 
   it("a deal held and then dealt to nobody gives the 20 minutes back to the player it held them for", async () => {

@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { BOARD_MODES, CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { utcDayOf } from "../src/shared/time";
-import { BoardHand, boardBuild, boardRules, isBoardStep, withoutDuel } from "../src/tables/rules_board";
-import { BOARD_MISSED_MOST, BOARD_TIME_UP, CLOCK, CLOSED_SWITCHED_OFF } from "../src/tables/config";
+import { BoardHand, boardBuild, boardRules, isBoardStep } from "../src/tables/rules_board";
+import { BOARD_MISSED_ANYWHERE, BOARD_MISSED_MOST, BOARD_TIME_UP, CLOCK, CLOSED_SWITCHED_OFF, shareLink } from "../src/tables/config";
 import { core, coreGeneration } from "../src/core";
 import type { TableState } from "../src/tables/table";
 import { freeze, setTableWrites } from "./connection-helpers";
@@ -306,8 +306,17 @@ describe("the end of a board game", () => {
     }
   });
 
+  it("the invite link opens the mode's page, whatever the base looks like", () => {
+    for (const [base, mode, link] of [
+      ["https://a.test/?room=", "dac_nhiem", "https://a.test/dac_nhiem/?room=C0DE"],
+      ["https://a.test/", "pho_nghe", "https://a.test/pho_nghe/?room=C0DE"],
+      ["https://a.test/?room=", undefined, `https://a.test/${BOARD_MODES[0]}/?room=C0DE`],
+    ] as const) expect(shareLink(base, "C0DE", "board", mode)).toBe(link);
+    expect(shareLink("https://a.test/?room=", "C0DE", "poker")).toBe("https://a.test/?room=C0DE&g=poker");
+  });
+
   it("BOARD_WRITES_MOST only ever ends a game sooner", async () => {
-    for (const [most, writes, phase] of [["24", 24, "results"], ["24", 20, "playing"], ["9000", TABLE_LIMITS.boardWritesMost, "results"], ["nonsense", 700, "playing"]] as const) {
+    for (const [most, writes, phase] of [["24", 24, "results"], ["24", 20, "playing"], ["9000", TABLE_LIMITS.boardWritesMost, "results"], ["nonsense", 700, "playing"], ["-5", 700, "playing"]] as const) {
       const [a] = await open(2);
       await deal(a, { t: "start" });
       await vars(a.table, { BOARD_WRITES_MOST: most });
@@ -315,6 +324,12 @@ describe("the end of a board game", () => {
       await advance(a.table, 1);
       expect(await snapshot(a.table, (v) => v.state!.phase), `${most} at ${writes}`).toBe(phase);
     }
+    const [live] = await open(2);
+    await deal(live, { t: "start" });
+    await vars(live.table, { BOARD_WRITES_MOST: "24", ALLOW_LOCALHOST: undefined });
+    await patch(live.table, (s) => void (s.hand!.writes = 700));
+    await advance(live.table, 1);
+    expect(await snapshot(live.table, (v) => v.state!.phase), "a deployed server").toBe("playing");
   });
 
   it("needs room for its own 240 writes at the deal, and not one more", async () => {
@@ -393,37 +408,56 @@ describe("the end of a board game", () => {
 });
 
 describe("a player who keeps missing steps", () => {
-  it("is counted while offline too, and is gone after 60 whatever they reconnect; a step they take clears it", async () => {
+  const playing = async () => {
     const [a] = await open(1, LONG);
     a.send({ t: "seat", seat: 1, bot: 0 });
     await until(() => a.state.seats[1].kind === "bot", "a bot");
     await deal(a, { t: "start" });
-    const seat = () => snapshot(a.table, (v) => [v.state!.phase, v.state!.seats[0].missed ?? 0, v.state!.seats[0].missedOffline ?? 0]);
+    const seat = () => snapshot(a.table, (v) => [v.state!.phase, v.state!.seats[0].missed ?? 0, v.state!.seats[0].missedOffline ?? 0] as const);
     const mine = () => until(async () => (await snapshot(a.table, (v) => v.hand().turn)) === 0, "the player's turn");
     await mine();
+    return { a, seat, mine };
+  };
+
+  it("is counted while offline too, coming back does not clear it, a step they take does", async () => {
+    const { a, seat, mine } = await playing();
     a.close();
     await settle();
     await advance(a.table, CLOCK.away + 1);
     await mine();
     const [, online, offline] = await seat();
-    expect([online, offline]).toEqual([0, expect.any(Number)]);
+    expect(online).toBe(0);
     expect(offline).toBeGreaterThan(0);
-
     expect((await a.join(TABLE_RESUME_PATH, { table: a.table })).status).toBe(200);
-    await patch(a.table, (s) => void (s.seats[0].missedOffline = 58));
+    expect(await seat()).toEqual(["playing", 0, offline]);
     await skew(a.table, CLOCK.boardStep);
     const { ply } = (await a.latest()).hand;
     for (const step of [0, 1, 2]) if ((await refusal(a, { t: "board", hand: 1, ply, step }, { skew: 0 })) === null) break;
     expect((await seat()).slice(1)).toEqual([0, 0]);
+  });
 
-    await mine();
-    await patch(a.table, (s) => void (s.seats[0].missedOffline = 59));
-    a.close();
-    await settle();
-    expect((await seat())[0]).toBe("playing");
-    await advance(a.table, CLOCK.away + 1);
-    await until(async () => (await seat())[0] === "waiting", "the game is given up");
-    expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBe("abandoned");
+  it("is gone after 80, online and offline together, and not at 79; a new game counts afresh", async () => {
+    expect(BOARD_MISSED_ANYWHERE).toBe(80);
+    for (const [missed, missedOffline] of [[0, 78], [19, 59]]) {
+      const { a, seat, mine } = await playing();
+      await patch(a.table, (s) => void Object.assign(s.seats[0], { missed, missedOffline }));
+      a.close();
+      await settle();
+      await patch(a.table, (s) => void (s.seats[0].offlineSince! += 10 * CLOCK.seatHold));
+      await advance(a.table, CLOCK.away + 1);
+      if (missed + missedOffline + 1 < 80) {
+        await mine();
+        expect((await seat())[0]).toBe("playing");
+        await advance(a.table, CLOCK.away + 1);
+      }
+      await until(async () => (await seat())[0] === "waiting", `${missed} and ${missedOffline}: the game is given up`);
+      expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBe("abandoned");
+    }
+    const [b] = await open(2);
+    await patch(b.table, (s) => void Object.assign(s.seats[0], { missed: 19, missedOffline: 60 }));
+    b.send({ t: "start" });
+    await until(() => b.state.phase === "playing", "a game");
+    expect(await snapshot(b.table, (v) => [v.state!.seats[0].missed, v.state!.seats[0].missedOffline])).toEqual([undefined, undefined]);
   });
 });
 
@@ -458,11 +492,6 @@ describe("a board in the rules module", () => {
     g.free();
     expect(() => g.now()).toThrow("lost");
     expect(() => new BoardHand(SEED, 1, "test")).toThrow("seats");
-  });
-
-  it("never has a bot ask for a duel, and leaves every other step of its as it is", () => {
-    expect([6, 6 + 64 * 9].map(withoutDuel)).toEqual([1, 1]);
-    for (const step of [0, 1, 2, 3, 4, 5, 5 + 64 * 7, 32, 38, 63, 2 ** 49 + 2]) expect(withoutDuel(step)).toBe(step);
   });
 
   it("frees the board a table held before, so waking again and again fills nothing", () => {

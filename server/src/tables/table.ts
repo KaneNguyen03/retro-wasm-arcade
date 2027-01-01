@@ -1651,6 +1651,11 @@ export class CardTable extends DurableObject<Env> {
     return this.env.TABLE_BOARD !== "on";
   }
 
+  private boardWritesMost(): number {
+    const asked = this.env.ALLOW_LOCALHOST === "true" ? Number(this.env.BOARD_WRITES_MOST) : 0;
+    return asked > 0 ? Math.min(asked, TABLE_LIMITS.boardWritesMost) : TABLE_LIMITS.boardWritesMost;
+  }
+
   private async closeWhenOff(): Promise<void> {
     const s = this.state;
     if (!s || gameOf(s) !== "board" || !this.boardOff() || s.phase === "closed" || !this.occupied()) return;
@@ -1730,7 +1735,7 @@ export class CardTable extends DurableObject<Env> {
           await this.abort("tables_full");
           continue;
         }
-        if (gameOf(s) === "board" && (now - h.startedAt > CLOCK.handMax || (h.writes ?? 0) >= Math.min(TABLE_LIMITS.boardWritesMost, Number(this.env.BOARD_WRITES_MOST) || Infinity))) {
+        if (gameOf(s) === "board" && (now - h.startedAt > CLOCK.handMax || (h.writes ?? 0) >= this.boardWritesMost())) {
           await this.endBoard(true);
           continue;
         }
@@ -2104,7 +2109,10 @@ export class CardTable extends DurableObject<Env> {
       key: token().slice(0, 16),
       ...(poker ? poker : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0), rules: gameOf(s) === "tien_len" ? dealtRules(s, this.env.TABLE_STAKES === "on") : undefined }),
     };
-    if (gameOf(s) === "board") s.hand.build = boardBuild();
+    if (gameOf(s) === "board") {
+      s.hand.build = boardBuild();
+      s.seats.forEach(isHere);
+    }
     s.phase = "playing";
     s.since = now;
     s.startRequested = false;

@@ -1017,12 +1017,14 @@ const finish = (id, again, { winner: w, how } = cur()) => {
   $('#again').disabled = false;
   $('#eleave').textContent = t('toboards');
   $('#eleave').hidden = !online;
+  if (!online) $('#enext').hidden = true;
   $('#see').textContent = t('see');
   if (!again) banner($('#eh').textContent + ' ' + TEXT[lang].how[how], w, 5000);
   setTimeout(() => { if (id == run) { e.hidden = false; if (online) $('#again').focus({ preventScroll: true }); } }, again ? 0 : 1800 / speed);
 };
 
 const alone = () => {
+  meet.solo();
   const others = crafts.filter(k => k != craftOf(mine));
   let them = [mine];
   if (Q.has('team')) them = Q.get('team').split(',').filter(isPerson).slice(0, count);

@@ -723,7 +723,7 @@
     };
   }
 
-  // What the browser check reads, and (from `listen` on) what the board game's pages call.
+  // What the browser check reads.
   window.arcadeTables = {
     listen: function (heard, name) {
       listener = heard;

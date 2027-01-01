@@ -6,7 +6,7 @@ const { SMALL_TARGETS } = require("./lib/webgl");
 
 const MODE = "pho_nghe";
 const MIN_TARGET = 44;
-const WAIT = 120000;
+const WAIT = 45000;
 const HOW = { vi: "Hết giờ ván chơi", en: "Time ran out" };
 
 const DESKTOP = { name: "desktop", width: 1100, height: 700, dpr: 1, touch: false };
@@ -49,12 +49,25 @@ module.exports = async function runBoard(browser, site, api, opts) {
   };
   const shot = async (p, label) => {
     const file = `${p.view.name}--online-board-${label}.png`;
-    await p.page.screenshot({ path: path.join(opts.out, file), timeout: 120000 });
+    await p.page.screenshot({ path: path.join(opts.out, file), timeout: WAIT });
     rec.shots.push({ file, label: `${p.view.name}: board room, ${label}` });
   };
   const fits = async (p, what) => {
     const bad = await p.page.evaluate(SMALL_TARGETS, MIN_TARGET);
     check(`${p.view.name}, ${what}: every button is at least ${MIN_TARGET} px and inside the window`, bad.length === 0, bad.join(", "));
+  };
+  const painted = async (p, key) => {
+    const top = await p.page.evaluate((k) => {
+      const inert = [...document.querySelectorAll("[inert]")];
+      for (const e of inert) e.inert = false;
+      const button = document.querySelector(`#room [data-k="${k}"]`);
+      button.scrollIntoView({ block: "nearest" });
+      const box = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      for (const e of inert) e.inert = true;
+      return button.contains(hit) ? "" : hit ? `${hit.tagName}#${hit.id || hit.parentElement?.id}` : "nothing";
+    }, key);
+    check(`${p.view.name}: the room's "${key}" button is on top of the page`, top === "", top);
   };
   const turnTo = (p, view) => p.page.setViewportSize({ width: view.width, height: view.height }).then(() => Object.assign(p, { view }));
   const answer = (p) =>
@@ -66,20 +79,28 @@ module.exports = async function runBoard(browser, site, api, opts) {
       if (open(main)) main.click();
       else [...card.querySelectorAll(".rows button")].filter(open).pop()?.click();
     });
+  const ends = new Map();
+  const ended = async (p) => {
+    if (ends.has(p)) return;
+    const end = await p.page.evaluate(() => (document.querySelector("#end").hidden ? null : { game: document.body.dataset.game, words: document.querySelector("#ew").textContent }));
+    if (!end) return;
+    ends.set(p, end);
+    if (p === players[0]) await p.page.click("#eleave", { timeout: WAIT });
+  };
   const play = async (done) => {
-    for (const end = Date.now() + 300000; Date.now() < end; ) {
+    for (const end = Date.now() + 120000; Date.now() < end; ) {
       if (await done()) return true;
-      for (const p of players) if (!p.away) await answer(p);
+      for (const p of players) if (!p.away && !ends.has(p)) await answer(p);
       await new Promise((r) => setTimeout(r, 200));
     }
     return false;
   };
   const ply = (p) => p.state?.hand?.ply ?? 0;
-  const ended = (p) => p.page.evaluate(() => !document.querySelector("#end").hidden);
 
   try {
     const a = await open(DESKTOP, { lang: "vi", friends: "1" });
     await shows(a, "menu");
+    await painted(a, "create");
     await press(a, "create");
     await named(a, "Lan");
     await shows(a, "wait");
@@ -94,6 +115,7 @@ module.exports = async function runBoard(browser, site, api, opts) {
     await a.page.waitForSelector('#room [data-k="start"]:not(:disabled)', { timeout: WAIT });
     check("both see both names", (await Promise.all(players.map((p) => p.page.textContent("#room .sit")))).every((text) => text.includes("Lan") && text.includes("Bảo")));
     for (const p of players) {
+      await painted(p, "share");
       await fits(p, "waiting room");
       await shot(p, "waiting");
     }
@@ -117,18 +139,20 @@ module.exports = async function runBoard(browser, site, api, opts) {
     await b.page.waitForFunction(() => document.querySelector("#load").hidden && document.querySelectorAll("#seats .seat").length > 1, null, { timeout: WAIT });
     await shot(b, "playing-after-reload");
 
-    check("the game reaches its end on both pages", await play(async () => (await ended(a)) && (await ended(b))));
-    const games = await Promise.all(players.map((p) => p.page.evaluate(() => document.body.dataset.game)));
-    check("both pages end with the same steps and the same money", games[0] === games[1], games.join(" / "));
-    const words = await Promise.all(players.map((p) => p.page.textContent("#ew")));
-    check("the end says why, each in its own language", words[0].includes(HOW.vi) && words[1].includes(HOW.en), words.join(" / "));
+    check("the game reaches its end on both pages", await play(async () => {
+      await Promise.all(players.map(ended));
+      return ends.size === players.length;
+    }));
+    const games = players.map((p) => ends.get(p)?.game);
+    check("both pages end with the same steps and the same money", games[0] && games[0] === games[1], games.join(" / "));
+    const words = players.map((p) => ends.get(p)?.words);
+    check("the end says why, each in its own language", words[0]?.includes(HOW.vi) && words[1]?.includes(HOW.en), words.join(" / "));
+    await shot(b, "end");
+    await fits(b, "end");
+    await turnTo(b, LYING);
+    await shot(b, "end");
     check("both pages sent steps of their own", players.every((p) => p.sent.length > 0), players.map((p) => p.sent.length).join(", "));
     check("no step went out faster than the server takes them", players.every((p) => !p.refused.includes("too_fast")), players.map((p) => p.refused.join("+") || "none").join(", "));
-    for (const p of players) {
-      await fits(p, "end");
-      await shot(p, "end");
-    }
-    await a.page.click("#eleave");
     await a.page.waitForURL("**/board/**", { timeout: WAIT });
     await a.page.click("#friends");
     check("leaving goes back to the chooser, which leads to rooms too", (await a.page.getAttribute(`#${MODE}`, "href")).includes("friends=1"));
