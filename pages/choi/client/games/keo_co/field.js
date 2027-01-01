@@ -37,7 +37,7 @@ function scenery(root) {
     k.N(g, box(60, .1, 60, .01), GRASS, [0, -.08, 0]);
     k.N(g, box(4.6, .06, 19.6, .02), EARTH, [0, -.03, 0]);
     for (const s of S2) k.N(g, cyl(2.3, 2.3, .06, 28), EARTH, [0, -.05, s * 9.7]);
-    for (const s of S2) k.N(g, box(3.4, .02, .11, .004), CHALK, [0, .012, s * LINE / UNIT]);
+    for (const s of S2) k.N(g, box(3.2, .02, .11, .004), CHALK, [0, .012, s * LINE / UNIT]);
     k.N(g, box(1.1, .02, .07, .004), CHALK, [0, .01, 0]);
     for (let i = 0; i < 34; i++) {
       const s = i % 2 ? 1 : -1, x = s * (2.75 + (i * 37 % 50) / 14), z = -12 + i * .72;

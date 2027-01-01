@@ -67,8 +67,8 @@ function shout(state) {
     words[who].className = act == 'slip' || act == 'yank' ? 'bad' : 'good';
     write(names[who], on && state.two ? t.sides[who] + (fine ? ` · ${'FJ'[who]}` : '') : '');
     if (!on) continue;
-    const [x, y] = game.view.hands(who), side = innerWidth * .25 * (who ? -1 : 1);
+    const [x, y] = game.view.hands(who), side = innerWidth * .3 * (who ? -1 : 1);
     words[who].style.transform = `translate(${Math.round(tall ? x + side : x)}px, ${Math.round(tall ? y : y - 52)}px) translate(-50%, -50%)${turned}`;
-    names[who].style.transform = `translate(${Math.round(tall ? x - side * 1.3 : x)}px, ${Math.round(tall ? y : innerHeight - 30)}px) translate(-50%, -50%)${turned}`;
+    names[who].style.transform = `translate(${Math.round(tall ? x - side * 1.1 : x)}px, ${Math.round(tall ? y : innerHeight - 30)}px) translate(-50%, -50%)${turned}`;
   }
 }

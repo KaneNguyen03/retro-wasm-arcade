@@ -3,7 +3,7 @@ export const GAMES = [
     id: 'keo_co',
     vi: 'Giật Dây',
     en: 'Jolt the Rope',
-    listed: false,
+    listed: true,
     players: 1,
     minutes: 2,
     how: { vi: 'Kéo co: sóng dây tới tay thì giật trả, một hoặc hai người', en: 'Tug of war: jolt the wave back, one or two players' },
