@@ -1,6 +1,6 @@
 # 0014. Bomb Factory's beach look: pictures as files, decoded by the page
 
-- Status: Accepted
+- Status: Accepted; amended 2027-01-01 (a second folder of pictures, below)
 - Date: 2026-12-24
 - Source: the owner's choice of the beach look for Bomb Factory (item 69), after the code-drawn looks were rejected (#226 stays closed); the PR that brings it in
 
@@ -50,3 +50,14 @@ with its fallback). The blast's water is drawn in code.
   browser without WebP (before Safari 14) gets the code-drawn look.
 - A new picture needs its entry in the folder's manifest; another game would
   get its own folder and its own decision.
+
+## Amendment (2027-01-01): a second folder, for covers
+
+"Another game would get its own folder and its own decision" has happened
+once more, for the home page of the small games and not for a game: the
+covers in `pages/choi/covers/`, with a manifest of the same kind (which game,
+which commit, how it was made, its sha256). They are screenshots of our own
+games, not pictures made by a model. The decision is in
+[ADR 0018](0018-small-games-in-one-package.md). `scripts/guardrails.sh` holds
+both folders to their own rules; `checkPages` covers only
+`pages/choi/covers/`, since Bomb Factory's pictures are outside `pages/`.
