@@ -104,8 +104,11 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
 - The browser check plays any game. A game's file in `tools/harness/small/`
   gives `pictures`, `play` (one seeded round to its end with real presses),
   `far` and `card` (how far that round must get and what its card must show),
-  `still` (what "go on" may not change), `free` (one round without a seed
-  that scores), `lose` (a quick end) and, when it has none, `best: false`.
+  `score` (which row of the card is the score, held against the best score
+  shown and stored), `still` (what "go on" may not change), `free` (one round
+  without a seed that scores), `lose` (a quick end) and, when it has no best
+  score, `best: false` in place of `score`. The check fails a file whose
+  `far` is true at the start or whose `still` never changes.
 - The checks: `checkPages` covers the package as any page, lets it import only
   `client/kit.js`, `client/parts.js`, `client/quality.js` and
   `client/bake.js` of `pages/shared/`, and lets no page's `client/` import a
