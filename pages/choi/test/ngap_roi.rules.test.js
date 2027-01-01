@@ -166,6 +166,10 @@ test('every round ends, and one way of pressing is never enough', () => {
   }
 });
 
+test('a player who only holds the gas lasts at least eight seconds', () => {
+  for (const seed of SEEDS) assert.ok(play(seed, PLAYERS['always holds']).state.tick >= 8 * TICKS, `seed ${seed}`);
+});
+
 test('a scripted rider who sees 15 ticks late reaches street 5 on every seed, in a round of 60 to 90 seconds', t => {
   const runs = SEEDS.map(seed => play(seed, scripted));
   const sorted = pick => runs.map(pick).sort((a, b) => a - b);

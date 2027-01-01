@@ -1,8 +1,8 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { LEVELS, hear } from '../client/games/ngap_roi/hear.js';
-import { CELL, FULL, METRE, TOP, WARN, WAVE, band, create, depthAt } from '../client/games/ngap_roi/rules.js';
-import { RISE, SHADES, along, dip, ride, roadY, shade, truckAhead, waterY } from '../client/games/ngap_roi/view.js';
+import { CELL, FULL, METRE, TOP, WARN, WAVE, band, create, depthAt, step } from '../client/games/ngap_roi/rules.js';
+import { RISE, SHADES, along, dip, ride, ridgeAhead, roadY, shade, swellAhead, truckAhead, waterY } from '../client/games/ngap_roi/view.js';
 
 test('the water drawn over the road is as deep as the rules say, all along the street and as the tide rises', () => {
   const state = create(3);
@@ -47,4 +47,21 @@ test('the truck comes from far ahead and is beside the rider when its wave begin
 test('the motorbike dips only while it is over a pothole', () => {
   const state = { things: [{ kind: 'walker', at: 5 * METRE }, { kind: 'hole', at: 20 * METRE }] };
   assert.deepStrictEqual([dip(state, 5 * METRE), dip(state, 18 * METRE), dip(state, 20 * METRE)], [0, 0, .16]);
+});
+
+test('the wave in the water follows the truck, reaches the rider when the rules lift the water, and is flat without a truck', () => {
+  const state = create(1);
+  assert.strictEqual(swellAhead(state, 0, 5), 0);
+  state.things = [{ kind: 'truck', at: 1 }];
+  let most = 0;
+  step(state, true);
+  while (state.wave > 0) {
+    const ahead = truckAhead(state, 0);
+    if (ahead > 0) for (let metre = 0; metre <= ahead; metre += .5) assert.strictEqual(swellAhead(state, 0, metre), 0, `wave ${state.wave}, ${metre} m`);
+    if (state.wave <= WAVE - 5) assert.strictEqual(swellAhead(state, 0, 0), state.swell);
+    most = Math.max(most, swellAhead(state, 0, 0));
+    step(state, state.speed < 300);
+  }
+  assert.strictEqual(most, 140);
+  assert.ok(Math.abs(ridgeAhead({ wave: 45 }, 0, 45)) < 1e-9 && ridgeAhead({ wave: 85 }, 0, 45) > ridgeAhead({ wave: 65 }, 0, 45));
 });

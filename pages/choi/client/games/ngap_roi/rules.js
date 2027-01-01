@@ -18,8 +18,9 @@ const STREETS = 16;
 const GAS = 11;
 const DRAG = 8;
 const DRY = 100;
+const FIRST = 100;
 const CREST = 140;
-const TIDE = 700000000;
+const TIDE = 670000000;
 const SLOTS = [20, 36, 52, 68];
 
 const part = (a, b) => (a - a % b) / b;
@@ -30,7 +31,7 @@ const shuffled = (state, list) => {
 };
 
 const stretches = (state, street) => {
-  const deep = Math.min(165 + 30 * (street - 1), 285), rise = between(state, 4, 6);
+  const deep = street == 1 ? FIRST : Math.min(165 + 30 * (street - 1), 285), rise = between(state, 4, 6);
   return Array.from({ length: CELLS }, (_, i) => (i == 0 || i == rise ? between(state, 40, 70) : between(state, deep - 80, deep + 30)));
 };
 
@@ -84,7 +85,7 @@ const MEET = {
   },
 };
 
-const swellOf = wave => {
+export const swellOf = wave => {
   const into = Math.min(wave, WAVE);
   return wave > WAVE ? 0 : part(CREST * 4 * into * (WAVE - into), WAVE * WAVE);
 };
