@@ -31,7 +31,7 @@ a.tile:focus-visible, a.lobby:focus-visible { outline: 3px solid #1f6fb0; outlin
 .tile .best[hidden] { display: none }
 .tile .fresh { position: absolute; top: 8px; left: 8px; padding: 2px 9px; border: 2.5px solid #07060c; border-radius: 8px; background: #ffd76a; font-size: 13px; font-style: normal }
 .more { align-self: start }
-.more a.lobby { margin: 0 }
+.more a.lobby { margin: 0; padding: 8px 16px; line-height: 1.4 }
 .more:nth-child(even) { grid-column: 1 / -1 }
 @media (min-width: 700px) {
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) }

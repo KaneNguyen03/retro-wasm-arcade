@@ -58,6 +58,19 @@ const READ = async () => {
 
 const WIDE = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
 
+const SPARE_PX = 4;
+const TIGHT = () => [...document.querySelectorAll("a")].map((a) => {
+  const box = a.getBoundingClientRect(), left = box.left + a.clientLeft, top = box.top + a.clientTop, rects = [];
+  const texts = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const range = document.createRange();
+    range.selectNodeContents(texts.currentNode);
+    rects.push(...range.getClientRects());
+  }
+  const spare = Math.min(...rects.flatMap((r) => [r.left - left, r.top - top, left + a.clientWidth - r.right, top + a.clientHeight - r.bottom]));
+  return { link: a.textContent.slice(0, 30), spare: Math.round(spare * 10) / 10, lobby: a.className == "lobby" };
+});
+
 async function homePage(browser, base, out, fail, say) {
   for (const lang of ["vi", "en"]) {
     for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]]) {
@@ -89,6 +102,17 @@ async function homePage(browser, base, out, fail, say) {
       const noticed = await page.evaluate(WIDE);
       await page.evaluate(() => document.querySelector("#proof").remove());
       if (noticed < 500) fail(`${where}: the check would not notice a page that scrolls sideways (a bar 500 px too wide measured ${noticed})`);
+      for (const { link, spare } of await page.evaluate(TIGHT)) if (!(spare >= SPARE_PX && spare < 1000)) fail(`${where}: the text of "${link}" has ${spare} px to spare in its box, under ${SPARE_PX}`);
+      const narrow = async (style) => {
+        const tag = await page.addStyleTag({ content: `.more a.lobby { width: 160px; ${style} }` });
+        const { spare } = (await page.evaluate(TIGHT)).find((a) => a.lobby);
+        await tag.evaluate((node) => node.remove());
+        return spare;
+      };
+      const roomy = await narrow(""), old = await narrow("padding: 0 16px; line-height: 1.35");
+      say(`${where}: the lobby link at 160 px wide has ${roomy} px to spare, ${old} without its room above and below`);
+      if (!(roomy >= SPARE_PX)) fail(`${where}: the lobby link does not grow with its text (${roomy} px to spare at 160 px wide)`);
+      if (!(old < SPARE_PX)) fail(`${where}: the check would not notice a link that is too tight for its text (${old} px to spare)`);
       if (!loaded) fail(`${where}: a cover did not load (${seen.covers.join(" ")})`);
       if (seen.wide > 0) fail(`${where}: the page scrolls sideways by ${seen.wide} px`);
       if (seen.lang != lang) fail(`${where}: the page is in ${seen.lang}`);
