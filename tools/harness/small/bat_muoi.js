@@ -10,10 +10,17 @@ const HUNT = (s) => {
   Object.assign(s.gecko, { at: 4, from: 4, run: 0, chew: 0, wary: 0, streak: 1, hot: 90 });
   s.bugs = [fly(0, "mosquito", 1080, 1960, "follow"), fly(1, "tiger", 1330, 1760, "follow"), fly(2, "mosquito", 2350, 3000, "roam"), fly(3, "moth", 900, 1700, "follow")];
 };
+const EATING = (s) => {
+  const fly = (id, kind, x, y) => ({ id, kind, x, y, tx: 1500, ty: 2500, mood: "follow", thirst: 900, seen: 0, keen: 400, tired: 0, bored: 0, left: 0 });
+  Object.assign(s, { score: 25, caught: 10 });
+  Object.assign(s.gecko, { at: 4, from: 4, run: 0, chew: 29, whole: 36, x: 1390, y: 2130, streak: 2, hot: 139 });
+  s.bugs = [fly(1, "tiger", 1230, 2150)];
+};
 const BITING = (s) => {
   s.bugs = [{ id: 0, kind: "mosquito", x: 700, y: 330, tx: 700, ty: 330, mood: "land", thirst: 0, seen: 0, keen: 480, tired: 0, bored: 0, left: 50 }, { id: 1, kind: "mosquito", x: 1700, y: 1400, tx: 700, ty: 330, mood: "dive", thirst: 0, seen: 0, keen: 480, tired: 0, bored: 0, left: 0 }];
   Object.assign(s, { sleep: 3000, due: 1e6 });
 };
+const EARLY = (s) => Object.assign(s, { tick: 20 });
 const DAWN = (s) => Object.assign(s, { tick: 4496, sleep: 6000, score: 41, caught: 17 });
 const LAST = (s) => Object.assign(s, { sleep: 0 });
 
@@ -56,7 +63,7 @@ async function play(g) {
     const passed = Math.max(1, state.tick - tick), gecko = SPOTS[state.gecko.at];
     tick = state.tick;
     const prey = state.bugs.filter((bug) => bug.kind != "moth" && !bug.bored);
-    if (prey.some((bug) => bug.mood == "follow" && gap(bug, beam) < 560)) beam = toward(beam, gecko, Math.min(15 * passed, Math.max(0, gap(beam, gecko) - 260)));
+    if (prey.some((bug) => bug.mood == "follow" && gap(bug, beam) < 560)) beam = toward(beam, gecko, Math.min(15 * passed, 300, Math.max(0, gap(beam, gecko) - 260)));
     else {
       const next = prey.find((bug) => bug.mood == "dive" || bug.mood == "land") || prey.sort((a, b) => gap(a, gecko) - gap(b, gecko))[0];
       if (next) beam = { x: next.x, y: next.y };
@@ -92,9 +99,8 @@ async function free(g) {
     }
     await light.off();
     if (now.score > 0) return;
-    await g.wait(600);
     await g.page.click("#again");
-    await g.wait(200);
+    await g.page.waitForFunction(() => parseFloat(document.querySelectorAll("#meters .bar i")[1].style.width) > 90);
   }
 }
 
@@ -109,10 +115,10 @@ async function checks(g, fail) {
     s.gecko.at = s.gecko.from = 4;
     Object.assign(s, { due: 1e6, sleep: 9000 });
     Object.assign(s.gecko, { run: 0, chew: 0, hot: 0, wary: 0 });
-    s.bugs = [{ id: 0, kind: "mosquito", x: 1000, y: 2350, tx: 400, ty: 2350, mood: "roam", thirst: 9000, seen: 0, keen: 480, tired: 0, bored: 0, left: 0 }];
+    s.bugs = [{ id: 0, kind: "mosquito", x: 1000, y: 2350, tx: 400, ty: 2350, mood: "roam", thirst: 9000, seen: 0, keen: 1e6, tired: 0, bored: 0, left: 0 }];
   };
-  await g.change(alone);
   await light.on({ x: 1000, y: 2350 });
+  await g.change(alone);
   await g.until((s) => s.bugs[0].mood == "follow");
   await light.move({ x: 1380, y: 2350 });
   await g.until((s) => s.caught == 1 || s.tick > 1200);
@@ -154,17 +160,7 @@ async function pictures(first, open) {
     await first.ticks(80);
     await first.shot("2-dark-with-a-ripple");
     await posed(first, HUNT, { x: 1180, y: 1900 }, "3-two-in-the-light", [[390, 844]]);
-    await first.change((s) => {
-      s.bugs.splice(3, 1);
-      Object.assign(s.bugs[0], { x: 1450, y: 2250 });
-    });
-    const light = await torch(first);
-    await light.on({ x: 1300, y: 2150 });
-    await first.until((s) => s.gecko.chew > 0 && s.gecko.chew < 32);
-    await first.freeze(true);
-    await first.shot("4-the-tongue");
-    await light.off();
-    await first.freeze(false);
+    await posed(first, EATING, { x: 1300, y: 2150 }, "4-the-tongue", [[390, 844]]);
     await posed(first, BITING, { x: 2300, y: 2400 }, "5-about-to-bite", [[390, 844]]);
     await lose(first);
     await first.shown("#card");
@@ -174,7 +170,8 @@ async function pictures(first, open) {
   const nights = async () => {
     const page = await open(390, 844, { round: 4 });
     await page.start();
-    await page.ticks(20);
+    await page.freeze(true);
+    await page.change(EARLY);
     await page.shot("7-the-fan-is-new");
     await posed(page, (s) => {
       const fly = (id, kind, x, y, mood) => ({ id, kind, x, y, tx: 1500, ty: 2500, mood, thirst: 900, seen: 0, keen: 400, tired: 0, bored: 0, left: 40 });
@@ -188,8 +185,10 @@ async function pictures(first, open) {
     const page = await open(360, 640, { lang, round: 2 });
     await page.shot(`9-start-${lang}`);
     await page.start();
-    await page.ticks(10);
+    await page.freeze(true);
+    await page.change(EARLY);
     await page.shot(`10-new-tonight-${lang}`);
+    await page.freeze(false);
     await page.page.click("#pause");
     await page.shown("#panel");
     await page.shot(`11-paused-${lang}`);
