@@ -5,6 +5,8 @@ description: Add a new mini-game to the Neon Arcade, from idea to a pull request
 
 # Add a game
 
+A small game at `/choi/` is not added this way: see `docs/adr/0018-small-games-in-one-package.md`.
+
 The reference is `docs/adding-a-game.md`. This is the order to work in.
 
 ## 1. Originality first
@@ -33,7 +35,7 @@ scripts/check.sh --quick
 
 This creates `src/games/<id>.rs` (a playable placeholder),
 `tools/harness/plays/<id>.js`, and registers the game in `all()` in
-`src/games/mod.rs`, the only list of games. The check turns green after the
+`src/games/mod.rs`, the only list of the hub's games. The check turns green after the
 four steps in `docs/adding-a-game.md` ("Quick start": the id in
 `proto::GAME_IDS`, `scripts/gen-proto.sh`, limits in `GAME_RULES` in `crates/core`,
 the featured card's line in `i18n::game_line`);

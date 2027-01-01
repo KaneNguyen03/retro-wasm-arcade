@@ -80,6 +80,20 @@ const FLEW = (step) => {
   return [...document.querySelectorAll("#feed .row")].some((e) => e.textContent.includes(" flies to ")) ? "flew" : "no flight in the history";
 };
 
+const DUEL_OPEN = () => {
+  const b = document.querySelector('#card:not([hidden]):not(.watch) button[data-v="6"]');
+  if (b && b.getClientRects().length) return "open";
+  return !document.querySelector("#end").hidden && "the game ended";
+};
+
+const PICKS = () => {
+  const c = document.querySelector("#card");
+  const values = [...c.querySelectorAll(".rows button")].map((b) => b.dataset.v);
+  return { inside: c.contains(document.activeElement) && document.activeElement !== c, moves: values.filter((v) => v > 0).join(), back: values.includes("0") };
+};
+
+const FOUGHT = () => [...document.querySelectorAll("#feed .row")].some((e) => e.textContent.includes(" the duel with "));
+
 const PRESS = () => {
   window.pressed = new Set();
   setInterval(() => {
@@ -95,4 +109,4 @@ const ROOM = () => {
   return { board: `${Math.round(r.top)}-${Math.round(r.bottom)}`, below: Math.round(innerHeight - r.bottom), sides: `${innerWidth}x${innerHeight}` };
 };
 
-module.exports = { CONTEXTS, FLEW, GAME, NAMED, PRESS, REACHED, ROOM, SMALL_TARGETS, STILLS, WENT_ON, gapsOf, summary, line };
+module.exports = { CONTEXTS, DUEL_OPEN, FLEW, FOUGHT, PICKS, GAME, NAMED, PRESS, REACHED, ROOM, SMALL_TARGETS, STILLS, WENT_ON, gapsOf, summary, line };

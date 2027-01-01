@@ -9,6 +9,7 @@ import { trays, tickTrays } from './dice.js';
 import { rank } from './order.js';
 import { ACT, ANY, HOTEL, bits, silent, table } from './rules.js';
 import { bots } from './bots.js';
+import { DUEL, charmIcon, duelOpen, duelStep, pickOfKey } from './charms.js';
 import { openAt } from './quality.js';
 
 export async function boot(theme) {
@@ -37,7 +38,7 @@ const keep = (key, value) => {
 
 let lang = [Q.get('lang'), keep('lang')].find(x => x == 'vi' || x == 'en') ?? 'vi';
 let speed = [Q.get('speed'), keep('speed')].map(Number).find(x => [1, 2, 4].includes(x)) ?? 1;
-let auto = Q.get('auto') == '1';
+let auto = ['1', 'duel'].includes(Q.get('auto'));
 let loud = keep('sound') != 'off';
 let count = 4, map = fallbackMap, seats = 4, me = 0, mine = isPerson(keep('person')) ? keep('person') : defaultPerson;
 let nick = tidy(Q.get('name') ?? keep('name'));
@@ -82,6 +83,8 @@ const still = async id => { for (let n = 0; n < 80 && !board.still(); n++) await
 const cue = (key, value) => sound.play(key, value);
 
 const kind = i => board.info[i].kind;
+const charmName = c => t('charmNames')[c];
+const move = k => t('moves')[k - 1];
 const levelName = (i, l) => kind(i) == 'beach' ? t('beach') : l <= 1 ? t('land') : l == HOTEL ? t('hotel') : t('h', l - 1);
 const site = i => board.names[i];
 const spot = i => kind(i) == 'beach' ? `${site(i)} (${board.info[i].world})` : site(i);
@@ -218,8 +221,13 @@ const hud = () => {
     aim.querySelectorAll('i').forEach((x, k) => { x.textContent = aims[k].slice(1).join('/'); });
     aim.title = aims.map(([key, have, need]) => `${t(key)} ${have}/${need}`).join(', ');
     aim.setAttribute('aria-label', aim.title);
-    e.querySelector('.tag').textContent = (P.guard ? '🍀' : '') + (P.flight >= 0 ? '✈' : '');
-    e.querySelector('.tag').title = [P.guard ? t('guard') : '', P.flight >= 0 ? t('booked') : ''].filter(Boolean).join(', ');
+    const tag = e.querySelector('.tag'), charm = P.alive && P.charm >= 0 ? charmName(P.charm) : '';
+    tag.innerHTML = charm && charmIcon(P.charm);
+    tag.prepend((P.guard ? '🍀' : '') + (P.flight >= 0 ? '✈' : ''));
+    if (charm && p == me) tag.append(el('b', '', charm));
+    tag.title = [P.guard ? t('guard') : '', P.flight >= 0 ? t('booked') : '', charm && t('charmof', charm)].filter(Boolean).join(', ');
+    tag.setAttribute('role', 'img');
+    tag.setAttribute('aria-label', tag.title);
     if (before != null && P.alive && before != P.cash) {
       const d = P.cash - before, f = el('em', d > 0 ? 'up' : 'down', (d > 0 ? '+' : '−') + money(Math.abs(d)));
       e.querySelectorAll('em').forEach(x => x.remove());
@@ -388,7 +396,7 @@ const settle = () => {
 const ask = spec => new Promise((done, stop) => {
   const c = show(spec), go = spec.confirm && c.querySelector('.rows > button.main');
   const end = f => v => { asking = null; if (spec.stay && f == done) settle(); else hide(); cue('tap'); f(v); };
-  const pick = v => {
+  const pick = (v, keyed) => {
     const q = go && spec.tiles.find(q => q.v == v);
     if (!q) return end(done)(v);
     for (const e of c.querySelectorAll('[data-i]')) e.setAttribute('aria-pressed', e.dataset.i == q.i);
@@ -397,17 +405,36 @@ const ask = spec => new Promise((done, stop) => {
     go.replaceChildren(el('b', '', spec.confirm(q.i)), el('span', '', q.note));
     board.offer(spec.tiles.map(x => x.i), [q.i]);
     board.mark(asking.pin = q.i);
-    go.focus({ preventScroll: true });
+    if (keyed) go.focus({ preventScroll: true });
     cue('tap');
   };
   if (go) {
     go.setAttribute('aria-disabled', 'true');
     for (const e of c.querySelectorAll('[data-i]')) e.setAttribute('aria-pressed', 'false');
   }
-  asking = { done: pick, auto: () => end(stop)(new Auto()), tiles: spec.tiles || [] };
-  for (const e of c.querySelectorAll('button')) e.onclick = () => asking && e.getAttribute('aria-disabled') != 'true' && (e.dataset.i ? pick : end(done))(+e.dataset.v);
-  (c.querySelector('button.main') ?? c.querySelector('button'))?.focus({ preventScroll: true });
+  const opened = performance.now();
+  asking = { done: pick, auto: () => end(stop)(new Auto()), tiles: spec.tiles || [], keys: spec.keys };
+  for (const e of c.querySelectorAll('button')) e.onclick = press => {
+    if (!asking || press.detail > 1 && performance.now() - opened < 400) return;
+    if (e.getAttribute('aria-disabled') == 'true') cue('stop');
+    else if (e.dataset.i) pick(+e.dataset.v, press.detail == 0);
+    else end(done)(+e.dataset.v);
+  };
+  (c.querySelector(spec.focus ? `button[data-v="${spec.focus}"]` : 'button.main:not([aria-disabled="true"])') ?? c.querySelector('button'))?.focus({ preventScroll: true });
 });
+$('#card').onkeydown = e => {
+  const v = asking?.keys?.(e);
+  if (v) asking.done(v);
+};
+const askPick = (s, seat, back) => {
+  const foe = seat == s.turn ? s.duel : s.turn;
+  const asked = ask({
+    p: seat, verb: t('duelpick'), title: t('duelwith', name(foe)), sub: t('duelsub', charmName(s.P[seat].charm), charmName(s.P[foe].charm)), keys: pickOfKey,
+    rows: [1, 2, 3].map(k => ({ v: k, label: `${k} · ${move(k)}`, note: t('moveNotes')[k - 1], main: k == 1 })), back: back ? { v: 0, label: t('duelback') } : null,
+  });
+  $('#card').classList.add('duel');
+  return asked;
+};
 const watch = async (spec, choice, id) => {
   const c = show(spec);
   for (const e of c.querySelectorAll('button')) e.tabIndex = -1;
@@ -433,9 +460,9 @@ const groupNote = (s, at, seat, buying) => {
   const list = group(at), have = list.filter(i => s.T[i].owner == seat || buying && i == at).length, names = list.map(site).join(', ');
   return have == list.length ? t('groupdone', names, s.P[seat].groups + (s.sets >>> at & 1 ? 0 : 1)) : t('groupleft', names, have, list.length);
 };
-const owing = (s, p, bill) => {
+const owing = (s, p, bill, dead = 'dead', short = 'short') => {
   const lack = bill - s.P[p].cash, sale = s.T.reduce((sum, x) => sum + (x.owner == p ? x.sale : 0), 0);
-  return lack > sale ? t('dead') : lack > 0 ? t('short', money(lack)) : '';
+  return lack > sale ? t(dead) : lack > 0 ? t(short, money(lack)) : '';
 };
 const question = (s, L) => {
   const p = s.turn, P = s.P[p], at = P.at, q = s.T[at], find = c => L.find(o => o.c == c), one = find(1);
@@ -469,6 +496,7 @@ const question = (s, L) => {
       rows: [
         { v: 1, label: one.cost ? t('pay', money(one.cost)) : t('norent'), note: one.cost ? t('lose') : '', main: 1 },
         ...(take ? [{ v: 4, label: t('takeit', money(take.cost)), note: take.wins ? t('wins') : t('winit', money(q.rent), money(q.value), money(q.take - q.rent - q.value)) }] : []),
+        ...(duelOpen(s) ? [{ v: DUEL, label: t('duel'), note: [t('duelnote', charmName(P.charm), charmName(s.P[s.duel].charm)), owing(s, p, s.duelRent, 'dueldead', 'duelshort')].filter(Boolean).join(' ') }] : []),
       ],
     };
   }
@@ -497,7 +525,13 @@ async function choose(s, L) {
     return [await ask(spec), ANY, ANY];
   }
   const spec = question(s, L);
-  return [spec ? await ask(spec) : 1, ANY, ANY];
+  for (;;) {
+    const c = spec ? await ask(spec) : 1;
+    if (c != DUEL) return [c, ANY, ANY];
+    const mine = await askPick(s, p, true);
+    if (mine) return [DUEL, mine, ANY];
+    spec.focus = DUEL;
+  }
 }
 async function useCard(s) {
   const p = s.turn, n = s.card, [title, sub] = TEXT[lang].c[n], spec = { p, verb: t('draws'), art: n, title, sub };
@@ -558,7 +592,7 @@ async function showChoice(s, L, c, id) {
   }
 }
 
-async function contest(p, o, win, prize, id) {
+async function contest(p, o, win, prize, id, picks = []) {
   const box = $('#contest'), left = [100, 100], won = win > 0 ? p : o;
   const sides = [p, o].map(q => {
     const e = el('div', 'side'), face = el('img'), bar = el('i');
@@ -570,6 +604,7 @@ async function contest(p, o, win, prize, id) {
     e.append(face, el('b', '', name(q)), bar);
     return e;
   });
+  picks.forEach((text, k) => sides[k].append(el('span', 'pick', text)));
   $('#flash').hidden = true;
   box.className = '';
   box.replaceChildren(sides[0], el('strong', '', '&'), sides[1]);
@@ -715,6 +750,7 @@ const saying = (a, s) => {
     [ACT.host]: () => ['host', n, place, s.boost],
     [ACT.flight]: () => ['book', n],
     [ACT.skip]: () => a.T[from].price ? ['skip', n, spot(from)] : null,
+    [ACT.duel]: () => s.F.won ? ['duelwon', n, who(other), move(s.F.mine), move(s.F.theirs)] : ['duellost', n, who(other), move(s.F.mine), move(s.F.theirs), x],
   }[act]?.() ?? null;
 };
 const owe = (p, ...lines) => { owed = lines.filter(Boolean).map(said => [line(...said), p]); };
@@ -751,6 +787,16 @@ async function perform(a, s, id) {
       pop(R.at, `${t('rent')} ${money(s.T[R.at].rent)}`);
       await pause(700, id);
       break;
+    case ACT.duel: {
+      const F = s.F, prize = F.won ? t('duelfree') : t('paid', x);
+      await contest(p, R.other, F.won ? 1 : -1, F.by ? `${prize} (${t('duelby')[F.by]})` : prize, id, [`${charmName(F.charm)} · ${move(F.mine)}`, `${charmName(F.against)} · ${move(F.theirs)}`]);
+      await sellOff(a, s, id, p);
+      tell(p, ...said);
+      if (!F.won) { coins(p, R.other, R.amount); pop(at, '−' + x, '#ff8f7a'); }
+      hud();
+      await pause(700, id);
+      break;
+    }
     case ACT.tax: await sellOff(a, s, id); tell(p, ...said); coins(p, -1, R.amount); hud(); await pause(900, id); break;
     case ACT.reward: tell(p, ...said); coins(-1, p, R.amount); hud(); await pause(900, id); break;
     case ACT.ferry:
@@ -841,8 +887,8 @@ async function roll(s, id) {
   if (!X.roll(n)) throw new Error('refused to roll');
   const R = cur().R, a = 1 + Math.floor(n / 6) % 6, b = 1 + n % 6, moves = cur().P[p].at != P.at;
   const said = moves ? ['move', who(p), a + b, spot(R.at)] : ['stuck', who(p)];
-  const stranded = moves && R.at == 8 && ['stranded', who(p)], salary = R.amount && ['salary', who(p)];
-  owe(p, said, stranded, salary);
+  const stranded = moves && R.at == 8 && ['stranded', who(p)], salary = R.amount && ['salary', who(p)], charm = R.charm >= 0 && ['charm', who(p), charmName(R.charm)];
+  owe(p, said, stranded, salary, charm);
   sync();
   const c = $('#card');
   if (c.hidden || !c.contains(dice.canvas)) { show(spec); await pause(200, id); }
@@ -865,6 +911,7 @@ async function roll(s, id) {
   } else { tell(p, ...said); await pause(500, id); }
   board.out();
   if (salary) { tell(p, ...salary); coins(-1, p, R.amount); hud(); await pause(700, id); }
+  if (charm) { tell(p, ...charm); hud(); cue('crown'); await pause(900, id); }
 }
 
 async function opening(id) {
@@ -967,9 +1014,12 @@ async function turn(id) {
   if (!s.rolled) await roll(s, id);
   region(cur().P[s.turn].at);
   for (;;) {
-    const a = cur(), L = offers(), choice = await source.choice(a, L, id);
+    const a = cur(), L = offers();
+    if (auto && Q.get('auto') == 'duel' && duelOpen(a) && a.turn == me) { $('#auto').checked = auto = false; Q.delete('auto'); speed = .25; }
+    const choice = await source.choice(a, L, id);
     check(id);
-    if (!X.decide(...choice)) throw new Error('refused ' + choice);
+    if (choice[0] != DUEL) { if (!X.decide(...choice)) throw new Error('refused ' + choice); }
+    else if ((document.body.dataset.duel = X.fight(...choice.slice(1))) != duelStep(choice[1], choice[2])) throw new Error('refused the duel ' + choice);
     const b = cur();
     await perform(a, b, id);
     if (b.over || !b.rolled) break;
@@ -1019,7 +1069,7 @@ const alone = () => {
   return game({ who: them, seat: 0, land: map, moves: bots });
 };
 const page = {
-  isMe, choose, selling, showChoice, askFlight, check: id => check(id),
+  isMe, choose, selling, showChoice, askFlight, askPick, check: id => check(id),
   unless: (question, then) => question.catch(e => { if (!(e instanceof Auto)) throw e; return then; }),
 };
 const stuck = (why, again) => {

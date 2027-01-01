@@ -34,16 +34,16 @@ impl Step {
     /// The step as a whole number below 2^50, exact in an `f64`: the choice in
     /// bits 0 to 5, the target and the lot plus one in 6 to 11 and 12 to 17,
     /// the squares to sell in 18 to 49. A duel is choice 6 with the
-    /// challenger's pick in bits 6 to 11 and the owner's in 12 to 17.
+    /// challenger's pick in bits 6 to 11 and the owner's in 12 to 17; a pick
+    /// that is none of the three writes a number that is no step.
     pub fn number(self) -> f64 {
         let spot = |x: Option<usize>| x.map_or(0, |x| x as u64 + 1);
         let (choice, a, b, sell) = match self {
             Step::Roll => (ROLL, 0, 0, 0),
             Step::Fly(target) => (FLY, spot(target), 0, 0),
             Step::Choose { choice, aim, sell } => (choice, spot(aim.target), spot(aim.lot), sell),
-            Step::Duel { mine, theirs } => (DUEL, u64::from(mine), u64::from(theirs), 0),
+            Step::Duel { mine, theirs } => (DUEL, u64::from(mine.min(63)), u64::from(theirs.min(63)), 0),
         };
-        debug_assert!(a < 64 && b < 64, "{self:?} does not fit its number");
         (u64::from(choice) | a << 6 | b << 12 | u64::from(sell) << 18) as f64
     }
 
@@ -113,12 +113,7 @@ impl Game {
 
     fn roll_with(&mut self, n: usize) -> Option<Receipt> {
         let charm = Some(n / OPEN).filter(|&c| c < if self.charms { CHARMS } else { 1 })? as u8;
-        let mut r = self.start(Roll::new(n % OPEN)?)?;
-        if self.charms && r.amount > 0 {
-            self.players[r.seat].charm = Some(charm);
-            r.charm = Some(charm);
-        }
-        Some(r)
+        self.start_with(Roll::new(n % OPEN)?, charm)
     }
 
     fn fight(&mut self, picks: [u8; 2], chance: impl FnOnce(usize) -> usize) -> Option<Receipt> {
@@ -649,7 +644,7 @@ mod tests {
             }
             mix(g.victory().map_or(9, |v| v.0 as u64));
         }
-        assert_eq!(hash, 16_185_371_431_168_350_785, "the steps and chances of eight bot games without charms, as on main before charms");
+        assert_eq!(hash, 16_185_371_431_168_350_785, "the steps and chances of eight bot games without charms. The number is what this loop gave on main at 384eb4e, before charms, with Game::seated and bot_step() there");
     }
 
     #[test]
@@ -678,6 +673,9 @@ mod tests {
         assert_eq!(won.apply(0, duel(STRIKE, GUARD), NEVER_ASKED), Err(Refused::Over));
 
         assert_eq!(duel(FEINT, STRIKE).number(), (6 | 3 << 6 | 1 << 12) as f64);
+        for (mine, theirs) in [(65, STRIKE), (STRIKE, 65), (0, 0), (u8::MAX, u8::MAX)] {
+            assert_eq!(Step::from_number(duel(mine, theirs).number()), None, "{mine} and {theirs} write no step");
+        }
         for mine in STRIKE..=FEINT {
             for theirs in STRIKE..=FEINT {
                 assert_eq!(Step::from_number(duel(mine, theirs).number()), Some(duel(mine, theirs)));

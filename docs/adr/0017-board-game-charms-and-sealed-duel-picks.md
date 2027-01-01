@@ -21,9 +21,10 @@ one step has one author, and a refused step changes nothing.
 ## Decision
 
 The rules never hold one pick without the other. A duel is one step,
-`Step::Duel { mine, theirs }`, taken for the challenger, whose turn it is: the
-choice 6 with the challenger's pick in bits 6 to 11 and the owner's in bits 12
-to 17. It is checked like every step (`Game::duel` says whether one is open and
+`Step::Duel { mine, theirs }`, taken for the challenger, whose turn it is. Its
+number is choice 6 with the two picks; `Step::number` in
+`crates/street/src/rules/steps.rs` is the one place that says where they sit.
+It is checked like every step (`Game::duel` says whether one is open and
 against whom), and asks for chance only when the picks and the charms are the
 same: one draw below 2.
 
@@ -69,10 +70,17 @@ short. Both charms are spent either way.
   calls one. And calling is never worse on average than paying, so a player
   with a charm that does not lose calls every time. Both are the design the
   owner chose; watch them once people play.
-- The page's interface cannot yet play a game with charms on one device:
-  `start` deals none, `roll` (`Game::start`) draws no charm, and `decide(bot())`
-  never duels. The page change must add a deal with charms, a roll that
-  carries the charm, and a call that fights a duel with two picks.
+- Charms and duels raise the rules to version 2 (`street::rules::VERSION`): a
+  page and a table play together only on the same version.
+- No client sends choice 6 through the plain step path. The server's module
+  refuses it there; the page's `step` writes no number for it. A table that
+  takes steps from seats must keep both true.
+- On one device the page deals every game with charms (`join` with bit 4). Its
+  `roll(n)` gives the charm `n` modulo 5 to a player who passes Start, its
+  `bot()` answers 6 when a bot calls a duel, and `fight(mine, theirs, chance)`
+  fights one. The page draws a bot's pick from its own random source, which a
+  `?seed=` fixes, so a seeded game plays the same way again. Nobody hides a
+  pick from a bot, so nothing is sealed there.
 - With even picks a challenge costs the challenger half, three quarters or the
   whole of the rent on average, by the charms. A bot challenges unless its
   charm loses to the owner's. Watch the balance once people play.
