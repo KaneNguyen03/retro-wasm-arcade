@@ -55,7 +55,6 @@ test('the hint line says how to play until the first kick goes over and goes awa
 });
 
 test('every word the game asks for exists in both languages', () => {
-  assert.deepStrictEqual(Object.keys(TEXT.en), Object.keys(TEXT.vi));
   const end = (ended, why) => reason({ ended, last: { why } });
   for (const key of ['how', 'run', 'letGo', 'early', ...Object.values(NEWS), end('near'), end('far', 'ground'), end('far', 'bag'), end('far', 'cat')]) assert.ok(TEXT.en[key] && TEXT.vi[key], key);
 });

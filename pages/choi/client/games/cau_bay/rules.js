@@ -162,7 +162,7 @@ export function step(state, inputs) {
     const one = state.people[side];
     move(state, side, input);
     if (one.rest > 0) one.rest -= 1;
-    else if (input.kick) one.want = CATCH;
+    else if (input.kick && s.mode == 'fly') one.want = CATCH;
   });
   if (s.mode == 'fly') fly(state);
   else if (--s.wait <= 0) {

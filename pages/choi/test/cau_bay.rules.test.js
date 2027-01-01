@@ -2,6 +2,8 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { rival } from '../client/games/cau_bay/rival.js';
 import { BAG, GOAL, HIGH, LOW, MOST, REACH, SIDE, TICKS, aim, create, forecast, lane, peak, step } from '../client/games/cau_bay/rules.js';
+import { TEXT } from '../client/games/cau_bay/text.js';
+import { sameWords } from './words.js';
 
 const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
 const CAP = 60 * 60 * 10;
@@ -119,6 +121,12 @@ test('a kick let go a little early waits for the shuttle; one far too early miss
   assert.strictEqual(run(120), 0);
 });
 
+test('a kick before the toss does nothing, so the tap that starts the round costs no rest', () => {
+  const state = create(3, 1);
+  step(state, [{ ...still(state), kick: true }, IDLE]);
+  assert.deepStrictEqual([state.shuttle.mode, state.people[0].want, state.people[0].rest], ['held', 0, 0]);
+});
+
 test('the rally speeds up with every kick', () => {
   const span = touches => flying([1, 1, 1, 1, 1], 0, 60, 0, touches).shuttle.span;
   assert.ok(span(8) < span(0));
@@ -180,3 +188,5 @@ test('the forecast tells the truth about the kick that follows', () => {
     assert.deepStrictEqual([state.last.lane, state.last.why == 'ground'], [told.lane, told.clear], `height ${height}, off ${off}, ${bags} bags`);
   }
 });
+
+test('Vietnamese and English say the same things', () => sameWords(TEXT, 'cau_bay'));
