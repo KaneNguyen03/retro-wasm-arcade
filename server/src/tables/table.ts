@@ -41,7 +41,7 @@ const IO_TIMEOUT_MS = 5_000;
 const RETRY_AFTER_TIMEOUT_MS = 30_000;
 import { coreGeneration } from "../core";
 import { BoardHand, boardBuild, boardRules, isBoardStep } from "./rules_board";
-import { Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, QuaysHand, RULES, View } from "./rules";
+import { Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
 
@@ -333,7 +333,6 @@ function gameOf(s: TableState): GameId {
 
 /** A bot's level for the k-th bot to sit, by game and room. */
 function botLevel(s: TableState, k: number): number {
-  if (gameOf(s) === "lantern_quays") return 0;
   const bots = gameOf(s) === "poker" ? POKER_ROOMS[s.room].bots : ROOMS[s.room].bots;
   return bots[k % bots.length];
 }
@@ -360,7 +359,7 @@ function freeSeat(s: TableState): number {
 }
 
 function seatsLocked(s: TableState): boolean {
-  return s.phase === "playing" || (s.phase === "results" && ["lantern_quays", "board"].includes(gameOf(s)));
+  return s.phase === "playing" || (s.phase === "results" && gameOf(s) === "board");
 }
 
 /** A Poker seat's starting chips (practice chips, handed out at sit-down). */
@@ -401,7 +400,7 @@ interface SocketMeta {
 
 export class CardTable extends DurableObject<Env> {
   state: TableState | null = null;
-  private game: Hand | PokerHand | QuaysHand | BoardHand | null = null;
+  private game: Hand | PokerHand | BoardHand | null = null;
   /** Storage writes made (state saves and alarms): what a hand costs on the free plan. Memory only. */
   writes = 0;
   private gameKey = "";
@@ -446,6 +445,7 @@ export class CardTable extends DurableObject<Env> {
           await this.load();
           if (this.unread) return limited();
         }
+        if ((this.state?.game as string | undefined) === "lantern_quays" && !(await this.retire())) return limited();
         await this.closeWhenOff();
         await this.replayable();
         await this.recover();
@@ -768,20 +768,15 @@ export class CardTable extends DurableObject<Env> {
     return this.live() as BoardHand;
   }
 
-  private market(): QuaysHand {
-    return this.live() as QuaysHand;
-  }
-
   /** The hand in play, of the table's game, rebuilt from its seed and moves when the module lost it. */
-  private live(): Hand | PokerHand | QuaysHand | BoardHand {
+  private live(): Hand | PokerHand | BoardHand {
     const h = this.state!.hand!;
     const key = `${h.n}:${h.seed}:${h.moves.length}`;
     if (this.game && this.gameKey === key && this.game.generation === coreGeneration()) return this.game;
     this.dropGame();
     const game = gameOf(this.state!);
     const seed = BigInt(h.seed);
-    const g = game === "lantern_quays" ? new QuaysHand(seed, h.seated ?? 0)
-      : game === "poker" ? new PokerHand(seed, h.stacks!, h.button!, h.blind!)
+    const g = game === "poker" ? new PokerHand(seed, h.stacks!, h.button!, h.blind!)
       : game === "board" ? new BoardHand(seed, h.seated ?? 0, this.state!.id)
       : new Hand(seed, h.starter, h.seated ?? 15, h.rules ?? LEGACY_RULES);
     try {
@@ -893,7 +888,6 @@ export class CardTable extends DurableObject<Env> {
   private async admit(a: AdmitRequest): Promise<Response> {
     const now = this.now();
     const keyDay = Number.isInteger(a?.ipDay) ? a.ipDay! : dayOf(now);
-    if (a?.game === "lantern_quays" && a.kind !== "private") return json({ error: "bad_game" }, 400);
     if (!a || typeof a.account !== "string" || !isRoom(a.room) || (a.game !== undefined && !isGame(a.game))) return json({ error: "bad_request" }, 400);
     if (this.boardOff() && (a.game === "board" || (this.state && gameOf(this.state) === "board"))) return json({ error: "unknown_room" }, 404);
     if (a.game === "board" && (a.kind !== "private" || (a.create && !isBoardMode(a.mode)))) return json({ error: "bad_game" }, 400);
@@ -932,7 +926,7 @@ export class CardTable extends DurableObject<Env> {
       // A private card room opens with bots in the other seats (the host can
       // remove them, or change their level, before START; friends who join
       // take a bot's seat). Public tables fill with bots at the deal.
-      if (a.kind === "private" && !["lantern_quays", "board"].includes(game)) {
+      if (a.kind === "private" && game !== "board") {
         for (let i = 1; i < s.seats.length; i++) s.seats[i] = newBot(s, i, botLevel(s, i - 1));
       }
     } else if (a.create) {
@@ -1161,7 +1155,7 @@ export class CardTable extends DurableObject<Env> {
     }
     const seatIndex = s.seats.findIndex((x) => x.kind === "human" && x.account === meta.account);
     if (typeof msg.t === "string" && msg.t.length <= 16) kind = msg.t;
-    const exempt = ["ping", "play", "pass", "act", "quays"].includes(kind ?? "") || (kind === "leave" && !traffic.left);
+    const exempt = ["ping", "play", "pass", "act"].includes(kind ?? "") || (kind === "leave" && !traffic.left);
     if (traffic.n - traffic.moves > SOCKET_LIMITS.messagesPer10s && !exempt) return this.reply(ws, kind ? { t: "refused", reason: "too_fast", for: kind } : { t: "refused", reason: "too_fast" });
     // A start that one player alone cannot use never locks the room's setup.
     if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
@@ -1176,17 +1170,12 @@ export class CardTable extends DurableObject<Env> {
       case "board":
       case "play":
       case "pass":
-      case "act":
-      case "quays": {
+      case "act": {
         if (seatIndex < 0 || s.phase !== "playing" || !s.hand) return refuse("not_playing");
         if (msg.ply !== s.hand.moves.length) return refuse("stale");
         let move: number;
         const game = gameOf(s);
-        if (game === "lantern_quays" && msg.t === "quays") {
-          if (msg.hand !== s.hand.n) return refuse("stale");
-          if (typeof msg.choice !== "number" || !Number.isInteger(msg.choice) || msg.choice < 0 || msg.choice > 255) return refuse("bad_input");
-          move = msg.choice;
-        } else if (game === "tien_len" && msg.t === "pass") move = PASS;
+        if (game === "tien_len" && msg.t === "pass") move = PASS;
         else if (game === "tien_len" && msg.t === "play" && isMask(msg.cards)) move = msg.cards;
         else if (game === "poker" && msg.t === "act" && isPokerMove(msg.move)) move = msg.move;
         else if (game === "board" && msg.t === "board") {
@@ -1255,7 +1244,6 @@ export class CardTable extends DurableObject<Env> {
       }
       case "practice": {
         if (gameOf(s) === "board") return refuse("bad_input");
-        if (gameOf(s) === "lantern_quays") return refuse("bad_input");
         // The host of a private room picks practice amounts before a hand:
         // Tiến lên points per unit ({"points"}), Poker starting chips and
         // big blind ({"chips","blind"}). Only from PRACTICE's lists; never
@@ -1807,8 +1795,7 @@ export class CardTable extends DurableObject<Env> {
         let refused: string | null;
         try {
           let move: number;
-          if (gameOf(s) === "lantern_quays") move = this.market().bot();
-          else if (gameOf(s) === "poker") move = seat.kind === "bot" ? this.poker().bot(level, botSeed(h.seed, h.moves.length)) : this.poker().standIn(turn);
+          if (gameOf(s) === "poker") move = seat.kind === "bot" ? this.poker().bot(level, botSeed(h.seed, h.moves.length)) : this.poker().standIn(turn);
           else if (gameOf(s) === "board") move = this.board().bot();
           else move = this.table().bot(level, botSeed(h.seed, h.moves.length));
           refused = this.move(turn, move, true);
@@ -1872,14 +1859,12 @@ export class CardTable extends DurableObject<Env> {
 
   private handOver(): boolean {
     if (gameOf(this.state!) === "board") return this.board().now().over;
-    if (gameOf(this.state!) === "lantern_quays") return this.market().view().over;
     return gameOf(this.state!) === "poker" ? this.poker().view(0).over : this.table().view().over;
   }
 
   /** The seat to move in the hand in play. */
   private turnNow(): number {
     if (gameOf(this.state!) === "board") return this.board().now().turn;
-    if (gameOf(this.state!) === "lantern_quays") return this.market().view().turn;
     return gameOf(this.state!) === "poker" ? this.poker().view(0).turn : this.table().view().turn;
   }
 
@@ -1888,7 +1873,7 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     const h = s.hand!;
     if (gameOf(s) !== "tien_len") {
-      const r = gameOf(s) === "poker" ? this.poker().apply(seat, move) : gameOf(s) === "board" ? this.board().apply(seat, move) : this.market().apply(seat, move);
+      const r = gameOf(s) === "poker" ? this.poker().apply(seat, move) : this.board().apply(seat, move);
       if (!r.ok) return r.refusal;
       h.last = { seat, move, chop: false, round: -1, finished: 0, bot };
     } else {
@@ -1995,7 +1980,7 @@ export class CardTable extends DurableObject<Env> {
     const gone = await this.revoked(s.seats.filter((x) => x.kind === "human" && x.keyHash).map((x) => x.keyHash!));
     // And players past the daily number of hands (the free plan's storage
     // writes are shared by every table).
-    const holdRef = (["lantern_quays", "board"].includes(gameOf(s)) ? AWAKE_HOLD : "") + `${s.id}:${s.createdAt}:${s.hands + 1}` + (s.dealTries ? `.${s.dealTries}` : "");
+    const holdRef = (gameOf(s) === "board" ? AWAKE_HOLD : "") + `${s.id}:${s.createdAt}:${s.hands + 1}` + (s.dealTries ? `.${s.dealTries}` : "");
     const { over, renew, signIn, keys, keyDays, full, held, shared } = await this.overDailyHands(
       s.seats.filter((x) => x.kind === "human" && x.account && x.keyHash && !gone.has(x.keyHash) && !this.staleKey(x, now)).map((x) => ({ account: x.account!, ip: x.ipKey, ipDay: x.ipDay ?? dayOf(now), guest: x.guest !== false })),
       now,
@@ -2209,12 +2194,7 @@ export class CardTable extends DurableObject<Env> {
       }
       h.escrow = "settled";
     }
-    if (game === "lantern_quays") {
-      const winners = this.market().view().winners;
-      const finish = [...s.seats.keys()].filter((i) => (winners & (1 << i)) !== 0);
-      h.result = { n: h.n, plies: h.moves.length, units, coins, finish, instant: null, aborted: null };
-      s.lastWinner = finish[0] ?? -1;
-    } else if (pv) {
+    if (pv) {
       // The chips each seat leaves the hand with; the button moves on.
       pv.stacks.forEach((c, i) => {
         s.seats[i].chips = c;
@@ -2244,7 +2224,7 @@ export class CardTable extends DurableObject<Env> {
     }
     this.handEnded = true;
     await this.chargeHand(h);
-    if (game !== "lantern_quays") this.addTally(units);
+    this.addTally(units);
     this.showResults(h);
   }
 
@@ -2337,6 +2317,18 @@ export class CardTable extends DurableObject<Env> {
     this.dropGame();
     await this.chargeHand(h);
     this.showResults(h);
+  }
+
+  private async retire(): Promise<boolean> {
+    const s = this.state!;
+    if (this.now() < (s.closeAt ?? 0)) return false;
+    if (s.phase === "playing" && s.hand) await this.abort("game_removed");
+    await this.close();
+    if (!this.state) return true;
+    await this.save();
+    await this.ctx.storage.setAlarm(s.closeAt! - this.clockSkew);
+    this.countWrite();
+    return false;
   }
 
   private async leave(account: string): Promise<void> {
@@ -2835,25 +2827,6 @@ export class CardTable extends DurableObject<Env> {
       seats,
     };
     const stake = { on: false, unit: 0, hold: 0, mine: 0, reason: null };
-    if (game === "lantern_quays") {
-      const market = live ? this.market().view() : null;
-      const playing = s.phase === "playing" && market && !market.over;
-      return {
-        ...header,
-        hand: h && market ? {
-          n: h.n,
-          ply: h.moves.length,
-          seated: h.seated,
-          turn: playing ? market.turn : -1,
-          turnLeft: playing ? Math.max(0, this.dueAt(market.turn) - now) : 0,
-          matchLeft: Math.max(0, h.startedAt + CLOCK.handMax - now),
-          rolls: market.rolls,
-          choices: h.moves.map(([, choice]) => choice),
-        } : null,
-        result: s.phase === "results" && h?.result ? { winners: market?.winners ?? 0, aborted: h.result.aborted } : null,
-        stake,
-      };
-    }
     if (game === "board") {
       const b = live && h.build === boardBuild() ? this.board().now() : null;
       const playing = s.phase === "playing" && b && !b.over;

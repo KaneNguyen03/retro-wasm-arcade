@@ -1,6 +1,6 @@
 # 0012. Share the property rules and replay public turns
 
-Proposed on 2026-12-18 for Lantern Quays.
+Proposed on 2026-12-18 for Lantern Quays. Retired since: the owner folded the hub's property board games into one, and Lantern Quays, `crates/quays` and its exports were removed. The text below is kept as the record of that design; [ADR 0016](0016-board-game-steps-and-chances.md) is the board game's.
 
 ## Context
 

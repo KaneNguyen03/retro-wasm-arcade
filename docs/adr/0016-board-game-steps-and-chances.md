@@ -61,7 +61,7 @@ ends for whoever is worth most, by the rule and the tie rule of the step cap.
   the rules' version) and ends, unplayed, when the server's is another.
 - **The record is sent once.** Each connection gets the steps and chances it has
   not had, with the index of the first. A new connection gets them all.
-- **It uses Lantern Quays' line of awake time**, 20 minutes held at the deal and
+- **It uses the line of awake time built for Lantern Quays** (removed since), 20 minutes held at the deal and
   the unused part given back. It awards nothing.
 
 ## Consequences

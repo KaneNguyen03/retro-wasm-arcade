@@ -29,7 +29,6 @@
 
 pub mod arena;
 pub mod board;
-pub mod market;
 pub mod poker;
 mod slots;
 
@@ -41,7 +40,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `server/src/core.ts` checks it.
-pub const ABI_VERSION: u32 = 20;
+pub const ABI_VERSION: u32 = 21;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;

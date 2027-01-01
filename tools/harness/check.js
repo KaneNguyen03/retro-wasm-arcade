@@ -42,7 +42,6 @@ const STEP_MS = 33;
 const BOMB = "bomb_factory";
 const XI_DACH = "xi_dach";
 const PAGE_CHOOSER = "board";
-const PAGE_CARDS = { lantern_quays: PAGE_CHOOSER };
 const PAGE_MODES = fs.readdirSync(path.join(REPO, "pages")).filter((name) => !["shared", PAGE_CHOOSER].includes(name) && fs.existsSync(path.join(REPO, "pages", name, "build.mjs"))).sort();
 const PAGE_FULL = "phone-portrait";
 const PAGE_PACED = ["phone-portrait", "phone-landscape"];
@@ -349,8 +348,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     return current;
   };
 
-  const cardOf = (id) => (games.length > 0 && id === games[0].id ? "featured_card" : PAGE_CARDS[id] || id);
-  const startable = (list) => (list.some((g) => !PAGE_CARDS[g.id]) ? list : games).filter((g) => !PAGE_CARDS[g.id]);
+  const cardOf = (id) => (games.length > 0 && id === games[0].id ? "featured_card" : id);
+  const startable = (list) => (list.length > 0 ? list : games);
 
   const scaled = (r, inset = 0) => ({
     x: (r.x + r.w * inset) * dpr,

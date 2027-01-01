@@ -347,37 +347,3 @@ export class PokerHand {
     this.h = -1;
   }
 }
-
-export class QuaysHand {
-  private h: number;
-  readonly generation: number;
-
-  constructor(seed: bigint, seated: number) {
-    const [hi, lo] = seedHalves(seed);
-    this.h = guarded(() => core().lq_new(hi, lo, seated));
-    if (this.h < 0) throw new Error("bad market seats");
-    this.generation = coreGeneration();
-  }
-
-  apply(seat: number, choice: number): { ok: true } | { ok: false; refusal: string } {
-    const r = guarded(() => core().lq_apply(this.h, seat, choice));
-    return r > 0 ? { ok: true } : { ok: false, refusal: REFUSALS[-r] ?? "refused" };
-  }
-
-  bot(): number {
-    const choice = guarded(() => core().lq_bot(this.h));
-    if (choice < 0) throw new Error("no property move available");
-    return choice;
-  }
-
-  view(): { turn: number; over: boolean; winners: number; rolls: number[] } {
-    const n = guarded(() => core().lq_view(this.h));
-    if (!n) throw new Error("no market");
-    return JSON.parse(readOut(n));
-  }
-
-  free(): void {
-    if (this.generation === coreGeneration()) guarded(() => core().lq_free(this.h));
-    this.h = -1;
-  }
-}

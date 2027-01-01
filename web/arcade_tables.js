@@ -39,8 +39,7 @@
 //   arcade_tables_enter_code(flags)      ask for a room code (in the page's
 //                                        sheet, web/arcade_sheet.js), then
 //                                        join it; flags: 1 Vietnamese, 2 a
-//                                        Poker room, 4 Lantern Quays, 8 Bomb
-//                                        Factory
+//                                        Poker room, 8 Bomb Factory
 //   arcade_tables_prompt() -> u32        code prompts closed so far (times
 //                                        4), plus how the last one ended:
 //                                        0 cancelled, 1 a join began,
@@ -110,15 +109,16 @@
 
   function prefix(id) {
     var arenaOn = id === "bomb_factory" && Boolean(window.arcadeNet && window.arcadeNet.arena);
-    return id === "poker" || id === "lantern_quays" || arenaOn ? id + ":" : "";
+    return id === "poker" || arenaOn ? id + ":" : "";
   }
 
   try {
     var q = new URLSearchParams(window.location.search).get("room");
     if (q) {
       q = q.toUpperCase().replace(/[^0-9A-Z]/g, "");
-      if (CODE_RE.test(q)) {
-        startRoom = prefix(new URLSearchParams(window.location.search).get("g")) + q;
+      var linked = new URLSearchParams(window.location.search).get("g");
+      if (CODE_RE.test(q) && linked !== "lantern_quays") {
+        startRoom = prefix(linked) + q;
       }
     }
   } catch (e) {
@@ -600,7 +600,7 @@
 
   function enterCode(flags) {
     var lang = flags & 1;
-    var requested = flags & 8 ? "bomb_factory" : flags & 4 ? "lantern_quays" : flags & 2 ? "poker" : "tien_len";
+    var requested = flags & 8 ? "bomb_factory" : flags & 2 ? "poker" : "tien_len";
     var asked = window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), flags & 8 ? typed : "");
     prompted |= 3;
     asked.then(function (raw) {

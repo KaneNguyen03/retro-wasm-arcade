@@ -25,8 +25,6 @@ WebAssembly.
 | Xếp bài (Solitaire) | Klondike patience, draw one: every deal is one its hints can win; a hint costs 10 points of score, an undo 5. | No |
 | Xì dách | The Vietnamese twenty-one against a dealer bot: ten hands with practice chips, xì bàng, xì dách and ngũ linh. | No |
 
-- Lantern Quays, the earlier property game, is no longer on the lobby; a link to one of
-  its open private rooms still works until it is removed.
 - A finished run with a score above zero earns points for a weekly leaderboard, up to a
   daily cap; the server computes and records them.
 - The arcade is in English and Vietnamese, and takes keyboard, mouse and touch.
@@ -69,9 +67,8 @@ with no server ([details](docs/backend.md#local-development-and-tests)).
   to WebAssembly and built with Trunk. Every picture on screen is drawn in code (text
   uses a font file), and the sound is synthesised. The 3D property game is a page in
   three.js (`pages/`), built into the same `dist/`; its pictures are drawn in code too.
-- **Shared rules crates:** the card rules (`crates/cards`) and the Lantern Quays rules
-  (`crates/quays`) are Rust crates that run in the browser for offline play and, compiled
-  to wasm, on the server for online play. The server has no second copy of a rule.
+- **Shared rules crates:** the card rules (`crates/cards`) are a Rust crate that runs in
+  the browser for offline play and, compiled to wasm, on the server for online play. The server has no second copy of a rule.
 - **Server:** a TypeScript Cloudflare Worker with D1 for accounts and points, and one
   Durable Object per online table.
 - **Hosting:** Cloudflare Pages for the static site. Site and server run on
@@ -104,7 +101,9 @@ They are the rule for every pull request the coordinating agent merges:
 
 One game, Lantern Quays, came from a collaborator's pull request
 ([#175](https://github.com/KaneNguyen03/retro-wasm-arcade/pull/175)) that was merged
-before review. It was reviewed after the merge and is being reworked. Since then every
+before review, and was reviewed after the merge. Later the owner folded the
+hub's property board games into one, and Lantern Quays was retired; the board game that replaced it grew from its rules.
+Since that merge every
 pull request is reviewed before the coordinating agent merges it.
 
 Review reports and their fixes are recorded in the pull requests' descriptions,
@@ -142,7 +141,7 @@ The depth is in [docs/](docs/): start with the [engineering overview](docs/overv
   build puts its licence text at `pho_nghe/licences.txt`.
 - Phố Nghề (`pages/pho_nghe/`, `crates/street/`): by minh.sys (bnhminh1010), written
   with an AI assistant (Claude), under this repository's licence. Its rules grew from
-  this repository's `crates/quays`.
+  Lantern Quays' rules crate (`crates/quays`, since removed).
 - Cờ Tỷ Phú: Đặc Nhiệm, a working title (`pages/dac_nhiem/`): the same board, rules
   and bots with its own figures, made for this project by minh.sys (bnhminh1010) with
   AI assistants (Claude), under this repository's licence. It uses three.js 0.188.0;

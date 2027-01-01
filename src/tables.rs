@@ -220,12 +220,6 @@ thread_local! {
 pub struct JsConn(u32);
 
 impl JsConn {
-    pub fn ask_quays(&mut self) -> Asked {
-        let asked = Asked(self.prompt());
-        self.prompt_game(4);
-        asked
-    }
-
     fn prompt_game(&mut self, flags: u32) {
         let before = self.prompt();
         OWNER.with(|o| o.set(ask(o.get(), self.0, before)));
