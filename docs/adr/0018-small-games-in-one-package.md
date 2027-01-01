@@ -1,6 +1,6 @@
 # 0018. Small games live in one package at `/choi/`
 
-- Status: Accepted
+- Status: Accepted; amended 2027-01-01 (the home page and its covers, below)
 - Date: 2026-12-31
 - Source: the owner's approval of the small-games plan on 2026-12-31; the pull request that adds `pages/choi/`
 
@@ -19,7 +19,8 @@ to make. Adding one must cost one folder, one list entry and one cover.
 Small games live in one package, `pages/choi/`, served at `/choi/`. It has one
 `package.json` and one `package-lock.json` (`three` and `esbuild`, at the
 versions the other pages pin). `pages/choi/client/games.js` is the only list
-of small games, `{ id, vi, en, listed }`; `listed: false` marks a draft, whose
+of small games, `{ id, vi, en, listed, how, players, minutes }` (see the amendment on the
+home page); `listed: false` marks a draft, whose
 page is built and which the home page does not show. It is a second list of
 games beside `games::all()`: the lobby, the server and the points rule do not
 read it. A game is the folder `client/games/<id>/` with a `main.js`. The build
@@ -79,7 +80,16 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   games. It also plays: one seeded run by a scripted player through real presses
   up to the results card, a pause by the button, by a hidden tab and by a lost
   focus, a best score that is stored, shown after a reload and not stored for
-  a run opened with `seed`, and a sound switch that is remembered.
+  a run opened with `seed`, and a sound switch that is remembered. It is red
+  as well when the press on "go on" moves the player, when a held Space closes
+  the results card, when the pause button does not open before the first press
+  or under the card, when the card with a new best does not fit 844 by 390,
+  when the hub's account key changes or the game keeps a key that is not its
+  own, and when the hold does not end at the gate.
+- An automatic pause (a hidden tab, a lost focus) forgives a loose tile under
+  the child and the mynah's count, so that a phone call costs nothing. It does
+  so without limit, which is fine while the best score stays on the device;
+  before any shared ranking, allow it once per noon.
 - A small game follows the hub's test hooks: with `?seed=<n>` in its address,
   and only then, it plays that seed, opens the noon or level a second value
   names (`&noon=<n>` in Trốn Ngủ Trưa), keeps its drawing at the best level,
@@ -94,3 +104,52 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   (`docs/security.md`) before it is built.
 - Revisit when a small game needs an account, points or a server, or when the
   pages' sizes call for a shared bundle.
+
+## Amendment (2027-01-01): the home page and its covers
+
+`/choi/` is a page of tiles: the listed small games first (`client/games.js`),
+then the hub games that one person can play alone (`client/hub.js`), and no
+card game. A hub tile opens its game by the id the hub already knows
+(`/?game=<id>`, `web/arcade_hooks.js`); a test in `pages/choi/test/` holds
+each hub tile to an id in `games::all()`, to the game's title and to its line
+in `src/i18n.rs`, so a renamed or unlisted game fails there, and to a source
+that is no card table. An entry of `games.js` carries what its tile shows:
+`how` (one line in both languages), `players` and `minutes`. The newest game
+goes first in `games.js`: the first tile is drawn large and carries the mark
+"Mới" because it is first, not by a field, so a new game adds its own entry
+at the top and touches no other. The hub's own games follow the hub's language
+setting, not `?lang=`, so only the small games and the board get it passed on.
+The page reads
+Vietnamese without a script; its script adds the other language, the links'
+`?lang=` and the player's own best scores through `store.js`.
+
+**Covers are picture files, the one exception for `pages/`.** The owner
+allowed screenshots of our own games as covers. A cover is a square of 480
+px, WebP, at most 40,000 bytes, in `pages/choi/covers/` and nowhere else,
+named in `pages/choi/covers/manifest.json` with its game, the commit it was
+taken from, how it was made and its sha256. All covers together stay under
+800,000 bytes (20 tiles of at most 40,000; only the first cover loads at
+once, the rest are lazy) and the home page without them under 15,000 compressed
+(`scripts/pages-check.sh`). They are made by the checks themselves, so no
+image tool and no hand is needed: `tools/harness/lib/cover.js` cuts a square
+from a screenshot and lets the check's Chromium encode it; the hub games'
+come from the pictures of the browser check (`harness-out/covers/` of a run),
+a small game's from a cover pose in its pictures file (`covers/` in the
+artifact `small-games-pictures`). No cover shows a name, a logo or a picture
+from elsewhere.
+
+`scripts/guardrails.sh` lets a picture into `pages/` only as such a cover
+(the folder, a real file and no link, a plain lower-case name, the type, the
+size, a name in the manifest). `checkPages` turns the rule round for all of
+`pages/`: outside `node_modules` a file is `.js`, `.mjs`, `.json` or `.html`,
+or a `.webp` in `pages/choi/covers/` with the sha256 its manifest records, and
+anything else is refused, whatever its ending; it also refuses a manifest
+entry whose file is missing. Each
+limit has a failing self-test case. A test in `pages/choi/test/` holds the
+manifest to the tiles, one cover a tile and nothing else in the folder.
+
+The `pictures` job opens `/choi/` at four window sizes in both languages:
+every cover loads, nothing scrolls sideways, every link inside `/choi/`
+answers, the first tile opens its game and its way back returns. The hub
+games' links are followed in the full check (`choi-links`), where the hub is
+built.

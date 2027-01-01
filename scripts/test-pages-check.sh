@@ -62,6 +62,16 @@ for page in demo/index.html 404.html; do
   expect fail "dist/choi/$page over the ceiling" "dist/choi/$page is over its ceiling" 1000
   put "dist/choi/$page" page
 done
+head -c 30000 /dev/urandom | od -An -tx1 >"$TMP/dist/choi/index.html"
+expect fail "the small games' home page over its own ceiling" "over the 15000 of the small games' home page" 100000
+put dist/choi/index.html page
+put pages/choi/covers/demo.webp cover
+expect fail "a cover that the build did not copy" "dist/choi/covers/demo.webp is missing" 1000
+put dist/choi/covers/demo.webp cover
+expect pass "a cover that is built" "covers of the small games: 6 bytes" 1000
+for n in $(seq 21); do head -c 39000 /dev/zero >"$TMP/pages/choi/covers/big$n.webp"; put "dist/choi/covers/big$n.webp" cover; done
+expect fail "covers over their ceiling together" "over 800000" 1000
+rm "$TMP"/pages/choi/covers/big*.webp
 rm "$TMP/dist/choi/demo/index.html"
 expect fail "a small game with no page" "dist/choi/demo/index.html is missing or empty" 1000
 put dist/choi/demo/index.html page

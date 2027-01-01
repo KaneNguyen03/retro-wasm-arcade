@@ -1,6 +1,6 @@
 import { T } from '../../../../shared/client/kit.js';
 import { PI, S2, ball, box, cyl, kit, tor } from '../../../../shared/client/parts.js';
-import { settle } from './settle.js';
+import { settle } from '../../settle.js';
 
 const IRON = 0xaab4bf, FAN = 0x6fb3b8, CLOTH = 0xf6eeda, HEM = 0xd8503f, LEAF = 0x6fae5a, LEAF_LIGHT = 0x9acb6a, TRUNK = 0x8a5a3a, SHADOW = 0x4a3f52, CUP = 0xfbf1dc, POT = 0xd98a4e;
 const RIBBONS = [0xd8503f, 0xf2b632, 0xd8503f], HELMET = 0xd8503f;
