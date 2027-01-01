@@ -8,6 +8,7 @@ const crypto = require("crypto");
 const CRATES = {
   "retro-wasm-arcade": { workspace: ["arena", "cards", "proto"] },
   arena: { workspace: ["rng"], external: false },
+  boards: { workspace: [], external: false },
   cards: { workspace: ["rng"], external: false },
   "core-wasm": { workspace: ["cards", "proto", "arcade-core", "street"], external: false },
   "arcade-core": { workspace: ["arena", "proto"], external: false },
@@ -23,7 +24,7 @@ const SERVER_LEAVES = [GENERATED, "tables/config.ts", "limits/quota.ts", "limits
 const WASM_IMPORTER = "core.ts";
 const CORE_NAMES = ["core", "coreGeneration", "guarded", "readOut"];
 const REGISTRY_IMPORTERS = ["tables/table.ts", "index.ts"];
-const PURE_CRATES = { arena: "crates/arena/src", cards: "crates/cards/src", proto: "crates/proto/src", "arcade-core": "crates/core/src", rng: "crates/rng/src", street: "crates/street/src" };
+const PURE_CRATES = { arena: "crates/arena/src", boards: "crates/boards/src", cards: "crates/cards/src", proto: "crates/proto/src", "arcade-core": "crates/core/src", rng: "crates/rng/src", street: "crates/street/src" };
 const PAGE_CALLS = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon", "importScripts"];
 const SOURCE = /\.[cm]?[jt]sx?$/;
 const LOCAL_SPEC = /^(file|link|portal|workspace|git\+file):|^\.{0,2}\//;
