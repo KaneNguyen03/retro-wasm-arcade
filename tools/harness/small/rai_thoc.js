@@ -124,13 +124,13 @@ async function pictures(first, open) {
     await g.close();
   };
   const posed = async () => {
-    const g = await open(480, 480, { round: 5 });
+    const g = await open(720, 720, { round: 5 });
     await g.start();
     await g.freeze(true);
     await g.change(BUSY);
     await g.wait(900);
     await g.page.addStyleTag({ content: "main, #pause { visibility: hidden !important }" });
-    await g.cover({ x: 0.08, y: 0.16, side: 0.84 });
+    await g.cover({ x: 0.18, y: 0.22, side: 0.65 });
     await g.close();
   };
   const lane = async (...steps) => {

@@ -128,11 +128,11 @@ function lay(state, onPage) {
   for (const one of ways) one.hidden = picked < 0;
   const thinks = state.beat.kind == 'think';
   steps.forEach((one, i) => {
-    one.hidden = !thinks || i >= state.birds.length;
+    one.hidden = !thinks || picked >= 0 || i >= state.birds.length;
     if (one.hidden) return;
     const [x, , z] = centre(state.birds[i].at);
     write(one, `${state.steps} ${t.steps}`);
-    pin(one, onPage([x, 1, z]));
+    pin(one, onPage([x, 1.3, z]));
   });
   for (const sign of signs.flat()) sign.hidden = true;
   if (picked < 0) return;
@@ -140,10 +140,10 @@ function lay(state, onPage) {
   SIDES.forEach(([side, , arrow], s) => {
     pin(ways[s], [safe + side * 33, low + 32]);
     foresee(state, { from: picked, way: side * rightward(picked) }).forEach(({ at, fed }, i) => {
-      const sign = signs[s][i], [px, , pz] = centre(at);
+      const sign = signs[s][i], [px, , pz] = centre(at), rows = state.birds.some(one => one.at == at) ? [.25, .65] : [-.5, 0];
       sign.hidden = false;
       write(sign, `${arrow} ${fed ? t.full : t.birds[i]}`);
-      pin(sign, onPage([px, 0, pz + (s ? .3 : -.3)]));
+      pin(sign, onPage([px, 0, pz + rows[s]]));
     });
   });
 }
