@@ -11,6 +11,8 @@ import { buildSite } from '../site.mjs';
 import { sameWords } from './words.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
+const whole = n => Number.isInteger(n) && n >= 1;
+const countable = players => whole(players) || (Array.isArray(players) && players.length == 2 && players.every(whole) && players[0] < players[1]);
 const untested = (games, dir) => games.map(game => game.id).filter(id => !existsSync(join(dir, `${id}.rules.test.js`)));
 const USED = ['../shared/client/kit.js', 'client/play.js', 'node_modules/three/build/three.core.js'];
 const bundler = (dir, files = ['shared-AAAA1111.js'], alone = files) => async ({ entryPoints, bundle, format, nodePaths, outdir, metafile, splitting, ignoreAnnotations, plugins }) => {
@@ -57,8 +59,13 @@ test('every small game has an id, a name in both languages and a listed flag', (
     assert.ok(game.vi && game.en);
     assert.strictEqual(typeof game.listed, 'boolean');
     assert.deepStrictEqual(Object.keys(game).sort(), ['en', 'how', 'id', 'listed', 'minutes', 'players', 'vi']);
-    assert.ok(game.how.vi && game.how.en && Number.isInteger(game.players) && Number.isInteger(game.minutes));
+    assert.ok(game.how.vi && game.how.en && countable(game.players) && Number.isInteger(game.minutes));
   }
+});
+
+test('the players of a game are a whole number or a rising pair, and nothing else', () => {
+  for (const players of [1, 2, [1, 2]]) assert.ok(countable(players), JSON.stringify(players));
+  for (const players of [0, -1, 1.5, '1', null, undefined, [], [1], [2, 1], [1, 1], [0, 2], [1, 2, 3], [1, '2'], [1, 2.5]]) assert.ok(!countable(players), JSON.stringify(players));
 });
 
 test('every small game has its rules test, test/<id>.rules.test.js', fixture((dir) => {

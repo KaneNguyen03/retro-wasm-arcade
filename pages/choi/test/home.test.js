@@ -26,8 +26,13 @@ test('the tiles are the listed small games first, then the hub games one person 
       const { name, how, marks } = words(tile, lang);
       assert.ok(name && how && how.length <= 60 && marks.length == 3 && marks.every(mark => mark && !mark.includes('{}')), `${tile.id} ${lang}`);
     }
-    assert.ok(tile.players >= 1 && tile.minutes >= 1);
+    assert.ok([tile.players].flat()[0] >= 1 && tile.minutes >= 1);
   }
+});
+
+test('a tile says for how many people its game is: one number, or from one number to another', () => {
+  const said = players => ['vi', 'en'].map(lang => words({ ...TILES[0], players }, lang).marks[0]);
+  assert.deepStrictEqual([said(1), said(2), said([1, 2])], [['1 người', '1 player'], ['2 người', '2 players'], ['1–2 người', '1–2 players']]);
 });
 
 test('a hub tile opens its game by the id the hub knows, under the name and the line the hub shows', () => {

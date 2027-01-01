@@ -167,7 +167,9 @@ card game. A hub tile opens its game by the id the hub already knows
 each hub tile to an id in `games::all()`, to the game's title and to its line
 in `src/i18n.rs`, so a renamed or unlisted game fails there, and to a source
 that is no card table. An entry of `games.js` carries what its tile shows:
-`how` (one line in both languages), `players` and `minutes`. The newest game
+`how` (one line in both languages), `players` (a whole number, or a rising pair
+such as `[1, 2]` for a game that one or two people play on one device; the tile
+then says "1–2 người") and `minutes`. The newest game
 goes first in `games.js`: the first tile is drawn large and carries the mark
 "Mới" because it is first, not by a field, so a new game adds its own entry
 at the top and touches no other. The hub's own games follow the hub's language
