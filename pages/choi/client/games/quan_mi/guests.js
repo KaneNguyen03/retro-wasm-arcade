@@ -15,7 +15,7 @@ const LOOKS = {
 const WEARS = {
   auntie(k, head) {
     k.F(head, dome(.47), HAIR, [0, .02, -.05], { r: [-.35, 0, 0] });
-    k.A(head, lathe('qm-hat', [[.74, 0], [0, .5], [0, .46], [.7, -.02]], 28), STRAW, [0, .24, -.08], { r: [-.22, 0, 0] });
+    k.A(head, lathe('qm-hat', [[.74, 0], [0, .5], [0, .46], [.7, -.02]], 28), STRAW, [0, .24, -.08], { r: [-.22, 0, 0] }).castShadow = false;
     for (const s of S2) k.N(head, cyl(.02, .02, .5, 6), RIBBON, [s * .4, -.1, .08], { r: [0, 0, -s * .32] });
   },
   rider(k, head) {
