@@ -1,6 +1,8 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { FULL, PATIENCE, STEP, TICKS, TILE, WARN, create, level, step } from '../client/games/tron_ngu_trua/rules.js';
+import { TEXT } from '../client/games/tron_ngu_trua/text.js';
+import { sameWords } from './words.js';
 
 const SEEDS = Array.from({ length: 200 }, (_, i) => i + 1);
 const LAG = 15;
@@ -226,3 +228,5 @@ test('the same seed gives the same tiles and the same first noise in noons 1 to 
   }
   assert.notDeepStrictEqual(houses(1, 0), houses(2, 0));
 });
+
+test('Vietnamese and English say the same things', () => sameWords(TEXT, 'tron_ngu_trua'));

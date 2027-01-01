@@ -1,6 +1,6 @@
 # 0003. No image assets: everything drawn in code
 
-- Status: Accepted; amended by [0014](0014-bomb-factory-pictures-as-files.md) (Bomb Factory's pictures, 2026-12-24)
+- Status: Accepted; amended by [0014](0014-bomb-factory-pictures-as-files.md) (Bomb Factory's pictures, 2026-12-24) and by [0018](0018-small-games-in-one-package.md) (covers of the small games' home page, 2027-01-01)
 - Date: 2026-11-27 (guardrail in `d2927df`)
 - Source: AGENTS.md "The owner's rules", `docs/assets.md`, `scripts/guardrails.sh`; the size and copied-art reasoning in Context is inferred
 
@@ -27,3 +27,10 @@ synthesised in `src/sound.rs`.
   covers it.
 - Images exist only under `docs/`: `docs/images/` for the README and
   `docs/screenshots/` for the docs.
+
+## Amendment (2027-01-01): covers of the small games' home page
+
+A second kind of picture file is allowed: the covers in `pages/choi/covers/`.
+Each is a screenshot of one of our own games, so the games themselves are
+still drawn in code and no picture comes from elsewhere. The limits and the
+checks are in [ADR 0018](0018-small-games-in-one-package.md).

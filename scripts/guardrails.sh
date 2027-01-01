@@ -98,11 +98,17 @@ for f in "${FILES[@]}"; do
   [[ "$f" == "$PICTURES/manifest.json" ]] && has_manifest=1
 done
 in_pictures() { [[ $has_manifest -eq 1 ]] && in_folder "$1" "$PICTURES"; }
+COVERS=pages/choi/covers
+COVER_BYTES=40000
+is_cover() {
+  [[ ! -L "$1" && "${1##*/}" =~ ^[a-z0-9_]+\.webp$ ]] && in_folder "$1" "$COVERS" && [[ -f "$COVERS/manifest.json" ]] \
+    && grep -qF "\"file\": \"${1##*/}\"" "$COVERS/manifest.json" && [[ $(wc -c <"$1") -le $COVER_BYTES ]]
+}
 
 images=() misplaced=() stray=() other=()
 licensed_fonts=0 licensed_sounds=0 has_fonts=0 has_sounds=0
 for f in "${FILES[@]}"; do
-  if imatch "$f" "\.($IMAGE_EXT)$" && [[ "$f" != docs/* ]] && ! { in_pictures "$f" && imatch "$f" "\.($PICTURE_EXT)$"; }; then
+  if imatch "$f" "\.($IMAGE_EXT)$" && [[ "$f" != docs/* ]] && ! { in_pictures "$f" && imatch "$f" "\.($PICTURE_EXT)$"; } && ! is_cover "$f"; then
     images+=("$f")
   fi
   if imatch "$f" "\.($FONT_EXT)$" && ! in_folder "$f" assets/fonts; then
@@ -132,7 +138,7 @@ for f in "${FILES[@]}"; do
     fi
   fi
 done
-report "image or video files outside docs/ and the pictures' folders (draw it in code instead; docs/adr/0014):" ${images[@]+"${images[@]}"}
+report "image or video files outside docs/ and the pictures' folders (draw it in code instead; docs/adr/0014; a cover of the small games is a .webp of at most $COVER_BYTES bytes in $COVERS that its manifest.json names, docs/adr/0018):" ${images[@]+"${images[@]}"}
 report "font or sound files outside assets/fonts/ or assets/sounds/ (see docs/assets.md):" ${misplaced[@]+"${misplaced[@]}"}
 report "files in assets/ outside assets/fonts/, assets/sounds/, assets/i18n/*.json and the pictures' folders:" ${stray[@]+"${stray[@]}"}
 report "files in assets/fonts/ or assets/sounds/ that are neither fonts, sounds, a licence nor a README:" ${other[@]+"${other[@]}"}

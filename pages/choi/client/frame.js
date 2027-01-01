@@ -3,7 +3,7 @@ const CSS = `
 #pause i { display: block; width: 5px; height: 16px; border-radius: 2px; background: #07060c }
 #panel, #card { position: fixed; left: 0; right: 0; z-index: 5; display: grid; justify-items: center; gap: 10px; color: #07060c; text-align: center }
 #panel[hidden], #card[hidden] { display: none }
-#panel { top: 0; bottom: 0; place-content: center; padding: 20px; background: rgba(12, 11, 22, .45) }
+#panel { z-index: 6; top: 0; bottom: 0; place-content: center; padding: 20px; background: rgba(12, 11, 22, .45) }
 #panel > div, #card > div { display: grid; gap: 10px; width: min(100%, 340px); padding: 16px; border: 2.5px solid #07060c; border-radius: 14px; background: #fff7df }
 #card { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); padding: 0 10px; pointer-events: none }
 #card > div { pointer-events: auto }
@@ -20,14 +20,14 @@ const CSS = `
 }
 `;
 
-const el = (tag, parent, text = '', id = '') => {
+export const el = (tag, parent, text = '', id = '') => {
   const node = parent.appendChild(document.createElement(tag));
   node.textContent = text;
   if (id) node.id = id;
   return node;
 };
 
-export function frame({ bar, root, words: t, pause, resume, sound, again }) {
+export function frame({ bar, root, back, words: t, pause, resume, sound, again }) {
   el('style', document.head, CSS);
   const button = el('button', bar, '', 'pause');
   button.type = 'button';
@@ -44,7 +44,7 @@ export function frame({ bar, root, words: t, pause, resume, sound, again }) {
   el('h2', sheet, t.paused);
   const go = el('button', sheet, t.resume, 'go'), voice = el('button', sheet, '', 'sound'), leave = el('a', sheet, t.lobby, 'leave');
   go.type = voice.type = 'button';
-  leave.href = '../../';
+  leave.href = back;
   go.onclick = resume;
   let loud = true;
   const label = () => {
@@ -71,7 +71,7 @@ export function frame({ bar, root, words: t, pause, resume, sound, again }) {
   fresh.className = 'fresh';
   fresh.id = 'card-best';
   rows.id = 'card-rows';
-  card.setAttribute('aria-describedby', 'card-best card-rows');
+
   more.type = 'button';
   more.onclick = again;
   root.tabIndex = -1;
@@ -85,13 +85,14 @@ export function frame({ bar, root, words: t, pause, resume, sound, again }) {
     },
     close() {
       panel.hidden = true;
-      root.focus();
+      (card.hidden ? root : more).focus();
     },
     get paused() { return !panel.hidden; },
     result({ title, lines, best }) {
       reason.textContent = title;
       card.setAttribute('aria-label', title);
       fresh.hidden = !best;
+      card.setAttribute('aria-describedby', best ? 'card-best card-rows' : 'card-rows');
       rows.replaceChildren();
       for (const [name, value] of lines) {
         el('dt', rows, name);

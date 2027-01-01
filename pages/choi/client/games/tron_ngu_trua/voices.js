@@ -1,4 +1,4 @@
-import { parts, puff, tone } from '../../sound.js';
+import { parts, puff, tone, wires } from '../../sound.js';
 import { breathe, snore } from './hear.js';
 
 const SHOTS = {
@@ -19,46 +19,14 @@ const SHOTS = {
     tone({ at: .2, f: 212, g: 310, d: .3, v: .26, type: 'sawtooth', attack: .04, cut: 1100 });
     puff({ f: 700, g: 1100, d: .5, v: .08, q: 3, attack: .06 });
   },
-  best() {
-    for (const [i, f] of [523, 659, 784].entries()) tone({ at: i * .13, f, d: .3, v: .14, type: 'sine' });
-  },
   mumble() {
     tone({ f: 190, g: 165, d: .24, v: .2, type: 'sawtooth', attack: .06, cut: 900 });
     tone({ at: .26, f: 175, g: 150, d: .3, v: .18, type: 'sawtooth', attack: .06, cut: 900 });
   },
 };
 
-function build({ ctx, out, hiss }) {
-  const gain = (to, level = 0) => {
-    const node = ctx.createGain();
-    node.gain.value = level;
-    node.connect(to);
-    return node;
-  };
-  const band = (to, type, f, q = 1) => {
-    const node = ctx.createBiquadFilter();
-    node.type = type;
-    node.frequency.value = f;
-    node.Q.value = q;
-    node.connect(to);
-    return node;
-  };
-  const wave = (to, type, f) => {
-    const node = ctx.createOscillator();
-    node.type = type;
-    node.frequency.value = f;
-    node.connect(to);
-    node.start();
-    return node;
-  };
-  const air = to => {
-    const node = ctx.createBufferSource();
-    node.buffer = hiss;
-    node.loop = true;
-    node.connect(to);
-    node.start();
-    return node;
-  };
+function build(audio) {
+  const { out } = audio, { gain, band, wave, air } = wires(audio);
 
   const fan = gain(out), blades = gain(fan, .6);
   const hum = wave(band(fan, 'bandpass', 430, 1), 'sawtooth', 92);
