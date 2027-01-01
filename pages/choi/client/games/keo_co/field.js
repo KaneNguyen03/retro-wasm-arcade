@@ -1,4 +1,4 @@
-import { PI, S2, T, ball, box, cap, cyl, dome, kit, mat, tor } from '../../../../shared/client/parts.js';
+import { PI, S2, T, ball, box, cap, cyl, kit, mat, tor } from '../../../../shared/client/parts.js';
 import { settle } from '../../settle.js';
 import { HANDS, LINE, ground } from './rules.js';
 import { kid } from './kids.js';
@@ -15,10 +15,9 @@ const part = (parent, at, make, turn = [0, 0, 0], size = 1) => {
 };
 
 function straw(g) {
-  k.A(g, cyl(.75, .95, .9, 16), STRAW, [0, .45, 0]);
-  k.A(g, dome(.95), STRAW, [0, .85, 0], { s: [1, .95, 1] });
-  k.F(g, tor(.86, .04), POLE, [0, .6, 0], { r: [PI / 2, 0, 0] });
-  k.F(g, cyl(.06, .06, .8, 8), POLE, [0, 1.95, 0]);
+  for (const [low, high, y] of [[1, .84, .3], [.96, .6, .85], [.72, .1, 1.45]]) k.A(g, cyl(high, low, .62, 14), STRAW, [0, y, 0]);
+  k.F(g, cyl(.05, .05, .7, 8), POLE, [0, 2, 0]);
+  for (let i = 0; i < 12; i++) k.N(g, cyl(.02, .02, .5, 4), 0xc9952f, [Math.cos(i * .524) * .95, .32, Math.sin(i * .524) * .95], { r: [0, -i * .524, .22] });
 }
 
 function buffalo(g) {
@@ -37,7 +36,7 @@ function scenery(root) {
   part(root, [0, 0, 0], g => {
     k.N(g, box(60, .1, 60, .01), GRASS, [0, -.08, 0]);
     k.N(g, box(4.6, .06, 19.6, .02), EARTH, [0, -.03, 0]);
-    for (const s of S2) k.N(g, cyl(2.3, 2.3, .06, 28), EARTH, [0, -.032, s * 9.7]);
+    for (const s of S2) k.N(g, cyl(2.3, 2.3, .06, 28), EARTH, [0, -.05, s * 9.7]);
     for (const s of S2) k.N(g, box(3.4, .02, .11, .004), CHALK, [0, .012, s * LINE / UNIT]);
     k.N(g, box(1.1, .02, .07, .004), CHALK, [0, .01, 0]);
     for (let i = 0; i < 34; i++) {
@@ -143,7 +142,7 @@ export function field(scene, calm) {
     k.F(g, ball(.13, 12), RED, [0, 0, 0]);
     for (const s of S2) k.F(g, box(.13, .03, .42, .01), RED, [s * .2, -.1, 0], { r: [0, s * 1.1, s * -.5] });
   });
-  const tassels = ROWS.map(() => part(root, [0, 0, 0], tassel)), duck = part(root, [0, 0, 0], duckling);
+  const tassels = ROWS.map(() => part(root, [0, 0, 0], tassel, [0, 0, 0], 1.35)), duck = part(root, [0, 0, 0], duckling, [0, 0, 0], 1.8);
   const splashes = ROWS.map(() => [MUD, 0xf3dcb4].map(color => part(root, [0, 0, 0], drops(color))));
   const ring = (color, r) => g => k.N(g, tor(.5, r), color, [0, 0, 0], { r: [PI / 2, 0, 0], e: 1 });
   const rings = ROWS.map(() => [ring(CHALK, .045), ring(GOLD, .1)].map(make => part(root, [0, 0, 0], make)));

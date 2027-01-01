@@ -25,6 +25,11 @@ const TWO_WAVES = (s) => {
   s.sides[1] = { act: "", since: 90, deaf: 0 };
   s.waves = [1, -1].map((way) => ({ at: way * 2300, way, pace: 80, force: 1600, over: 0, lead: -99, chick: false }));
 };
+const TAP_NOW = (s) => {
+  Object.assign(s, { pos: 0, rest: 0 });
+  s.sides = [0, 1].map(() => ({ act: "", since: 90, deaf: 0 }));
+  s.waves = [{ at: 3650, way: 1, pace: 68, force: 1400, over: 0, lead: -99, chick: false }];
+};
 const YANKED = (s) => {
   Object.assign(s, { pos: 900, rest: 0 });
   s.sides[0] = { act: "heave", since: 50, deaf: 0 };
@@ -60,6 +65,9 @@ async function pictures(first, open) {
     await first.until((s) => s.waves.some((w) => w.way > 0 && w.at > 3700) || s.sides[0].act || s.sides[1].act);
     await first.freeze(true);
     await first.shot("2-first-wave");
+    await first.change(TAP_NOW);
+    await first.wait(500);
+    await first.shot("2-tap-now");
     await first.change(MID_RALLY);
     await first.wait(500);
     await first.shot("3-a-wave-on-its-way");
@@ -94,14 +102,14 @@ async function pictures(first, open) {
     await g.close();
   };
   const posed = async () => {
-    const g = await open(720, 720, { bout: 2 });
+    const g = await open(1600, 800, { bout: 2 });
     await g.start();
     await g.ticks(4);
     await g.freeze(true);
     await g.change(MID_RALLY);
     await g.wait(900);
-    await g.page.addStyleTag({ content: "main, #pause { visibility: hidden !important }" });
-    await g.cover({ x: 0.14, y: 0.2, side: 0.72 });
+    await g.page.addStyleTag({ content: "main, #pause, #shouts { visibility: hidden !important }" });
+    await g.cover({ x: 0.06, y: 0.07, side: 0.9 });
     await g.close();
   };
   const lane = async (...steps) => {

@@ -2,7 +2,7 @@ import { clamp } from '../../ease.js';
 import { BREAK, HANDS, LINE, TICKS, ground, open, pace, toward } from './rules.js';
 
 export const UNIT = 1000, GRIP = .66, KIDS = 3, TAIL = 7.1, FOV = 30;
-const TILT = 1.02, WIDTH = .42, LESSON = 4 * TICKS, WORD = 42;
+const TILTS = [1.02, .8], WIDTH = .42, LESSON = 4 * TICKS, WORD = 42;
 const HIGH = 1.55, ENDS = 8.5, BROAD = 1.5;
 
 export const upright = (w, h) => h >= w;
@@ -16,7 +16,7 @@ export const whose = (two, { x, y, key }, w, h) => {
 export function camera(w, h, top, bottom) {
   const tall = upright(w, h), half = Math.tan(FOV * Math.PI / 360);
   const spots = [-1, 1].flatMap(s => [0, HIGH].flatMap(y => [-1, 1].map(b => [s * ENDS, y, b * BROAD])));
-  const from = [Math.cos(TILT), Math.sin(TILT)];
+  const from = [Math.cos(TILTS[+tall]), Math.sin(TILTS[+tall])];
   const at = ([along, y, across], away, aim) => {
     const [flat, side] = tall ? [along, across] : [across, -along];
     const deep = away - ((flat - aim) * from[0] + y * from[1]);

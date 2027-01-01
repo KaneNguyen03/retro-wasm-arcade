@@ -22,12 +22,13 @@ export function kid(parent, who, i) {
   const head = [0, .66, -.03];
   k.A(trunk, ball(.265, 14), SKIN, head);
   k.A(trunk, dome(.28), hair[i], [0, .69, .01], { r: [.35, 0, 0] });
-  k.F(trunk, tor(.262, .032), band, [0, .74, -.02], { r: [PI / 2 + .12, 0, 0] });
+  k.F(trunk, dome(.292), shirt, [0, .735, .015], { r: [.2, 0, 0], s: [1, .92, 1] });
+  k.F(trunk, tor(.272, .036), band, [0, .74, -.02], { r: [PI / 2 + .12, 0, 0] });
   for (const s of S2) {
     k.F(trunk, cyl(.02, .045, .18, 6), band, [s * .06, .66, .3], { r: [.5, 0, s * .45] });
     k.N(trunk, ball(.034, 8), EYE, [s * .1, .66, -.28], { s: [1, 1.4, .6] });
     k.N(trunk, ball(.045, 8), BLUSH, [s * .165, .59, -.235], { s: [1, .6, .5] });
-    if (i == 1) k.F(trunk, ball(.09, 10), hair[i], [s * .29, .66, .08], { s: [.8, 1.4, .8] });
+    if (i == 1) k.F(trunk, ball(.1, 10), hair[i], [s * .31, .62, .1], { s: [.8, 1.4, .8] });
     const hand = [-off, GRIP - .44 - .06, -.36 - .09 * s];
     limb(trunk, [s * .15, .36, -.02], [(s * .15 - off) / 2, .24, -.22], .055, shirt);
     limb(trunk, [(s * .15 - off) / 2, .24, -.22], hand, .045, SKIN);
