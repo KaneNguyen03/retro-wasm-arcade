@@ -42,6 +42,12 @@ export const BOARD_TIME_UP = 5;
 /** The board game: a connected player who missed this many steps in a row, about a minute and a half, is not there. */
 export const BOARD_MISSED_MOST = 20;
 
+/** The board game: a player who missed this many since their last step, connected or not, is not there, however often they came back. More than the two minutes an offline seat is held can hold (about 50). */
+export const BOARD_MISSED_ANYWHERE = 60;
+
+/** Why a board game's sockets close (4006) when the game is switched off. */
+export const CLOSED_SWITCHED_OFF = "switched off";
+
 /** Seats at a table of each game: the board game three, Tiến lên four, Poker up to six (a private
  *  room may choose 2 to 6). */
 export const SEATS: Record<GameId, number> = { tien_len: 4, poker: 6, board: 3 };
@@ -204,7 +210,8 @@ export function gameOfId(x: string): GameId | null {
 }
 
 /** Where a shared private room opens: the share base, code and non-default game. */
-export function shareLink(base: string, code: string, game: GameId): string {
+export function shareLink(base: string, code: string, game: GameId, mode?: string): string {
+  if (game === "board") return base.replace("?room=", `${mode}/?room=`) + code;
   return base + code + (game === "tien_len" ? "" : "&g=" + game);
 }
 

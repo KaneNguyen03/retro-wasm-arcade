@@ -1,6 +1,9 @@
 import { ANY, ROLLS } from './rules.js';
 
 export const bots = ({ rules, page, random }) => ({
+  roll: n => rules.X.roll(n),
+  depart: to => rules.X.depart(to),
+  decide: choice => rules.X.decide(...choice),
   dice: list => list.map(() => [1 + random(6), 1 + random(6)]),
   flight: s => page.isMe(s.turn) ? page.unless(page.askFlight(s), ANY) : ANY,
   async toss(s, id, ask) {

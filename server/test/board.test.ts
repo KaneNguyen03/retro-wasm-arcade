@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { BOARD_MODES, CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { utcDayOf } from "../src/shared/time";
-import { BoardHand, boardBuild, boardRules, isBoardStep } from "../src/tables/rules_board";
-import { BOARD_MISSED_MOST, BOARD_TIME_UP, CLOCK } from "../src/tables/config";
+import { BoardHand, boardBuild, boardRules, isBoardStep, withoutDuel } from "../src/tables/rules_board";
+import { BOARD_MISSED_MOST, BOARD_TIME_UP, CLOCK, CLOSED_SWITCHED_OFF } from "../src/tables/config";
 import { core, coreGeneration } from "../src/core";
 import type { TableState } from "../src/tables/table";
 import { freeze, setTableWrites } from "./connection-helpers";
@@ -99,8 +99,11 @@ describe("the board game switched off", () => {
     await deal(a, { t: "start" });
     await play([a, b], 4);
     await vars(a.table, { TABLE_BOARD: "off" });
+    let why = "";
+    a.ws!.addEventListener("close", (e) => (why = e.reason));
     a.send({ t: "board", hand: 1, ply: 4, step: 0 });
     await until(() => a.closedWith !== null && b.closedWith !== null, "both leave");
+    expect(why).toBe(CLOSED_SWITCHED_OFF);
     const s = await snapshot(a.table, (v) => v.state!);
     expect(s.hand).toMatchObject({ result: { aborted: "tables_full" } });
     expect(s.hand!.moves).toHaveLength(4);
@@ -303,6 +306,17 @@ describe("the end of a board game", () => {
     }
   });
 
+  it("BOARD_WRITES_MOST only ever ends a game sooner", async () => {
+    for (const [most, writes, phase] of [["24", 24, "results"], ["24", 20, "playing"], ["9000", TABLE_LIMITS.boardWritesMost, "results"], ["nonsense", 700, "playing"]] as const) {
+      const [a] = await open(2);
+      await deal(a, { t: "start" });
+      await vars(a.table, { BOARD_WRITES_MOST: most });
+      await patch(a.table, (s) => void (s.hand!.writes = writes));
+      await advance(a.table, 1);
+      expect(await snapshot(a.table, (v) => v.state!.phase), `${most} at ${writes}`).toBe(phase);
+    }
+  });
+
   it("needs room for its own 240 writes at the deal, and not one more", async () => {
     expect(TABLE_LIMITS.boardWritesHold).toBe(240);
     for (const room of [239, 240]) {
@@ -378,6 +392,41 @@ describe("the end of a board game", () => {
   });
 });
 
+describe("a player who keeps missing steps", () => {
+  it("is counted while offline too, and is gone after 60 whatever they reconnect; a step they take clears it", async () => {
+    const [a] = await open(1, LONG);
+    a.send({ t: "seat", seat: 1, bot: 0 });
+    await until(() => a.state.seats[1].kind === "bot", "a bot");
+    await deal(a, { t: "start" });
+    const seat = () => snapshot(a.table, (v) => [v.state!.phase, v.state!.seats[0].missed ?? 0, v.state!.seats[0].missedOffline ?? 0]);
+    const mine = () => until(async () => (await snapshot(a.table, (v) => v.hand().turn)) === 0, "the player's turn");
+    await mine();
+    a.close();
+    await settle();
+    await advance(a.table, CLOCK.away + 1);
+    await mine();
+    const [, online, offline] = await seat();
+    expect([online, offline]).toEqual([0, expect.any(Number)]);
+    expect(offline).toBeGreaterThan(0);
+
+    expect((await a.join(TABLE_RESUME_PATH, { table: a.table })).status).toBe(200);
+    await patch(a.table, (s) => void (s.seats[0].missedOffline = 58));
+    await skew(a.table, CLOCK.boardStep);
+    const { ply } = (await a.latest()).hand;
+    for (const step of [0, 1, 2]) if ((await refusal(a, { t: "board", hand: 1, ply, step }, { skew: 0 })) === null) break;
+    expect((await seat()).slice(1)).toEqual([0, 0]);
+
+    await mine();
+    await patch(a.table, (s) => void (s.seats[0].missedOffline = 59));
+    a.close();
+    await settle();
+    expect((await seat())[0]).toBe("playing");
+    await advance(a.table, CLOCK.away + 1);
+    await until(async () => (await seat())[0] === "waiting", "the game is given up");
+    expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBe("abandoned");
+  });
+});
+
 describe("a board game everyone left with someone waiting for a seat", () => {
   it("seats them, and with a bot there deals after the wait of any private room, not before", async () => {
     const [a] = await open(1, LONG);
@@ -409,6 +458,11 @@ describe("a board in the rules module", () => {
     g.free();
     expect(() => g.now()).toThrow("lost");
     expect(() => new BoardHand(SEED, 1, "test")).toThrow("seats");
+  });
+
+  it("never has a bot ask for a duel, and leaves every other step of its as it is", () => {
+    expect([6, 6 + 64 * 9].map(withoutDuel)).toEqual([1, 1]);
+    for (const step of [0, 1, 2, 3, 4, 5, 5 + 64 * 7, 32, 38, 63, 2 ** 49 + 2]) expect(withoutDuel(step)).toBe(step);
   });
 
   it("frees the board a table held before, so waking again and again fills nothing", () => {

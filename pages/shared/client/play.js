@@ -9,6 +9,7 @@ import { trays, tickTrays } from './dice.js';
 import { rank } from './order.js';
 import { ACT, ANY, HOTEL, bits, silent, table } from './rules.js';
 import { bots } from './bots.js';
+import { friends } from './room.js';
 import { openAt } from './quality.js';
 
 export async function boot(theme) {
@@ -36,21 +37,22 @@ const keep = (key, value) => {
 };
 
 let lang = [Q.get('lang'), keep('lang')].find(x => x == 'vi' || x == 'en') ?? 'vi';
-let speed = [Q.get('speed'), keep('speed')].map(Number).find(x => [1, 2, 4].includes(x)) ?? 1;
+let chosen = [Q.get('speed'), keep('speed')].map(Number).find(x => [1, 2, 4].includes(x)) ?? 1, speed = chosen;
 let auto = Q.get('auto') == '1';
 let loud = keep('sound') != 'off';
 let count = 4, map = fallbackMap, seats = 4, me = 0, mine = isPerson(keep('person')) ? keep('person') : defaultPerson;
 let nick = tidy(Q.get('name') ?? keep('name'));
 let board = null, run = 0, team = [], colors = [], faces = [], asking = null, log = [], shown = {}, near = '', playing = 0;
 let W = 0, H = 0, wide = false;
-let source = null, moving = null, ground = fallbackMap, order = null, owed = [], here = 0, tapped = -1;
+let online = null, source = null, moving = null, ground = fallbackMap, order = null, owed = [], here = 0, tapped = -1;
 
 const t = (key, ...a) => { const v = TEXT[lang][key]; return typeof v == 'function' ? v(...a) : v; };
 const line = (key, ...a) => TEXT[lang].l[key](...a);
 const money = n => n >= 1e6 ? +(n / 1e6).toFixed(2) + 'M' : Math.round(n / 1e3) + 'K';
 const color = p => css(colors[p]);
 const ink = p => { const c = colors[p]; return (c >> 16) * .3 + (c >> 8 & 255) * .6 + (c & 255) * .1 > 150 ? '#07060c' : '#fff'; };
-const called = p => p == me && nick;
+const called = p => online ? online.names[p] : p == me && nick;
+const absent = p => online && !(online.mask >>> p & 1);
 const name = p => called(p) || personName(team[p]);
 const isMe = p => p == me && !auto;
 const who = p => isMe(p) && lang == 'vi' && !called(p) ? t('you') : name(p);
@@ -69,8 +71,11 @@ const random = n => {
 
 class Stop extends Error {}
 class Auto extends Error {}
+class Ended extends Error {
+  constructor(result) { super(); this.result = result; }
+}
 const check = id => { if (id != run) throw new Stop(); };
-const held = () => document.hidden || !$('#menu').hidden;
+const held = () => document.hidden || !online && !$('#menu').hidden;
 let waiting = [];
 const resume = () => { if (!held()) for (const go of waiting.splice(0)) go(); };
 const pause = async (ms, id) => {
@@ -813,7 +818,7 @@ async function depart(s, id) {
   const p = s.turn, to = await source.flight(s, id);
   check(id);
   if (to < 0) return false;
-  if (!X.depart(to)) throw new Error('refused to fly to ' + to);
+  if (!source.depart(to)) throw new Error('refused to fly to ' + to);
   const { at } = cur().R, said = ['fly', who(p), spot(at)];
   owe(p, said);
   sync();
@@ -838,7 +843,7 @@ async function roll(s, id) {
   const [dice] = trays(1), small = H < 520;
   const spec = { p, verb: own ? t('yours') : t('rolls'), dice: dice.dress(trayFor(p, small ? 250 : 312, small ? 104 : 164)).canvas, note: held ? t('isleroll') : '' };
   const n = await source.toss(s, id, () => { cue('turn'); return ask({ ...spec, stay: 1, rows: [{ v: 1, label: t('roll'), main: 1 }] }); });
-  if (!X.roll(n)) throw new Error('refused to roll');
+  if (!source.roll(n)) throw new Error('refused to roll');
   const R = cur().R, a = 1 + Math.floor(n / 6) % 6, b = 1 + n % 6, moves = cur().P[p].at != P.at;
   const said = moves ? ['move', who(p), a + b, spot(R.at)] : ['stuck', who(p)];
   const stranded = moves && R.at == 8 && ['stranded', who(p)], salary = R.amount && ['salary', who(p)];
@@ -969,14 +974,17 @@ async function turn(id) {
   for (;;) {
     const a = cur(), L = offers(), choice = await source.choice(a, L, id);
     check(id);
-    if (!X.decide(...choice)) throw new Error('refused ' + choice);
+    if (!source.decide(choice)) throw new Error('refused ' + choice);
     const b = cur();
     await perform(a, b, id);
     if (b.over || !b.rolled) break;
   }
 }
 async function turns(id) {
-  while (!cur().over) await turn(id);
+  while (!cur().over) {
+    if (source.skip?.()) place();
+    else await turn(id);
+  }
   finish(id);
 }
 const region = i => {
@@ -986,18 +994,18 @@ const region = i => {
   stand(i);
 };
 const stand = i => { here = i; feed(); };
-const finish = (id, again) => {
-  const s = cur(), w = s.winner, e = $('#end');
+const finish = (id, again, { winner: w, how } = cur()) => {
+  const s = cur(), e = $('#end');
   hud();
   hide();
   $('#alarm').hidden = true;
   board.offer(s.T.map((q, i) => i).filter(i => s.T[i].win));
   if (!again) cue('win');
   $('#eh').textContent = isMe(w) ? t('youwin') : t('win', name(w));
-  $('#ew').textContent = TEXT[lang].how[s.how];
+  $('#ew').textContent = TEXT[lang].how[how];
   e.style.setProperty('--own', color(w));
   $('#ef').src = board.photo(team[w], 150, 96);
-  $('#el').replaceChildren(...s.P.map((P, p) => ({ P, p }))
+  $('#el').replaceChildren(...s.P.map((P, p) => ({ P, p })).filter(x => !absent(x.p))
     .sort((a, b) => (b.p == w) - (a.p == w) || b.P.alive - a.P.alive || b.P.worth - a.P.worth)
     .map(({ P, p }, i) => {
       const r = el('div', 'row');
@@ -1006,9 +1014,12 @@ const finish = (id, again) => {
       return r;
     }));
   $('#again').textContent = t('again');
+  $('#again').disabled = false;
+  $('#eleave').textContent = t('toboards');
+  $('#eleave').hidden = !online;
   $('#see').textContent = t('see');
-  if (!again) banner($('#eh').textContent + ' ' + TEXT[lang].how[s.how], w, 5000);
-  setTimeout(() => { if (id == run) e.hidden = false; }, again ? 0 : 1800 / speed);
+  if (!again) banner($('#eh').textContent + ' ' + TEXT[lang].how[how], w, 5000);
+  setTimeout(() => { if (id == run) { e.hidden = false; if (online) $('#again').focus({ preventScroll: true }); } }, again ? 0 : 1800 / speed);
 };
 
 const alone = () => {
@@ -1020,6 +1031,10 @@ const alone = () => {
 };
 const page = {
   isMe, choose, selling, showChoice, askFlight, check: id => check(id),
+  interrupt: () => asking?.auto(),
+  end: result => { throw new Ended(result); },
+  late: p => banner(t(isMe(p) ? 'lateyou' : 'late', name(p)), p, 3200),
+  hurry: n => { speed = Math.max(chosen, n); },
   unless: (question, then) => question.catch(e => { if (!(e instanceof Auto)) throw e; return then; }),
 };
 const stuck = (why, again) => {
@@ -1050,14 +1065,17 @@ const revive = async () => {
   document.body.dataset.redrawn = digest(cur());
   await play(id);
 };
-async function game({ who: them, seat: own, land, moves }) {
+async function game({ who: them, seat: own, land, moves, dealt = null, ready }) {
   const id = ++run;
+  online = dealt;
+  speed = chosen;
+  if (online) auto = false;
   team = them;
   seats = team.length;
   me = own;
   ground = land;
   moving = moves;
-  order = null;
+  order = online && online.order.filter(p => !absent(p));
   owed = [];
   colors = seatColors(team);
   stage?.end();
@@ -1065,9 +1083,18 @@ async function game({ who: them, seat: own, land, moves }) {
   log = [];
   near = '';
   $('#start').hidden = true;
-  rules.deal(seats, [...team.keys()]);
+  rules.deal(seats, online ? online.order : [...team.keys()], online?.mask);
+  ready?.(rules);
   if (await mount(id)) await play(id);
 }
+const place = () => {
+  const s = cur();
+  sync(true);
+  s.P.forEach((P, p) => { if (P.alive) board.men[p].i = P.at; else board.gone(p, true); });
+  region(s.P[s.turn].at);
+  hud();
+  board.snap(s.turn);
+};
 async function mount(id, again) {
   source = null;
   asking = null;
@@ -1104,7 +1131,7 @@ async function mount(id, again) {
   board.boom = t('boom');
   board.passed = stand;
   faces = team.map(who => board.photo(who, 88, 52));
-  $('#seats').style.setProperty('--n', seats);
+  $('#seats').style.setProperty('--n', team.filter((_, p) => !absent(p)).length);
   $('#seats').replaceChildren(...team.map((_, p) => {
     const e = el('div', 'seat'), face = el('img'), aim = el('div', 'aim');
     e.style.setProperty('--own', color(p));
@@ -1112,17 +1139,14 @@ async function mount(id, again) {
     face.alt = '';
     aim.innerHTML = AIMS.map(x => `<span><svg viewBox="0 0 16 16">${x}</svg><i></i></span>`).join('');
     aim.setAttribute('role', 'img');
-    e.append(face, el('b', 'nm', label(p)), el('div', 'cash', '2M'), aim, el('span', 'tag'));
+    e.append(face, el('b', 'nm', label(p)), el('div', 'cash', '2M'), aim, el('span', 'tag'), el('span', 'time'));
+    e.hidden = absent(p);
     return e;
   }));
   source = moving({ rules, page, random });
   hud();
   layout();
-  sync(true);
-  const s = cur();
-  s.P.forEach((P, p) => { if (P.alive) board.men[p].i = P.at; else board.gone(p, true); });
-  region(s.P[s.turn].at);
-  board.snap(s.turn);
+  place();
   center();
   $('#load').hidden = true;
   let last = performance.now(), drew = false;
@@ -1147,6 +1171,7 @@ async function play(id) {
     if (cur().over) finish(id, true);
     else await turns(id);
   } catch (e) {
+    if (e instanceof Ended) return finish(id, false, e.result);
     if (!(e instanceof Stop)) { console.error(e); throw e; }
   }
 }
@@ -1219,6 +1244,8 @@ const people = () => {
 };
 const front = () => {
   run++;
+  online = null;
+  speed = chosen;
   asking = null;
   board?.end();
   board = null;
@@ -1237,6 +1264,7 @@ const front = () => {
   rulesInto($('#rl0'));
   $('#ask').hidden = !motion.asked;
   motionInto($('#mot0'));
+  meet.front();
   people();
   $('#nick').value = nick;
   $('#nick').placeholder = t('nickhint');
@@ -1265,19 +1293,20 @@ const setSound = (v, tapped = true) => {
   $('#mute').textContent = v ? '🔊' : '🔇';
   $('#mute').setAttribute('aria-label', `${t('sound')}: ${t(v ? 'on' : 'off')}`);
 };
-const going = () => { if (!board || !$('#start').hidden) return false; const s = cur(); return !s.over && s.P[me].alive; };
+const going = () => { if (online || !board || !$('#start').hidden) return false; const s = cur(); return !s.over && s.P[me].alive; };
 let armed = 0;
 const menu = () => {
   armed = 0;
   $('#mn').classList.remove('sure');
   $('#mhome').classList.remove('sure');
   $('#mhome').textContent = t('leave');
-  for (const [q, key] of [['#mh', 'menu'], ['#m1', 'speed'], ['#m3', 'sound'], ['#m5', 'motion'], ['#m2', 'history'], ['#m4', 'rules'], ['#mauto', 'auto'], ['#mb', 'back'], ['#mn', 'fresh']]) $(q).textContent = t(key);
-  chips($('#spd'), [[1, '×1'], [2, '×2'], [4, '×4']], () => speed, v => { speed = v; keep('speed', v); });
+  for (const [q, key] of [['#mh', 'menu'], ['#m1', 'speed'], ['#m3', 'sound'], ['#m5', 'motion'], ['#m2', 'history'], ['#m4', 'rules'], ['#mauto', 'auto'], ['#mb', 'back'], ['#mn', online ? 'leaveroom' : 'fresh']]) $(q).textContent = t(key);
+  chips($('#spd'), [[1, '×1'], [2, '×2'], [4, '×4']], () => chosen, v => { chosen = speed = v; keep('speed', v); });
   chips($('#snd'), [[true, t('on')], [false, t('off')]], () => loud, setSound);
   motionInto($('#mot'));
   rulesInto($('#rl1'));
   $('#auto').checked = auto;
+  $('#auto').parentElement.hidden = !!online;
   $('#hist').replaceChildren(...log.map(entry));
   $('#menu').hidden = false;
   behind(true);
@@ -1303,16 +1332,17 @@ for (const type of ['input', 'compositionend']) $('#nick').addEventListener(type
 $('#nick').onkeydown = e => { if (e.key == 'Enter' && !e.isComposing) e.target.blur(); };
 $('#nick').onblur = e => { e.target.value = nick; };
 $('#go').onclick = () => { cue('turn'); alone(); };
-$('#again').onclick = () => quit();
+$('#again').onclick = () => online ? meet.again() : quit();
+$('#eleave').onclick = () => meet.leave();
 $('#gear').onclick = menu;
 $('#mute').onclick = () => setSound(!loud);
 $('#redraw').onclick = revive;
 $('#mb').onclick = closeMenu;
 $('#mn').onclick = () => {
-  if (!going()) return quit();
-  if (armed) { if (performance.now() - armed > 400) quit(); return; }
+  if (!online && !going()) return quit();
+  if (armed) { if (performance.now() - armed > 400) online ? meet.leave() : quit(); return; }
   armed = performance.now();
-  $('#mn').textContent = t('freshsure');
+  $('#mn').textContent = t(online ? 'leavesure' : 'freshsure');
   $('#mn').classList.add('sure');
 };
 let armedHome = 0;
@@ -1333,9 +1363,32 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) sound.rest(); else if (loud) sound.wake();
   resume();
 });
+const spread = text => [...text].reduce((n, c) => n * 31 + c.charCodeAt(0) >>> 0, 7);
+const meet = friends({
+  $, el, mode: theme.mode, t, cue, lang: () => lang, nick: () => nick, version: () => X.rules_version(), front,
+  interrupt: page.interrupt,
+  time(p, left) {
+    [...$('#seats').children].forEach((e, q) => {
+      const box = e.querySelector('.time'), text = q == p ? String(left) : '';
+      if (box.textContent != text) box.textContent = text;
+      box.classList.toggle('soon', left <= 5);
+    });
+    const head = $('#card header');
+    if (head) head.dataset.left = p == me && !$('#card').hidden ? left + ' s' : '';
+  },
+  play({ state, moves, ready }) {
+    const first = spread(state.code ?? ''), lands = Object.keys(MAPS);
+    return game({
+      who: state.seats.map((_, p) => peopleOf(crafts[(first + p) % crafts.length])[0]), seat: state.you, land: lands[first % lands.length], moves, ready,
+      dealt: { names: state.seats.map(x => x.name), mask: state.hand.seated, order: state.hand.order },
+    });
+  },
+  stop() { run++; asking = null; board?.end(); board = null; forget(); clear(); $('#load').hidden = true; $('#seats').replaceChildren(); online = null; },
+});
 setCalm((Q.get('motion') || keep('motion')) == 'less');
 layout();
 front();
+meet.open(Q);
 if (Q.get('go') == '1') {
   if (Object.hasOwn(MAPS, Q.get('map'))) map = Q.get('map');
   if ([2, 3, 4].includes(+Q.get('n'))) count = +Q.get('n');

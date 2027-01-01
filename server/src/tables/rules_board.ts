@@ -35,6 +35,14 @@ export interface BoardView {
   chances: number[];
 }
 
+const DUEL = 6;
+const MAIN = 1;
+
+/** A bot's step as a table plays it: the square's main choice where the rules' bot would ask for a duel, which no step may do. */
+export function withoutDuel(step: number): number {
+  return step % 64 === DUEL ? MAIN : step;
+}
+
 function deal(seed: bigint, seated: number): number {
   const [hi, lo] = [Number(seed >> 32n) >>> 0, Number(seed & 0xffffffffn) >>> 0];
   return guarded(() => {
@@ -93,7 +101,7 @@ export class BoardHand {
   bot(): number {
     const step = this.live((h) => core().bg_bot(h));
     if (step < 0) throw new Error("no step is open");
-    return step;
+    return withoutDuel(step);
   }
 
   /** The game with the chances from `since` on. */

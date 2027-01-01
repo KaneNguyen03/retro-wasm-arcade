@@ -862,7 +862,8 @@ function checkClientFetches(root) {
   return errors;
 }
 
-const PAGE_SCRIPTS = ['<script type="text/plain" id="rules">__WASM__</script>', '<script type="module">__JS__</script>'];
+const PAGE_NET = "<script>__NET__</script>";
+const PAGE_SCRIPTS = [PAGE_NET, '<script type="text/plain" id="rules">__WASM__</script>', '<script type="module">__JS__</script>'];
 
 const SPLIT_SCHEME = [..."javascript:"].join("[\\t\\n\\r]*");
 const PAGE_ACTIVE = new RegExp(`<script|[\\s"'\`/]on[a-z]+\\s*=|${SPLIT_SCHEME}|<(?:iframe|object|embed|base)\\b|http-equiv|&(?:#|(?:colon|tab|newline);)`, "gi");
@@ -876,6 +877,8 @@ function pageHtml(dir) {
 }
 
 const SHARED_PAGE = "shared";
+const PAGE_ROOM = "client/room.js";
+const PAGE_TABLES = /^arcade(Net|NetNickname|Tables)$/;
 
 function pagePackageLists(pages) {
   const manifests = fs.readdirSync(pages, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== SHARED_PAGE).map((e) => path.join(pages, e.name, "package.json"));
@@ -914,7 +917,7 @@ function checkPages(root) {
     for (const file of pageHtml(home)) {
       const rest = PAGE_SCRIPTS.reduce((text, tag) => text.replace(tag, ""), fs.readFileSync(file, "utf8"));
       for (const m of rest.matchAll(PAGE_ACTIVE)) {
-        errors.push(`${posix(path.relative(root, file))}:${rest.slice(0, m.index).split("\n").length}: ${JSON.stringify(m[0].trim())}; a page's HTML holds the two script tags the build fills in, and nothing else that runs code or loads a page`);
+        errors.push(`${posix(path.relative(root, file))}:${rest.slice(0, m.index).split("\n").length}: ${JSON.stringify(m[0].trim())}; a page's HTML holds the script tags the build fills in, and nothing else that runs code or loads a page`);
       }
     }
     for (const file of files) {
@@ -934,8 +937,10 @@ function checkPages(root) {
         if (!near && !known) errors.push(`${shown}:${imp.line} imports "${imp.spec}": a page imports its own files, pages/shared, and the packages in its package.json`);
       }
       if (!client) continue;
-      for (const t of tokenize(text)) {
+      const tokens = tokenize(text);
+      for (const [i, t] of tokens.entries()) {
         if (t.type === "name" && PAGE_CALLS.includes(t.value)) errors.push(`${shown}:${t.line}: ${t.value}; a page calls no server`);
+        if (["name", "string"].includes(t.type) && PAGE_TABLES.test(t.value) && !(isShared && rel === PAGE_ROOM) && !(t.value === "arcadeNet" && tokens[i + 1]?.value === "." && tokens[i + 2]?.value === "board")) errors.push(`${shown}:${t.line}: ${t.value}; only pages/${SHARED_PAGE}/${PAGE_ROOM} talks to the tables, through web/arcade_tables.js`);
       }
     }
   }

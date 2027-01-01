@@ -72,8 +72,9 @@ rules, and the turn goes on from there.
   installed without install scripts.
 - The checks cover `pages/`: syntax and the page's own tests, clippy (through
   the workspace), `checkPages` in `tools/architecture/check.js` (a page
-  imports only its own files and its listed packages, calls no server, and its
-  HTML holds only the two script tags the build fills in, and no event handler
+  imports only its own files and its listed packages, calls no server itself (since 2027-01-01 rooms with friends go through the
+  hub's client, which only `pages/shared/client/room.js` may use), and its
+  HTML holds only the script tags the build fills in, and no event handler
   attribute, `javascript:` address, embedded page, `base` or `http-equiv`),
   the dialog, `data:` and origin guardrails, a size ceiling
   (`PAGE_GZIP_BUDGET_BYTES`, about 9% above the 302,262 bytes the check

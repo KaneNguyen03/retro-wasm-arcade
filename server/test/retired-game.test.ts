@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { CLOSE_TABLE_CLOSED, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
+import { TABLE_LIMITS } from "../src/limits/budgets";
 import { AWAKE_HOLD, shareKey, shareWindow } from "../src/limits/tables";
 import { CLOCK } from "../src/tables/config";
 import { alarmOf } from "./connection-helpers";
@@ -90,7 +91,10 @@ describe("a room stored for a game this server no longer runs", () => {
     const minutes = CLOCK.closeRetry / 60_000;
     expect(await event(host.table)).toBe("limited");
     expect([fail.left, await waits()]).toEqual([1, [1, minutes]]);
+    const asked = () => snapshot(host.table, (v) => v.state!.requestUnits ?? 0);
+    const before = await asked();
     for (let i = 0; i < 3; i++) expect(await event(host.table)).toBe("limited");
+    expect((await asked()) - before).toBe(3 * TABLE_LIMITS.messagesPerRequest);
     expect([fail.left, await waits()]).toEqual([1, [1, minutes]]);
     await advance(host.table, CLOCK.closeRetry);
     expect([fail.left, await waits()]).toEqual([0, [2, 2 * minutes]]);

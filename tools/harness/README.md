@@ -231,6 +231,14 @@ unit, so the least lead shows). A third pass, at 667x375 and DPR 2 with the CPU
 slowed 4 times, also times the balloon button, one press a round. The online check does the same in `online-arena-pace`, on a
 server with no distance to it: a real round trip comes on top.
 
+**The board game's rooms** (`online-board`, in `board-online.js`). A desktop and a
+phone page open and join a private room by its code, play steps, the phone
+reloads and comes back to its seat, and the game ends. The local server runs with
+`TABLE_BOARD:on` and `BOARD_WRITES_MOST:14`, so the game ends after about a
+dozen steps, for the richest. Both pages must then show the same steps and the
+same money. The stills are the waiting room, the game and the end. `--table-only`
+runs it too, and its note gives the seconds it took.
+
 **A page game** (`page-card`: the property board game in `pages/`). The lobby
 must have one card for it (`board`) and none for a mode. The card opens the
 mode chooser (`pages/board/`), which must show every game page folder in
