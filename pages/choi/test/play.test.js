@@ -303,3 +303,12 @@ test('the touch or key that starts the round is held until it is let go, without
   assert.ok(!keyed.shell.held, 'the end of the round forgets it');
   assert.deepStrictEqual(keyed.log, ['create 1 false free']);
 });
+
+test('a first frame timed before the page began gives the game no negative time', () => {
+  const { drawn } = open('');
+  const early = performance.now() - 1000;
+  frames.pop()(early);
+  assert.deepStrictEqual([drawn[0].ms, drawn[0].whole, drawn[0].time], [0, 0, 0]);
+  frames.pop()(early + 50);
+  assert.deepStrictEqual([Math.round(drawn[1].ms), Math.round(1000 * drawn[1].time)], [50, 50]);
+});
