@@ -403,7 +403,7 @@ const gunner = (k, body, gear, c) => {
   k.A(gun, cyl(.145, .16, .14, 8), WEB, [0, -.02, 0]);
   k.A(gun, cyl(.075, .075, .16, 8), STEEL_D, [0, .12, 0]);
   k.A(gun, cyl(.13, .135, .92, 6), STEEL_D, [0, .66, 0]);
-  for (const y of [.3, .64, .98]) k.F(gun, tor(.137, .024), STEEL, [0, y, 0], { r: [PI / 2, 0, 0] });
+  for (const y of [.3, .64, .98]) k.F(gun, new T.TorusGeometry(.137, .024, 6, 6), STEEL, [0, y, 0], { r: [PI / 2, 0, 0] });
   k.A(gun, cyl(.062, .062, 1.5, 14), STEEL, [0, 1.86, 0]);
   for (let i = 0; i < 6; i++) k.A(gun, cyl(.125, .125, .06, 16), STEEL_D, [0, 1.32 + i * .17, 0]);
   k.A(gun, cyl(.12, .07, .2, 12), STEEL_D, [0, 2.66, 0]);
