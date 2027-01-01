@@ -139,7 +139,17 @@ async function pictures(first, open) {
   await Promise.all([lane(opening, () => ends("vi")), lane(fifth, pair, () => ends("en"), posed)]);
 }
 
-async function checks(g, fail) {
+async function pairKeepsNothing(open, fail) {
+  const g = await open(390, 844, {}, false);
+  await g.page.click("#pick button:nth-child(2)");
+  await free(g);
+  const rows = await g.card(), kept = await g.kept("rai_thoc");
+  if (rows.length != 3) fail(`the card of a two-person round has ${rows.length} rows, not 3: ${rows.join(", ")}`);
+  if (kept !== null || (await g.page.isVisible("#card .fresh"))) fail(`a two-person round kept or marked a best score (${kept})`);
+  await g.close();
+}
+
+async function checks(g, fail, open) {
   const hit = (selector) => g.page.$eval(selector, (one) => {
     const { left, top, width, height } = one.getBoundingClientRect(), there = document.elementFromPoint(left + width / 2, top + height / 2);
     return { width, height, there: one == there || one.contains(there), name: `${one.className} ${one.getAttribute("aria-label")}` };
@@ -161,6 +171,7 @@ async function checks(g, fail) {
   await g.ticks(20);
   const left = await g.page.evaluate((from) => window.choi.state.plots[from], move.from);
   if (left >= before[move.from].n) fail(`Enter on the right arrow did not sow plot ${move.from + 1}: ${left} grains lie there`);
+  await pairKeepsNothing(open, fail);
 }
 
 async function lose(g) {
