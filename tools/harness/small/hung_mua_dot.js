@@ -43,6 +43,16 @@ async function drag(g, from, to) {
   await g.page.mouse.up();
 }
 
+async function twoFingers(g, from, to, other) {
+  const touch = await g.page.context().newCDPSession(g.page);
+  const send = (type, ...points) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  await send("touchStart", from);
+  await send("touchStart", from, other);
+  await send("touchMove", to, [other[0] + 20, other[1]]);
+  await send("touchEnd");
+  await touch.detach();
+}
+
 function wanted(s) {
   const room = (i) => {
     const thing = s.floor[i];
@@ -104,6 +114,9 @@ async function checks(g, fail) {
   await g.change(ready);
   await drag(g, at[3], at[0]);
   await settled("a drag");
+  await g.change(ready);
+  await twoFingers(g, at[3], at[0], at[2]);
+  await settled("a touch drag with a second finger down");
   await g.change(ready);
   await g.page.keyboard.press("ArrowRight");
   await g.page.keyboard.down("Space");
