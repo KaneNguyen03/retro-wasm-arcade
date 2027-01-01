@@ -1,6 +1,6 @@
+import { clamp } from '../../ease.js';
 import { FULL, PATIENCE, STEP, TILE, WARN } from './rules.js';
 
-const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
 
 export const DEPTH = .5;
 export const CAMERA = { back: 3.6, up: 3.8, ahead: 4.2 };
@@ -8,7 +8,6 @@ export const WIDEST = .62;
 
 export const fov = aspect => 2 * Math.atan(.36 / clamp(aspect, .4, WIDEST)) * 180 / Math.PI;
 export const camera = z => ({ at: [0, CAMERA.up, z + CAMERA.back], to: [0, 0, z - CAMERA.ahead] });
-export const follow = (from, to, seconds, calm) => (calm ? to : from + (to - from) * (1 - Math.exp(-8 * seconds)));
 
 export const childZ = (state, holding, part) => -(state.pos + (holding && !state.ended ? STEP * part : 0)) / TILE * DEPTH;
 

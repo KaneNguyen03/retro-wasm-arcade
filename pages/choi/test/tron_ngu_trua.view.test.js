@@ -1,7 +1,8 @@
 import assert from 'node:assert';
 import test from 'node:test';
+import { follow } from '../client/ease.js';
 import { FULL, PATIENCE, TILE, WARN, create, step } from '../client/games/tron_ngu_trua/rules.js';
-import { CAMERA, DEPTH, LESSON, RISE, WIDEST, apart, bump, camera, childZ, covering, follow, fov, laneX, lesson, nap, pose, puff, spans, startled, taught, within } from '../client/games/tron_ngu_trua/view.js';
+import { CAMERA, DEPTH, LESSON, RISE, WIDEST, apart, bump, camera, childZ, covering, fov, laneX, lesson, nap, pose, puff, spans, startled, taught, within } from '../client/games/tron_ngu_trua/view.js';
 
 const SCREENS = [390 / 844, 360 / 640, 844 / 390, 1];
 
