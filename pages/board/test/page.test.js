@@ -11,7 +11,7 @@ import { TEXT } from '../client/text.js';
 const pages = fileURLToPath(new URL('../..', import.meta.url));
 
 test('the list of modes is the game pages next to this one, each with a line in both languages and four colours', () => {
-  const folders = readdirSync(pages).filter(name => !['shared', 'board'].includes(name) && existsSync(join(pages, name, 'build.mjs')));
+  const folders = readdirSync(pages).filter(name => !['shared', 'board', 'choi'].includes(name) && existsSync(join(pages, name, 'build.mjs')));
   assert.deepStrictEqual(MODES.map(mode => mode.id).sort(), folders.sort());
   for (const mode of MODES) {
     assert.match(mode.id, /^[a-z_]+$/);

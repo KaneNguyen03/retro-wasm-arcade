@@ -588,6 +588,13 @@ try {
   run("fail", "pages/shared fetches", ({ write }) => write("pages/shared/client/extra.js", 'export const f = () => fetch("https://example.com/x");\n'), false, null, "a page calls no server");
   run("fail", "pages/shared imports an unlisted package", ({ write }) => write("pages/shared/client/extra.js", 'import x from "left-pad";\nexport const g = x;\n'), false, null, "a page imports its own files");
   run("pass", "a page with no package.json takes no package away from pages/shared", ({ write }) => write("pages/menu/client/play.js", "export const a = 1;\n"));
+  run("fail", "a small game imports the property board's bots", ({ write }) => write("pages/choi/client/games/demo/main.js", 'import { bots } from "../../../../shared/client/bots.js";\nexport const g = bots;\n'), false, "a small game uses only client/kit.js of pages/shared");
+  run("pass", "a small game imports the drawing kit of pages/shared", ({ write }) => write("pages/choi/client/games/demo/main.js", 'import { kit } from "../../../../shared/client/kit.js";\nexport const g = kit;\n'));
+  run("fail", "a page's client imports a file of its page outside client/", ({ write }) => {
+    write("pages/choi/client/games/demo/main.js", 'import { send } from "../../../net.js";\nexport const g = send;\n');
+    write("pages/choi/net.js", 'export const send = () => fetch("https://example.com/x");\n');
+  }, false, "a page's client imports only files under client/");
+  run("fail", "a page's client imports a file of pages/shared outside client/", ({ write }) => write(PAGE, 'import { buildPage } from "../../shared/build.mjs";\nexport const g = buildPage;\n'), false, "a page's client imports only files under client/");
   run("fail", "pages/shared holds an HTML script", ({ write }) => write("pages/shared/more.html", "<script>go()</script>\n"), false, null, TAG);
   run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
   run("fail", "the server's rules module links the page's interface", ({ meta }) => addDep(meta, "core-wasm", "street-page"), false, null, "depends on workspace crate street-page");
