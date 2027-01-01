@@ -15,7 +15,7 @@ export const GAMES = [
     listed: true,
     players: 1,
     minutes: 2,
-    how: { vi: 'Nâng hạ dây diều tránh trâu, tránh én cho thư bay lên', en: 'Lift and sag the string so letters reach the kite' },
+    how: { vi: 'Nâng hạ dây diều tránh trâu, tránh én cho thư bay lên', en: 'Lift the string over buffalo, sag it under swallows' },
   },
   {
     id: 'tron_ngu_trua',
