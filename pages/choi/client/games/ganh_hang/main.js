@@ -20,6 +20,9 @@ body { background: #ffd9a0 }
 #slip div[data-is=no] { background: #d3cdbd }
 #slip span { display: block }
 #slip b { display: block; font-size: 18px; font-weight: inherit }
+@media (max-aspect-ratio: 1/1) {
+  #words[data-on=true] p:not(#asks, [role]) { position: fixed; left: 50%; bottom: calc(88px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(min(100vw, 62vh) - 16px); transform: translateX(-50%) }
+}
 @media (min-aspect-ratio: 1/1) {
   #slip { left: 50%; right: auto; width: min(96vw, 560px); transform: translateX(-50%) }
   #words { justify-items: start; max-width: 270px; text-align: left }
@@ -61,6 +64,7 @@ const game = play({
   },
   hud(state) {
     slip.hidden = !game.started || game.told;
+    game.lines.dataset.on = game.started;
     asks.hidden = slip.hidden || !!state.ended;
     const [guest] = state.queue, part = pace(state), off = lean(state), loads = scales(state);
     time.fill.style.cssText = `width: ${100 * state.timeLeft / ROUND}%; background: #3f97d6`;
