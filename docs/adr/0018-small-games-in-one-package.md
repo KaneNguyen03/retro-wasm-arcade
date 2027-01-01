@@ -144,7 +144,13 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   on the middle of everything in the bar, and is red when a tap leaves the
   page, pauses or stops the round, when the link back is on show or takes the
   focus, when a held pause button does not open the panel, or when a finger
-  that slides off it does.
+  that slides off it does. While a script only plays (`play`, `free`, `lose`,
+  a page that `checks` opens, the taps of a round for two), the draw calls are
+  not carried out (`tools/harness/lib/drawing.js`): the software renderer took
+  most of the job's time. The presses, the frames and the time stay real. Every
+  picture is taken with drawing on, two full frames after the switch, and the
+  check is red when it is not; calls that were not carried out never count as
+  drawn.
 - An automatic pause (a hidden tab, a lost focus) forgives a loose tile under
   the child and the mynah's count, so that a phone call costs nothing. It does
   so without limit, which is fine while the best score stays on the device;
