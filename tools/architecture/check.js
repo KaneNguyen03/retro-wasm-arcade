@@ -899,24 +899,40 @@ function pagePackageLists(pages) {
   };
 }
 
+function coverList(file) {
+  if (!fs.existsSync(file)) return { named: [] };
+  try {
+    const { covers } = JSON.parse(fs.readFileSync(file, "utf8")) ?? {};
+    if (Array.isArray(covers) && covers.every((c) => typeof c?.file === "string")) return { named: covers };
+    return { named: [], broken: "its covers are no list of entries with a file" };
+  } catch (e) {
+    return { named: [], broken: `it cannot be read as JSON (${String(e.message).split("\n")[0]})` };
+  }
+}
+
 function pagePictures(pages) {
   const errors = [];
-  const list = path.join(pages, COVERS, "manifest.json");
-  const named = fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, "utf8")).covers || [] : [];
+  const { named, broken } = coverList(path.join(pages, COVERS, "manifest.json"));
+  if (broken) errors.push(`pages/${COVERS}/manifest.json: ${broken}, so no cover was held against it (docs/adr/0018)`);
   const seen = new Set();
   const look = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
       const rel = posix(path.relative(pages, p));
-      if (e.isDirectory()) {
+      if (e.isSymbolicLink()) {
+        if (posix(path.dirname(rel)) === COVERS) seen.add(e.name);
+      } else if (e.isDirectory()) {
         if (e.name !== "node_modules") look(p);
-      } else if (!PAGE_FILE.test(e.name)) {
+      } else if (PAGE_FILE.test(e.name)) {
+        if (fs.readFileSync(p).includes(0)) errors.push(`pages/${rel}: a NUL byte; a page's .js, .mjs, .json and .html files are text (docs/adr/0018)`);
+      } else {
         const entry = named.find((c) => c.file === e.name);
         const bytes = fs.readFileSync(p);
         const why = posix(path.dirname(rel)) !== COVERS ? `a page holds .js, .mjs, .json and .html files, and only pages/${COVERS}/ holds pictures`
           : !e.name.endsWith(".webp") ? "a cover is a .webp file"
-          : !entry ? "its manifest.json does not name it"
           : bytes.length > COVER_BYTES ? `${bytes.length} bytes, over the ${COVER_BYTES} of a cover`
+          : broken ? null
+          : !entry ? "its manifest.json does not name it"
           : entry.sha256 !== crypto.createHash("sha256").update(bytes).digest("hex") ? "its bytes are not the ones its manifest.json records"
           : null;
         if (entry && posix(path.dirname(rel)) === COVERS) seen.add(e.name);
