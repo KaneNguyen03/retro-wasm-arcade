@@ -3,6 +3,7 @@
 const CAPS = { bowl: 1800, pot: 3000, bucket: 4800, basin: 7200 };
 const SOON = 400;
 const SHARE = 0.7;
+const ROUND_MS = 300000;
 const STORM = (s) => {
   const order = ["bucket", "mat", "basin", "pot", "bowl"];
   s.floor.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
@@ -22,6 +23,7 @@ const FLOODED = (s) => {
 
 const far = (s) => s.tick >= 3900 && s.score >= 45;
 const card = (s) => [s.score];
+const score = 0;
 const still = (s) => [s.roof, s.held];
 
 async function places(g) {
@@ -77,9 +79,10 @@ async function free(g) {
     const before = await wet();
     await lift(g, at[turn % 5]);
     await g.wait(1000);
-    if ((await wet()) > before) return;
+    if ((await wet()) > before) break;
     await g.up();
   }
+  await g.page.waitForSelector("#card", { state: "visible", timeout: ROUND_MS });
 }
 
 async function lose(g) {
@@ -191,4 +194,4 @@ async function pictures(first, open) {
   await Promise.all([lane(opening, () => framed("vi")), lane(storm, () => framed("en"), posed)]);
 }
 
-module.exports = { pictures, play, far, card, still, free, lose, checks };
+module.exports = { pictures, play, far, card, score, still, free, lose, checks };
