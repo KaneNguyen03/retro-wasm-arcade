@@ -130,7 +130,7 @@ async function pictures(first, open) {
     await g.change(BUSY);
     await g.wait(900);
     await g.page.addStyleTag({ content: "main, #pause { visibility: hidden !important }" });
-    await g.cover({ x: 0.18, y: 0.22, side: 0.65 });
+    await g.cover({ x: 0.16, y: 0.145, side: 0.68 });
     await g.close();
   };
   const lane = async (...steps) => {
