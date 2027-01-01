@@ -266,16 +266,29 @@ test('every key of the game has its own press and release, several at once; held
   assert.strictEqual(log.length, 9);
 });
 
-test('after the end only Space or a tap plays again, not another key of the game', () => {
-  const { log } = open('', { end: 3, game: { keys: ['Space', 'ArrowLeft'] } });
+test('after the end only Space or a tap plays again, not another key of the game, and a tap only after the guard', () => {
+  const { log } = open('', { end: 3, game: { keys: ['Space', 'ArrowLeft'], renew: () => log.push('renew') } });
+  const shown = () => {
+    for (let i = 0; i < 40 && byId('card').hidden; i++) run();
+    return !byId('card').hidden;
+  };
   finger('pointerdown', 1);
-  run(20);
+  assert.ok(shown());
+  pass(200);
+  finger('pointerdown', 1);
+  finger('pointerup', 1);
+  assert.ok(!byId('card').hidden, 'a tap inside the guard leaves the card');
   pass(450);
   send('keydown', { code: 'ArrowLeft' });
   assert.ok(!byId('card').hidden);
+  finger('pointerdown', 1);
+  finger('pointerup', 1);
+  assert.ok(byId('card').hidden, 'a tap after the guard plays again');
+  assert.ok(shown());
+  pass(450);
   send('keydown', { code: 'Space' });
   assert.ok(byId('card').hidden);
-  assert.deepStrictEqual(log, ['create 1 false free', 'create 2 false free']);
+  assert.deepStrictEqual(log, ['create 1 false free', 'renew', 'create 2 false free', 'renew', 'create 3 false free']);
 });
 
 test('the picture is drawn before the start; ms is 0 while paused, and running stays true after the end until a pause', () => {
