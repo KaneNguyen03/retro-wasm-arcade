@@ -21,7 +21,8 @@ export function vessel(parent, kind) {
     k.F(body, cyl(.03, .03, .16, 8), WOOD, [0, tall + .14, .3], { r: [0, 0, PI / 2] });
   }
   if (kind == 'bowl') k.N(body, tor(mouth * .8, .014), rim, [0, tall * .68, 0], { r: [PI / 2, 0, 0] });
-  const water = k.N(body, cyl(1, 1, .015, 24), WATER, [0, .05, 0], { e: 1 });
+  const water = k.grp(body);
+  k.N(water, cyl(1, 1, .015, 24), WATER, [0, 0, 0], { e: 1 });
   return {
     root,
     top: tall,

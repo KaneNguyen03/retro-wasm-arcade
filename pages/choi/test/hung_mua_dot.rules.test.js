@@ -1,6 +1,8 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { AWAY, COLS, FLOOD, NIGHT, POTS, STORM, TICKS, WARN, create, flow, open, step } from '../client/games/hung_mua_dot/rules.js';
+import { TEXT } from '../client/games/hung_mua_dot/text.js';
+import { sameWords } from './words.js';
 
 const SEEDS = Array.from({ length: 200 }, (_, i) => i + 1);
 const ORDINARY = [18, 24];
@@ -201,3 +203,5 @@ test('a dry house at dawn adds to the score, and a finished round stands still',
   step(state, 3);
   assert.deepStrictEqual(state, { ...after, event: '' });
 });
+
+test('Vietnamese and English say the same things', () => sameWords(TEXT, 'hung_mua_dot'));

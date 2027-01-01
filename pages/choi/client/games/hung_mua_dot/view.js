@@ -1,6 +1,6 @@
+import { clamp } from '../../ease.js';
 import { AWAY, COLS, FLOOD, POTS, WARN, open } from './rules.js';
 
-const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
 const smooth = x => x * x * (3 - 2 * x);
 
 export const SPAN = .9;
@@ -14,7 +14,6 @@ export const columnX = i => (i - (COLS - 1) / 2) * SPAN;
 export const fov = aspect => 2 * Math.atan(Math.max(WIDE / aspect, TALL) / DEEP) * 180 / Math.PI;
 export const fingerX = (px, width, height) => (2 * px / width - 1) * Math.max(WIDE, TALL * width / height);
 export const columnAt = x => clamp(Math.round(x / SPAN + (COLS - 1) / 2), 0, COLS - 1);
-export const follow = (from, to, seconds, calm) => (calm ? to : from + (to - from) * (1 - Math.exp(-12 * seconds)));
 
 export const FALL = 20;
 export const landing = (tick, i) => (tick + i * 7) % FALL;

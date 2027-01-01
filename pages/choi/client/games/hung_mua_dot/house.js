@@ -1,8 +1,10 @@
 import { PI, S2, T, ball, box, cyl, kit, tor } from '../../../../shared/client/parts.js';
 import { bake } from '../../../../shared/client/bake.js';
+import { follow } from '../../ease.js';
+import { settle } from '../../settle.js';
 import { COLS, flow } from './rules.js';
 import { roofCat, sleeper } from './people.js';
-import { EAVE, JAR, SPAN, columnX, drips, fallen, fill, follow, shake, soaked, trip } from './view.js';
+import { EAVE, JAR, SPAN, columnX, drips, fallen, fill, shake, soaked, trip } from './view.js';
 import { jar, vessel } from './vessels.js';
 
 const PLASTER = 0xe9c489, DADO = 0x7fa88f, FLOOR = 0xb5653f, SEAM = 0x8f4b2e, WOOD = 0x8a5a35, DARK = 0x4a3040, ATTIC = 0x332a44;
@@ -97,15 +99,21 @@ export function house(parent) {
   k.N(lamp, cyl(.012, .012, .5, 6), DARK, [0, -.25, 0]);
   k.N(lamp, ball(.11, 12), LAMP, [0, -.56, 0], { e: 1 });
 
+  const pointer = k.grp(g);
+  k.F(pointer, cyl(.16, 0, .3, 4), LAMP);
+  for (const part of [...tiles.map(tile => tile.g), blown.g, ...Object.values(floor).map(pot => pot.root), kid.root, cat.root, lamp, pointer]) settle(part);
+
   const placed = {};
   let before = null, flying = null;
   return {
     group: g,
-    apply(state, finger, part, time, calm, seconds) {
-      const fresh = before?.floor != state.floor;
-      if (!fresh) before.roof.forEach((tile, i) => { if (tile && !state.roof[i] && state.event == 'gust') flying = { from: i, age: 0 }; });
-      else flying = null;
-      before = { floor: state.floor, roof: [...state.roof] };
+    apply(state, finger, cursor, part, time, calm, seconds) {
+      const fresh = before?.floor != state.floor, tilesLeft = state.roof.filter(Boolean).length;
+      if (fresh) flying = null;
+      else if (tilesLeft < before.tilesLeft) flying = { from: before.roof.findIndex((tile, i) => tile && !state.roof[i]), age: 0 };
+      before = { floor: state.floor, roof: [...state.roof], tilesLeft };
+      pointer.visible = cursor >= 0 && !state.ended;
+      pointer.position.set(columnX(Math.max(cursor, 0)), EAVE + 1.55, ROOF_Z + .3);
 
       tiles.forEach(({ g: tile, slab }, i) => {
         const held = state.held == i, rattle = state.gust.at == i && !calm ? .07 * shake(state.gust.left) * Math.sin(time * 48) : 0;

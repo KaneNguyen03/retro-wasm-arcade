@@ -1,5 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
+import { hands } from '../client/games/hung_mua_dot/hands.js';
 import { landings, rainLevel, slosh } from '../client/games/hung_mua_dot/hear.js';
 import { AWAY, COLS, FLOOD, POTS, WARN, create, step } from '../client/games/hung_mua_dot/rules.js';
 import { FALL, columnAt, columnX, fallen, fill, fingerX, fov, landing, shake, trip } from '../client/games/hung_mua_dot/view.js';
@@ -73,4 +74,28 @@ test('the rain grows louder through the night and stops at dawn', () => {
   assert.ok(slosh(state) > 0);
   state.ended = 'dawn';
   assert.deepStrictEqual([rainLevel(state), slosh(state), landings(state)], [0, 0, []]);
+});
+
+test('a drag quicker than a tick still lifts its own tile and lays it where the finger let go', () => {
+  const state = create(3), hand = hands(), hole = state.roof.indexOf(false), from = hole ? 0 : 1;
+  hand.press(from);
+  for (let i = 0; i < COLS; i++) hand.move(i);
+  hand.move(hole);
+  hand.release();
+  const seen = [1, 2, 3, 4].map(() => hand.next());
+  assert.deepStrictEqual(seen, [from, hole, -1, -1]);
+  for (const column of seen) step(state, column);
+  assert.deepStrictEqual([state.roof[from], state.roof[hole]], [false, true]);
+});
+
+test('a pause puts the tile back, and the finger that went away moves nothing', () => {
+  const state = create(3), hand = hands(), hole = state.roof.indexOf(false), from = hole ? 0 : 1, roof = [...state.roof];
+  hand.press(from);
+  step(state, hand.next());
+  assert.strictEqual(state.held, from);
+  hand.move(hole);
+  hand.drop(state);
+  hand.move(hole);
+  step(state, hand.next());
+  assert.deepStrictEqual([state.held, state.roof], [-1, roof]);
 });

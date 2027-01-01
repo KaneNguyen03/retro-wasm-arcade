@@ -1,3 +1,5 @@
+import { between } from '../../rng.js';
+
 export const TICKS = 60;
 export const COLS = 5;
 export const NIGHT = 80 * TICKS;
@@ -18,16 +20,12 @@ const DRY_WORTH = 20;
 export const flow = tick => 8 + (tick - tick % 900) / 900 + (tick >= STORM.pour ? 3 : 0);
 export const open = (state, i) => !state.roof[i] || state.held == i;
 
-const between = (state, low, high) => {
-  state.rng = state.rng * 48271 % 2147483647;
-  return low + state.rng % (high - low + 1);
-};
 const pick = (state, list) => list[between(state, 0, list.length - 1)];
 const loose = state => state.roof.flatMap((tile, i) => (tile && state.held != i && state.cat.at != i ? [i] : []));
 
 export function create(seed) {
   const state = {
-    rng: (seed >>> 0) % 2147483646 + 1, tick: 0, score: 0, wet: 0, event: '', ended: '',
+    rng: seed >>> 0, tick: 0, score: 0, wet: 0, event: '', ended: '',
     roof: Array(COLS).fill(true), floor: [], hand: -1, held: -1,
     gust: { at: -1, left: 0 }, cat: { at: -1, left: 0, off: 1 }, roll: { to: -1, left: 0, off: 1 },
   };

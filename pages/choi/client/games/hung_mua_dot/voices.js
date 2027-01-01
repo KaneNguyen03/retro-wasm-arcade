@@ -47,9 +47,6 @@ const SHOTS = {
     for (const [i, f] of [392, 523, 659, 784].entries()) tone({ at: i * .14, f, d: .34, v: .13, type: 'sine' });
     for (const at of [.7, .86, 1.1]) tone({ at, f: 2100, g: 2700, d: .08, v: .06, type: 'sine' });
   },
-  best() {
-    for (const [i, f] of [587, 740, 880].entries()) tone({ at: i * .13, f, d: .3, v: .14, type: 'sine' });
-  },
 };
 
 function build({ ctx, out, hiss }) {
