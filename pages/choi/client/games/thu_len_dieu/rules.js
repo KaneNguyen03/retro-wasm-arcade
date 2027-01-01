@@ -1,3 +1,5 @@
+import { between } from '../../rng.js';
+
 export const TICKS = 60;
 export const DUSK = 80 * TICKS;
 export const FULL = 10000;
@@ -18,18 +20,11 @@ const PUSH = 15;
 const PAIR = 170;
 const FROM = { buffalo: 8 * TICKS, swallows: 20 * TICKS, gust: 36 * TICKS, pair: 52 * TICKS };
 
-const between = (state, low, high) => {
-  state.rng = state.rng * 48271 % 2147483647;
-  return low + state.rng % (high - low + 1);
-};
-
 export function create(seed) {
-  const state = {
-    seed: seed >>> 0, rng: (seed >>> 0) % 2147483646 + 1, tick: 0, score: 0, ended: '', events: [],
+  return {
+    seed: seed >>> 0, rng: seed >>> 0, tick: 0, score: 0, ended: '', events: [],
     pull: 5000, speed: 0, worn: 0, frays: 0, row: 0, letters: [0], passers: [], flock: false, paired: false, next: FROM.buffalo, gust: FROM.gust,
   };
-  between(state, 0, 1);
-  return state;
 }
 
 const passer = (state, kind, at) => state.passers.push({ kind, need: kind == 'buffalo' ? between(state, 5400, 6400) : between(state, 3600, 4600), at, hit: false });

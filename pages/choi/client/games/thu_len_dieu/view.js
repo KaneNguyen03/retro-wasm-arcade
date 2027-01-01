@@ -1,6 +1,6 @@
+import { clamp } from '../../ease.js';
 import { AHEAD, BLOW, DUSK, FULL, LONG, LOOSE, STAY, TIGHT, WARN, WORN } from './rules.js';
 
-const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
 const mix = (a, b, share) => a + (b - a) * share;
 const smooth = x => x * x * (3 - 2 * x);
 
@@ -10,8 +10,8 @@ export const MID = (HAND[0] + KITE[0]) / 2;
 export const PACE = .04;
 const SAG = 3.3;
 
-export const CAMERA = { at: [0, 4.6, 13], to: [0, 4, 0] };
-export const fov = aspect => 2 * Math.atan(Math.max(4.7, 2.6 / aspect) / 13) * 180 / Math.PI;
+export const CAMERA = { at: [0, 5, 13], to: [0, 4.4, 0] };
+export const fov = aspect => 2 * Math.atan(Math.max(5.2, 2.6 / aspect) / 13) * 180 / Math.PI;
 
 export const lineY = pull => (HAND[1] + KITE[1]) / 2 - SAG * (1 - pull / FULL);
 
@@ -56,8 +56,7 @@ export const gone = (state, seconds) => {
   return { x: 0, y: 0, roll: 0 };
 };
 
-export const hint = (state, started) => {
-  if (!started) return 'start';
+export const hint = state => {
   if (state.ended) return '';
   const { share, side } = alarm(state), { next } = zone(state);
   if (share > .3) return side;

@@ -1,6 +1,8 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { AHEAD, DUSK, FULL, LONG, STAY, STRANDS, WORN, create, step } from '../client/games/tha_dieu/rules.js';
+import { AHEAD, DUSK, FULL, LONG, STAY, STRANDS, WORN, create, step } from '../client/games/thu_len_dieu/rules.js';
+import { TEXT } from '../client/games/thu_len_dieu/text.js';
+import { sameWords } from './words.js';
 
 const SEEDS = Array.from({ length: 200 }, (_, i) => i + 1);
 const LAG = 15;
@@ -82,6 +84,8 @@ test('the state holds whole numbers only', () => {
     for (const seed of [-1, 0, 4294967295]) play(seed, choose, (state) => { if (broken(state)) assert.fail(`seed ${seed}: ${JSON.stringify(state)}`); });
   }
 });
+
+test('Vietnamese and English say the same things', () => sameWords(TEXT, 'thu_len_dieu'));
 
 test('always holding snaps the string, and never holding drops the kite, within six seconds', () => {
   for (const seed of SEEDS) {

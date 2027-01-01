@@ -1,5 +1,6 @@
 import { bake } from '../../../../shared/client/bake.js';
 import { PI, S2, T, V, ball, box, cap, cyl, dome, ext, kit, rng, tor } from '../../../../shared/client/parts.js';
+import { follow } from '../../ease.js';
 
 const SKIN = 0xf3c796, HAIR = 0x2b2431, STRAW = 0xe9cf8d, STRAW_DARK = 0xc9a24f, SHIRT = 0xf6efe0, SHORTS = 0x3b5b8c;
 const HIDE = 0x6b6470, HIDE_LIGHT = 0x8b8490, HORN = 0xe8dcc2, MUZZLE = 0xb9a7a4, EYE = 0x1d1822, RED = 0xd8503f, LEAF = 0x4f9a4a;
@@ -43,10 +44,9 @@ export function child(parent, [x, y]) {
     for (const s of S2) K.F(g, cyl(.12, .12, .02, 14), FLUTE, [.2, .12, .08 + s * .08], { r: [PI / 2, 0, 0] });
   });
   return {
-    apply(holding, ended, seconds) {
-      const ease = 1 - Math.exp(-12 * seconds);
-      body.rotation.z += ((ended ? 0 : holding ? .16 : -.04) - body.rotation.z) * ease;
-      arms.rotation.z += ((ended && ended != 'dusk' ? -.7 : 0) - arms.rotation.z) * ease;
+    apply(holding, ended, seconds, calm) {
+      body.rotation.z = follow(body.rotation.z, ended ? 0 : holding ? .16 : -.04, seconds * 1.5, calm);
+      arms.rotation.z = follow(arms.rotation.z, ended && ended != 'dusk' ? -.7 : 0, seconds * 1.5, calm);
     },
   };
 }

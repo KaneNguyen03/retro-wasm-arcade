@@ -1,9 +1,9 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { hear } from '../client/games/tha_dieu/hear.js';
-import { AFTER, AHEAD, DUSK, FULL, LONG, STAY, WORN, create } from '../client/games/tha_dieu/rules.js';
-import { TEXT } from '../client/games/tha_dieu/text.js';
-import { CAMERA, HAND, KITE, MID, alarm, along, evening, fov, gone, hint, kitePose, lettersOn, lineY, place, wind, zone } from '../client/games/tha_dieu/view.js';
+import { hear } from '../client/games/thu_len_dieu/hear.js';
+import { AFTER, AHEAD, DUSK, FULL, LONG, STAY, WORN, create } from '../client/games/thu_len_dieu/rules.js';
+import { TEXT } from '../client/games/thu_len_dieu/text.js';
+import { CAMERA, HAND, KITE, MID, alarm, along, evening, fov, gone, hint, kitePose, lettersOn, lineY, place, wind, zone } from '../client/games/thu_len_dieu/view.js';
 
 const SCREENS = [390 / 844, 360 / 640, 844 / 390, 1];
 const on = (x, y, z, aspect) => {
@@ -16,7 +16,7 @@ test('the hand, the string at its lowest and the kite are on every screen, the k
   for (const aspect of SCREENS) {
     for (const [x, y] of [[HAND[0] - .4, 0], [HAND[0], HAND[1]], [MID, lineY(0)], [KITE[0] + .7, KITE[1] + .5]]) {
       const seen = on(x, y, 0, aspect);
-      assert.ok(Math.abs(seen.x) < .97 && seen.y > -.97 && seen.y < .68, `${x}, ${y} on ${aspect}: ${seen.x}, ${seen.y}`);
+      assert.ok(Math.abs(seen.x) < .97 && seen.y > -.97 && seen.y < .55, `${x}, ${y} on ${aspect}: ${seen.x}, ${seen.y}`);
     }
   }
 });
@@ -75,10 +75,9 @@ test('a lost kite flies off or drops, and a kite at dusk stays', () => {
 
 test('every hint is a line of the text, and the teaching ends', () => {
   const state = create(1);
-  assert.deepStrictEqual([hint(state, false), hint(state, true)], ['start', 'how']);
-  assert.strictEqual(hint(Object.assign(state, { tick: 600, passers: [{ kind: 'buffalo', need: 6000, at: 50, hit: false }] }), true), 'buffalo');
-  assert.strictEqual(hint(Object.assign(state, { tick: 3000 }), true), '');
-  assert.strictEqual(hint(Object.assign(state, { worn: 60, pull: 9500 }), true), 'tight');
-  assert.deepStrictEqual(Object.keys(TEXT.en), Object.keys(TEXT.vi));
-  for (const key of ['start', 'how', 'buffalo', 'swallows', 'tight', 'loose', 'snap', 'fall', 'cut', 'dusk', 'touch', 'gust']) assert.ok(TEXT.en[key] && TEXT.vi[key], key);
+  assert.strictEqual(hint(state), 'how');
+  assert.strictEqual(hint(Object.assign(state, { tick: 600, passers: [{ kind: 'buffalo', need: 6000, at: 50, hit: false }] })), 'buffalo');
+  assert.strictEqual(hint(Object.assign(state, { tick: 3000 })), '');
+  assert.strictEqual(hint(Object.assign(state, { worn: 60, pull: 9500 })), 'tight');
+  for (const key of ['how', 'buffalo', 'swallows', 'tight', 'loose', 'snap', 'fall', 'cut', 'dusk', 'touch', 'gust']) assert.ok(TEXT.en[key] && TEXT.vi[key], key);
 });
