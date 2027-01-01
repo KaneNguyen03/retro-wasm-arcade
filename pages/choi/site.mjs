@@ -34,8 +34,9 @@ p.more { margin: 16px 0 0 }
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) }
 }
 @media (min-width: 960px) {
-  .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+  .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)) }
   .big { grid-row: span 2 }
+  .big a.tile { height: 100% }
 }
 `;
 
