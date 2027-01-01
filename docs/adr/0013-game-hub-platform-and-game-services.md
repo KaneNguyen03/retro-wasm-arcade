@@ -320,4 +320,4 @@ with the Rust lobby and one address for the server, and it is still the only
 part of the client that reaches the platform. Beside it the site serves pages
 of their own that call no server: the property board game's pages
 ([ADR 0015](0015-property-game-as-its-own-page.md)) and the small games at
-`/choi/` ([ADR 0017](0017-small-games-in-one-package.md)).
+`/choi/` ([ADR 0018](0018-small-games-in-one-package.md)).

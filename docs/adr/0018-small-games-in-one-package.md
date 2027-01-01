@@ -1,4 +1,4 @@
-# 0017. Small games live in one package at `/choi/`
+# 0018. Small games live in one package at `/choi/`
 
 - Status: Accepted
 - Date: 2026-12-31

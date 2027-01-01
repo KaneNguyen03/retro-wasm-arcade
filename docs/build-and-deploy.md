@@ -466,7 +466,7 @@ pages/board/             the property board game's mode chooser: lists the game 
 pages/pho_nghe/          the property game in 3D, Phố Nghề: a page in three.js (docs/adr/0015)
 pages/dac_nhiem/         the same game with special-team figures (working title)
 pages/shared/            board, rules wrapper, bots, scenery and page template of both
-pages/choi/              the small games at /choi/: one package, its list in client/games.js (docs/adr/0017)
+pages/choi/              the small games at /choi/: one package, its list in client/games.js (docs/adr/0018)
 crates/street/           its rules and bots, for the page and the server
 crates/street-page/      their interface for the pages, built to wasm
 src/page_card.rs         the lobby's card for a game that is a page of its own

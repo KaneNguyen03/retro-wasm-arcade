@@ -115,7 +115,7 @@ no room for a third) or need a second way to load code.
 
 `pages/shared/` is the property board's code, with one part other pages may
 use: its drawing kit (`client/kit.js`). The small games in `pages/choi/`
-([ADR 0017](0017-small-games-in-one-package.md)) may import it; they declare
+([ADR 0018](0018-small-games-in-one-package.md)) may import it; they declare
 the same packages, so the rule that `pages/shared/` uses only packages every
 page declares still holds. The board, the rules wrapper and the bots stay the
 property board's: `checkPages` refuses any other import from `pages/choi/`.

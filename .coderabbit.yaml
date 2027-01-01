@@ -129,7 +129,7 @@ reviews:
         files, no data: URIs, no native dialogs (beforeunload included). One WebGL context alive at a time.
         pages/board/ is the mode chooser: no package, no WebGL; a mode is one entry in its client/modes.js
         and one game page folder, never a change in pages/shared/.
-        pages/choi/ is the package of small games at /choi/ (docs/adr/0017): one package.json for all of
+        pages/choi/ is the package of small games at /choi/ (docs/adr/0018): one package.json for all of
         them, client/games.js the only list, one folder client/games/<id>/ and one test/<id>.rules.test.js
         per game. Rules are plain JavaScript in fixed ticks on whole numbers from a seed: flag Math.random,
         Date.now or a frame time inside rules. Best scores stay on the device: flag points, coins, accounts

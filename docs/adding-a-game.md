@@ -1,7 +1,7 @@
 # Adding a game
 
 A small game at `/choi/` is not added this way: see
-[ADR 0017](adr/0017-small-games-in-one-package.md).
+[ADR 0018](adr/0018-small-games-in-one-package.md).
 
 A game is one Rust file that implements `ArcadeGame`. The hub (`src/main.rs`)
 owns the window, the lobby, the HUD bar, the pause sheet and results card, input, touch

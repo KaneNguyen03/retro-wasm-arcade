@@ -5,7 +5,7 @@ description: Add a new mini-game to the Neon Arcade, from idea to a pull request
 
 # Add a game
 
-A small game at `/choi/` is not added this way: see `docs/adr/0017-small-games-in-one-package.md`.
+A small game at `/choi/` is not added this way: see `docs/adr/0018-small-games-in-one-package.md`.
 
 The reference is `docs/adding-a-game.md`. This is the order to work in.
 
