@@ -125,8 +125,9 @@ reviews:
         plus pages/shared/ for code shared across property-board pages (small games may use its drawing kit). A game page imports only its own
         files, pages/shared/, and the packages in its package.json; pages/shared/ imports only its own files
         and packages declared by every game page, never a game page. Neither imports src/, web/ or crates/,
-        and neither calls a server: flag a fetch, a WebSocket or an address outside its own site. No picture
-        files but the covers in pages/choi/covers/, no data: URIs, no native dialogs (beforeunload included). One WebGL context alive at a time.
+        and neither calls a server: flag a fetch, a WebSocket or an address outside its own site. Rooms with friends
+        go through the hub's client, which the build puts into the page and only pages/shared/client/room.js
+        may name. No picture files but the covers in pages/choi/covers/, no data: URIs, no native dialogs (beforeunload included). One WebGL context alive at a time.
         pages/board/ is the mode chooser: no package, no WebGL; a mode is one entry in its client/modes.js
         and one game page folder, never a change in pages/shared/.
         pages/choi/ is the package of small games at /choi/ (docs/adr/0018): one package.json for all of

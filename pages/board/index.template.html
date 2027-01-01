@@ -18,6 +18,11 @@ a { color: #07060c; text-decoration: none }
 a:focus-visible { outline: 3px solid #fff; outline-offset: 1px }
 #home { display: inline-flex; align-items: center; min-height: 46px; margin-bottom: 8px; padding: 0 16px; border: 2.5px solid #07060c; border-radius: 10px; background: #efe3c6 }
 #modes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px }
+#friends { width: 100%; min-height: 50px; margin-bottom: 10px; padding: 0 16px; border: 2.5px solid #07060c; border-radius: 10px; background: #efe3c6; color: #07060c; font: inherit; font-size: 17px; cursor: pointer }
+#friends[aria-pressed="true"] { background: #ff7a1a }
+#friends:focus-visible { outline: 3px solid #fff; outline-offset: 1px }
+#with { margin-bottom: 10px; color: #ffd76a }
+[hidden] { display: none !important }
 .mode { display: grid; gap: 2px; padding: 8px 8px 12px; border: 2.5px solid #07060c; border-radius: 12px; background: #efe3c6 }
 .mode:hover { background: #fff7df }
 .mode:active { background: #dccfae }
@@ -30,9 +35,10 @@ a:focus-visible { outline: 3px solid #fff; outline-offset: 1px }
 <main>
   <a id="home" href="../">← Sảnh game</a>
   <h1 id="title">Cờ mua đất</h1><p id="lead"></p>
-  <h2 id="pick"></h2>
+  <h2 id="pick"></h2><button id="friends" aria-pressed="false" hidden></button><p id="with" hidden></p>
   <ul id="modes">__MODES__</ul>
 </main>
+<script>__NET__</script>
 <script type="module">__JS__</script>
 </body>
 </html>

@@ -559,6 +559,18 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       check(`${card}: the page links back to the hub`, new URL(seen.home).pathname === new URL(baseUrl).pathname, seen.home);
       await fits(page, `${card}, start page`);
       await shot(card, `${card}, its start page`);
+      if (card === "dac_nhiem" && viewport.name === "desktop") {
+        const tab = await context.newPage();
+        watch(tab);
+        try {
+          await tab.goto(`${baseUrl}${card}/?lang=en&go=1&auto=1&speed=4&motion=less&team=sea.lai,sea.sung,rescue.day,rescue.y`);
+          await tab.waitForSelector("#seats .no", { state: "attached", timeout: 300000 });
+          const names = await tab.$$eval("#seats .nm", (list) => list.map((e) => e.textContent).join(", "));
+          check(`${card}: the four figures no other open builds take their seats`, ["Sóng", "Cồn", "Vọ", "Sen"].every((n) => names.includes(n)), names);
+        } finally {
+          await tab.close().catch(() => {});
+        }
+      }
       if (n > 0 && viewport.name !== PAGE_FULL) continue;
       const clockwise = async (tab) => {
         const way = await tab.evaluate(() => document.body.dataset.way);

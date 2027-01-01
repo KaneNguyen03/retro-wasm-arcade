@@ -143,7 +143,7 @@ export WASM_BUDGET_BYTES=1200000
 # The server's own wasm counts toward the Worker's size and startup limits
 # (https://developers.cloudflare.com/workers/platform/limits/).
 export SERVER_WASM_BUDGET_BYTES=262144
-export PAGE_GZIP_BUDGET_BYTES=330000
+export PAGE_GZIP_BUDGET_BYTES=345000
 
 say() { printf '%s\n' "$*"; }
 fail() { say "  x $*"; }

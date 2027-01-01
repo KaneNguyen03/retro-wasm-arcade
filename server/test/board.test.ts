@@ -4,7 +4,7 @@ import { BOARD_MODES, CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } fr
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { utcDayOf } from "../src/shared/time";
 import { BoardHand, boardBuild, boardRules, isBoardStep } from "../src/tables/rules_board";
-import { BOARD_MISSED_MOST, BOARD_TIME_UP, CLOCK } from "../src/tables/config";
+import { BOARD_MISSED_ANYWHERE, BOARD_MISSED_MOST, BOARD_TIME_UP, CLOCK, CLOSED_SWITCHED_OFF, shareLink } from "../src/tables/config";
 import { core, coreGeneration } from "../src/core";
 import type { TableState } from "../src/tables/table";
 import { freeze, setTableWrites } from "./connection-helpers";
@@ -99,8 +99,11 @@ describe("the board game switched off", () => {
     await deal(a, { t: "start" });
     await play([a, b], 4);
     await vars(a.table, { TABLE_BOARD: "off" });
+    let why = "";
+    a.ws!.addEventListener("close", (e) => (why = e.reason));
     a.send({ t: "board", hand: 1, ply: 4, step: 0 });
     await until(() => a.closedWith !== null && b.closedWith !== null, "both leave");
+    expect(why).toBe(CLOSED_SWITCHED_OFF);
     const s = await snapshot(a.table, (v) => v.state!);
     expect(s.hand).toMatchObject({ result: { aborted: "tables_full" } });
     expect(s.hand!.moves).toHaveLength(4);
@@ -303,6 +306,34 @@ describe("the end of a board game", () => {
     }
   });
 
+  it("the invite link opens the mode's page, whatever the base looks like", () => {
+    for (const [base, mode, link] of [
+      ["https://a.test/?room=", "dac_nhiem", "https://a.test/dac_nhiem/?room=C0DE"],
+      ["https://a.test/", "pho_nghe", "https://a.test/pho_nghe/?room=C0DE"],
+      ["https://a.test", "pho_nghe", "https://a.test/pho_nghe/?room=C0DE"],
+      ["not an address", "pho_nghe", "not an address/pho_nghe/?room=C0DE"],
+      ["https://a.test/?room=", undefined, `https://a.test/${BOARD_MODES[0]}/?room=C0DE`],
+    ] as const) expect(shareLink(base, "C0DE", "board", mode)).toBe(link);
+    expect(shareLink("https://a.test/?room=", "C0DE", "poker")).toBe("https://a.test/?room=C0DE&g=poker");
+  });
+
+  it("BOARD_WRITES_MOST only ever ends a game sooner", async () => {
+    for (const [most, writes, phase] of [["24", 24, "results"], ["24", 20, "playing"], ["9000", TABLE_LIMITS.boardWritesMost, "results"], ["nonsense", 700, "playing"], ["-5", 700, "playing"]] as const) {
+      const [a] = await open(2);
+      await deal(a, { t: "start" });
+      await vars(a.table, { BOARD_WRITES_MOST: most });
+      await patch(a.table, (s) => void (s.hand!.writes = writes));
+      await advance(a.table, 1);
+      expect(await snapshot(a.table, (v) => v.state!.phase), `${most} at ${writes}`).toBe(phase);
+    }
+    const [live] = await open(2);
+    await deal(live, { t: "start" });
+    await vars(live.table, { BOARD_WRITES_MOST: "24", ALLOW_LOCALHOST: undefined });
+    await patch(live.table, (s) => void (s.hand!.writes = 700));
+    await advance(live.table, 1);
+    expect(await snapshot(live.table, (v) => v.state!.phase), "a deployed server").toBe("playing");
+  });
+
   it("needs room for its own 240 writes at the deal, and not one more", async () => {
     expect(TABLE_LIMITS.boardWritesHold).toBe(240);
     for (const room of [239, 240]) {
@@ -375,6 +406,58 @@ describe("the end of a board game", () => {
       await advance(table, CLOCK.idleClose);
       expect(await snapshot(table, (v) => v.state), how).toBeNull();
     }
+  });
+});
+
+describe("a player who keeps missing steps", () => {
+  const playing = async () => {
+    const [a] = await open(1, LONG);
+    a.send({ t: "seat", seat: 1, bot: 0 });
+    await until(() => a.state.seats[1].kind === "bot", "a bot");
+    await deal(a, { t: "start" });
+    const seat = () => snapshot(a.table, (v) => [v.state!.phase, v.state!.seats[0].missed ?? 0, v.state!.seats[0].missedOffline ?? 0] as const);
+    const mine = () => until(async () => (await snapshot(a.table, (v) => v.hand().turn)) === 0, "the player's turn");
+    await mine();
+    return { a, seat, mine };
+  };
+
+  it("is counted while offline too, coming back does not clear it, a step they take does", async () => {
+    const { a, seat, mine } = await playing();
+    a.close();
+    await settle();
+    await advance(a.table, CLOCK.away + 1);
+    await mine();
+    const [, online, offline] = await seat();
+    expect(online).toBe(0);
+    expect(offline).toBeGreaterThan(0);
+    expect((await a.join(TABLE_RESUME_PATH, { table: a.table })).status).toBe(200);
+    expect(await seat()).toEqual(["playing", 0, offline]);
+    await skew(a.table, CLOCK.boardStep);
+    const { ply } = (await a.latest()).hand;
+    for (const step of [0, 1, 2]) if ((await refusal(a, { t: "board", hand: 1, ply, step }, { skew: 0 })) === null) break;
+    expect((await seat()).slice(1)).toEqual([0, 0]);
+  });
+
+  it("is gone after 80, online and offline together, and not at 79; a new game counts afresh", async () => {
+    expect(BOARD_MISSED_ANYWHERE).toBe(80);
+    for (const [missed, missedOffline] of [[0, 78], [19, 59]]) {
+      const { a, seat, mine } = await playing();
+      await patch(a.table, (s) => void Object.assign(s.seats[0], { missed, missedOffline }));
+      a.close();
+      await settle();
+      await patch(a.table, (s) => void (s.seats[0].offlineSince! += 10 * CLOCK.seatHold));
+      await advance(a.table, CLOCK.away + 1);
+      await mine();
+      expect((await seat())[0], "79").toBe("playing");
+      await advance(a.table, CLOCK.away + 1);
+      await until(async () => (await seat())[0] === "waiting", `${missed} and ${missedOffline}: the game is given up`);
+      expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBe("abandoned");
+    }
+    const [b] = await open(2);
+    await patch(b.table, (s) => void Object.assign(s.seats[1], { missed: 19, missedOffline: 60 }));
+    b.send({ t: "start" });
+    await until(() => b.state.phase === "playing", "a game");
+    expect(await snapshot(b.table, (v) => [v.state!.seats[1].missed, v.state!.seats[1].missedOffline])).toEqual([undefined, undefined]);
   });
 });
 

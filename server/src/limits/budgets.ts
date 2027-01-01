@@ -70,16 +70,17 @@ export const TABLE_LIMITS = {
   d1RowsAllTablesDay: 25_000,
   /** The storage writes one counted hand stands for: a hand that costs more
    *  is charged as ceil(writes / this) hands on its players' and addresses'
-   *  daily counters (both games). Also the room a deal needs under
+   *  daily counters (every game). Also the room a deal needs under
    *  `writesAllTablesDay`. */
   writesPerHand: 80,
   /** The board game: the writes a deal needs room for, a write a step and
    *  its alarms. Bots took 131 steps with two and 211 with three (medians). */
   boardWritesHold: 240,
-  /** The board game: a game that has made this many writes ends at once, for
-   *  whoever is worth most: ten times `writesPerHand`, past the longest game
-   *  measured (539 steps with three). A step is saved, and at least
-   *  `CLOCK.boardStep` apart from the last, so this takes about 13 minutes. */
+  /** The board game: a game that has made about this many writes (looked at
+   *  between steps) ends for whoever is worth most: ten times `writesPerHand`,
+   *  past the longest game measured (539 steps with three). Each step is a
+   *  write, a person's at least `CLOCK.boardStep` and a bot's `CLOCK.bot`
+   *  after the last, so this takes 12 minutes or more. */
   boardWritesMost: 800,
   /** A table adds its storage writes to `table_writes` at every deal, at
    *  the end of every hand, when it closes, and whenever this many are
@@ -273,19 +274,20 @@ export const TABLE_LIMITS = {
    *  guest address at 46 lone rounds. Five keys fill the day; the tables'
    *  rows are not touched. */
   arenaOpensPerKeyDay: 48,
-  /** Lantern Quays: the milliseconds its games may keep table objects awake
+  /** Metered games (the board game; the names are Lantern Quays', the
+   *  first one): the milliseconds they may keep table objects awake
    *  in a UTC day, as the tables estimate them: a game counts from its deal
    *  to its end, and a game in play as the longest a game may last. A deal
    *  that would pass it is refused like a deal past the write budget. An
    *  object awake is billed for 128 MB
    *  (https://developers.cloudflare.com/durable-objects/platform/pricing/),
    *  and the free plan gives the account's objects 13,000 GB-s a day
-   *  together: Lantern Quays has 3,000 of them, card tables 2,000 (not
+   *  together: metered games have 3,000 of them, card tables 2,000 (not
    *  metered), and the rest is kept back. Deals stop at 80% of the 3,000:
    *  2,400 GB-s, which is 18,750 s awake. The PoC's database counts a line
    *  of its own as large, so both deployments together may reach 4,800. */
   quaysAwakeMsDay: 18_750_000,
-  /** Lantern Quays: each account's share of `quaysAwakeMsDay` in the same
+  /** Metered games: each account's share of `quaysAwakeMsDay` in the same
    *  UTC day, a quarter. A game holds 20 minutes of it on each of its
    *  players from the deal and gives back what it did not use when it
    *  ends. Accounts are free to make, so this stops one careless player,

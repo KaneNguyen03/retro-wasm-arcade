@@ -40,7 +40,7 @@ describe("the awake time of metered games: the day's line, each account's share 
     expect(statements((db) => tally(db, 7, 3, 2, 1))).toEqual([[CARD_BILL, [7, 3, 2, 1]]]);
     expect(statements((db) => tally(db, 7, 3, 2, 1, 0))).toEqual([[CARD_BILL, [7, 3, 2, 1]]]);
     expect(statements((db) => tally(db, 7, 3, 2, 1, 900))).toEqual([[AWAKE_BILL, [7, 3, 2, 1, 900]]]);
-    const d = { day: 5, utc: 7, hold: "r-X:1:1", keys: ["a"], now: 10_000_000, cost: 3, mine: { writes: 4, rows: 2 }, budgets: { d1Rows: 100, writes: 200, requestsStop: 300 } };
+    const d = { day: 5, utc: 7, hold: "r-X:1:1", keys: ["a"], now: 10_000_000, cost: 3, mine: { writes: 4, rows: 2 }, budgets: { d1Rows: 100, writes: 200, requestsStop: 300, addressShare: 400 } };
     const binds = [3, 7, 2, 4, 100, 4, TABLE_LIMITS.writesPerHand, 10_000_000 - TABLE_LIMITS.holdLastsMs, TABLE_LIMITS.writesPerHand, 200, "r-X:1:1", 300];
     expect(statements((db) => reserve(db, d))[1]).toEqual([CARD_DEAL, binds]);
     const metered = statements((db) => reserve(db, { ...d, awakeMs: GAME }));
@@ -50,9 +50,9 @@ describe("the awake time of metered games: the day's line, each account's share 
   });
 
   it("card tables' statements are as they were: no share in their deal, and a bill's releases then charges; a give-back comes before its hold's release", () => {
-    const d = { day: 5, utc: 7, hold: "p-X:1:1", keys: ["a", "ip:x"], now: 10_000_000, cost: 4, mine: { writes: 0, rows: 0 }, budgets: { d1Rows: 100, writes: 200, requestsStop: 300 } };
+    const d = { day: 5, utc: 7, hold: "p-X:1:1", keys: ["a", "ip:x"], now: 10_000_000, cost: 4, mine: { writes: 0, rows: 0 }, budgets: { d1Rows: 100, writes: 200, requestsStop: 300, addressShare: 400 } };
     expect(statements((db) => reserve(db, d)).some(([sql]) => sql.includes("rate_limits"))).toBe(false);
-    expect(statements((db) => reserve(db, { ...d, players: [{ account: "a", ip: "x" }] })).some(([sql]) => sql.includes("rate_limits"))).toBe(false);
+    expect(statements((db) => reserve(db, { ...d, players: [{ account: "a", ip: "x", requests: 50 }] })).some(([sql]) => sql.includes("rate_limits"))).toBe(false);
     expect(statements((db) => charge(db, ["h"], [{ keys: ["a", "ip:x"], hands: 2, day: 5 }]))).toEqual([
       [RELEASE, ["h"]],
       [CARD_CHARGE, [2, "a", 5]],

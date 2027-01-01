@@ -9,10 +9,11 @@ export const table = X => {
   const memory = () => new Int32Array(X.memory.buffer, ptr, 1024);
   return {
     X,
-    deal(n, order) {
+    deal(n, order, mask) {
       const all = [...order, ...[0, 1, 2, 3].filter(p => !order.includes(p))];
       seats = n;
-      ptr = X.join((1 << n) - 1 | CHARMED, all.reduce((m, p, k) => m | p << 2 * k, 0));
+      const packed = all.reduce((m, p, k) => m | p << 2 * k, 0);
+      ptr = X.join(mask ?? ((1 << n) - 1 | CHARMED), packed);
       if (!ptr) throw new Error(`refused to start with ${n} seats in the order ${all}`);
     },
     cur() {

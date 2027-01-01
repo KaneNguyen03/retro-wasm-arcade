@@ -114,6 +114,8 @@ case_run fail "a private key file" "deploy/server.pem::x"
 case_run pass "an example env file" "server/.dev.vars.example::GOOGLE_CLIENT_ID="
 case_run fail "a development-only variable in the production vars" "server/wrangler.toml::RANK_BUDGET_TEST = \"1\""
 case_run fail "a development-only variable in the PoC's vars" $'server/wrangler.toml::[env.poc.vars]\n  RANK_BUDGET_TEST = "0"'
+case_run fail "the board game's test length in the PoC's vars" $'server/wrangler.toml::[env.poc.vars]\nBOARD_WRITES_MOST = "14"'
+case_run fail "a development-only variable passed by the Jenkinsfile" "Jenkinsfile::sh 'npx wrangler deploy --var BOARD_WRITES_MOST:14'"
 case_run fail "localhost origins turned on in a deploy config" "server/wrangler.toml::ALLOW_LOCALHOST = \"true\""
 case_run fail "a development-only variable passed by a deploy script" "scripts/deploy-api.sh::npx wrangler deploy --var RANK_BUDGET_TEST:1"
 case_run fail "a game service's deploy config with its room's test hooks on" $'services/arena/wrangler.toml::[vars]\nTEST_HOOKS = "1"'

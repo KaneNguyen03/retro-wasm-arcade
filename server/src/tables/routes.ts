@@ -63,7 +63,7 @@ function joined(env: Env, data: Record<string, unknown>): Response {
     seat: data.seat,
     waiting: data.waiting,
     code,
-    link: code ? shareLink(env.SHARE_BASE || SHARE_BASE, code, isGame(data.game) ? data.game : "tien_len") : null,
+    link: code ? shareLink(env.SHARE_BASE || SHARE_BASE, code, isGame(data.game) ? data.game : "tien_len", isBoardMode(data.mode) ? data.mode : undefined) : null,
     ...(data.game === "board" ? { mode: data.mode, rules: data.rules } : {}),
     socket: `/v1/tables/${table}/socket`,
   });

@@ -5,6 +5,7 @@ import * as names from './names.js';
 import { TEXT } from './text.js';
 
 await boot({
+  mode: 'pho_nghe',
   saved: 'retro-wasm-arcade:pho_nghe.',
   defaultPerson: 'bake.nep',
   maps,

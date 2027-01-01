@@ -18,7 +18,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { AWAY_AFTER, BOARD_MISSED_MOST, BOARD_TIME_UP, BOT_NAMES, CLOCK, GameId, IDLE_HANDS, isBoardMode, isGame, isRoom, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS } from "./config";
+import { AWAY_AFTER, BOARD_MISSED_ANYWHERE, BOARD_MISSED_MOST, BOARD_TIME_UP, BOT_NAMES, CLOCK, CLOSED_SWITCHED_OFF, GameId, IDLE_HANDS, isBoardMode, isGame, isRoom, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS } from "./config";
 import { isRevoked } from "../auth/api";
 import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "../coins/api";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
@@ -56,8 +56,10 @@ export interface Seat {
   offlineSince: number | null;
   /** Turns in a row a bot played for this human because they did not move. */
   timeouts: number;
-  /** The same across hands, while connected: only the seat's own socket sets it back, by a move, PLAY AGAIN or a host's command (a private room's host at AWAY_AFTER hands the room on). */
+  /** The same across hands, while connected: only the seat's own socket sets it back, by a move, PLAY AGAIN or a host's command, and a board game's deal (a private room's host at AWAY_AFTER hands the room on). */
   missed?: number;
+  /** The board game: steps missed while offline since the last one they took or the deal. */
+  missedOffline?: number;
   /** The human left during the hand: a bot plays it out, then the seat is freed. */
   left: boolean;
   /** A human waiting to take this bot's seat when the hand ends; `connected`: their socket opened while they waited, so seated offline they get CLOCK.seatHold, not CLOCK.ticket. */
@@ -206,13 +208,13 @@ export interface TableState {
   owed?: Record<string, number>;
   /** Durable Object requests this table caused and has not yet added to table_writes, in incoming socket messages (TABLE_LIMITS.messagesPerRequest to a request); the messages its open sockets still carry are not in it. */
   requestUnits?: number;
-  /** Lantern Quays: milliseconds its ended games kept this table awake, as it estimates them (each from its deal to its end), not yet added to table_writes. */
+  /** A metered game (the board game): milliseconds its ended games kept this table awake, as it estimates them (each from its deal to its end), not yet added to table_writes. */
   awakeMs?: number;
   /** Holds (table_holds refs) of hands that ended, to delete with the next bill. */
   release?: string[];
-  /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), and for a Lantern Quays game the time its deal held in its players' shares and did not use (`awakeMs`, negative; `accounts`: those players; `window`: the shares' day; `hold`: the game's hold, released in the same bill), to add with the next bill. */
+  /** Extra hands owed by hands that cost more than TABLE_LIMITS.writesPerHand (table_hands keys, hands, Vietnam day), and for a metered game the time its deal held in its players' shares and did not use (`awakeMs`, negative; `accounts`: those players; `window`: the shares' day; `hold`: the game's hold, released in the same bill), to add with the next bill. */
   charges?: { keys: string[]; hands: number; day: number; keyDays?: Record<string, number>; hand?: number; awakeMs?: number; window?: number; hold?: string; accounts?: string[]; requests?: number; requestKeys?: string[] }[];
-  /** Lantern Quays: the accounts a start closed out for their share of the day's awake time, and that day (`shareWindow`); they cannot join again that day. */
+  /** A metered game: the accounts a start closed out for their share of the day's awake time, and that day (`shareWindow`); they cannot join again that day. */
   shareClosed?: { window: number; accounts: string[] };
   /** The UTC day on which a bill found this deployment's writes line (tableBudgets) billed at all tables: for the rest of it, the table bills at every event. */
   near?: number;
@@ -303,7 +305,13 @@ function heldUntil(x: Seat): number {
 }
 
 function absent(x: Seat, now: number): boolean {
-  return x.left || (x.offlineSince !== null ? now > heldUntil(x) : (x.missed ?? 0) >= BOARD_MISSED_MOST);
+  const missed = x.missed ?? 0;
+  return x.left || missed + (x.missedOffline ?? 0) >= BOARD_MISSED_ANYWHERE || (x.offlineSince !== null ? now > heldUntil(x) : missed >= BOARD_MISSED_MOST);
+}
+
+function isHere(x: Seat): void {
+  delete x.missed;
+  delete x.missedOffline;
 }
 
 function randomSeed(): bigint {
@@ -735,12 +743,12 @@ export class CardTable extends DurableObject<Env> {
     return this.state!.seats.some((x) => x.kind === "human" || x.next) || this.ctx.getWebSockets().length > 0;
   }
 
-  private async endAtStop(): Promise<void> {
+  private async endAtStop(why: "tables full" | typeof CLOSED_SWITCHED_OFF = "tables full"): Promise<void> {
     const s = this.state!;
     if (s.phase === "playing") await this.abort("tables_full");
     for (const w of this.ctx.getWebSockets()) {
       try {
-        w.close(CLOSE_TABLES_FULL, "tables full");
+        w.close(CLOSE_TABLES_FULL, why);
       } catch {}
     }
     for (let i = 0; i < s.seats.length; i++) {
@@ -1159,7 +1167,7 @@ export class CardTable extends DurableObject<Env> {
     if (traffic.n - traffic.moves > SOCKET_LIMITS.messagesPer10s && !exempt) return this.reply(ws, kind ? { t: "refused", reason: "too_fast", for: kind } : { t: "refused", reason: "too_fast" });
     // A start that one player alone cannot use never locks the room's setup.
     if (s.phase === "waiting" && s.startRequested && s.kind === "private" && players(s) < 2) s.startRequested = false;
-    if (seatIndex >= 0 && (gameOf(s) !== "board" || s.phase !== "playing") && (kind === "again" || (s.host === meta.account && HOST_COMMANDS.includes(kind ?? "")))) delete s.seats[seatIndex].missed;
+    if (seatIndex >= 0 && (gameOf(s) !== "board" || s.phase !== "playing") && (kind === "again" || (s.host === meta.account && HOST_COMMANDS.includes(kind ?? "")))) isHere(s.seats[seatIndex]);
     if (this.passAwayHost()) {
       await this.commit();
       meta.sent = (ws.deserializeAttachment() as SocketMeta).sent;
@@ -1193,7 +1201,7 @@ export class CardTable extends DurableObject<Env> {
         }
         s.seats[seatIndex].timeouts = 0;
         s.seats[seatIndex].left = false;
-        delete s.seats[seatIndex].missed;
+        isHere(s.seats[seatIndex]);
         await this.tick();
         traffic.moves += 1;
         return;
@@ -1643,10 +1651,15 @@ export class CardTable extends DurableObject<Env> {
     return this.env.TABLE_BOARD !== "on";
   }
 
+  private boardWritesMost(): number {
+    const asked = this.env.ALLOW_LOCALHOST === "true" ? Number(this.env.BOARD_WRITES_MOST) : 0;
+    return asked > 0 ? Math.min(asked, TABLE_LIMITS.boardWritesMost) : TABLE_LIMITS.boardWritesMost;
+  }
+
   private async closeWhenOff(): Promise<void> {
     const s = this.state;
     if (!s || gameOf(s) !== "board" || !this.boardOff() || s.phase === "closed" || !this.occupied()) return;
-    await this.endAtStop();
+    await this.endAtStop(CLOSED_SWITCHED_OFF);
     await this.commit();
   }
 
@@ -1722,7 +1735,7 @@ export class CardTable extends DurableObject<Env> {
           await this.abort("tables_full");
           continue;
         }
-        if (gameOf(s) === "board" && (now - h.startedAt > CLOCK.handMax || (h.writes ?? 0) >= TABLE_LIMITS.boardWritesMost)) {
+        if (gameOf(s) === "board" && (now - h.startedAt > CLOCK.handMax || (h.writes ?? 0) >= this.boardWritesMost())) {
           await this.endBoard(true);
           continue;
         }
@@ -1791,6 +1804,7 @@ export class CardTable extends DurableObject<Env> {
         }
         if (seat.kind === "human" && seat.offlineSince === null && !seat.left && seat.timeouts < AWAY_AFTER) seat.timeouts += 1;
         if (seat.kind === "human" && seat.offlineSince === null && !seat.left) seat.missed = (seat.missed ?? 0) + 1;
+        else if (seat.kind === "human" && !seat.left && gameOf(s) === "board") seat.missedOffline = (seat.missedOffline ?? 0) + 1;
         const level = seat.kind === "bot" ? seat.level : 1;
         let refused: string | null;
         try {
@@ -2095,7 +2109,10 @@ export class CardTable extends DurableObject<Env> {
       key: token().slice(0, 16),
       ...(poker ? poker : { seated: s.seats.reduce((m, x, i) => (x.kind === "empty" ? m : m | (1 << i)), 0), rules: gameOf(s) === "tien_len" ? dealtRules(s, this.env.TABLE_STAKES === "on") : undefined }),
     };
-    if (gameOf(s) === "board") s.hand.build = boardBuild();
+    if (gameOf(s) === "board") {
+      s.hand.build = boardBuild();
+      s.seats.forEach(isHere);
+    }
     s.phase = "playing";
     s.since = now;
     s.startRequested = false;
@@ -2321,10 +2338,14 @@ export class CardTable extends DurableObject<Env> {
 
   private async retire(): Promise<boolean> {
     const s = this.state!;
-    if (this.now() < (s.closeAt ?? 0)) return false;
+    if (this.now() < (s.closeAt ?? 0)) {
+      this.spend(REQUEST);
+      return false;
+    }
     if (s.phase === "playing" && s.hand) await this.abort("game_removed");
     await this.close();
     if (!this.state) return true;
+    this.spend(REQUEST);
     await this.save();
     await this.ctx.storage.setAlarm(s.closeAt! - this.clockSkew);
     this.countWrite();
@@ -2561,7 +2582,7 @@ export class CardTable extends DurableObject<Env> {
     const budgets = tableBudgets(this.env);
     const rows = await this.db.batch<Record<string, number | string>>([
       ...bill.statements,
-      ...reserve(this.db, { day, utc, hold, keys, keyDays, requests, now, cost, mine, budgets, awakeMs: awake ? CLOCK.handMax : undefined, writes: gameOf(this.state!) === "board" ? TABLE_LIMITS.boardWritesHold : undefined, players: players.map((p) => ({ account: p.account, ip: p.guest ? p.ip : null })) }),
+      ...reserve(this.db, { day, utc, hold, keys, keyDays, requests, now, cost, mine, budgets, awakeMs: awake ? CLOCK.handMax : undefined, writes: gameOf(this.state!) === "board" ? TABLE_LIMITS.boardWritesHold : undefined, players: players.map((p) => ({ account: p.account, ip: p.guest ? p.ip : null, requests: requestsCap(budgets, p.guest) })) }),
     ]);
     const first = bill.statements.length;
     bill.done(rows.slice(0, first));
@@ -2818,7 +2839,7 @@ export class CardTable extends DurableObject<Env> {
       kind: s.kind,
       room: s.room,
       code: s.code,
-      link: s.code ? shareLink(this.env.SHARE_BASE || SHARE_BASE, s.code, game) : null,
+      link: s.code ? shareLink(this.env.SHARE_BASE || SHARE_BASE, s.code, game, s.mode) : null,
       phase: s.phase,
       you,
       waiting,
@@ -2843,6 +2864,7 @@ export class CardTable extends DurableObject<Env> {
           turnTotal: playing ? this.dueAt(b.turn) - h.turnSince : 0,
           gameLeft: Math.max(0, h.startedAt + CLOCK.handMax - now),
         } : null,
+        last: b && h?.last ? { seat: h.last.seat, bot: h.last.bot } : null,
         result: s.phase === "results" && h?.result ? { winner: h.result.finish[0] ?? -1, how: h.result.how ?? -1, aborted: h.result.aborted } : null,
         stake,
       };
