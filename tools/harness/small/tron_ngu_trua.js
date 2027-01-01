@@ -13,6 +13,7 @@ const MIDDLE = (s) => {
 };
 const NEAR_GATE = (s) => {
   s.pos = (s.tiles.length - 2) * 60;
+  s.moving = false;
   s.stir = 850;
   for (const c of s.covers) Object.assign(c, { left: 22, off: 0, warn: 22 });
 };
