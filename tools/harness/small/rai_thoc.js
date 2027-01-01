@@ -29,19 +29,24 @@ function best(plots) {
 const CLOCK = async () => {
   if (window.__steps) return;
   const draw = requestAnimationFrame.bind(window), now = performance.now.bind(performance), gl = WebGL2RenderingContext.prototype;
-  let ahead = 0, waiting = [];
+  let ahead = 0, waiting = [], booked = false;
   const flush = () => {
     const due = waiting;
     waiting = [];
     for (const one of due) one(now() + ahead);
   };
   window.requestAnimationFrame = (one) => {
-    if (waiting.push(one) == 1) draw(flush);
+    waiting.push(one);
+    if (!booked) draw(() => {
+      booked = false;
+      flush();
+    });
+    booked = true;
     return 0;
   };
   performance.now = () => now() + ahead;
   window.__steps = (most, each) => {
-    const names = ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"], kept = names.map((name) => gl[name]);
+    const names = ["clear", "drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"], kept = names.map((name) => gl[name]);
     for (const name of names) gl[name] = () => {};
     try {
       for (let step = 0; step < most; step++) {
