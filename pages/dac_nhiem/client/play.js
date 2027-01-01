@@ -5,6 +5,7 @@ import * as names from './names.js';
 import { TEXT } from './text.js';
 
 await boot({
+  mode: 'dac_nhiem',
   saved: 'retro-wasm-arcade:dac_nhiem.',
   defaultPerson: 'sea.nhai',
   maps,

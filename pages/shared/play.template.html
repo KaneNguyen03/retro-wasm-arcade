@@ -234,6 +234,7 @@ h1, h2, h3, p { margin: 0 }
 #eh { font-size: 28px; line-height: 1.2; margin-top: 8px }
 #ew { color: #ffd76a; margin-bottom: 8px }
 #ew b { display: block; color: #fff }
+#enext { margin-top: 10px; color: #ffd76a; font-variant-numeric: tabular-nums }
 .plain { min-height: 46px; margin-top: 10px; width: 100%; border: 2.5px solid var(--ink); border-radius: 10px; background: var(--paper) }
 #mn.sure, #mhome.sure { background: #d6252b; color: #fff }
 #hist { max-height: 26vh; overflow: auto }
@@ -241,6 +242,50 @@ h1, h2, h3, p { margin: 0 }
 #menu input { width: 24px; height: 24px; accent-color: #ff7a1a }
 #load { position: fixed; inset: 0; z-index: 8; display: grid; place-content: center; justify-items: center; text-align: center; padding: 16px; background: #0c0b16; font-size: 17px }
 #load .plain { width: min(320px, 100%); padding: 0 16px }
+
+#net { position: fixed; z-index: 10; left: 50vw; translate: -50% 0; top: calc(8px + var(--st)); max-width: 92vw; padding: 6px 16px; border: 3px solid var(--ink); border-radius: 11px; background: #ffc83c; color: var(--ink); font-size: 15px; text-align: center; pointer-events: none }
+.wide:has(#alarm:not([hidden])) #net { top: calc(54px + var(--st)) }
+.tall:has(#seats > *) #net { top: calc(var(--under, 0px) + 55px) }
+.seat .time { position: absolute; right: -5px; top: -5px; z-index: 4; min-width: 32px; padding: 0 5px; border: 2.5px solid var(--ink); border-radius: 9px; background: #fff; color: var(--ink); font-size: 15px; line-height: 21px; font-variant-numeric: tabular-nums }
+.seat .time:empty { display: none }
+.seat:has(.time:not(:empty)) .tag { right: 34px }
+.seat .time.soon { background: #d8262a; color: #fff }
+#card header[data-left]:not([data-left=""])::after { content: attr(data-left); flex: none; margin-left: auto; padding: 2px 10px; border: 2.5px solid var(--ink); border-radius: 9px; background: #fff; color: var(--ink); font-size: 17px; font-variant-numeric: tabular-nums }
+#room { position: fixed; inset: 0; z-index: 9; overflow: auto; display: grid; place-items: center; background: #0c0b16; padding: calc(14px + var(--st)) calc(14px + var(--sr)) calc(14px + var(--sb)) calc(14px + var(--sl)) }
+#room h1 { font-size: 24px; line-height: 1.25 }
+#room p { margin-top: 6px; color: #d9dcea; font-size: 15px }
+#room .soon:empty { display: none }
+#room .hint { color: #ffd76a }
+#room .big { width: 100%; min-height: 54px; margin-top: 14px; font-size: 18px; border: 3px solid var(--ink); border-radius: 12px; background: #ff7a1a }
+#room .big:disabled { background: #4a5168; color: #d9dcea; cursor: default }
+#room .plain { font-size: 16px }
+#room .code { display: block; margin-top: 8px; font-size: 32px; line-height: 1.3; letter-spacing: .1em; color: #ffd76a; -webkit-user-select: text; user-select: text }
+.sit { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px }
+.sit li { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; min-height: 52px; padding: 2px 4px 2px 12px; border-left: 8px solid #ff7a1a; border-radius: 9px; background: #2a3044; text-align: left }
+.sit .free { border-left-color: #6b7390; color: #c9cede }
+.sit b { font-size: 16px; overflow-wrap: anywhere }
+.sit span { font-size: 13px; color: #c9cede }
+.sit .small { min-height: 44px; min-width: 96px; margin-left: auto; padding: 0 12px; border: 2.5px solid var(--ink); border-radius: 10px; background: var(--paper) }
+#friends { width: 100%; font-size: 17px }
+#arcade-sheet { position: fixed; inset: 0 auto auto 0; z-index: 40; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 16px; border: 0; background: transparent; color: #fff; font: 600 16px/1.45 BV, sans-serif }
+#arcade-sheet[open] { display: flex; align-items: center; justify-content: center }
+#arcade-sheet::backdrop { background: rgba(7, 6, 12, .72) }
+#arcade-sheet > div { width: 100%; max-width: 430px; max-height: 100%; overflow-y: auto; padding: 16px; border: 3px solid var(--ink); border-top: 10px solid #ff7a1a; border-radius: 16px; background: var(--panel) }
+#arcade-sheet h2 { margin: 0 0 8px; font-size: 20px; line-height: 1.3 }
+#arcade-sheet p { color: #d9dcea; font-size: 15px; overflow-wrap: anywhere }
+#arcade-sheet input { display: block; width: 100%; height: 52px; margin-top: 12px; padding: 0 14px; border: 2.5px solid var(--ink); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 18px }
+#arcade-sheet [role=alert] { min-height: 20px; color: #ffb36b }
+#arcade-sheet > div > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 16px }
+#arcade-sheet button { min-width: 104px; min-height: 48px; padding: 0 16px; border: 2.5px solid var(--ink); border-radius: 10px; background: var(--paper) }
+#arcade-sheet button.main { background: #ff7a1a }
+
+@media (max-height: 520px) {
+  #room .panel { width: min(640px, 100%); padding: 10px 16px 12px }
+  #room h1 { font-size: 20px }
+  #room .code { margin-top: 2px; font-size: 26px }
+  #room .big { min-height: 48px; margin-top: 8px }
+  .sit { grid-template-columns: repeat(3, 1fr); margin-top: 8px }
+}
 
 @media (max-height: 520px) {
   #show { height: clamp(132px, 100dvh - 184px, 236px) }
@@ -326,13 +371,15 @@ h1, h2, h3, p { margin: 0 }
   .wide .rows button { min-height: 44px }
 }
 @media (max-height: 440px) and (min-width: 560px) {
-  #end .panel { width: min(640px, 100%); padding: 10px 16px 12px; display: grid; grid-template: "f l" auto "h a" auto "w s" auto / 1fr 1.3fr; gap: 0 18px; align-items: center }
+  #end .panel { width: min(640px, 100%); padding: 10px 16px 12px; display: grid; grid-template: "f l" auto "h a" auto "w s" auto "n e" auto / 1fr 1.3fr; gap: 0 18px; align-items: center }
   #ef { grid-area: f; width: 150px; height: 96px }
   #eh { grid-area: h; font-size: 22px; margin: 0 }
   #ew { grid-area: w; margin: 0 }
   #el { grid-area: l }
   #again { grid-area: a; margin-top: 10px; height: 48px }
   #see { grid-area: s }
+  #enext { grid-area: n; margin: 0 }
+  #eleave { grid-area: e }
 }
 @media (max-height: 640px) {
   .tall:has(#card:not([hidden])) #world { visibility: hidden }
@@ -404,7 +451,7 @@ h1, h2, h3, p { margin: 0 }
   <h2 id="m2"></h2><div id="hist"></div>
   <button class="plain" id="mb"></button><button class="plain" id="mn"></button><a class="plain home" id="mhome" href="../">Về sảnh game</a>
 </div></div>
-<div id="end" hidden><div class="panel"><img id="ef" alt=""><div id="eh"></div><div id="ew"></div><div id="el"></div><button id="again"></button><button class="plain" id="see"></button></div></div>
+<div id="end" hidden><div class="panel"><img id="ef" alt=""><div id="eh"></div><div id="ew"></div><div id="el"></div><p id="enext" hidden></p><button id="again"></button><button class="plain" id="see"></button><button class="plain" id="eleave" hidden></button></div></div>
 <div id="load" role="status" hidden><p id="lt"></p><button class="plain" id="redraw" hidden>Vẽ lại bàn cờ</button><a class="plain home" id="lhome" href="../">Về sảnh game</a></div>
 <div id="start"><div class="wrap">
   <div class="chips" id="lang0"></div>
@@ -418,8 +465,12 @@ h1, h2, h3, p { margin: 0 }
   <div class="two"><div id="land"><h2 id="s3"></h2><div class="chips" id="maps"></div></div><div id="alone"><h2 id="s4"></h2><div class="chips" id="num"></div></div></div>
   <div id="ask"><h2 id="s7"></h2><p id="s8"></p><div class="chips" id="mot0"></div></div>
   <button id="go"></button>
+  <button class="plain" id="friends" hidden></button>
   <h2 id="s5"></h2><ul class="rules" id="rl0"></ul>
 </div></div>
+<div id="room" hidden></div>
+<div id="net" role="status" hidden></div>
+<script>__NET__</script>
 <script type="text/plain" id="rules">__WASM__</script>
 <script type="module">__JS__</script>
 </body>

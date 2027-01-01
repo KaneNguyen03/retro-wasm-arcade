@@ -130,18 +130,18 @@ export async function tablesStopped(env: Env, now: number): Promise<boolean> {
   return (row?.writes ?? 0) >= budgets.stop || (row?.requests ?? 0) >= budgets.requestsStop;
 }
 
-/** The `rate_limits` key of an account's Lantern Quays share. */
+/** The `rate_limits` key of an account's share of the awake time. */
 export function shareKey(account: string): string {
   return `quays:${account}`;
 }
 
-/** The `rate_limits` window of the Lantern Quays shares at `now`: its UTC day, numbered in hours as the other day windows are. */
+/** The `rate_limits` window of the awake-time shares at `now`: its UTC day, numbered in hours as the other day windows are. */
 export function shareWindow(now: number): number {
   return Math.floor(now / DAY_MS) * 24;
 }
 
 /**
- * A bill's first statements. A charge with `awakeMs` (Lantern Quays) gives
+ * A bill's first statements. A charge with `awakeMs` (a metered game's) gives
  * that much back to the share of each of its `accounts`, in its `window`,
  * once: only while its `hold` is there, and before the statement that
  * deletes that hold, which `releases` must name in the same bill.
@@ -167,10 +167,10 @@ export function charge(
   ];
 }
 
-/** The start of the hold of a game whose awake time is metered (Lantern Quays): a deal counts the games in play by it. */
+/** The start of the hold of a game whose awake time is metered (the board game): a deal counts the games in play by it. */
 export const AWAKE_HOLD = "q:";
 
-/** A bill's row for a UTC day. `awakeMs`: milliseconds ended Lantern Quays games kept the table awake, as it estimates them; `stray`: socket calls whose ticket failed and messages no line counts, recorded outside the requests. Without either, the statement is the one every card table sends. */
+/** A bill's row for a UTC day. `awakeMs`: milliseconds ended metered games kept the table awake, as it estimates them; `stray`: socket calls whose ticket failed and messages no line counts, recorded outside the requests. Without either, the statement is the one every card table sends. */
 export function tally(db: D1Database, day: number, writes: number, rows: number, requests: number, awakeMs = 0, stray = { calls: 0, messages: 0 }): D1PreparedStatement {
   const more = [...(awakeMs > 0 ? [["quays_ms", awakeMs] as const] : []), ...(stray.calls > 0 ? [["stray", stray.calls] as const] : []), ...(stray.messages > 0 ? [["stray_messages", stray.messages] as const] : [])];
   const columns = ["writes", "d1_rows", "requests", ...more.map(([c]) => c)];
@@ -186,8 +186,8 @@ export function tally(db: D1Database, day: number, writes: number, rows: number,
  * in play, under `TABLE_LIMITS.quaysAwakeMsDay`, and room for that much in
  * the share of each of `players`
  * (`TABLE_LIMITS.quaysAwakeMsPerAccountDay`), which it then holds, except
- * for a player this batch counted past the day's hands, who is not dealt
- * in. A last statement lists the accounts with no room. Without it the
+ * for a player who is not dealt in: one this batch counted past the day's
+ * hands, or whose share of the requests, or their address's, was spent. A last statement lists the accounts with no room. Without it the
  * statements are the ones every card table sends.
  */
 export function reserve(
@@ -204,11 +204,12 @@ export function reserve(
     now: number;
     cost: number;
     mine: { writes: number; rows: number };
-    budgets: { d1Rows: number; writes: number; requestsStop: number };
+    budgets: { d1Rows: number; writes: number; requestsStop: number; addressShare: number };
     awakeMs?: number;
     /** The writes this deal needs room for, when not `TABLE_LIMITS.writesPerHand`. */
     writes?: number;
-    players?: { account: string; ip: string | null }[];
+    /** `requests`: the account's share of the tables' requests (`requestsCap`). */
+    players?: { account: string; ip: string | null; requests: number }[];
   },
 ): D1PreparedStatement[] {
   const { day, utc, hold, keys, now, cost, mine, budgets, awakeMs } = deal;
@@ -216,6 +217,7 @@ export function reserve(
   const room = "UPDATE table_writes SET hands = hands + 1, d1_rows = d1_rows + ? WHERE day = ? AND d1_rows - ? + ? <= ? AND writes - ? + ? * (SELECT COUNT(*) FROM table_holds WHERE at > ?) + ? <= ? AND NOT EXISTS (SELECT 1 FROM table_holds WHERE ref = ?) AND requests < ?";
   const binds = [cost, utc, mine.rows, dealRows(2), budgets.d1Rows, mine.writes, TABLE_LIMITS.writesPerHand, now - TABLE_LIMITS.holdLastsMs, deal.writes ?? TABLE_LIMITS.writesPerHand, budgets.writes, hold, budgets.requestsStop];
   const shares = players.map((p) => shareKey(p.account));
+  const counted = (key: string, most: number, asked: number) => [key, deal.keyDays?.[key] ?? day, most, deal.requests?.[key] ?? 0, asked];
   const window = shareWindow(now);
   const full = `SELECT key FROM rate_limits WHERE key IN (${shares.map(() => "?").join(", ")}) AND window_start = ? AND count + ? > ?`;
   return [
@@ -234,9 +236,9 @@ export function reserve(
     ...players.map((p) =>
       db
         .prepare(
-          "INSERT INTO rate_limits (key, window_start, count) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM table_holds WHERE ref = ? AND at = ?) AND NOT EXISTS (SELECT 1 FROM table_hands WHERE day = ? AND ((account_id = ? AND hands > ?) OR (account_id = ? AND hands > ?))) ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = excluded.window_start THEN count + excluded.count ELSE excluded.count END, window_start = excluded.window_start",
+          "INSERT INTO rate_limits (key, window_start, count) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM table_holds WHERE ref = ? AND at = ?) AND NOT EXISTS (SELECT 1 FROM table_hands WHERE (account_id = ? AND day = ? AND (hands > ? OR requests - ? >= ?)) OR (account_id = ? AND day = ? AND (hands > ? OR requests - ? >= ?))) ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = excluded.window_start THEN count + excluded.count ELSE excluded.count END, window_start = excluded.window_start",
         )
-        .bind(shareKey(p.account), window, awakeMs, hold, now, day, p.account, TABLE_LIMITS.handsPerAccountDay, p.ip ? `ip:${p.ip}` : "", TABLE_LIMITS.handsPerAddressDay),
+        .bind(shareKey(p.account), window, awakeMs, hold, now, ...counted(p.account, TABLE_LIMITS.handsPerAccountDay, p.requests), ...counted(p.ip ? `ip:${p.ip}` : "", TABLE_LIMITS.handsPerAddressDay, budgets.addressShare)),
     ),
     db.prepare("SELECT ref FROM table_holds WHERE ref = ?").bind(hold),
     db.prepare(`SELECT account_id, hands, requests FROM table_hands WHERE ${keys.map(() => "(account_id = ? AND day = ?)").join(" OR ")}`).bind(...keys.flatMap((k) => [k, deal.keyDays?.[k] ?? day])),
