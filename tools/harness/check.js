@@ -42,7 +42,7 @@ const STEP_MS = 33;
 const BOMB = "bomb_factory";
 const XI_DACH = "xi_dach";
 const PAGE_CHOOSER = "board";
-const PAGE_MODES = fs.readdirSync(path.join(REPO, "pages")).filter((name) => !["shared", PAGE_CHOOSER].includes(name) && fs.existsSync(path.join(REPO, "pages", name, "build.mjs"))).sort();
+const PAGE_MODES = fs.readdirSync(path.join(REPO, "pages")).filter((name) => !["shared", PAGE_CHOOSER, "choi"].includes(name) && fs.existsSync(path.join(REPO, "pages", name, "build.mjs"))).sort();
 const PAGE_FULL = "phone-portrait";
 const PAGE_PACED = ["phone-portrait", "phone-landscape"];
 const PAGE_SAMPLE_MS = 12000;

@@ -1,0 +1,70 @@
+# 0018. Small games live in one package at `/choi/`
+
+- Status: Accepted
+- Date: 2026-12-31
+- Source: the owner's approval of the small-games plan on 2026-12-31; the pull request that adds `pages/choi/`
+
+## Context
+
+The owner wants many small original games in the hub: one tap from a link to
+playing, no login. A game in the Rust client costs a place in `games::all()`,
+strings in `src/i18n.rs`, limits in `crates/core` and a share of the one
+wasm's size budget. A page of its own as in
+[ADR 0015](0015-property-game-as-its-own-page.md) costs a folder, a
+`package.json` and a lockfile per game. Neither fits a game that takes a day
+to make. Adding one must cost one folder, one list entry and one cover.
+
+## Decision
+
+Small games live in one package, `pages/choi/`, served at `/choi/`. It has one
+`package.json` and one `package-lock.json` (`three` and `esbuild`, at the
+versions the other pages pin). `pages/choi/client/games.js` is the only list
+of small games, `{ id, vi, en, listed }`; `listed: false` marks a draft, whose
+page is built and which the home page does not show. It is a second list of
+games beside `games::all()`: the lobby, the server and the points rule do not
+read it. A game is the folder `client/games/<id>/` with a `main.js`. The build
+(`build.mjs`, over `site.mjs`) bundles each into `dist/choi/<id>/index.html`
+and writes `dist/choi/index.html` and `dist/choi/404.html`; it stops when the
+list and the folders disagree. A small game may use the drawing kit of
+`pages/shared/`.
+
+A small game's rules are plain JavaScript that advance in fixed ticks, on
+whole numbers, from a seed, so a test can replay a run and get the same
+result. Each game has `test/<id>.rules.test.js`. Best scores stay on the
+device. A small game has no points, no coins, no account and calls no server.
+
+Small games share the lobby's origin, and so its localStorage, which holds the
+player's device key and recovery code (`web/arcade_net.js`). A small game
+reads and writes only keys under `retro-wasm-arcade:choi.<id>`. The pull
+request that stores the first score adds one shared storage helper, and a
+check that refuses storage anywhere else under `pages/choi/client/`.
+
+Every page under `/choi/` carries `<meta name="robots" content="noindex">`:
+the site is not promoted for now. `dist/choi/404.html` answers unknown paths
+under `/choi/` only, because Cloudflare Pages serves the closest `404.html` up
+the tree; there is no top-level one, so the lobby keeps its behaviour
+(`docs/build-and-deploy.md`).
+
+## Consequences
+
+- A new small game is one folder, one entry in `games.js`, one rules test and
+  one cover, with no new package and no change in `src/`, `crates/` or
+  `server/`.
+- The checks: `checkPages` covers the package as any page, lets it import only
+  `client/kit.js` of `pages/shared/`, and lets no page's `client/` import a
+  file outside a `client/` folder; `scripts/check.sh`
+  syntax-checks page scripts at any depth and holds every
+  `dist/choi/<id>/index.html` and the 404 page to `PAGE_GZIP_BUDGET_BYTES`
+  (`scripts/pages-check.sh`, with its self-test); a test in `pages/choi/test/`
+  fails when a listed game has no rules test.
+- No browser check opens `/choi/` yet; that comes with the first playable
+  games.
+- Every small game's page carries its own copy of what it bundles, three.js
+  included, until one shared file is built.
+- The server cannot judge a small game's score: its rules are not in Rust. A
+  server ranking of small games later needs the rules in Rust, as
+  `crates/core` has them for the hub's games, or accepts that a forged,
+  plausible score passes. Either way it needs a security review
+  (`docs/security.md`) before it is built.
+- Revisit when a small game needs an account, points or a server, or when the
+  pages' sizes call for a shared bundle.

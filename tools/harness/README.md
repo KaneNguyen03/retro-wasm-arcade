@@ -241,8 +241,9 @@ runs it too, and its note gives the seconds it took.
 
 **A page game** (`page-card`: the property board game in `pages/`). The lobby
 must have one card for it (`board`) and none for a mode. The card opens the
-mode chooser (`pages/board/`), which must show every game page folder in
-`pages/` with its name, its line and a drawn picture; the first mode is opened
+mode chooser (`pages/board/`), which must show every property-board page
+folder in `pages/` (`pages/choi/`, the small games, is not one and is not
+opened yet) with its name, its line and a drawn picture; the first mode is opened
 by its card, the others by their card's address. A new mode is checked without
 a change here. The first mode is played in full at every window size (the
 stills, the flight, the frame times and the lost context below, which are

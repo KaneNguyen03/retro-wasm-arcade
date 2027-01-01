@@ -880,6 +880,8 @@ const SHARED_PAGE = "shared";
 const PAGE_ROOM = "client/room.js";
 const PAGE_FLAG = /^(\? ?)?\. board\b/;
 const PAGE_TABLES = /^arcade(Net|NetNickname|Tables)$/;
+const SMALL_GAMES = "choi";
+const SHARED_KIT = "client/kit.js";
 
 function pagePackageLists(pages) {
   const manifests = fs.readdirSync(pages, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== SHARED_PAGE).map((e) => path.join(pages, e.name, "package.json"));
@@ -933,9 +935,16 @@ function checkPages(root) {
           continue;
         }
         const resolved = path.resolve(path.dirname(file), imp.spec);
-        const near = /^\.\.?\//.test(imp.spec) && (!posix(path.relative(home, resolved)).startsWith("..") || (!isShared && !posix(path.relative(sharedHome, resolved)).startsWith("..")));
+        const local = /^\.\.?\//.test(imp.spec);
+        const own = posix(path.relative(home, resolved));
+        const common = posix(path.relative(sharedHome, resolved));
+        const inOwn = local && !own.startsWith("..");
+        const inShared = local && !isShared && !inOwn && !common.startsWith("..");
+        const near = inOwn || inShared;
         const known = packages.some((p) => imp.spec === p || imp.spec.startsWith(`${p}/`)) || (!client && imp.spec.startsWith("node:"));
         if (!near && !known) errors.push(`${shown}:${imp.line} imports "${imp.spec}": a page imports its own files, pages/shared, and the packages in its package.json`);
+        if (inShared && e.name === SMALL_GAMES && common !== SHARED_KIT) errors.push(`${shown}:${imp.line} imports "${imp.spec}": a small game uses only ${SHARED_KIT} of pages/shared (docs/adr/0018)`);
+        if (client && near && !(inOwn ? own : common).startsWith("client/")) errors.push(`${shown}:${imp.line} imports "${imp.spec}": a page's client imports only files under client/, where its server calls are looked for`);
       }
       if (!client) continue;
       const tokens = tokenize(text);

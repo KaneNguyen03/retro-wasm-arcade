@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -uo pipefail
+cd "$(dirname "$0")/.."
+CHECK="$PWD/scripts/pages-check.sh"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/pages-check-test.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+failures=0
+cases=0
+
+put() {
+  mkdir -p "$TMP/$(dirname "$1")"
+  printf '%s\n' "${2:-export const a = 1;}" >"$TMP/$1"
+}
+
+expect() {
+  local want="$1" what="$2" text="$3" budget="$4" out status=pass
+  cases=$((cases + 1))
+  if [[ "$budget" == syntax ]]; then
+    out="$(cd "$TMP" && "$CHECK" syntax 2>&1)" || status=fail
+  else
+    out="$(cd "$TMP" && PAGE_GZIP_BUDGET_BYTES="$budget" "$CHECK" sizes 2>&1)" || status=fail
+  fi
+  if [[ "$status" != "$want" || "$out" != *"$text"* ]]; then
+    echo "  x pages-check self-test: $what: expected $want naming \"$text\", got $status:"
+    printf '%s\n' "$out" | sed 's/^/      /'
+    failures=$((failures + 1))
+  fi
+}
+
+BROKEN='const = ;'
+expect fail "a tree with no pages/" "no page script under pages/" syntax
+mkdir -p "$TMP/pages/choi"
+put pages/choi/page.template.html
+expect fail "pages/ with no script in it" "no page script under pages/" syntax
+put pages/board/client/play.js
+put pages/choi/build.mjs
+put pages/choi/client/games.js
+put "pages/choi/client/games/demo/main.js"
+put "pages/choi/client/games/demo/two words.js"
+put pages/choi/test/demo.rules.test.js
+put pages/shared/client/town/bay.js
+put pages/choi/node_modules/three/build/three.js "$BROKEN"
+put pages/choi/client/games/demo/node_modules/dep/index.js "$BROKEN"
+expect pass "good scripts, and nothing read in node_modules" "" syntax
+put "pages/choi/client/games/demo/[m]ain.js" "$BROKEN"
+expect fail "a broken [m]ain.js beside a good main.js" "[m]ain.js" syntax
+rm "$TMP/pages/choi/client/games/demo/[m]ain.js"
+put pages/choi/client/games/demo/parts/deep/wall.js "$BROKEN"
+expect fail "a broken script several folders deep" "parts/deep/wall.js" syntax
+put pages/choi/client/games/demo/parts/deep/wall.js
+put pages/choi/site.mjs "$BROKEN"
+expect fail "a broken .mjs at a page's root" "pages/choi/site.mjs" syntax
+rm "$TMP/pages/choi/site.mjs"
+
+put dist/board/index.html page
+put dist/choi/index.html page
+put dist/choi/404.html page
+put dist/choi/demo/index.html page
+expect pass "every page is built and under the ceiling" "page size: dist/choi/demo/index.html" 1000
+for page in demo/index.html 404.html; do
+  head -c 4000 /dev/urandom | od -An -tx1 >"$TMP/dist/choi/$page"
+  expect fail "dist/choi/$page over the ceiling" "dist/choi/$page is over its ceiling" 1000
+  put "dist/choi/$page" page
+done
+rm "$TMP/dist/choi/demo/index.html"
+expect fail "a small game with no page" "dist/choi/demo/index.html is missing or empty" 1000
+put dist/choi/demo/index.html page
+rm "$TMP/dist/board/index.html"
+expect fail "a page with no index.html" "dist/board/index.html is missing or empty" 1000
+
+if [[ $failures -eq 0 ]]; then
+  echo "pages-check self-test: $cases cases passed"
+fi
+exit $((failures > 0))
