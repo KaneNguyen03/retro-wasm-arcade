@@ -68,7 +68,7 @@ async function play(g) {
 }
 
 async function free(g) {
-  while (!(await g.page.isVisible("#card"))) {
+  for (let tap = 0; tap < 1500 && !(await g.page.isVisible("#card")); tap++) {
     await tapped(g);
     await g.wait(100);
   }
@@ -90,7 +90,7 @@ async function pictures(first, open) {
     await first.ticks(8);
     await first.freeze(true);
     await first.shot("4-a-bag-falls");
-    await first.change((s) => { s.people[0].rest = 24; });
+    await first.change((s) => { s.people[0].misses += 1; });
     await first.freeze(false);
     await first.ticks(4);
     await first.freeze(true);

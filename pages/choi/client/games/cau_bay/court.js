@@ -1,4 +1,4 @@
-import { BAG, CATCH, forecast, lane, reaches, shown } from './rules.js';
+import { BAG, forecast, lane, reaches, shown } from './rules.js';
 import { FAR, NEAR, cat, pupil } from './people.js';
 import { UNIT, place, pose, ring } from './view.js';
 import { yard } from './yard.js';
@@ -9,7 +9,7 @@ export const REACH = 9;
 
 export function court(scene, calm) {
   const ground = yard(scene), kids = [pupil(scene, NEAR), pupil(scene, FAR)], puss = cat(scene);
-  const was = [null, null], swung = [99, 99], rests = [0, 0], missed = [false, false], paces = [0, 0];
+  const was = [null, null], swung = [99, 99], misses = [0, 0], missed = [false, false], paces = [0, 0];
   let kicks = 0, rally = null, scared = 99;
   const facing = [Math.PI, 0];
 
@@ -26,12 +26,12 @@ export function court(scene, calm) {
       swung[1 - s.side] = 0;
       missed[1 - s.side] = false;
     }
-    people.forEach(({ rest }, i) => {
-      if (rest > CATCH && rests[i] <= CATCH) {
+    people.forEach((one, i) => {
+      if (one.misses > misses[i]) {
         swung[i] = 0;
         missed[i] = true;
       }
-      rests[i] = rest;
+      misses[i] = one.misses;
     });
     const fresh = last !== rally;
     rally = last;

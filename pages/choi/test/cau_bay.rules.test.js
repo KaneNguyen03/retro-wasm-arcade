@@ -144,11 +144,26 @@ test('a player at the net waits until the shuttle has crossed to their side', ()
   }
 });
 
-test('tapping without a pause misses like one early tap', () => {
-  const state = create(3, 1), tap = { ...still(state), kick: true };
-  while (state.shuttle.mode != 'fly') step(state, [tap, IDLE]);
-  for (let i = 0; i < 17; i++) step(state, [tap, IDLE]);
-  assert.ok(state.people[0].rest > 0);
+test('a steady tapper under the toss always kicks it over, whatever the rhythm and its start', () => {
+  for (let period = 1; period <= 30; period++) for (let start = 0; start < period; start++) {
+    const state = create(3, 1);
+    for (let tick = start; !state.last && !state.kicks; tick++) step(state, [{ ...still(state), kick: tick % period == 0 }, IDLE]);
+    assert.strictEqual(state.kicks, 1, `a tap every ${period} ticks from ${start}`);
+    finish(state);
+    assert.strictEqual(state.good[0], 1);
+  }
+});
+
+test('a kick far too early costs a rest and counts as a miss, and a tap in that rest is kept', () => {
+  const state = create(3, 1), at = still(state);
+  while (state.shuttle.mode != 'fly') step(state, [at, IDLE]);
+  step(state, [{ ...at, kick: true }, IDLE]);
+  while (!state.people[0].rest) step(state, [at, IDLE]);
+  assert.deepStrictEqual([state.event, state.people[0].misses], ['miss', 1]);
+  step(state, [{ ...at, kick: true }, IDLE]);
+  while (state.people[0].rest) step(state, [at, IDLE]);
+  step(state, [at, IDLE]);
+  assert.ok(state.people[0].want > 0);
 });
 
 test('the rally speeds up with every kick', () => {
