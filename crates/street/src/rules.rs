@@ -639,6 +639,20 @@ impl Game {
         Some(Receipt { seat, from, at, action: Action::Move, amount, sold: 0, drawn: None, charm: None, duel: None })
     }
 
+    /// Rolls as [`Game::start`] and, in a game with charms, gives `charm` to a
+    /// player who passes Start. Nothing for a charm that does not exist.
+    pub fn start_with(&mut self, roll: Roll, charm: u8) -> Option<Receipt> {
+        if usize::from(charm) >= CHARMS {
+            return None;
+        }
+        let mut r = self.start(roll)?;
+        if self.charms && r.amount > 0 {
+            self.players[r.seat].charm = Some(charm);
+            r.charm = Some(charm);
+        }
+        Some(r)
+    }
+
     fn destinations(&self, seat: usize) -> u32 {
         (0..STOPS)
             .filter(|&i| price(i) > 0 && self.plots[i].owner.is_none_or(|o| o == seat))

@@ -263,6 +263,17 @@ checked by eye). The stills (`-card`,
 game passes the step in `PAGE_STILLS_BY` without the scene, the check
 `the game … comes to its …` fails at once. On the phone on its side a second
 fixed game (`PAGE_FLIGHT`) has a bot fly, and the game must go on after it.
+On the desktop and the upright phone the first mode plays one duel, and every
+other mode on the upright phone, where it is played in full (`PAGE_DUEL`): `?auto=duel` lets the bot play for the player, fast, until the
+rules open a duel on the player's turn, then hands over at a quarter of the
+speed so that the result stays for its still. The check calls the duel, sees
+the focus inside the pick panel, loses the WebGL context there and has the
+board drawn again (the rent card is back, and the key 1 must do nothing on
+it: the panel's keys die with the panel), calls the duel again, goes back (the focus must be on the duel
+button again), calls it with Enter, picks with the key 2, and reads the step
+the page sent from `data-duel` on `body`. Its stills are `-duel-pick` and
+`-duel-result`. The first of the listed games that opens a duel is used; a
+game that ends without one is noted.
 After a change of the rules or the bots, choose new seeds for both.
 
 **Solitaire** (`solitaire`). It must be in `window.arcade.games`, its card
