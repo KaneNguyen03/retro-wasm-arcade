@@ -431,7 +431,7 @@ reviews:
       instructions: |
         Cloudflare Pages headers, copied into dist/ by scripts/deploy.sh. Flag any loosening of nosniff or
         Referrer-Policy, and any Cache-Control that lets a browser keep the page, the .wasm or any other file
-        whose name is not content-hashed (the page's scripts are hashed by Trunk; nothing else is).
+        whose name is not content-hashed (the page's scripts are hashed by Trunk, the small games' choi/shared-<hash>.js by esbuild; nothing else is).
 
     - path: "tools/harness/**"
       instructions: |

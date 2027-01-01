@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TEXT } from './client/text.js';
 import { TILES, link, words } from './client/tiles.js';
@@ -66,6 +66,27 @@ const card = (tile, first) => {
 };
 export const cards = tiles => tiles.map((tile, i) => card(tile, i == 0)).join('');
 
+const SHARED = /^shared-\w+\.js$/;
+
+async function bundleGames({ dir, out, ids, build }) {
+  const main = id => `./client/games/${id}/main.js`;
+  const options = { bundle: true, format: 'esm', target: 'es2022', minify: true, write: false, ignoreAnnotations: true, absWorkingDir: resolve(dir), outdir: resolve(out), nodePaths: [join(dir, 'node_modules')] };
+  const { metafile } = await build({ ...options, metafile: true, entryPoints: ids.map(main) });
+  const common = Object.keys(metafile.inputs).filter(file => !file.startsWith('client/games/')).map(file => resolve(dir, file));
+  const entries = {
+    name: 'entries',
+    setup({ onResolve, onLoad }) {
+      onResolve({ filter: /^entry:/ }, ({ path }) => ({ path: path.slice('entry:'.length), namespace: 'entry' }));
+      onLoad({ filter: /./, namespace: 'entry' }, ({ path }) => ({ resolveDir: resolve(dir), contents: [...common, ...(path == 'shared' ? [] : [main(path)])].map(file => `import ${JSON.stringify(file)};`).join('\n') }));
+    },
+  };
+  const { outputFiles } = await build({ ...options, splitting: true, chunkNames: 'shared-[hash]', plugins: [entries], entryPoints: { shared: 'entry:shared', ...Object.fromEntries(ids.map(id => [`${id}/index`, `entry:${id}`])) } });
+  const built = new Map(outputFiles.map(file => [relative(resolve(out), file.path), file.text]));
+  const shared = [...built.keys()].filter(name => SHARED.test(name));
+  if (shared.length != 1) throw new Error(`pages/choi: the games share one file, the build made ${shared.length}: ${shared.join(', ')}`);
+  return { name: shared[0], text: built.get(shared[0]), own: id => built.get(`${id}/index.js`) };
+}
+
 export async function buildSite({ dir, out, games, build }) {
   const home = join(dir, 'client/games');
   const folders = existsSync(home) ? (await readdir(home, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => e.name) : [];
@@ -78,13 +99,19 @@ export async function buildSite({ dir, out, games, build }) {
     await mkdir(dirname(join(out, file)), { recursive: true });
     await writeFile(join(out, file), template.replace('__TITLE__', () => safe(title)).replace('__BODY__', () => body).replace('__JS__', () => script.replaceAll('</script', '<\\/script')));
   };
-  const bundle = async entry => (await build({ entryPoints: [entry], bundle: true, format: 'esm', target: 'es2022', minify: true, write: false, nodePaths: [join(dir, 'node_modules')] })).outputFiles[0].text;
-  const script = await bundle(fileURLToPath(new URL('client/home.js', import.meta.url)));
+  const bundle = async (name, format, target) => (await build({ entryPoints: [fileURLToPath(new URL(`client/${name}`, import.meta.url))], bundle: true, format, target, minify: true, write: false })).outputFiles[0].text;
+  const script = await bundle('home.js', 'esm', 'es2022');
   const tiles = `<style>${CSS}</style>` + line('h1', 'title') + `<ul class="tiles" role="list">${cards(TILES)}<li class="more">${line('a', 'lobby', ' class="lobby" href="../"')}</li></ul>`;
   await write('index.html', TEXT.vi.title, tiles, script);
   await write('404.html', TEXT.vi.lost, line('h1', 'lost') + line('a', 'back', ' href="/choi/"') + line('a', 'hub', ' href="/"'), script);
   await mkdir(join(out, 'covers'), { recursive: true });
   for (const { id } of TILES) await copyFile(new URL(`covers/${id}.webp`, import.meta.url), join(out, 'covers', `${id}.webp`));
-  for (const game of games) await write(`${game.id}/index.html`, game.vi, '', await bundle(join(home, game.id, 'main.js')));
+  for (const name of await readdir(out)) if (SHARED.test(name)) await rm(join(out, name));
+  if (games.length) {
+    const { name, text, own } = await bundleGames({ dir, out, ids, build });
+    await writeFile(join(out, name), text);
+    const head = `<link rel="modulepreload" href="../${name}"><script>${await bundle('guard.js', 'iife', 'es2017')}</script>`;
+    for (const game of games) await write(`${game.id}/index.html`, game.vi, head, own(game.id));
+  }
   await writeFile(join(out, 'licences.txt'), `three.js\n\n${await readFile(join(dir, 'node_modules/three/LICENSE'), 'utf8')}`);
 }

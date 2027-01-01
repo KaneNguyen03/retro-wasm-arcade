@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -12,9 +12,24 @@ import { sameWords } from './words.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const untested = (games, dir) => games.map(game => game.id).filter(id => !existsSync(join(dir, `${id}.rules.test.js`)));
-const bundler = dir => async ({ entryPoints: [file], bundle, format, nodePaths }) => {
-  assert.deepStrictEqual([bundle, format, nodePaths], [true, 'esm', [join(dir, 'node_modules')]]);
-  return { outputFiles: [{ text: readFileSync(file, 'utf8') }] };
+const USED = ['client/play.js', 'node_modules/three/build/three.core.js', '../shared/client/kit.js'];
+const bundler = (dir, files = ['shared-AAAA1111.js']) => async ({ entryPoints, bundle, format, nodePaths, outdir, metafile, splitting, ignoreAnnotations, plugins }) => {
+  assert.strictEqual(bundle, true);
+  if (!outdir) return { outputFiles: [{ text: readFileSync(entryPoints[0], 'utf8') }] };
+  assert.deepStrictEqual([format, nodePaths, ignoreAnnotations], ['esm', [join(dir, 'node_modules')], true]);
+  if (metafile) return { metafile: { inputs: Object.fromEntries([...entryPoints.map(file => file.slice(2)), ...USED].map(file => [file, {}])) } };
+  assert.ok(splitting);
+  let load = null;
+  plugins[0].setup({ onResolve() {}, onLoad: (_, run) => { load = run; } });
+  const common = USED.map(file => `import ${JSON.stringify(join(dir, file))};`).join('\n');
+  assert.strictEqual(load({ path: 'shared' }).contents, common);
+  const games = Object.keys(entryPoints).filter(name => name != 'shared');
+  for (const name of games) assert.strictEqual(load({ path: dirname(name) }).contents, `${common}\nimport "./client/games/${dirname(name)}/main.js";`);
+  return { outputFiles: [
+    { path: join(outdir, 'shared.js'), text: '' },
+    ...files.map(name => ({ path: join(outdir, name), text: `the shared part ${name}` })),
+    ...games.map(name => ({ path: join(outdir, `${name}.js`), text: readFileSync(join(dir, 'client/games', dirname(name), 'main.js'), 'utf8') })),
+  ] };
 };
 const DEMO = { id: 'demo', vi: 'Thử <máy>', en: 'Demo', listed: false };
 
@@ -69,14 +84,27 @@ test('the build writes the home page, the 404 page, one page per game and the li
   for (const page of pages) {
     assert.ok(page.includes('<meta name="robots" content="noindex">'));
     assert.ok(!/__[A-Z]+__/.test(page));
-    assert.strictEqual(page.split('</script>').length, 2);
   }
   const [home, lost, game] = pages;
+  assert.deepStrictEqual(pages.map(page => page.split('</script>').length - 1), [1, 1, 2]);
+  assert.ok(!home.includes('shared-') && !lost.includes('shared-'));
+  assert.ok(game.includes('<main><link rel="modulepreload" href="../shared-AAAA1111.js"><script>') && game.indexOf('unloaded') < game.indexOf('<script type="module">'));
+  assert.strictEqual(readFileSync(join(out, 'shared-AAAA1111.js'), 'utf8'), 'the shared part shared-AAAA1111.js');
   assert.ok(home.includes(`>${TEXT.vi.title}</h1>`) && home.includes('class="lobby" href="../"'));
   assert.ok(lost.includes(`<title>${TEXT.vi.lost}</title>`) && lost.includes(`<h1 data-t="lost">${TEXT.vi.lost}</h1>`));
   assert.deepStrictEqual(lost.match(/(?:href|url)[=(][^ >)]+/g), ['url(/fonts/BeVietnamPro-SemiBold.ttf', 'href="/choi/"', 'href="/"']);
   assert.ok(game.includes('<title>Thử &#60;máy></title>') && game.includes('document.body.append("demo <\\/script>");'));
   assert.strictEqual(readFileSync(join(out, 'licences.txt'), 'utf8'), 'three.js\n\nthe fixture licence\n');
+}));
+
+test('the games share exactly one file, and a new build takes the old one away', fixture(async (dir, out) => {
+  const shared = () => readdirSync(out).filter(name => name.startsWith('shared'));
+  await buildSite({ dir, out, games: [DEMO], build: bundler(dir) });
+  await buildSite({ dir, out, games: [DEMO], build: bundler(dir, ['shared-BBBB2222.js']) });
+  assert.deepStrictEqual(shared(), ['shared-BBBB2222.js']);
+  for (const files of [[], ['shared-AAAA1111.js', 'shared-BBBB2222.js']]) {
+    await assert.rejects(buildSite({ dir, out, games: [DEMO], build: bundler(dir, files) }), new RegExp(`share one file, the build made ${files.length}`));
+  }
 }));
 
 test('the build stops when an entry has no folder, or a folder has no entry', fixture(async (dir, out) => {

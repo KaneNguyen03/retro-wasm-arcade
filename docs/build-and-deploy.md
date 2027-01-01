@@ -175,8 +175,14 @@ preview at `https://<branch>.neon-arcade-f2w.pages.dev`. `CF_PAGES_PROJECT`
 deploys to a different project, and `--skip-build` uploads the existing
 `dist/`.
 
-`cloudflare/_headers` adds `X-Content-Type-Options` and `Referrer-Policy`. It
-sets no `Cache-Control`: Pages' default (`max-age=0, must-revalidate` with
+`cloudflare/_headers` adds `X-Content-Type-Options` and `Referrer-Policy`, and
+one `Cache-Control`: `/choi/shared-<hash>.js`, the file the small games share
+(three.js, their shell, the shape kit), may be kept for a year and is
+`immutable`, because a new content gets a new name. A page from before a deploy
+that asks for an old name gets the 404 page, which Pages sends with `no-store`,
+and then shows its own panel with "Tải lại"
+([ADR 0018](adr/0018-small-games-in-one-package.md)). Every other file has no
+`Cache-Control` rule: Pages' default (`max-age=0, must-revalidate` with
 ETags) keeps the page and the wasm in step after a deploy. The custom domain's
 zone raises that to its Browser Cache TTL, 4 hours, on the file types it
 caches (`.js`, `.webp`, `.ttf`; not `.wasm`, `.json` or the page), and a
@@ -223,7 +229,9 @@ file in `tools/harness/small/` asks for (artifacts `small-games-pictures-1`
 to `-5`, kept 7 days), and fails on a page or console error, a lost picture, a page
 that scrolls, a game that does not start at the first tap or a frame in which
 nothing was drawn. It also plays each game: a scripted run to the results
-card, pause, the best score and the sound switch
+card, pause, the best score and the sound switch; the last part also checks
+that a second game does not download the shared file again and that a page
+without it shows its panel
 ([ADR 0018](adr/0018-small-games-in-one-package.md) lists every reason it fails). It runs as five parts side by side, `pictures
 (1)` to `pictures (5)`, each with a limit of 25 minutes: `--part 2/5` plays
 the games of that part only, dealt out by their place in `games.js`

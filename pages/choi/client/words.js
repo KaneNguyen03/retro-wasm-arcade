@@ -11,6 +11,7 @@ export const WORDS = {
     best: 'Best',
     newBest: 'A new best',
     lost: 'The picture was lost. Load the game again.',
+    unloaded: 'The game did not load. Check the network, then load it again.',
     reload: 'Load again',
   },
   vi: {
@@ -25,6 +26,7 @@ export const WORDS = {
     best: 'Kỷ lục',
     newBest: 'Kỷ lục mới',
     lost: 'Hình vẽ bị mất. Hãy tải lại trò chơi.',
+    unloaded: 'Trò chơi chưa tải được. Hãy xem lại mạng rồi tải lại.',
     reload: 'Tải lại',
   },
 };

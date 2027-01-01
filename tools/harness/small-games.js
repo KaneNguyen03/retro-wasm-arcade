@@ -6,6 +6,7 @@ const { chromium } = require("playwright");
 const { serve } = require("./lib/server");
 const { cover } = require("./lib/cover");
 const { ONE, readPart, share } = require("./lib/parts");
+const { headersOf } = require("./lib/headers");
 
 const [site, out] = process.argv.slice(2, 4).map((p) => path.resolve(p || ""));
 const [flag, which, ...more] = process.argv.slice(4);
@@ -108,6 +109,59 @@ async function homePage(browser, base, out, fail, say) {
       }
       await context.close();
     }
+  }
+}
+
+async function sharedFile(browser, server, ids, out, fail, say) {
+  const { WORDS } = await import(pathToFileURL(path.join(__dirname, "../../pages/choi/client/words.js")));
+  const look = { viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, locale: "vi-VN" };
+  const asked = () => server.requests.filter((r) => /^\/choi\/shared-[^/]+$/.test(r.path)).map((r) => `${r.path} ${r.status}`);
+  const context = await browser.newContext(look), counts = [];
+  for (const id of [ids[0], ids[1] ?? ids[0]]) {
+    const before = asked().length, page = await context.newPage();
+    await page.goto(`${server.url}choi/${id}/`, { timeout: WAIT_MS, waitUntil: "load" });
+    await page.waitForSelector("#pause", { timeout: WAIT_MS });
+    if (await page.$("#unloaded")) fail(`${id}: the panel for a game that did not load is up in a game that did`);
+    counts.push(asked().slice(before));
+    await page.close();
+  }
+  await context.close();
+  say(`the shared file: ${counts[0].join(", ")} for the first game, ${counts[1].join(", ") || "no request"} for the second`);
+  if (counts[0].length != 1 || !counts[0][0].endsWith(" 200")) fail(`the first game asked for the shared file ${counts[0].length} times (${counts[0].join(", ")})`);
+  if (counts[1].length) fail(`the second game asked the server for the shared file again (${counts[1].join(", ")})`);
+
+  const lost = [
+    ["vi", "no network", (route) => route.abort()],
+    ["en", "a 404 page", (route) => route.fulfill({ status: 404, contentType: "text/html", body: "<!doctype html>" })],
+  ];
+  for (const [lang, what, answer] of lost) {
+    const where = `the shared file blocked (${what}, ${lang})`, closed = await browser.newContext(look), page = await closed.newPage();
+    page.on("dialog", (dialog) => {
+      fail(`${where}: a native dialog`);
+      dialog.dismiss();
+    });
+    let blocked = 0;
+    await page.route("**/choi/shared-*", (route) => {
+      blocked += 1;
+      return answer(route);
+    });
+    await page.goto(`${server.url}choi/${ids[0]}/?lang=${lang}`, { timeout: WAIT_MS, waitUntil: "load" });
+    await page.waitForSelector("#unloaded button", { state: "visible", timeout: 20000 }).catch(() => fail(`${where}: no panel`));
+    const seen = await page.evaluate(() => ({
+      lang: document.documentElement.lang,
+      line: document.querySelector("#unloaded p")?.textContent,
+      button: document.querySelector("#unloaded button")?.textContent,
+      low: [...document.querySelectorAll("#unloaded button, #unloaded a")].filter((one) => one.getBoundingClientRect().height < 44).length,
+    }));
+    if (!blocked) fail(`${where}: the page never asked for the shared file, so nothing was blocked`);
+    if (seen.lang != lang || seen.line !== WORDS[lang].unloaded || seen.button !== WORDS[lang].reload || seen.low) fail(`${where}: the panel shows ${JSON.stringify(seen)}`);
+    await page.screenshot({ path: path.join(out, `unloaded-${lang}-360x640.png`) });
+    await page.unroute("**/choi/shared-*");
+    await page.click("#unloaded button");
+    const again = await page.waitForFunction(() => document.querySelector("#pause") && !document.querySelector("#unloaded"), null, { timeout: WAIT_MS }).then(() => true, () => false);
+    if (!again) fail(`${where}: the press on "${seen.button}" did not load the game`);
+    say(`${where}: "${seen.line}", and the press ${again ? "loaded the game" : "did nothing"}`);
+    await closed.close();
   }
 }
 
@@ -264,9 +318,9 @@ async function main() {
     process.exit(1);
   }
   const { games, home } = share(GAMES, part);
-  console.log(`small games, part ${part.part}/${part.parts}: ${[...games.map((g) => g.id), ...(home ? ["the home page"] : [])].join(", ") || "no game in this part, nothing to check"}`);
+  console.log(`small games, part ${part.part}/${part.parts}: ${[...games.map((g) => g.id), ...(home ? ["the shared file", "the home page"] : [])].join(", ") || "no game in this part, nothing to check"}`);
   if (!games.length && !home) process.exit(0);
-  const server = await serve(site);
+  const server = await serve(site, headersOf(fs.readFileSync(path.join(__dirname, "../../cloudflare/_headers"), "utf8")));
   const browser = await chromium.launch({ args: ARGS });
   const began = Date.now();
   const say = (...words) => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s`, ...words);
@@ -367,6 +421,7 @@ async function main() {
       fail(`${id}: ${String(e.message || e).split("\n")[0].slice(0, 300)}`);
     }
   }
+  if (home) await sharedFile(browser, server, GAMES.map((g) => g.id), out, fail, say).catch((e) => fail(`the shared file: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   if (home) await homePage(browser, server.url, out, fail, say).catch((e) => fail(`the home page: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   await browser.close();
   await server.close();

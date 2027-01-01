@@ -1,6 +1,6 @@
 # 0018. Small games live in one package at `/choi/`
 
-- Status: Accepted; amended 2027-01-01 (the home page and its covers, below)
+- Status: Accepted; amended 2027-01-01 (the home page and its covers, below) and 2027-01-01 (one shared file, below)
 - Date: 2026-12-31
 - Source: the owner's approval of the small-games plan on 2026-12-31; the pull request that adds `pages/choi/`
 
@@ -24,8 +24,9 @@ home page); `listed: false` marks a draft, whose
 page is built and which the home page does not show. It is a second list of
 games beside `games::all()`: the lobby, the server and the points rule do not
 read it. A game is the folder `client/games/<id>/` with a `main.js`. The build
-(`build.mjs`, over `site.mjs`) bundles each into `dist/choi/<id>/index.html`
-and writes `dist/choi/index.html` and `dist/choi/404.html`; it stops when the
+(`build.mjs`, over `site.mjs`) bundles each into `dist/choi/<id>/index.html`,
+puts what they share into one `dist/choi/shared-<hash>.js` (see the amendment
+on the shared file) and writes `dist/choi/index.html` and `dist/choi/404.html`; it stops when the
 list and the folders disagree. A small game may use the drawing kit of
 `pages/shared/`: `client/kit.js`, `client/parts.js`, `client/quality.js` and
 `client/bake.js`, and no other file of it.
@@ -113,9 +114,10 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   `client/kit.js`, `client/parts.js`, `client/quality.js` and
   `client/bake.js` of `pages/shared/`, and lets no page's `client/` import a
   file outside a `client/` folder; `scripts/check.sh`
-  syntax-checks page scripts at any depth and holds every
-  `dist/choi/<id>/index.html` and the 404 page to `PAGE_GZIP_BUDGET_BYTES`
-  (`scripts/pages-check.sh`, with its self-test); a test in `pages/choi/test/`
+  syntax-checks page scripts at any depth and holds the 404 page, and every
+  `dist/choi/<id>/index.html` together with the shared file, to
+  `PAGE_GZIP_BUDGET_BYTES` (`scripts/pages-check.sh`, with its self-test; the
+  limits of each part are in the amendment on the shared file); a test in `pages/choi/test/`
   fails when a listed game has no rules test.
 - The pull request check has a second job, `pictures`, that builds only the
   small games and runs `tools/harness/small-games.js`: it opens every game of
@@ -143,15 +145,14 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   names (`&noon=<n>` in Trốn Ngủ Trưa), keeps its drawing at the best level,
   and puts its state and a switch that stops the rule ticks on one object,
   `window.choi`. A run opened with `seed` never counts as a best score.
-- Every small game's page carries its own copy of what it bundles, three.js
-  included, until one shared file is built.
+- Every small game's page holds only its own part; three.js, the shell and the
+  shape kit are in the one shared file (the amendment below).
 - The server cannot judge a small game's score: its rules are not in Rust. A
   server ranking of small games later needs the rules in Rust, as
   `crates/core` has them for the hub's games, or accepts that a forged,
   plausible score passes. Either way it needs a security review
   (`docs/security.md`) before it is built.
-- Revisit when a small game needs an account, points or a server, or when the
-  pages' sizes call for a shared bundle.
+- Revisit when a small game needs an account, points or a server.
 
 ## Amendment (2027-01-01): the home page and its covers
 
@@ -205,3 +206,42 @@ every cover loads, nothing scrolls sideways, every link inside `/choi/`
 answers, the first tile opens its game and its way back returns. The hub
 games' links are followed in the full check (`choi-links`), where the hub is
 built.
+
+## Amendment (2027-01-01): one shared file
+
+What the games share (three.js, the shell, the shape kit) is one file,
+`/choi/shared-<hash>.js`, with a hash of its content in its name. A game's page
+holds its own part inline and imports that file, so the second game a player
+opens downloads only its own part. Nobody lists what is shared: the build asks
+esbuild which files outside `client/games/` the games use and makes every game
+and one empty entry import all of them, so code splitting puts them into one
+file. A new game changes nothing there, and the build stops if it ever makes
+more or fewer than one.
+
+Measured with gzip -9 on seven games: plain code splitting gave three shared
+files, because a helper that only some games use gets a file of its own, and
+none at all with one game. One shared entry gives one file, 0.8 KB larger than
+the largest of those three. Three.js is whole in it either way, because the
+shape kit hands it on as a namespace. A first game is 217,603 bytes in two
+files where it was 216,056 in one; seven games are 278,333 bytes where they
+were 1,494,072.
+
+- The first picture needs two round trips one after the other: the page, then
+  the shared file, which the page names first thing in its body
+  (`modulepreload`).
+- `cloudflare/_headers` lets a browser keep the shared file for a year
+  (`immutable`). Nothing else has a hash in its name or gets such a header.
+- When the shared file does not load, the page shows one line, "Tải lại" and
+  the way back, in its language. `client/guard.js` does it, inline in every
+  game's page and without an import at run time: when the page has loaded and
+  the shell has made no canvas, the game did not start. A network that neither
+  answers nor fails shows nothing until the browser gives up.
+- `/choi/` and its 404 page do not use the shared file.
+- Limits, compressed (`scripts/pages-check.sh`): the shared file 230,000 bytes,
+  a game's own part 40,000, both together `PAGE_GZIP_BUDGET_BYTES`.
+- The `pictures` job serves the site with the rules of `cloudflare/_headers`
+  (`tools/harness/lib/headers.js`) and fails when the second game asks the
+  server for the shared file again, or when, with that file blocked, the panel
+  does not appear or its button does not load the game.
+- A change to the shell or the kit gives the file a new name, and every player
+  downloads it once more.
