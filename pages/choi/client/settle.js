@@ -1,4 +1,4 @@
-import { bake } from '../../../../shared/client/bake.js';
+import { bake } from '../../shared/client/bake.js';
 
 export function settle(group) {
   const moving = group.children.filter(child => child.isGroup);

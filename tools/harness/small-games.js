@@ -109,6 +109,7 @@ async function homePage(browser, base, out, fail, say) {
 }
 
 async function played(id, game, open, fail, say) {
+  const scored = game.best !== false;
   const tick = (g) => g.page.evaluate(() => window.choi.state.tick);
   const stands = async (g, what) => {
     const before = await tick(g);
@@ -116,13 +117,13 @@ async function played(id, game, open, fail, say) {
     if ((await tick(g)) != before || !(await g.page.evaluate(() => window.choi.paused))) fail(`${id}: ${what}, and the rules ran on`);
   };
   const goes = async (g, what) => {
-    const stood = await g.page.evaluate(() => window.choi.state.pos);
+    const stood = JSON.stringify(await g.change(game.still));
     await g.page.click("#go");
     const before = await tick(g);
     await g.page.waitForFunction((t) => window.choi.state.tick > t + 5, before, { timeout: 20000 }).catch(() => fail(`${id}: after ${what}, "go on" did not go on`));
     if (await g.page.evaluate(() => window.choi.paused)) fail(`${id}: after ${what}, the pause panel stayed`);
-    const moved = (await g.page.evaluate(() => window.choi.state.pos)) - stood;
-    if (moved) fail(`${id}: after ${what}, the press on "go on" moved the player by ${moved}`);
+    const now = JSON.stringify(await g.change(game.still));
+    if (now != stood) fail(`${id}: after ${what}, the press on "go on" changed the round from ${stood} to ${now}`);
   };
 
   const run = await open(360, 640);
@@ -145,26 +146,12 @@ async function played(id, game, open, fail, say) {
   await run.page.keyboard.press("Escape");
   if (await run.page.evaluate(() => window.choi.paused)) fail(`${id}: Escape did not close the pause panel`);
 
-  let held = false, noon = 1;
-  for (let turn = 0; turn < 3000; turn++) {
-    const state = await run.page.evaluate(() => window.choi.state);
-    if (state.ended) break;
-    if (state.noon != noon && held) {
-      await run.up();
-      held = false;
-    }
-    noon = state.noon;
-    const want = game.hold(state);
-    if (want != held) await (want ? run.down() : run.up());
-    held = want;
-    await run.wait(40);
-  }
-  await run.up();
+  await game.play(run);
   const end = await run.page.evaluate(() => window.choi.state);
-  const [, score, best] = await run.card();
-  say(`${id}: the scripted run ended ${end.ended} in noon ${end.noon} with ${end.score} points after ${end.tick} ticks`);
-  if (!end.ended || !game.far(end)) fail(`${id}: the scripted run ended ${end.ended || "never"} in noon ${end.noon}`);
-  if (score != end.score) fail(`${id}: the results card shows ${score}, the run scored ${end.score}`);
+  const shown = await run.card(), rows = game.card(end), best = scored ? shown.pop() : 0;
+  say(`${id}: the scripted run ended ${end.ended} with ${rows.join(", ")} on its card after ${end.tick} ticks`);
+  if (!end.ended || !game.far(end)) fail(`${id}: the scripted run ended ${end.ended || "never"} with ${rows.join(", ")}`);
+  if (String(shown) != String(rows)) fail(`${id}: the results card shows ${shown.join(", ")}, the run ended with ${rows.join(", ")}`);
   if (best != 0 || (await run.kept(id)) !== null) fail(`${id}: a run opened with seed was kept as a best score (${best}, ${await run.kept(id)})`);
   await run.close();
 
@@ -200,31 +187,36 @@ async function played(id, game, open, fail, say) {
   const blind = async () => {
     await plain.start();
     await plain.wait(300);
-    await plain.down();
+    await game.free(plain);
     const shown = await plain.card();
     await plain.up();
     return shown;
   };
-  const [, first] = await blind();
+  const first = (await blind()).pop();
   const stored = JSON.parse((await plain.kept(id)) ?? "{}").best;
-  say(`${id}: a run without seed scored ${first}, stored ${stored}`);
-  if (!(first > 0) || stored !== first) fail(`${id}: a run without seed scored ${first} and stored ${stored}`);
-  if (!(await plain.page.isVisible("#card .fresh"))) fail(`${id}: the first best score is not marked as new`);
-  await plain.size(844, 390);
-  await plain.wait(600);
-  await plain.page.screenshot({ path: path.join(out, `${id}-15-new-best-844x390.png`) });
-  const cut = await plain.page.evaluate(() => {
-    const again = document.querySelector("#again").getBoundingClientRect(), mark = document.querySelector("#card .fresh").getBoundingClientRect();
-    return again.bottom > innerHeight || again.right > innerWidth || mark.top < 0;
-  });
-  if (cut) fail(`${id}: the results card with a new best does not fit a window of 844 by 390`);
-  await plain.size(360, 640);
-  await plain.page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ v: 1, best: 5000 })), `retro-wasm-arcade:choi.${id}`);
-  await plain.again();
-  const [, second, best2] = await blind();
-  if (best2 !== 5000 || second >= 5000) fail(`${id}: after a reload the card shows best ${best2} for a stored 5000 and a run of ${second}`);
-  if (await plain.page.isVisible("#card .fresh")) fail(`${id}: a run of ${second} under a stored best of 5000 is marked as new`);
-  await plain.again();
+  if (!scored) {
+    if ((await plain.kept(id)) !== null || (await plain.page.isVisible("#card .fresh"))) fail(`${id}: a game without a best score kept or marked one (${await plain.kept(id)})`);
+    await plain.again();
+  } else {
+    say(`${id}: a run without seed scored ${first}, stored ${stored}`);
+    if (!(first > 0) || stored !== first) fail(`${id}: a run without seed scored ${first} and stored ${stored}`);
+    if (!(await plain.page.isVisible("#card .fresh"))) fail(`${id}: the first best score is not marked as new`);
+    await plain.size(844, 390);
+    await plain.wait(600);
+    await plain.page.screenshot({ path: path.join(out, `${id}-15-new-best-844x390.png`) });
+    const cut = await plain.page.evaluate(() => {
+      const again = document.querySelector("#again").getBoundingClientRect(), mark = document.querySelector("#card .fresh").getBoundingClientRect();
+      return again.bottom > innerHeight || again.right > innerWidth || mark.top < 0;
+    });
+    if (cut) fail(`${id}: the results card with a new best does not fit a window of 844 by 390`);
+    await plain.size(360, 640);
+    await plain.page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ v: 1, best: 5000 })), `retro-wasm-arcade:choi.${id}`);
+    await plain.again();
+    const best2 = (await blind()).pop(), kept2 = JSON.parse((await plain.kept(id)) ?? "{}").best;
+    if (best2 !== 5000 || kept2 !== 5000) fail(`${id}: after a reload the card shows best ${best2} for a stored 5000, and ${kept2} is stored after the run`);
+    if (await plain.page.isVisible("#card .fresh")) fail(`${id}: a run under a stored best of 5000 is marked as new`);
+    await plain.again();
+  }
   await plain.start();
   await plain.wait(300);
   await plain.page.click("#pause");
@@ -328,8 +320,11 @@ async function main() {
           if (read.scrolls) fail(`${where}, ${name}: the page scrolls`);
         },
         async start() {
-          await g.down();
-          await g.up();
+          if (await page.isVisible("#pick button")) await page.click("#pick button");
+          else {
+            await g.down();
+            await g.up();
+          }
           if (!seeded) return;
           const started = await page.waitForFunction(() => window.choi.started, null, { timeout: 10000 }).then(() => true, () => false);
           if (!started) fail(`${where}: the game did not start at the first tap`);

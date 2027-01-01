@@ -20,6 +20,27 @@ const NEAR_GATE = (s) => {
 
 const hold = (s) => s.noon > 1 || s.covers.some((c) => c.left > 40);
 const far = (s) => s.noon >= 2;
+const card = (s) => [s.noon, s.score];
+const still = (s) => s.pos;
+const free = (g) => g.down();
+
+async function play(g) {
+  let held = false, noon = 1;
+  for (let turn = 0; turn < 3000; turn++) {
+    const state = await g.page.evaluate(() => window.choi.state);
+    if (state.ended) break;
+    if (state.noon != noon && held) {
+      await g.up();
+      held = false;
+    }
+    noon = state.noon;
+    const want = hold(state);
+    if (want != held) await (want ? g.down() : g.up());
+    held = want;
+    await g.wait(40);
+  }
+  await g.up();
+}
 
 async function pictures(first, open) {
   const opening = async () => {
@@ -171,4 +192,4 @@ async function lose(g) {
   await g.until((s) => s.ended == "caught");
 }
 
-module.exports = { pictures, hold, far, checks, lose };
+module.exports = { pictures, play, far, card, still, free, lose, checks };
