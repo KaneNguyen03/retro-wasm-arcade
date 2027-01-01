@@ -183,4 +183,4 @@ async function lose(g) {
   await g.until((s) => s.ended == "late");
 }
 
-module.exports = { pictures, play, far, card, still, free, lose, checks };
+module.exports = { pictures, play, far, card, score: 1, still, free, lose, checks };
