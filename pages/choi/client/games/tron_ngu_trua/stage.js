@@ -1,0 +1,91 @@
+import { RES, T } from '../../../../shared/client/kit.js';
+import { lit } from '../../../../shared/client/parts.js';
+import { LEVELS, watcher } from '../../../../shared/client/quality.js';
+import { house } from './house.js';
+import { child } from './people.js';
+import { camera, childZ, covering, follow, fov, laneX, nap, pose, puff } from './view.js';
+
+const SLOW_MS = 22;
+const SUN = [4.5, 8, 2.5];
+const OFF = { kind: 'bike', left: 0, warn: 0 };
+
+export function stage(canvas, calm, lost) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: (devicePixelRatio || 1) < 2 });
+  const scene = new T.Scene(), cam = new T.PerspectiveCamera(50, 1, .5, 90);
+  scene.background = new T.Color(0xfff1d6);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.BasicShadowMap;
+  const sun = lit(scene, 13, { a: 0xffe6cf, ai: 1.5, c: 0xfff0d2, ci: 2.7, r: 0xffc890, ri: .4, p: SUN, rp: [-4, 3, 6] });
+  const kid = child(scene);
+  let home = null, built = null, eye = 0, size = '', gone = false;
+
+  const quality = watcher(0, level => {
+    const { shadow } = LEVELS[level];
+    sun.castShadow = shadow > 0;
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+    if (shadow) sun.shadow.mapSize.set(shadow, shadow);
+    size = '';
+  }, SLOW_MS);
+
+  const fit = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight, sharp = Math.min(LEVELS[quality.level].ratio, devicePixelRatio || 1), now = `${w}x${h}x${sharp}`;
+    if (now == size || !w || !h) return;
+    size = now;
+    renderer.setPixelRatio(1);
+    renderer.setSize(w * sharp, h * sharp, false);
+    RES.value.set(w * sharp, h * sharp);
+    cam.aspect = w / h;
+    cam.fov = fov(cam.aspect);
+    cam.updateProjectionMatrix();
+  };
+
+  const build = tiles => {
+    if (home) {
+      scene.remove(home.group);
+      home.floor.material.map.dispose();
+      home.floor.material.dispose();
+      home.floor.geometry.dispose();
+    }
+    home = house(scene, tiles);
+    built = tiles;
+    sun.position.set(SUN[0] * 13 / 8, SUN[1] * 13 / 8, SUN[2] * 13 / 8 + home.mid);
+    sun.target.position.set(0, 0, home.mid);
+    eye = 0;
+  };
+
+  canvas.addEventListener('webglcontextlost', () => {
+    if (gone) return;
+    gone = true;
+    lost();
+  });
+
+  return {
+    draw(state, known, holding, part, ms, time) {
+      if (gone) return;
+      if (state.tiles != built) build(state.tiles);
+      fit();
+      const seconds = ms / 1000, z = childZ(state, holding, part);
+      for (const kind in home.shown) {
+        const show = covering(state.covers.find(c => c.kind == kind) ?? OFF, known[kind] || 0);
+        for (const thing of home.shown[kind]) thing.apply(show, time, calm, seconds);
+      }
+      kid.root.position.set(laneX(state.tiles, z), 0, z);
+      kid.apply(pose(state, holding));
+      home.granny.apply(nap(state.stir, state.ended), time, calm);
+      home.bird?.apply(puff(state, holding), time, calm);
+      eye = follow(eye, z, seconds, calm);
+      const { at, to } = camera(eye);
+      cam.position.set(...at);
+      cam.lookAt(...to);
+      renderer.render(scene, cam);
+      quality.frame(ms, true);
+    },
+    free() {
+      if (gone) return;
+      gone = true;
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
+  };
+}

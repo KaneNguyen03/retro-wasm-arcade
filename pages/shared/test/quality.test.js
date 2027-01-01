@@ -19,6 +19,14 @@ test('a slow device steps down one level at a time and stops at the last', () =>
   assert.strictEqual(w.level, LEVELS.length - 1);
 });
 
+test('the caller may ask for less than 40 ms a frame', () => {
+  const board = [], game = [], fast = [];
+  run(watcher(0, n => board.push(n)), 30, 200);
+  run(watcher(0, n => game.push(n), 22), 30, 200);
+  run(watcher(0, n => fast.push(n), 22), 17, 200);
+  assert.deepStrictEqual([board, game.length > 0, fast], [[], true, []]);
+});
+
 test('a very slow device steps down within seconds, not after two dozen frames', () => {
   const steps = [], w = watcher(0, n => steps.push(n));
   run(w, 400, 8);

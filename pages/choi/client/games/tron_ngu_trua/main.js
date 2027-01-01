@@ -1,105 +1,179 @@
-import { FULL, PATIENCE, TICKS, TILE, create, level, step } from './rules.js';
+import { FULL, TICKS, create, level, step } from './rules.js';
+import { stage } from './stage.js';
 import { TEXT } from './text.js';
+import { covering, spans } from './view.js';
 
 const lang = new URLSearchParams(location.search).get('lang') == 'en' ? 'en' : 'vi';
 const t = TEXT[lang];
-const COLORS = { plain: '#efe3c6', creak: '#e7a04b', bird: '#3f97d6', cat: '#d64f86' };
-const NAMES = { plain: t.plain, creak: t.creakTile, bird: t.bird, cat: t.cat };
+const BEAT_MS = 600;
+const NOTE_MS = 1400;
+const KINDS = ['fan', 'cicadas', 'bike'];
+const CSS = `
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
+body { background: linear-gradient(90deg, #c98d66, #f3bd90 32%, #f3bd90 68%, #c98d66); color: #07060c }
+main { position: fixed; top: 0; bottom: 0; left: 0; right: 0; width: min(100vw, 62vh); width: min(100vw, 62dvh); max-width: none; margin: 0 auto; padding: 0; overflow: hidden }
+canvas, #flash { position: fixed; inset: 0; width: 100%; height: 100%; display: block }
+#flash { background: #fff8e2; opacity: 0; pointer-events: none; transition: opacity .45s }
+#top { position: absolute; top: calc(6px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center }
+#top a { margin: 0; padding: 0 12px; min-height: 44px; font-size: 13px }
+.chip { padding: 5px 10px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff7df; font-size: 14px; line-height: 1.2 }
+#meters { grid-column: 1 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.meter { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; font-size: 13px }
+.bar { height: 12px; border: 2.5px solid #07060c; border-radius: 7px; background: #fff7df; overflow: hidden }
+.bar i { display: block; height: 100%; width: 0 }
+#words { grid-column: 1 / 3; display: grid; gap: 6px; justify-items: center; text-align: center; pointer-events: none }
+#words p { margin: 0; color: #07060c; font-size: 16px }
+#words p:empty { display: none }
+#strip { position: absolute; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; pointer-events: none }
+#strip > div { padding: 3px 6px 5px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff7df; font-size: 13px; text-align: center }
+#strip > div[hidden] { display: none }
+#strip .bar { height: 10px }
+#gone { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 20px; background: #f3bd90; text-align: center }
+#gone[hidden] { display: none }
+#gone p { color: #07060c; font-size: 16px }
+#gone button { min-height: 46px; padding: 0 18px; border: 2.5px solid #07060c; border-radius: 10px; background: #efe3c6; color: #07060c; font: inherit }
+`;
 
-const el = (tag, parent, text = '', style = '') => {
+const el = (tag, parent, text = '', id = '') => {
   const node = parent.appendChild(document.createElement(tag));
   node.textContent = text;
-  node.style.cssText = style;
+  if (id) node.id = id;
   return node;
+};
+const write = (node, text) => { if (node.textContent != text) node.textContent = text; };
+const bar = (parent, label) => {
+  const row = el('div', parent);
+  row.className = 'meter';
+  const name = el('span', row, label), fill = el('i', Object.assign(el('div', row), { className: 'bar' }));
+  return { row, name, fill };
 };
 
 document.documentElement.lang = lang;
 document.title = t.title;
+el('style', document.head, CSS);
 const main = document.querySelector('main');
-main.style.cssText = 'user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation';
-const hub = el('a', main, t.hub);
-hub.href = '../../';
-el('h1', main, t.title);
-el('p', main, t.how);
-const status = el('p', main, '', 'color: #ffd76a; min-height: 2.7em; white-space: pre-line');
-const path = el('div', main, '', 'position: relative; display: flex; height: 44px; margin: 8px 0 4px; border: 2.5px solid #07060c; border-radius: 8px; overflow: hidden');
-const legend = el('p', main, '', 'font-size: 13px');
-const bars = ['cover', 'stir', 'time'].map(key => {
-  const label = el('p', main, '', 'margin: 10px 0 2px; font-size: 13px');
-  const fill = el('div', el('div', main, '', 'height: 18px; border-radius: 6px; background: #2a3044; overflow: hidden'), '', 'height: 100%; width: 0');
-  return { key, label, fill };
-});
-el('p', main, t.draft, 'margin-top: 14px; font-size: 13px');
+const canvas = document.body.insertBefore(document.createElement('canvas'), main);
+canvas.setAttribute('aria-hidden', 'true');
+const flash = document.body.insertBefore(document.createElement('div'), main);
+flash.id = 'flash';
+const top = el('div', main, '', 'top');
+el('a', top, t.hub).href = '../../';
+const count = el('div', top);
+count.className = 'chip';
+const meters = el('div', top, '', 'meters');
+const stir = bar(meters, t.stir), time = bar(meters, t.time);
+const words = el('div', top, '', 'words');
+const said = el('p', words);
+said.className = 'chip';
+said.setAttribute('role', 'status');
+said.setAttribute('aria-live', 'polite');
+const hint = el('p', words, t.start);
+hint.className = 'chip';
+const strip = el('div', main, '', 'strip');
+const cells = Object.fromEntries(KINDS.map(kind => {
+  const cell = el('div', strip);
+  el('span', cell, t[kind]);
+  return [kind, { cell, fill: el('i', Object.assign(el('div', cell), { className: 'bar' })) }];
+}));
+const gone = el('div', main, '', 'gone');
+gone.hidden = true;
+el('p', gone, t.lost);
+el('button', gone, t.reload).onclick = () => location.reload();
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const lost = () => { gone.hidden = false; };
+let view = null;
+try {
+  view = stage(canvas, calm, lost);
+} catch {
+  lost();
+}
 
 let state = create(Date.now());
+let known = {};
 let started = false;
 let holder = null;
 let endedAt = 0;
-let shown = 0;
-let note = '';
-let noteLeft = 0;
+let notedAt = 0;
 let last = performance.now();
 let owed = 0;
 
-function draw() {
-  if (shown != state.noon) {
-    shown = state.noon;
-    path.replaceChildren();
-    for (const kind of state.tiles) el('div', path, '', `flex: 1; background: ${COLORS[kind]}; border-right: 1px solid #07060c`);
-    el('div', path, '', 'position: absolute; top: 12px; width: 20px; height: 20px; margin-left: -10px; border: 2.5px solid #07060c; border-radius: 50%; background: #4fa35a');
-    legend.replaceChildren();
-    for (const kind of new Set(state.tiles)) el('span', legend, `■ ${NAMES[kind]}  `, `color: ${COLORS[kind]}; white-space: pre`);
+function note(text) {
+  write(said, text);
+  notedAt = performance.now();
+}
+
+function tick() {
+  step(state, holder !== null);
+  if (state.event == 'gate') {
+    known = {};
+    note(`${t.noon} ${state.noon}`);
+    flash.style.transition = 'none';
+    flash.style.opacity = 1;
+    requestAnimationFrame(() => { flash.style.transition = ''; flash.style.opacity = 0; });
+  } else if (state.event) note(t[state.event]);
+  known = spans(known, state.covers);
+  if (state.ended) [endedAt, holder] = [performance.now(), null];
+}
+
+function hud(now) {
+  write(count, `${t.noon} ${state.noon} · ${state.score} ${t.score}`);
+  stir.fill.style.cssText = `width: ${100 * state.stir / FULL}%; background: #d64f86`;
+  time.fill.style.cssText = `width: ${100 * state.timeLeft / level(state.noon).time}%; background: #3f97d6`;
+  write(time.name, `${t.time} ${Math.ceil(state.timeLeft / TICKS)}`);
+  for (const kind of KINDS) {
+    const cover = state.covers.find(c => c.kind == kind), { cell, fill } = cells[kind];
+    cell.hidden = !cover;
+    if (!cover) continue;
+    const show = covering(cover, known[kind] || 0);
+    fill.style.cssText = `width: ${100 * (kind == 'cicadas' ? +show.on : show.left)}%; background: ${show.ending ? '#e7a04b' : '#4fa35a'}`;
   }
-  path.lastChild.style.left = `${100 * state.pos / (state.tiles.length * TILE)}%`;
-  const on = state.covers.filter(c => c.left > 0);
-  const ending = on.length > 0 && on.every(c => c.warn > 0);
-  const values = {
-    cover: [on.length ? on.map(c => t[c.kind]).join(' + ') + (ending ? ` (${t.ending})` : '') : t.quiet, on.length ? 100 : 0, ending ? '#e7a04b' : '#4fa35a'],
-    stir: ['', 100 * state.stir / FULL, '#d64f86'],
-    time: [`${Math.ceil(state.timeLeft / TICKS)}`, 100 * state.timeLeft / level(state.noon).time, '#3f97d6'],
-  };
-  for (const { key, label, fill } of bars) {
-    const [text, width, color] = values[key];
-    label.textContent = `${t[key]}${text ? `: ${text}` : ''}`;
-    fill.style.width = `${width}%`;
-    fill.style.background = color;
-  }
-  const end = state.ended ? `${state.ended == 'caught' ? t.caught : t.timeUp} ${t.again}` : started ? note : t.start;
-  status.textContent = `${t.noon} ${state.noon} · ${t.score} ${state.score}${state.bird * 2 > PATIENCE ? ` · ${t.bird}…` : ''}\n${end}`;
+  write(hint, !started ? t.start : state.noon == 1 && !state.ended && !said.textContent ? t.how : '');
+  if (state.ended && now - endedAt >= BEAT_MS) write(said, `${state.ended == 'caught' ? t.caught : t.timeUp} ${t.again}`);
+  else if (now - notedAt >= NOTE_MS) write(said, '');
 }
 
 function frame(now) {
-  owed = started ? Math.min(owed + (now - last) * TICKS / 1000, 6) : 0;
-  last = now;
-  if (state.ended && !endedAt) endedAt = now;
-  for (; owed >= 1; owed -= 1) {
-    step(state, holder !== null);
-    if (state.event == 'creak' || state.event == 'call') [note, noteLeft] = [t[state.event], TICKS];
-    else if (noteLeft > 0 && --noteLeft == 0) note = '';
-  }
-  draw();
   requestAnimationFrame(frame);
+  const ms = Math.min(now - last, 100);
+  last = now;
+  if (started && !state.ended && !document.hidden) owed = Math.min(owed + ms * TICKS / 1000, 6);
+  for (; owed >= 1 && !state.ended; owed -= 1) tick();
+  if (state.ended) owed = 0;
+  hud(now);
+  view?.draw(state, known, holder !== null, owed, ms, now / 1000);
 }
 
 function press(event) {
   const key = event.type == 'keydown';
-  if (event.target.closest?.('a') || (key && event.code != 'Space')) return;
+  if (event.target.closest?.('a, button') || (key && event.code != 'Space')) return;
   event.preventDefault();
-  if (event.repeat || holder !== null) return;
+  if (event.repeat || holder !== null || !gone.hidden) return;
   if (!started) started = true;
   else if (!state.ended) holder = key ? 'Space' : event.pointerId;
-  else if (endedAt && performance.now() - endedAt >= 500) {
+  else if (performance.now() - endedAt >= BEAT_MS) {
     state = create(Date.now());
-    [note, noteLeft, endedAt] = ['', 0, 0];
+    known = {};
+    write(said, '');
   }
 }
 
 function release(event) {
-  if (event.type == 'blur' || holder === (event.type == 'keyup' ? event.code : event.pointerId)) holder = null;
+  if (holder === (event.type == 'keyup' ? event.code : event.pointerId)) holder = null;
+}
+
+function rest() {
+  holder = null;
+  owed = 0;
 }
 
 addEventListener('pointerdown', press);
 addEventListener('keydown', press);
-for (const type of ['pointerup', 'pointercancel', 'keyup', 'blur']) addEventListener(type, release);
-addEventListener('contextmenu', event => event.preventDefault());
+for (const type of ['pointerup', 'pointercancel', 'keyup']) addEventListener(type, release);
+addEventListener('blur', rest);
+document.addEventListener('visibilitychange', rest);
+for (const type of ['contextmenu', 'dblclick', 'gesturestart', 'selectstart']) addEventListener(type, event => event.preventDefault());
+addEventListener('touchmove', event => event.preventDefault(), { passive: false });
+addEventListener('pagehide', () => view?.free());
+addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 requestAnimationFrame(frame);

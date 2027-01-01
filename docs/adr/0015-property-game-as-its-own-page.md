@@ -114,8 +114,11 @@ file (an estimate of 315,000 of the 330,000 bytes with two sets, which leaves
 no room for a third) or need a second way to load code.
 
 `pages/shared/` is the property board's code, with one part other pages may
-use: its drawing kit (`client/kit.js`). The small games in `pages/choi/`
-([ADR 0018](0018-small-games-in-one-package.md)) may import it; they declare
+use: its drawing kit (`client/kit.js`, the parts built on it in
+`client/parts.js`, and the quality watcher `client/quality.js`, which takes
+the slow-frame limit from its caller: 40 ms for the board pages). The small
+games in `pages/choi/`
+([ADR 0018](0018-small-games-in-one-package.md)) may import these three; they declare
 the same packages, so the rule that `pages/shared/` uses only packages every
 page declares still holds. The board, the rules wrapper and the bots stay the
 property board's: `checkPages` refuses any other import from `pages/choi/`.
