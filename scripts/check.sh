@@ -155,7 +155,7 @@ step_lint() {
     bash -n "$file" || { fail "$file: shell syntax"; bad=1; }
   done
   if command -v node >/dev/null 2>&1; then
-    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js; do
+    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/harness/small/*.js tools/architecture/*.js; do
       node --check "$file" || { fail "$file: JavaScript syntax"; bad=1; }
     done
     scripts/pages-check.sh syntax || { fail "a page script: JavaScript syntax (above)"; bad=1; }

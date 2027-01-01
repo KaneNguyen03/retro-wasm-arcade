@@ -1,0 +1,103 @@
+"use strict";
+
+const QUIET = (s) => {
+  for (const c of s.covers) Object.assign(c, { left: 0, off: 600, warn: 0 });
+};
+const FAN_ON = (s) => {
+  for (const c of s.covers) Object.assign(c, c.kind == "fan" ? { left: 400, off: 0, warn: 0 } : { left: 0, off: 900, warn: 0 });
+};
+const MIDDLE = (s) => {
+  s.pos = Math.floor(s.tiles.length / 2) * 60;
+  s.stir = 500;
+  for (const c of s.covers) Object.assign(c, { left: c.kind == "bike" ? 100 : 60, off: 0, warn: 0 });
+};
+const NEAR_GATE = (s) => {
+  s.pos = (s.tiles.length - 2) * 60;
+  s.moving = false;
+  s.stir = 850;
+  for (const c of s.covers) Object.assign(c, { left: 22, off: 0, warn: 22 });
+};
+
+module.exports = async function pictures(first, open) {
+  await first.change(FAN_ON);
+  await first.down();
+  await first.ticks(50);
+  await first.shot("2-creeping-under-the-fan");
+  await first.up();
+  await first.ticks(12);
+  await first.shot("3-standing");
+  await first.change(QUIET);
+  await first.change((s) => { s.stir = 940; });
+  await first.down();
+  await first.until((s) => s.ended == "caught");
+  await first.up();
+  await first.shot("4-caught");
+  await first.wait(2500);
+  await first.shot("5-caught-later");
+
+  const fifth = await open(390, 844, { noon: 5 });
+  await fifth.start();
+  await fifth.ticks(4);
+  await fifth.shot("6-noon-5-start");
+  await fifth.change(MIDDLE);
+  await fifth.ticks(6);
+  await fifth.freeze(true);
+  await fifth.shot("7-noon-5-middle-every-noise");
+  for (const [width, height] of [[390, 664], [844, 390]]) {
+    await fifth.size(width, height);
+    await fifth.wait(400);
+    await fifth.shot("10-every-noise");
+  }
+  await fifth.size(390, 844);
+  await fifth.freeze(false);
+  await fifth.change((s) => { s.stir = 0; });
+  await fifth.down();
+  await fifth.ticks(8);
+  await fifth.freeze(true);
+  await fifth.shot("7b-noon-5-creeping-under-every-noise");
+  await fifth.up();
+  await fifth.freeze(false);
+  await fifth.change(NEAR_GATE);
+  await fifth.ticks(1);
+  await fifth.freeze(true);
+  await fifth.wait(900);
+  await fifth.shot("8-noon-5-near-the-gate-noise-ending");
+  await fifth.size(360, 640);
+  await fifth.freeze(false);
+  await fifth.change((s) => { s.stir = 0; s.timeLeft = 3; });
+  await fifth.until((s) => s.ended == "time");
+  await fifth.wait(1500);
+  await fifth.shot("12-time-is-over-near-the-gate");
+  await fifth.close();
+
+  const english = await open(390, 844, { noon: 5, lang: "en" });
+  await english.start();
+  await english.change(MIDDLE);
+  await english.ticks(6);
+  await english.freeze(true);
+  await english.wait(600);
+  await english.shot("10-english-every-noise");
+  await english.close();
+
+  const third = await open(390, 844, { noon: 3 });
+  await third.start();
+  await third.ticks(4);
+  for (const [width, height] of [[844, 390], [360, 640], [1280, 800]]) {
+    await third.size(width, height);
+    await third.wait(400);
+    await third.shot("9-noon-3");
+  }
+  await third.size(390, 844);
+  await third.change((s) => {
+    s.pos = s.tiles.indexOf("creak") * 60 + 30;
+    s.stir = 0;
+    for (const c of s.covers) Object.assign(c, { left: 300, off: 0, warn: 0 });
+  });
+  await third.down();
+  await third.ticks(2);
+  await third.freeze(true);
+  await third.wait(900);
+  await third.shot("11-on-a-loose-tile");
+  await third.up();
+  await third.close();
+};
