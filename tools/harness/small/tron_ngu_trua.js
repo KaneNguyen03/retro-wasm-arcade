@@ -73,15 +73,6 @@ async function pictures(first, open) {
   await fifth.shot("12-time-is-over-near-the-gate");
   await fifth.close();
 
-  const english = await open(390, 844, { noon: 5, lang: "en" });
-  await english.start();
-  await english.change(MIDDLE);
-  await english.ticks(6);
-  await english.freeze(true);
-  await english.wait(600);
-  await english.shot("10-english-every-noise");
-  await english.close();
-
   const third = await open(390, 844, { noon: 3 });
   await third.start();
   await third.ticks(4);
@@ -105,9 +96,16 @@ async function pictures(first, open) {
   await third.close();
 
   for (const lang of ["vi", "en"]) {
-    const around = await open(390, 844, { lang });
+    const around = await open(390, 844, { lang, noon: 5 });
     await around.start();
-    await around.ticks(30);
+    if (lang == "en") {
+      await around.change(MIDDLE);
+      await around.ticks(6);
+      await around.freeze(true);
+      await around.shot("10-english-every-noise");
+      await around.freeze(false);
+    }
+    await around.ticks(6);
     await around.page.click("#pause");
     await around.shown("#panel");
     for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
@@ -132,4 +130,18 @@ async function pictures(first, open) {
   }
 }
 
-module.exports = { pictures, hold, far };
+async function checks(g, fail) {
+  await g.change((s) => {
+    for (const c of s.covers) Object.assign(c, { left: 900, off: 0, warn: 0 });
+    s.stir = 0;
+    s.pos = s.tiles.length * 60 - 8;
+  });
+  await g.down();
+  await g.until((s) => s.noon == 2);
+  await g.ticks(30);
+  const pos = await g.page.evaluate(() => window.choi.state.pos);
+  await g.up();
+  if (pos != 0) fail(`the hold went on into the next noon: the child stands at ${pos} after 30 ticks with the button still down`);
+}
+
+module.exports = { pictures, hold, far, checks };

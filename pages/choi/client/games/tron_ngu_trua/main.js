@@ -6,7 +6,7 @@ import { FULL, STEP, TICKS, TILE, create, level, step } from './rules.js';
 import { stage } from './stage.js';
 import { TEXT } from './text.js';
 import { voices } from './voices.js';
-import { LESSON, covering, lesson, spans, within } from './view.js';
+import { apart, covering, lesson, spans, taught, within } from './view.js';
 
 const asked = new URLSearchParams(location.search);
 const lang = asked.get('lang') == 'en' ? 'en' : 'vi';
@@ -145,7 +145,7 @@ let holder = null;
 let endedAt = 0;
 let notedAt = 0;
 let frozen = false;
-let learned = { crept: false, stood: 0 };
+let learned = { crept: 0, stood: 0 };
 let clock = 0;
 let told = false;
 let last = performance.now();
@@ -175,6 +175,7 @@ function again() {
   state = fresh();
   known = {};
   told = false;
+  if (!taught(learned)) learned = { crept: 0, stood: 0 };
   write(said, '');
   ui.clear();
 }
@@ -218,7 +219,7 @@ function hud(now) {
     const show = covering(cover, known[kind] || 0);
     fill.style.cssText = `width: ${100 * (kind == 'cicadas' ? show.power : show.left)}%; background: ${show.ending ? '#c8640f' : '#4fa35a'}`;
   }
-  write(hint, !started ? t.start : learned.stood < LESSON && !state.ended && !said.textContent ? t.how : '');
+  write(hint, !started ? t.start : !taught(learned) && !state.ended && !said.textContent ? t.how : '');
   if (state.ended) {
     if (!told && now - endedAt >= BEAT_MS) tell();
   } else if (now - notedAt >= NOTE_MS) write(said, '');
@@ -237,13 +238,18 @@ function frame(now) {
   const still = ui.paused ? 0 : ms;
   if (running) heardBy.hear(hear(state, known, holder !== null), ms / 1000);
   const heard = view?.draw(state, known, holder !== null, owed, still, clock / 1000, whole);
-  const free = heard && top.getBoundingClientRect().bottom;
+  const loud = KINDS.filter(kind => heard?.[kind] && power(kind));
+  const free = loud.length && [top.getBoundingClientRect().bottom, strip.getBoundingClientRect().top];
+  const spots = apart(loud.map(kind => within(heard[kind], innerWidth, ...free)));
   for (const kind of KINDS) {
-    const cover = state.covers.find(c => c.kind == kind), power = cover && heard?.[kind] ? covering(cover, known[kind] || 0).power : 0;
-    const [x, y] = power ? within(heard[kind], innerWidth, innerHeight, free) : [0, 0];
-    const shake = calm ? 0 : 2 * Math.sin(clock / 45 + kind.length);
-    words[kind].style.cssText = power ? `opacity: ${Math.min(1, power * 1.5)}; transform: translate(${x}px, ${y + shake}px) scale(${.7 + .3 * power})` : 'opacity: 0';
+    const at = loud.indexOf(kind), shake = calm ? 0 : 2 * Math.sin(clock / 45 + kind.length);
+    words[kind].style.cssText = at < 0 ? 'opacity: 0' : `opacity: ${Math.min(1, power(kind) * 1.5)}; transform: translate(${spots[at][0]}px, ${spots[at][1] + shake}px) scale(${.7 + .3 * power(kind)})`;
   }
+}
+
+function power(kind) {
+  const cover = state.covers.find(c => c.kind == kind);
+  return cover ? covering(cover, known[kind] || 0).power : 0;
 }
 
 function press(event) {

@@ -70,8 +70,10 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   small games and runs `tools/harness/small-games.js`: it opens every game of
   `games.js` in headless Chromium, takes the pictures its file in
   `tools/harness/small/` asks for, and fails on a page or console error, a
-  lost picture, a page that scrolls or a game that does not start at the first
-  tap. It also plays: one seeded run by a scripted player through real presses
+  lost picture, a page that scrolls, a game that does not start at the first
+  tap, a frame in which nothing was drawn, a canvas with no size on the page,
+  a flash that is not clear at the time of a picture, or an empty list of
+  games. It also plays: one seeded run by a scripted player through real presses
   up to the results card, a pause by the button, by a hidden tab and by a lost
   focus, a best score that is stored, shown after a reload and not stored for
   a run opened with `seed`, and a sound switch that is remembered.

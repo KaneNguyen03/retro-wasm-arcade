@@ -27,16 +27,20 @@ test('the caller may ask for less than 40 ms a frame', () => {
   assert.deepStrictEqual([board, game.length > 0, fast], [[], true, []]);
 });
 
-test('a caller may ask to undo a step that did not help, as on a phone held at 30 frames by its power saving', () => {
+test('a caller may ask to undo steps that did not help, as on a phone held at 30 frames by its power saving', () => {
   const capped = [], w = watcher(0, n => capped.push(n), 22, true);
   run(w, 33, 2000);
-  assert.deepStrictEqual([capped, w.level], [[1, 0], 0]);
+  assert.deepStrictEqual([capped, w.level], [[1, 2, 0], 0]);
 
-  const slow = [], helped = watcher(0, n => slow.push(n), 22, true);
-  run(helped, 40, 30);
-  assert.deepStrictEqual(slow, [1]);
-  run(helped, 20, 500);
-  assert.deepStrictEqual([slow, helped.level], [[1], 1]);
+  const costs = ms => {
+    const steps = [], watch = watcher(0, n => steps.push(n), 22, true);
+    for (let i = 0; i < 3000; i++) watch.frame(ms[watch.level], true);
+    return [steps, watch.level];
+  };
+  assert.deepStrictEqual(costs([48, 36, 22]), [[1, 2], 2]);
+  assert.deepStrictEqual(costs([48, 47, 22]), [[1, 2], 2]);
+  assert.deepStrictEqual(costs([40, 20, 20]), [[1], 1]);
+  assert.deepStrictEqual(costs([48, 47, 46]), [[1, 2, 0], 0]);
 
   const board = [];
   run(watcher(0, n => board.push(n)), 70, 2000);

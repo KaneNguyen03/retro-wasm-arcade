@@ -49,7 +49,7 @@ const lifted = [];
 const liftedTile = odd => (lifted[odd] ??= new T.MeshLambertMaterial({ map: Object.assign(floorMap().clone(), { needsUpdate: true, repeat: new T.Vector2(1, DEPTH), offset: new T.Vector2(0, odd * DEPTH) }) }));
 const TOP = new T.PlaneGeometry(.96, DEPTH - .04);
 
-const SEED = 0xe2b063, HUSK = 0x6b4430;
+const SEED = 0xe2b063, HUSK = 0x6b4430, CUP = 0x7fb0c4;
 let floorMaterial = null;
 const floors = {};
 
@@ -153,7 +153,8 @@ export function house(parent, tiles) {
     }
     if (kind == 'cat') puss = cat(g, [.2, .02, z]);
     if (kind == 'bird') {
-      for (let j = 0; j < 9; j++) k.N(still, box(.035, .016, .022, .006), j % 3 ? SEED : HUSK, [.42 * Math.sin(i * 7 + j * 2.4), .01, z + .2 * Math.cos(i * 5 + j * 1.7)], { r: [0, j, 0] });
+      for (let j = 0; j < 16; j++) k.N(still, box(.06, .022, .04, .01), j % 3 ? SEED : HUSK, [.44 * Math.sin(i * 7 + j * 2.4), .012, z + .21 * Math.cos(i * 5 + j * 1.7)], { r: [0, j, 0] });
+      if (tiles[i - 1] != 'bird') k.F(still, cyl(.07, .05, .09, 10), CUP, [-.3, .05, z + .05], { r: [0, .6, 1.35] });
       if (tiles[i - 1] == 'bird') {
         k.F(still, box(.9, .05, .05, .02), IRON, [HALF - .45, 2.2, z + DEPTH / 2]);
         rod(k, still, [.62, 2.2, z + DEPTH / 2], [.62, 1.98, z + DEPTH / 2], .012, IRON);

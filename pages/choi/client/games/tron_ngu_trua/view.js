@@ -30,13 +30,19 @@ export const startled = (state, holding) => {
   return holding && !state.ended && state.tiles[at] == 'cat' && !state.covers.some(c => c.left > 0);
 };
 
-export const LESSON = 30;
+export const LESSON = { crept: 30, stood: 60 };
 export const lesson = (seen, state, holding) => {
-  const covered = state.covers.some(c => c.left > 0), crept = seen.crept || (holding && covered);
-  return { crept, stood: crept && !holding && !covered ? seen.stood + 1 : seen.stood };
+  const covered = state.covers.some(c => c.left > 0), crept = Math.min(LESSON.crept, seen.crept + (holding && covered ? 1 : 0));
+  if (seen.stood >= LESSON.stood) return seen;
+  return { crept, stood: crept >= LESSON.crept && !holding && !covered ? seen.stood + 1 : 0 };
 };
+export const taught = seen => seen.stood >= LESSON.stood;
 
-export const within = ([x, y], wide, tall, top) => [clamp(x, 44, Math.max(44, wide - 44)), clamp(y, top + 14, Math.max(top + 14, tall - 90))];
+export const within = ([x, y], wide, top, bottom) => [clamp(x, 44, Math.max(44, wide - 44)), clamp(y, top + 14, Math.max(top + 14, bottom - 14))];
+export const apart = points => points.reduce((placed, [x, y]) => {
+  const near = placed.filter(([px, py]) => Math.abs(px - x) < 110 && Math.abs(py - y) < 22);
+  return [...placed, [x, near.length ? Math.max(...near.map(([, py]) => py)) + 22 : y]];
+}, []);
 
 export const spans = (before, covers) => Object.fromEntries(covers.map(c => [c.kind, c.left > 0 ? Math.max(before[c.kind] || 0, c.left) : 0]));
 

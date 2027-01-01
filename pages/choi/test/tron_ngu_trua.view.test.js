@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { FULL, PATIENCE, TILE, WARN, create, step } from '../client/games/tron_ngu_trua/rules.js';
-import { CAMERA, DEPTH, LESSON, RISE, WIDEST, bump, camera, childZ, covering, follow, fov, laneX, lesson, nap, pose, puff, spans, startled, within } from '../client/games/tron_ngu_trua/view.js';
+import { CAMERA, DEPTH, LESSON, RISE, WIDEST, apart, bump, camera, childZ, covering, follow, fov, laneX, lesson, nap, pose, puff, spans, startled, taught, within } from '../client/games/tron_ngu_trua/view.js';
 
 const SCREENS = [390 / 844, 360 / 640, 844 / 390, 1];
 
@@ -142,24 +142,33 @@ test('the cat stirs only while the child creeps over its tile with no noise on',
   assert.strictEqual(startled(state, true), false);
 });
 
-test('the teaching line has done its work once the player crept under a noise and then stood through a quiet', () => {
+test('the teaching line has done its work after half a second of creeping under a noise and a whole second of quiet in one piece', () => {
   const house = left => ({ covers: [{ kind: 'fan', left }] });
-  let seen = { crept: false, stood: 0 };
-  for (let i = 0; i < 200; i++) seen = lesson(seen, house(0), false);
-  for (let i = 0; i < 200; i++) seen = lesson(seen, house(0), true);
-  assert.deepStrictEqual(seen, { crept: false, stood: 0 });
-  seen = lesson(seen, house(50), true);
-  for (let i = 0; i < 200; i++) seen = lesson(seen, house(50), false);
-  assert.deepStrictEqual(seen, { crept: true, stood: 0 });
-  for (let i = 0; i < LESSON - 1; i++) seen = lesson(seen, house(0), false);
-  assert.ok(seen.stood < LESSON);
-  assert.strictEqual(lesson(seen, house(0), false).stood, LESSON);
+  const go = (seen, left, holding, ticks) => { for (let i = 0; i < ticks; i++) seen = lesson(seen, house(left), holding); return seen; };
+  let seen = go(go({ crept: 0, stood: 0 }, 0, false, 200), 0, true, 200);
+  assert.deepStrictEqual(seen, { crept: 0, stood: 0 });
+  seen = go(seen, 50, true, 1);
+  assert.deepStrictEqual(go(seen, 0, false, 200), { crept: 1, stood: 0 });
+  seen = go(seen, 50, true, LESSON.crept - 2);
+  assert.deepStrictEqual(go(seen, 0, false, 200), { crept: LESSON.crept - 1, stood: 0 });
+  seen = go(seen, 50, true, 40);
+  assert.deepStrictEqual(go(seen, 50, false, 200), { crept: LESSON.crept, stood: 0 });
+  seen = go(seen, 0, false, LESSON.stood - 1);
+  assert.ok(!taught(seen) && seen.stood == LESSON.stood - 1);
+  assert.deepStrictEqual(go(seen, 50, false, 1).stood, 0);
+  assert.deepStrictEqual(go(seen, 0, true, 1).stood, 0);
+  seen = go(seen, 0, false, 1);
+  assert.ok(taught(seen));
+  assert.ok(taught(go(go(seen, 50, true, 50), 0, true, 50)));
 });
 
-test('a sound word stays below the top bar and away from the edges, on a short window too', () => {
-  assert.deepStrictEqual(within([200, 300], 390, 664, 180), [200, 300]);
-  assert.deepStrictEqual(within([200, 40], 390, 664, 180), [200, 194]);
-  assert.deepStrictEqual(within([-30, 700], 390, 664, 180), [44, 574]);
-  assert.deepStrictEqual(within([800, 250], 390, 664, 180), [346, 250]);
-  assert.deepStrictEqual(within([50, 50], 60, 100, 180), [44, 194]);
+test('a sound word stays between the top bar and the strip, away from the edges, and off the word before it', () => {
+  assert.deepStrictEqual(within([200, 300], 390, 180, 600), [200, 300]);
+  assert.deepStrictEqual(within([200, 40], 390, 180, 600), [200, 194]);
+  assert.deepStrictEqual(within([-30, 700], 390, 180, 600), [44, 586]);
+  assert.deepStrictEqual(within([800, 250], 390, 180, 600), [346, 250]);
+  assert.deepStrictEqual(within([50, 50], 60, 180, 100), [44, 194]);
+  assert.deepStrictEqual(apart([[200, 100], [420, 100], [230, 110], [260, 105]]), [[200, 100], [420, 100], [230, 122], [260, 144]]);
+  assert.deepStrictEqual(apart([[200, 100], [200, 130]]), [[200, 100], [200, 130]]);
+  assert.deepStrictEqual(apart([]), []);
 });

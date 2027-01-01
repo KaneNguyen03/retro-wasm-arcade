@@ -117,7 +117,8 @@ no room for a third) or need a second way to load code.
 use: its drawing kit (`client/kit.js`, the parts built on it in
 `client/parts.js`, the mesh merger `client/bake.js`, and the quality watcher
 `client/quality.js`, which takes the slow-frame limit from its caller: 40 ms
-for the board pages). The small games in `pages/choi/`
+for the board pages; a caller may also ask it to undo steps down that did not
+make frames shorter, which the board pages do not). The small games in `pages/choi/`
 ([ADR 0018](0018-small-games-in-one-package.md)) may import these four; they declare
 the same packages, so the rule that `pages/shared/` uses only packages every
 page declares still holds. The board, the rules wrapper and the bots stay the

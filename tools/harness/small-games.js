@@ -40,6 +40,8 @@ const READ = async () => {
   const read = {
     state: Object.fromEntries(Object.entries(window.choi.state).map(([k, v]) => [k, flat(v)])),
     lost: window.choi.lost,
+    sized: [...document.querySelectorAll("canvas")].some((c) => c.getBoundingClientRect().width > 1 && c.getBoundingClientRect().height > 1),
+    veiled: [...document.querySelectorAll("#flash")].some((f) => Number(getComputedStyle(f).opacity) > 0.02),
     scrolls: page.scrollHeight > innerHeight || page.scrollWidth > innerWidth || scrollY != 0 || scrollX != 0,
     calls: Math.round(seen.calls / Math.max(1, seen.frames)),
     triangles: Math.round(seen.triangles / Math.max(1, seen.frames)),
@@ -105,6 +107,11 @@ async function played(id, game, open, fail, say) {
   if (score != end.score) fail(`${id}: the results card shows ${score}, the run scored ${end.score}`);
   if (best != 0 || (await run.kept(id)) !== null) fail(`${id}: a run opened with seed was kept as a best score (${best}, ${await run.kept(id)})`);
   await run.close();
+
+  const wide = await open(844, 390);
+  await wide.start();
+  await game.checks?.(wide, (what) => fail(`${id}: ${what}`));
+  await wide.close();
 
   const plain = await open(360, 640, {}, false);
   const blind = async () => {
@@ -214,6 +221,8 @@ async function main() {
           say(`${id}-${name}-${width}x${height}`, `${read.calls} draw calls, ${read.triangles} triangles, ${read.frameMs} ms a frame`, JSON.stringify(read.state));
           if (read.lost) fail(`${where}, ${name}: the lost-picture panel is up`);
           if (!read.calls || !read.triangles) fail(`${where}, ${name}: nothing was drawn`);
+          if (!read.sized) fail(`${where}, ${name}: the canvas has no size on the page`);
+          if (read.veiled) fail(`${where}, ${name}: the flash between two noons is not clear`);
           if (read.scrolls) fail(`${where}, ${name}: the page scrolls`);
         },
         async start() {
