@@ -169,7 +169,7 @@ function keep() {
 }
 
 function pause() {
-  if (state.ended || ui.paused || !gone.hidden) return;
+  if ((state.ended && !told) || ui.paused || !gone.hidden) return;
   holder = null;
   owed = 0;
   keep();
@@ -275,7 +275,7 @@ function press(event) {
   const key = event.type == 'keydown';
   wake();
   if (key && !event.repeat && (event.code == 'Escape' || event.code == 'KeyP')) return ui.paused ? resume() : pause();
-  if (key && event.repeat && event.code == 'Space') event.preventDefault();
+  if (key && event.code == 'Space' && (event.repeat || (told && performance.now() - toldAt < GUARD_MS))) event.preventDefault();
   if (event.target.closest?.('a, button') || (key && event.code != 'Space')) return;
   event.preventDefault();
   if (event.repeat || holder !== null || !gone.hidden || ui.paused) return;

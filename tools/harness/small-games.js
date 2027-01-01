@@ -167,9 +167,14 @@ async function played(id, game, open, fail, say) {
   await game.lose(wide);
   await wide.shown("#card");
   await wide.wait(300);
+  await wide.page.keyboard.down("Space");
   await wide.page.keyboard.up("Space");
   await wide.wait(600);
   if (!(await wide.page.isVisible("#card"))) fail(`${id}: letting go of Space after the end closed the results card`);
+  await wide.page.click("#pause");
+  await wide.shown("#panel").catch(() => fail(`${id}: the pause button did not open the panel under the results card`));
+  await wide.page.click("#go");
+  if (!(await wide.page.isVisible("#card")) || (await wide.page.isVisible("#panel"))) fail(`${id}: "go on" did not return to the results card`);
   await wide.close();
 
   const HUB = "retro-wasm-arcade:net.account", PLANTED = '{"planted":true}';

@@ -79,7 +79,16 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   games. It also plays: one seeded run by a scripted player through real presses
   up to the results card, a pause by the button, by a hidden tab and by a lost
   focus, a best score that is stored, shown after a reload and not stored for
-  a run opened with `seed`, and a sound switch that is remembered.
+  a run opened with `seed`, and a sound switch that is remembered. It is red
+  as well when the press on "go on" moves the player, when a held Space closes
+  the results card, when the pause button does not open before the first press
+  or under the card, when the card with a new best does not fit 844 by 390,
+  when the hub's account key changes or the game keeps a key that is not its
+  own, and when the hold does not end at the gate.
+- An automatic pause (a hidden tab, a lost focus) forgives a loose tile under
+  the child and the mynah's count, so that a phone call costs nothing. It does
+  so without limit, which is fine while the best score stays on the device;
+  before any shared ranking, allow it once per noon.
 - A small game follows the hub's test hooks: with `?seed=<n>` in its address,
   and only then, it plays that seed, opens the noon or level a second value
   names (`&noon=<n>` in Trốn Ngủ Trưa), keeps its drawing at the best level,
