@@ -72,8 +72,9 @@ A game's `main.js` calls `play()` with: its `id`, its words and its CSS;
 `stage` (its picture); `create(seed, { round, two, query })`; `tick` (one tick
 of its rules); `score` (a number, or null for a round without a best score);
 `result` (the title and the rows of the card; the shell adds the best score);
-`hud` and `draw`; and its presses, `press`, `move`, `release` and `drop`, with
-`keys` for the keyboard. A press reaches the game only when it counts: the
+`hud` and `draw`; `renew` (optional, just before "play again" makes the next
+round); and its presses, `press`, `move`, `release` and `drop`, with `keys`
+for the keyboard. A press reaches the game only when it counts: the
 round runs, no panel is up, it is not on a button. A game that gives `move`
 or `release` follows one finger, and one that gives `move` also gets the
 touch that starts the round; a game that gives neither gets every finger.
@@ -108,7 +109,10 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   shown and stored), `still` (what "go on" may not change), `free` (one round
   without a seed that scores), `lose` (a quick end) and, when it has no best
   score, `best: false` in place of `score`. The check fails a file whose
-  `far` is true at the start or whose `still` never changes.
+  `far` is true at the start or whose `still` is the same at the start and
+  at the end of that round. The scripted round is played on after a lost
+  focus with Escape and a pause with "go on" in that same round, so a game
+  that is deaf or stopped after a pause fails.
 - The checks: `checkPages` covers the package as any page, lets it import only
   `client/kit.js`, `client/parts.js`, `client/quality.js` and
   `client/bake.js` of `pages/shared/`, and lets no page's `client/` import a
