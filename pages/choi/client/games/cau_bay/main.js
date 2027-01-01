@@ -8,8 +8,12 @@ import { NEWS, hint, reason, wind } from './view.js';
 import { heard, voice } from './voices.js';
 
 const CSS = `
-:root { --wall: #e6c9a0 }
-body { background: #e6c9a0 }
+:root { --wall: #ffd89a }
+body { background: #ffd89a }
+@media (min-aspect-ratio: 1/1) {
+  #words { justify-items: start }
+  #words p { max-width: min(280px, 32vw); text-align: left }
+}
 `;
 
 const hand = steer();

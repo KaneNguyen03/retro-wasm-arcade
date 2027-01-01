@@ -2,6 +2,15 @@
  "note": "Covers of the small games' home page: screenshots of our own games, made by the checks themselves (docs/adr/0018). No picture from elsewhere.",
  "covers": [
   {
+   "file": "cau_bay.webp",
+   "game": "cau_bay",
+   "commit": "0c4e4ba",
+   "from": "the cover pose of tools/harness/small/cau_bay.js in the pictures job, run 53171858227",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 25814,
+   "sha256": "c41b900d6fb2003476ad0b0d363b5d8500913d1f6d1ec58439a0276db6e5a3dd"
+  },
+  {
    "file": "tron_ngu_trua.webp",
    "game": "tron_ngu_trua",
    "commit": "d54f8ad",
