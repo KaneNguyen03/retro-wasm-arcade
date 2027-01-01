@@ -132,6 +132,26 @@ async function checks(g, fail) {
   await tap(g, "bin");
   await g.ticks(BIN + 2);
   if (Object.values((await state(g)).bowl).some((n) => n)) fail("a tap on the bucket did not empty the bowl");
+
+  const fingers = await g.page.context().newCDPSession(g.page), held = [];
+  const touch = (type) => fingers.send("Input.dispatchTouchEvent", { type, touchPoints: held });
+  const { TARGETS } = await import("../../../pages/choi/client/games/quan_mi/view.js");
+  for (const [id, tray] of ["onion", "egg", "chilli"].entries()) {
+    const [x, y] = await onPage(g, TARGETS[tray]);
+    held.push({ x, y, id });
+    await touch("touchStart");
+  }
+  await g.ticks(3 * PUT + 4);
+  while (held.length) {
+    held.shift();
+    await touch("touchEnd");
+  }
+  await fingers.detach();
+  for (const key of ["Digit1", "Digit5"]) await g.page.keyboard.down(key);
+  await g.ticks(2 * PUT + 4);
+  for (const key of ["Digit1", "Digit5"]) await g.page.keyboard.up(key);
+  const both = JSON.stringify(Object.values((await state(g)).bowl));
+  if (both != "[1,1,1,1,1,0]") fail(`three fingers down together on onion, egg and chilli, then the keys 1 and 5 held together, left ${both} in the bowl`);
   await g.change(FULL);
   const { guest, score } = await state(g);
   await tap(g, "bowl");
