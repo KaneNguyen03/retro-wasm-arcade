@@ -53,7 +53,7 @@ const card = (tile, first) => {
   const { name, how, marks } = words(tile, 'vi');
   return `<li${first ? ' class="big"' : ''}><a class="tile" id="${safe(tile.id)}" href="${safe(link(tile, 'vi'))}">`
     + `<img src="covers/${safe(tile.id)}.webp" width="480" height="480" alt=""${first ? '' : ' loading="lazy"'} decoding="async">`
-    + (tile.fresh ? line('i', 'fresh', ' class="fresh"') : '')
+    + (first && tile.small ? line('i', 'fresh', ' class="fresh"') : '')
     + `<span class="text"><b class="name">${safe(name)}</b><span class="how">${safe(how)}</span>`
     + `<span class="marks">${marks.map(mark => `<i>${safe(mark)}</i>`).join('')}</span><span class="best" hidden></span></span></a></li>`;
 };

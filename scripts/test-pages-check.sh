@@ -69,8 +69,8 @@ put pages/choi/covers/demo.webp cover
 expect fail "a cover that the build did not copy" "dist/choi/covers/demo.webp is missing" 1000
 put dist/choi/covers/demo.webp cover
 expect pass "a cover that is built" "covers of the small games: 6 bytes" 1000
-for n in 1 2 3 4 5 6 7; do head -c 39000 /dev/zero >"$TMP/pages/choi/covers/big$n.webp"; put "dist/choi/covers/big$n.webp" cover; done
-expect fail "covers over their ceiling together" "over 240000" 1000
+for n in $(seq 21); do head -c 39000 /dev/zero >"$TMP/pages/choi/covers/big$n.webp"; put "dist/choi/covers/big$n.webp" cover; done
+expect fail "covers over their ceiling together" "over 800000" 1000
 rm "$TMP"/pages/choi/covers/big*.webp
 rm "$TMP/dist/choi/demo/index.html"
 expect fail "a small game with no page" "dist/choi/demo/index.html is missing or empty" 1000

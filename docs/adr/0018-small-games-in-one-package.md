@@ -19,8 +19,8 @@ to make. Adding one must cost one folder, one list entry and one cover.
 Small games live in one package, `pages/choi/`, served at `/choi/`. It has one
 `package.json` and one `package-lock.json` (`three` and `esbuild`, at the
 versions the other pages pin). `pages/choi/client/games.js` is the only list
-of small games, `{ id, vi, en, listed, how, players, minutes }` and an optional
-`fresh` (see the amendment on the home page); `listed: false` marks a draft, whose
+of small games, `{ id, vi, en, listed, how, players, minutes }` (see the amendment on the
+home page); `listed: false` marks a draft, whose
 page is built and which the home page does not show. It is a second list of
 games beside `games::all()`: the lobby, the server and the points rule do not
 read it. A game is the folder `client/games/<id>/` with a `main.js`. The build
@@ -114,9 +114,10 @@ card game. A hub tile opens its game by the id the hub already knows
 each hub tile to an id in `games::all()`, to the game's title and to its line
 in `src/i18n.rs`, so a renamed or unlisted game fails there, and to a source
 that is no card table. An entry of `games.js` carries what its tile shows:
-`how` (one line in both languages), `players`, `minutes`, and `fresh` for the
-mark "Mới". The newest game goes first in `games.js`, is drawn large and is
-the only one with `fresh`. The hub's own games follow the hub's language
+`how` (one line in both languages), `players` and `minutes`. The newest game
+goes first in `games.js`: the first tile is drawn large and carries the mark
+"Mới" because it is first, not by a field, so a new game adds its own entry
+at the top and touches no other. The hub's own games follow the hub's language
 setting, not `?lang=`, so only the small games and the board get it passed on.
 The page reads
 Vietnamese without a script; its script adds the other language, the links'
@@ -127,7 +128,8 @@ allowed screenshots of our own games as covers. A cover is a square of 480
 px, WebP, at most 40,000 bytes, in `pages/choi/covers/` and nowhere else,
 named in `pages/choi/covers/manifest.json` with its game, the commit it was
 taken from, how it was made and its sha256. All covers together stay under
-240,000 bytes and the home page without them under 15,000 compressed
+800,000 bytes (20 tiles of at most 40,000; only the first cover loads at
+once, the rest are lazy) and the home page without them under 15,000 compressed
 (`scripts/pages-check.sh`). They are made by the checks themselves, so no
 image tool and no hand is needed: `tools/harness/lib/cover.js` cuts a square
 from a screenshot and lets the check's Chromium encode it; the hub games'

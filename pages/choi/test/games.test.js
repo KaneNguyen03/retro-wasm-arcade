@@ -40,7 +40,7 @@ test('every small game has an id, a name in both languages and a listed flag', (
     assert.match(game.id, /^[a-z_]+$/);
     assert.ok(game.vi && game.en);
     assert.strictEqual(typeof game.listed, 'boolean');
-    assert.deepStrictEqual(Object.keys(game).filter(key => key != 'fresh').sort(), ['en', 'how', 'id', 'listed', 'minutes', 'players', 'vi']);
+    assert.deepStrictEqual(Object.keys(game).sort(), ['en', 'how', 'id', 'listed', 'minutes', 'players', 'vi']);
     assert.ok(game.how.vi && game.how.en && Number.isInteger(game.players) && Number.isInteger(game.minutes));
   }
 });

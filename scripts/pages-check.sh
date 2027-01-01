@@ -11,7 +11,7 @@ case "${1:-}" in
   sizes)
     : "${PAGE_GZIP_BUDGET_BYTES:?}"
     home_budget=15000
-    covers_budget=240000
+    covers_budget=800000
     built=()
     for page in pages/*/; do
       name="$(basename "$page")"
