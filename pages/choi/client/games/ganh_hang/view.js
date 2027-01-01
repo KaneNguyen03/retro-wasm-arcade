@@ -5,8 +5,9 @@ export const APART = 2.3;
 export const SHOULDER = 1.5;
 export const ARM = 1.22;
 export const DROP = 1.02;
-export const RAMP = .15;
-export const CAMERA = { at: [0, 4.7, 5.3], to: [0, 1.5, -1.5] };
+export const RAMP = .2;
+export const STAND = 3.25;
+export const CAMERA = { at: [0, 5.6, 5.2], to: [0, 1.4, -1.5] };
 export const SPOTS = Array.from({ length: ROOM }, (_, i) => (i < 5 ? [.25 * Math.cos(i * 1.2566 + .3), .17, .25 * Math.sin(i * 1.2566 + .3)] : [0, .36, 0]));
 
 export const fov = aspect => 2 * Math.atan(.31 / clamp(aspect, .42, .78)) * 180 / Math.PI;
@@ -19,7 +20,7 @@ export const travelled = (state, part = 0) => (state.queue[0].id + walked(state,
 
 export function spotOf(id, far) {
   const ahead = (id + 1) * APART - far, aside = clamp(ahead / APART - .25, 0, 1);
-  return [(id % 2 ? .95 : -.95) * aside, 0, -ahead - 1.95];
+  return [(id % 2 ? 1.05 : -1.05) * aside, 0, -ahead - STAND];
 }
 
 export const calmness = state => {

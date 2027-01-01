@@ -80,6 +80,7 @@ const game = play({
     middle.box.dataset.is = calmness(state);
     write(middle.big, off ? `${t.lean} ${Math.abs(off)}` : t.flat);
     write(middle.small, `${t.spills} ${state.spills}/${SPILLS}`);
+    write(slope, state.slope ? `${state.slope > 0 ? t.slopesRight : t.slopesLeft} +${Math.abs(state.slope)}` : '');
     const hint = game.noted ? '' : lesson(state, done);
     return { count: `${t.money}: ${state.score} ${t.unit}`, hint: hint && t[hint] };
   },
@@ -102,3 +103,4 @@ const cell = name => {
 };
 const left = cell(t.left), middle = cell(''), right = cell(t.right);
 const cells = [left, right];
+const slope = el('span', middle.box);

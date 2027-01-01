@@ -1,7 +1,7 @@
 "use strict";
 
 const LEVEL = (s) => {
-  Object.assign(s, { baskets: [["melon", "mango", "herb"], ["melon", "mango", "mango"]], slope: 0, cat: { side: 0, stays: 0 }, tipping: 0, walk: 0, wait: 9000, timeLeft: 3000 });
+  Object.assign(s, { baskets: [["melon", "mango", "herb"], ["melon", "mango", "mango"]], slope: 0, cat: { side: 0, stays: 0 }, tipping: 0, walk: 0, wait: 9000, timeLeft: 3000, moved: null });
   s.queue.forEach((guest, i) => Object.assign(guest, { gives: false, good: ["mango", "melon", "herb", "mango"][i], count: 1, hurry: false, ground: 0, cat: -1 }));
 };
 const GIVES = (s) => {
@@ -39,11 +39,11 @@ async function tap(g, side) {
 
 async function play(g) {
   const { able, lean, WEIGHT } = await import("../../../pages/choi/client/games/ganh_hang/rules.js");
-  for (let turn = 0; turn < 6000; turn++) {
+  for (let turn = 0; ; turn++) {
     const s = await g.page.evaluate(() => window.choi.state);
     if (s.ended) return;
     if (s.walk) {
-      await g.wait(30);
+      await g.ticks(s.walk);
       continue;
     }
     const [guest] = s.queue, by = (guest.gives ? 1 : -1) * WEIGHT[guest.good] * guest.count;

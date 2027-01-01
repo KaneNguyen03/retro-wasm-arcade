@@ -4,7 +4,7 @@ import { ball, cap, cone, copies, slab, solid, tor } from './shapes.js';
 const SKIN = 0xf6cfa4, EYE = 0x2b2431, BLUSH = 0xf2938c, LIP = 0xb9473f, HAIR = 0x2b2431, GREY = 0xa9a7b0, STRAW = 0xf2dc9b, TRAY = 0xc98a4b, PAPER = 0xfffaf0, GOLD = 0xffd24a, RED = 0xe2503f;
 export const HEAD = 1.46;
 
-const hat = (k, g, y, wide = .46) => k.A(g, lathe(`gh-hat${wide}`, [[wide, 0], [0, .36], [0, .33], [wide - .04, -.02]], 18), STRAW, [0, y, 0], { r: [-.12, 0, 0] });
+const hat = (k, g, y, wide = .46) => k.A(g, lathe(`gh-hat${wide}`, [[wide, 0], [0, .36], [0, .33], [wide - .04, .005]], 18), STRAW, [0, y, 0], { r: [-.12, 0, 0] });
 const hair = (k, g, c) => k.F(g, ball(.3), c, [0, HEAD + .05, -.05], { s: [1.04, 1, 1] });
 
 const LOOKS = [

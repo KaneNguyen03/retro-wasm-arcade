@@ -114,7 +114,7 @@ export function stage(canvas, calm, lost, best) {
         one.root.rotation.set(0, 0, calm ? 0 : -side * 7 * run);
       } else {
         const way = moved.what == 'sell' ? part : 1 - part;
-        one.root.position.set(pan[0] * (1 - .25 * way), pan[1] + .55 * way + .7 * Math.sin(part * Math.PI), -1.6 * way + .3 * i);
+        one.root.position.set(pan[0] * (1 - .25 * way), pan[1] + .55 * way + .7 * Math.sin(part * Math.PI), -2.4 * way + .3 * i);
         one.root.rotation.set(0, 0, 0);
       }
     }

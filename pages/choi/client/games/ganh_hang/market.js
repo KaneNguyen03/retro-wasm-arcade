@@ -4,7 +4,7 @@ import { RAMP } from './view.js';
 
 export const LONG = 9.2;
 export const BLOCKS = 6;
-const LANE = 0xe7bd85, SIDE = 0xd2a068, LINE = 0xc78f58, WOOD = 0xa9683f, POST = 0x7d4e33, CREAM = 0xfff3dc, PLANK = 0xc07a45, EDGE = 0xffd24a;
+const LANE = 0xe7bd85, SIDE = 0xd2a068, LINE = 0xc78f58, WOOD = 0xa9683f, POST = 0x7d4e33, CREAM = 0xfff3dc, PLANK = 0xc07a45, BEAM = 0x7d4e33, EDGE = 0xffd24a;
 const AWNINGS = [[0xd8503f, 0x4fa35a], [0x3f97d6, 0xf2a33a]];
 const WALLS = [[0xf7cf6b, 0xf4b58a], [0xa9d3c0, 0xf0d9a8]], ROOFS = [[0xb55a3c, 0x9c4b36], [0x9c4b36, 0xb55a3c]];
 const HEAPS = [[0xe2503f, 0x8fc25c, 0xf7b32b, 0xb06bc0], [0xf2883a, 0x4fa35a, 0xfff3dc, 0xe2503f]];
@@ -21,7 +21,7 @@ function stall(k, still, s, z, awning, heaps) {
     for (const [x, y, d] of [[-.2, .1, -.1], [.12, .1, .1], [-.05, .24, 0], [.3, .09, -.08]]) k.N(at, heap(), c, [spot[0] + x, spot[1] + y, spot[2] + d]).castShadow = false;
   }
   for (const d of S2) k.N(at, cyl(.045, .045, 2.3, 6), POST, [-s * .6, 1.15, d * 1.2]);
-  for (let i = 0; i < 6; i++) k.F(at, slab(1.7, .06, .46), i % 2 ? CREAM : awning, [s * .05, 2.3, -1.15 + i * .46], { r: [0, 0, s * .2] });
+  for (let i = 0; i < 6; i++) k.N(at, slab(1.7, .06, .46), i % 2 ? CREAM : awning, [s * .05, 2.3, -1.15 + i * .46], { r: [0, 0, s * .2] });
 }
 
 const block = i => solid((k, g) => {
@@ -41,10 +41,11 @@ const block = i => solid((k, g) => {
   for (const [x, z] of [[-.9, -3.4], [.6, -1.2], [-.4, 1.4], [1.3, 3.3]]) flat(k.N(g, slab(.7, .012, .1), LINE, [x, .005, z]));
 }, true, 1.8);
 
-const wedge = () => new T.ExtrudeGeometry(new T.Shape([[-1.5, 0], [1.5, 0], [-1.5, 2 * RAMP]].map(a => new T.Vector2(...a))), { depth: 1.5, bevelEnabled: false }).translate(0, 0, -.75);
+const wedge = (high, deep) => new T.ExtrudeGeometry(new T.Shape([[-1.5, 0], [1.5, 0], [-1.5, high]].map(a => new T.Vector2(...a))), { depth: deep, bevelEnabled: false }).translate(0, 0, -deep / 2);
 
 export const ramps = n => copies(solid((k, g) => {
-  k.A(g, wedge(), PLANK);
+  k.N(g, wedge(2 * RAMP, 1.5), PLANK);
+  k.N(g, wedge(2 * RAMP - .03, 1.56), BEAM);
   for (const x of [-1, -.35, .3, .95]) k.N(g, slab(.09, .03, 1.52), EDGE, [x, RAMP - x * RAMP / 1.5 + .008, 0], { r: [0, 0, -Math.atan(RAMP / 1.5)] });
 }), n);
 
