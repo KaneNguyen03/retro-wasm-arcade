@@ -358,8 +358,9 @@ test('a first frame timed before the page began gives the game no negative time'
 });
 
 const onPause = { closest: what => (/button|#pause/.test(what) ? {} : null) };
-const thumb = (type, pointerId, clientX = 320) => send(type, { pointerId, clientX, clientY: 20, target: onPause });
-const click = detail => byId('pause').onclick({ detail });
+const thumb = (type, pointerId, clientX = 320, clientY = 20) => send(type, { pointerId, pointerType: 'touch', clientX, clientY, target: onPause });
+const mouse = type => send(type, { pointerId: 9, pointerType: 'mouse', clientX: 320, clientY: 20, target: onPause });
+const click = (detail, pointerType) => byId('pause').onclick({ detail, pointerType, timeStamp: now });
 const match = (give = {}) => {
   const opened = open('', { ...give, game: { pair: true, ...give.game } });
   byId('pick').children[1].onclick();
@@ -402,6 +403,7 @@ test('two people: a short tap on the pause button is one press of the game and a
   assert.strictEqual(byId('pause').className, 'held');
   run(7);
   thumb('pointerup', 1);
+  click(1, 'touch');
   click(1);
   run();
   assert.ok(!panel());
@@ -428,10 +430,26 @@ test('two people: 400 ms on the pause button open the panel, its first touch has
   byId('go').onclick();
   run(20);
   assert.ok(!panel());
+});
+
+test('two people: the hold is counted in frames of at most 100 ms, so a tap in a picture that stutters is still a tap', () => {
+  const { said, panel } = match();
+  const slow = ms => {
+    pass(ms - 50);
+    run();
+  };
   thumb('pointerdown', 1);
-  pass(400);
+  slow(1700);
+  pass(900);
   thumb('pointerup', 1);
-  assert.ok(panel(), 'a hold let go before the next frame counts as well');
+  click(1, 'touch');
+  assert.ok(!panel());
+  assert.strictEqual(said(), 'Giữ nút để tạm dừng');
+  thumb('pointerdown', 1);
+  for (let i = 0; i < 3; i++) slow(100);
+  assert.ok(!panel());
+  slow(100);
+  assert.ok(panel());
 });
 
 test('two people: a finger that slides off the pause button, a cancelled touch and another finger open nothing', () => {
@@ -439,19 +457,25 @@ test('two people: a finger that slides off the pause button, a cancelled touch a
   thumb('pointerdown', 1);
   thumb('pointermove', 1, 330);
   assert.strictEqual(byId('pause').className, 'held', 'a finger that rolls stays on it');
-  thumb('pointermove', 1, 200);
+  thumb('pointermove', 1, 320, 52);
+  assert.strictEqual(byId('pause').className, 'held', 'so does one a few pixels below it');
+  thumb('pointermove', 1, 320, 120);
   assert.strictEqual(byId('pause').className, '');
   thumb('pointermove', 1, 320);
   run(20);
   thumb('pointerup', 1);
   assert.ok(!panel());
   thumb('pointerdown', 2);
+  thumb('pointermove', 2, 200);
+  assert.strictEqual(byId('pause').className, '', 'sideways as well');
+  thumb('pointercancel', 2);
+  thumb('pointerdown', 2);
   run(3);
   thumb('pointercancel', 2);
   run(20);
   assert.ok(!panel());
   assert.strictEqual(said(), '');
-  assert.deepStrictEqual(log, ['press 320', 'press 320', 'drop false']);
+  assert.deepStrictEqual(log, ['press 320', 'press 320', 'drop false', 'press 320', 'drop false']);
   thumb('pointerdown', 3);
   run(4);
   thumb('pointerdown', 4);
@@ -462,12 +486,30 @@ test('two people: a finger that slides off the pause button, a cancelled touch a
   assert.strictEqual(said(), '');
   run(4);
   assert.ok(panel(), 'the first finger still holds it');
-  assert.deepStrictEqual(log.slice(3), ['press 320', 'press 320', 'press 9', 'drop false']);
+  assert.deepStrictEqual(log.slice(5), ['press 320', 'press 320', 'press 9', 'drop false']);
 });
 
 test('two people: without the finger the pause is at once', () => {
   const ways = {
-    'Enter, Space or a screen reader': () => click(0),
+    'Enter or Space': () => click(0, ''),
+    'a click with detail 0 from an older browser, right after a touch': () => {
+      thumb('pointerdown', 1);
+      thumb('pointerup', 1);
+      click(0);
+    },
+    'a click alone': () => click(1),
+    'a click alone that names no pointer': () => click(1, ''),
+    'a click alone after a touch elsewhere': () => {
+      send('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 9, clientY: 300 });
+      send('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 9, clientY: 300 });
+      click(1);
+    },
+    'a click alone some time after a touch on the button': () => {
+      thumb('pointerdown', 1);
+      thumb('pointerup', 1);
+      pass(600);
+      click(1);
+    },
     Escape: () => send('keydown', { code: 'Escape' }),
     P: () => send('keydown', { code: 'KeyP' }),
     'a lost focus': () => send('blur'),
@@ -478,6 +520,28 @@ test('two people: without the finger the pause is at once', () => {
     way();
     assert.ok(panel(), name);
   }
+});
+
+test('two people: a mouse, and a screen reader that presses like one, pause with one click that is no press', () => {
+  for (const named of ['mouse', undefined]) {
+    const { log, said, panel } = match();
+    mouse('pointerdown');
+    assert.ok(byId('pause').className != 'held');
+    mouse('pointerup');
+    click(1, named);
+    assert.ok(panel());
+    assert.strictEqual(said(), '');
+    assert.deepStrictEqual(log, ['drop false']);
+  }
+});
+
+test('two people: a screen reader that sends a touch first and then a click of a mouse pauses', () => {
+  const { panel } = match();
+  thumb('pointerdown', 1);
+  thumb('pointerup', 1);
+  assert.ok(!panel());
+  click(1, 'mouse');
+  assert.ok(panel());
 });
 
 test('a hold on the pause button ends with the round', () => {

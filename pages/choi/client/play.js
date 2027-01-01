@@ -10,6 +10,7 @@ const BEAT_MS = 600;
 const GUARD_MS = 400;
 const NOTE_MS = 1400;
 const HOLD_MS = 400;
+const CLICK_MS = 500;
 const CSS = `
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
 body { color: #07060c }
@@ -92,7 +93,7 @@ export function play(game) {
     root: main,
     back,
     words: { pause: w.pause, paused: w.paused, resume: w.resume, soundOn: w.soundOn, soundOff: w.soundOff, lobby: w.hub, again: w.playAgain, fresh: w.newBest },
-    pause: event => { if (!shared() || !event.detail) pause(); },
+    pause: event => { if (!shared() || !event.detail || !touched(event)) pause(); },
     resume: () => resume(),
     sound(on) {
       keepSound(on);
@@ -124,7 +125,7 @@ export function play(game) {
   if (!pick) mark();
   let started = false, told = false, frozen = false;
   const fingers = new Set(), down = new Set();
-  let hold = null, toldAt = 0, endedAt = 0, notedAt = 0;
+  let hold = null, liftedAt = -CLICK_MS, toldAt = 0, endedAt = 0, notedAt = 0;
   let clock = 0, owed = 0, last = performance.now();
 
   for (const [pair, name] of pick ? [[false, t.alone], [true, t.pair]] : []) {
@@ -176,6 +177,7 @@ export function play(game) {
 
   const live = () => started && !state.ended;
   const shared = () => two && started && !told && !ui.paused && gone.hidden;
+  const touched = click => (click.pointerType ?? (click.timeStamp - liftedAt < CLICK_MS ? 'touch' : '')) == 'touch';
   const at = event => ({ x: event.clientX ?? 0, y: event.clientY ?? 0, key: event.type.startsWith('key') ? event.code : '' });
 
   function keep() {
@@ -236,7 +238,7 @@ export function play(game) {
     requestAnimationFrame(frame);
     const whole = Math.max(0, now - last), ms = Math.min(whole, 100);
     last = now;
-    if (hold && !frozen && now - hold.at >= HOLD_MS) pause();
+    if (hold && !frozen && (hold.ms += ms) >= HOLD_MS) pause();
     const running = started && !frozen && !ui.paused && gone.hidden && !document.hidden;
     if (running || !started) clock += ms;
     if (running && !state.ended) owed = Math.min(owed + ms * TICKS / 1000, 6);
@@ -259,7 +261,7 @@ export function play(game) {
     if (key && !event.repeat && (event.code == 'Escape' || event.code == 'KeyP')) return ui.paused ? resume() : pause();
     if (key && event.repeat && event.code == 'Enter') event.preventDefault();
     if (key && event.code == 'Space' && (event.repeat || (told && performance.now() - toldAt < GUARD_MS))) event.preventDefault();
-    const onPause = !key && shared() && !!event.target.closest?.('#pause');
+    const onPause = event.pointerType == 'touch' && shared() && !!event.target.closest?.('#pause');
     if ((!onPause && event.target.closest?.('a, button')) || (key && event.code != 'Space' && !keys.includes(event.code))) return;
     event.preventDefault();
     if (event.repeat || !gone.hidden || ui.paused) return;
@@ -269,7 +271,7 @@ export function play(game) {
       return;
     }
     if (pick && !started) return;
-    if (onPause && !hold) holding({ id: event.pointerId, at: event.timeStamp });
+    if (onPause && !hold) holding({ id: event.pointerId, ms: 0 });
     if (key ? keys.includes(id) && !held.has(id) : !follows || !held.size) {
       if (started || game.move || !game.release) held.add(id);
       if (started || game.move) game.press?.(state, at(event));
@@ -280,10 +282,10 @@ export function play(game) {
 
   function release(event) {
     const key = event.type == 'keyup';
+    if (event.type == 'pointerup' && event.pointerType == 'touch' && event.target.closest?.('#pause')) liftedAt = event.timeStamp;
     if (hold && event.pointerId === hold.id) {
-      const long = event.timeStamp - hold.at >= HOLD_MS;
       holding(null);
-      if (event.type == 'pointerup') long ? pause() : shell.note(w.holdPause);
+      if (event.type == 'pointerup') shell.note(w.holdPause);
     }
     if (!(key ? down.delete(event.code) : fingers.delete(event.pointerId))) return;
     if (event.type == 'pointercancel') game.drop?.(state, false);
