@@ -52,7 +52,7 @@ const PAGE_STILLS = { "phone-portrait": ["card", "contest", "list"], "tablet-por
 const PAGE_STILLS_GAME = "n=2&seed=1450";
 const PAGE_FLIGHT = { game: "n=2&seed=1177", step: 9 };
 const PAGE_DUEL = { views: ["desktop", "phone-portrait"], games: ["n=2&seed=7", "n=2&seed=23", "n=2&seed=41"] };
-const PAGE_TURNS = { seed: 1450, room: 11, seconds: 45, card: 3500, walk: 2000, bought: 1200, round: 10000, left: 15 };
+const PAGE_TURNS = { seed: 1450, room: 11, seconds: 45, card: 3500, walk: 2000, bought: 1200, scene: 400, thumb: 500, round: 10000, longest: 15000, left: 15, step: 14, games: { 7: "14,1850000,1250000", 23: "14,1000000,1110000" } };
 const PAGE_STILLS_BY = { card: 1, contest: 3, list: 5 };
 const XI_DACH_NATURAL = 4;
 const XI_DACH_FIVE = 100;
@@ -650,14 +650,14 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.goto(`${baseUrl}${card}/?lang=en&go=1&${PAGE_STILLS_GAME}`);
           await tab.waitForSelector("#card:not([hidden])", { timeout: 300000 });
           await tab.evaluate(webgl.PRESS);
+          await tab.evaluate(webgl.HOLD);
           for (const still of stills) {
             const last = PAGE_STILLS_BY[still] + 1;
-            const met = await within(tab.waitForFunction(webgl.REACHED, { still: webgl.STILLS[still], last }, { timeout: 180000 }), "not reached in 180 s");
+            const met = await within(tab.waitForFunction(webgl.REACHED, { still: webgl.STILLS[still], last, hold: still === "contest" }, { timeout: 180000 }), "not reached in 180 s");
             check(`${card}: the game ${PAGE_STILLS_GAME} comes to its ${still} by step ${last}`, met === "seen", `${met}; after a change of the rules or the bots, choose a new seed`);
             if (met !== "seen") break;
             if (still === stills[0]) await clockwise(tab);
-            if (still === "contest") await tab.evaluate(webgl.HOLD);
-            else await tab.waitForTimeout(1200);
+            if (still !== "contest") await tab.waitForTimeout(1200);
             const { board, below, sides } = await tab.evaluate(webgl.ROOM);
             check(`${card}, ${still}: it is at the bottom, inside the window`, below >= 0 && below <= 24, `${below} px below it`);
             if (still !== "contest") await fits(tab, `${card}, ${still} open`);
@@ -691,7 +691,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             } else {
               const middle = [...seen.rounds].sort((a, b) => a - b)[seen.rounds.length >> 1];
               check(`${what}: from a purchase to the other player's dice at most ${limit.bought} ms`, seen.bought.length >= 1 && Math.max(...seen.bought) <= limit.bought + 2 * frame, seconds(seen.bought));
-              check(`${what}: the middle round of two takes at most ${limit.round} ms with no thinking`, middle <= limit.round, seconds(seen.rounds));
+              check(`${what}: of at least three rounds of two with no thinking, the middle one takes at most ${limit.round} ms and the longest ${limit.longest}`, seen.rounds.length >= 3 && middle <= limit.round && Math.max(...seen.rounds) <= limit.longest, seconds(seen.rounds));
             }
           } finally {
             await tab.close().catch(() => {});
@@ -702,11 +702,29 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         try {
           await tab.addInitScript(clock.CLOCK);
           await tab.goto(`${baseUrl}${card}/?lang=en&go=1&n=2&seed=${limit.seed}`);
-          const seen = await tab.evaluate(clock.TURNS, { fps: 60, seconds: 20, skip: true });
+          const seen = await tab.evaluate(clock.TURNS, { fps: 60, seconds: 30, skip: true });
           const walks = seen.walks.map((w) => w.ms);
           check(`${card}: a tap during the player's own walk ends it at once`, walks.length >= 2 && Math.max(...walks) <= 500, seconds(walks));
+          check(`${card}: after a skip a card takes no press for ${limit.thumb} ms`, seen.answers.length >= 2 && Math.min(...seen.answers) > limit.thumb - 17, seconds(seen.answers));
+          check(`${card}: after a skip the next purchase plays its scene in full, at least ${limit.scene} ms`, seen.bought.length >= 1 && Math.min(...seen.bought) >= limit.scene, seconds(seen.bought));
+          check(`${card}: after a skip every piece stands on the square the rules give it`, seen.pieces.length >= 4 && seen.pieces.every((p) => p.split(",").every((q) => new Set(q.split(":")).size === 1)), seen.pieces.join(" / "));
         } finally {
           await tab.close().catch(() => {});
+        }
+        for (const [seed, cash] of Object.entries(limit.games)) {
+          for (const skip of [false, true]) {
+            const tab = await context.newPage();
+            watch(tab);
+            try {
+              await tab.addInitScript(clock.CLOCK);
+              await tab.goto(`${baseUrl}${card}/?lang=en&go=1&n=2&seed=${seed}`);
+              const seen = await tab.evaluate(clock.TURNS, { fps: 12, seconds: 90, skip, steps: limit.step });
+              const at = seen.games.find((g) => parseInt(g, 10) === limit.step);
+              check(`${card}: game ${seed}${skip ? ", with skips," : ""} has the cash after ${limit.step} steps that it had before turns were shortened`, at === cash, `${at} for ${cash}; after a change of the rules or the bots, take the new figures`);
+            } finally {
+              await tab.close().catch(() => {});
+            }
+          }
         }
       }
       if (!PAGE_PACED.includes(viewport.name)) continue;

@@ -62,9 +62,12 @@ const GAME = (key) => `${document.body.dataset[key]} / ${[...document.querySelec
 
 const STILLS = { card: "#card:not([hidden]):not(.watch) .steps", contest: "#contest:not([hidden]) .side", list: "#card.list:not([hidden]) .grid" };
 
-const REACHED = ({ still, last }) => {
+const REACHED = ({ still, last, hold }) => {
   const e = document.querySelector(still);
-  if (e && e.getClientRects().length) return "seen";
+  if (e && e.getClientRects().length) {
+    if (hold) window.holdFrames();
+    return "seen";
+  }
   return parseInt(document.body.dataset.game, 10) > last && "missed";
 };
 
@@ -105,11 +108,13 @@ const PRESS = () => {
 
 const HOLD = () => {
   const own = window.requestAnimationFrame;
-  const held = [];
-  window.requestAnimationFrame = (f) => held.push(f);
-  window.letGo = () => {
-    window.requestAnimationFrame = own;
-    for (const f of held) own.call(window, f);
+  window.holdFrames = () => {
+    const held = [];
+    window.requestAnimationFrame = (f) => held.push(f);
+    window.letGo = () => {
+      window.requestAnimationFrame = own;
+      for (const f of held.splice(0)) own.call(window, f);
+    };
   };
 };
 

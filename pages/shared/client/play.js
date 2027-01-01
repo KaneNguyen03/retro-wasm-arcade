@@ -79,13 +79,18 @@ const check = id => { if (id != run) throw new Stop(); };
 const held = () => document.hidden || !online && !$('#menu').hidden;
 let waiting = [];
 const resume = () => { if (!held()) for (const go of waiting.splice(0)) go(); };
-const TO_CHOOSE = 16, naps = new Set();
-let rushing = false, away = false, sceneAt = Infinity, landed = null;
+const TO_CHOOSE = 16, THUMB_MS = 500, naps = new Set();
+let rushing = false, away = false, sceneAt = Infinity, rushedAt = -THUMB_MS, landed = null;
 const nap = ms => new Promise(go => {
   const end = () => { clearTimeout(timer); naps.delete(end); go(); }, timer = setTimeout(end, ms);
   naps.add(end);
 });
-const calmly = (at = performance.now()) => { rushing = false; sceneAt = at; };
+const calmly = (at = performance.now()) => {
+  if (rushing) rushedAt = performance.now();
+  rushing = false;
+  sceneAt = at;
+};
+const early = () => performance.now() - rushedAt < THUMB_MS;
 const rush = async () => {
   if (rushing || !board) return;
   rushing = true;
@@ -95,6 +100,7 @@ const rush = async () => {
     tickTrays(9);
     await new Promise(r => setTimeout(r));
   }
+  rushing = false;
 };
 const pause = async (ms, id) => {
   if (!rushing) await nap(ms / speed);
@@ -438,7 +444,7 @@ const ask = spec => new Promise((done, stop) => {
   const opened = performance.now();
   asking = { done: pick, auto: () => end(stop)(new Auto()), tiles: spec.tiles || [], keys: spec.keys };
   for (const e of c.querySelectorAll('button')) e.onclick = press => {
-    if (!asking || press.detail > 1 && performance.now() - opened < 400) return;
+    if (!asking || early() || press.detail > 1 && performance.now() - opened < 400) return;
     if (e.getAttribute('aria-disabled') == 'true') cue('stop');
     else if (e.dataset.i) pick(+e.dataset.v, press.detail == 0);
     else end(done)(+e.dataset.v);
@@ -447,7 +453,7 @@ const ask = spec => new Promise((done, stop) => {
 });
 $('#card').onkeydown = e => {
   const v = asking?.keys?.(e);
-  if (v) asking.done(v);
+  if (v && !early()) asking.done(v);
 };
 const askPick = (s, seat, back) => {
   const foe = seat == s.turn ? s.duel : s.turn;
@@ -596,7 +602,7 @@ const selling = ({ seat: p, bill, short, pick }) => new Promise((done, stop) => 
   asking = { done: toggle, auto: () => end(stop, new Auto()), tiles: mine.map(i => ({ i, v: i })) };
   for (const e of c.querySelectorAll('[data-i]')) e.onclick = () => toggle(+e.dataset.i);
   c.querySelector('[data-v="auto"]').onclick = () => { chosen.clear(); for (const i of bits(pick)) chosen.add(i); cue('tap'); draw(); };
-  main.onclick = () => end(done, [...chosen].reduce((m, i) => m | 1 << i, 0));
+  main.onclick = () => early() || end(done, [...chosen].reduce((m, i) => m | 1 << i, 0));
   draw();
   c.querySelector('[data-i]').focus({ preventScroll: true });
 });
@@ -1031,6 +1037,7 @@ const ranked = order => order.forEach((p, k) => {
 async function turn(id) {
   const s = cur();
   playing = s.turn;
+  document.body.dataset.pieces = s.P.map((P, p) => P.alive ? `${P.at}:${board.standing(p)}` : '').join();
   board.turnTo(s.turn);
   region(s.P[s.turn].at);
   hud();
@@ -1226,7 +1233,7 @@ async function mount(id, again) {
   let last = performance.now(), drew = false;
   const loop = now => {
     if (id != run) return;
-    const gap = now - last, dt = Math.max(0, Math.min(1, gap / 1000)) * speed;
+    const gap = now - last, dt = Math.max(0, Math.min(1, gap / 1000 * speed));
     last = now;
     board.pace(gap, drew && !document.hidden);
     drew = board.tick(dt);
@@ -1264,12 +1271,15 @@ const peek = i => {
   e.timer = setTimeout(() => peek(-1), 5000);
 };
 const mineNow = () => !asking && !rushing && !away && playing == me && performance.now() - sceneAt > 250;
+const skips = e => mineNow() && !e.target.closest('button, a, input, label, #start, #room, #load, #menu, #end');
+addEventListener('keydown', e => { if ([' ', 'Enter'].includes(e.key) && !e.repeat && board && skips(e)) rush(); });
 document.addEventListener('click', e => {
   if (!board) return;
-  if (mineNow() && e.detail < 2 && !e.target.closest('button, a, input, label, #start, #room, #load, #menu, #end')) return rush();
+  if (e.detail < 2 && skips(e)) return rush();
   if (e.target.id != 'c') return;
   const i = board.pick(e.clientX / W, e.clientY / H), choice = asking?.tiles.find(q => q.i == i);
-  if (choice) asking.done(choice.v); else peek(i);
+  if (!choice) peek(i);
+  else if (!early()) asking.done(choice.v);
 });
 
 const chips = (box, list, get, set) => {
@@ -1453,7 +1463,7 @@ const meet = friends({
     });
     const head = $('#card header');
     if (head) head.dataset.left = p == me && !$('#card').hidden ? left + ' s' : '';
-    if (p == me && left <= TO_CHOOSE && !asking && !sent) rush();
+    if (p == me && left <= TO_CHOOSE && !asking && !sent && $('#contest').hidden && $('#load').hidden) rush();
   },
   play({ state, moves, ready }) {
     const first = spread(state.code ?? ''), lands = Object.keys(MAPS);

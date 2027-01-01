@@ -160,7 +160,9 @@ const make = () => {
           d.q.setFromAxisAngle(d.axis, d.spin * (1 - u) ** 1.9).multiply(d.goal);
           d.at.lerpVectors(d.from, d.to, e);
           d.at.y = .05 + reach(d.q) + height(u);
-          while (d.beat < LANDINGS.length && u >= LANDINGS[d.beat]) if (d.beat++ < 3) cue(d.beat > 1 ? 'rattle' : 'dice');
+          const was = d.beat;
+          while (d.beat < LANDINGS.length && u >= LANDINGS[d.beat]) d.beat++;
+          if (d.beat > was && was < 3) cue(was ? 'rattle' : 'dice');
         });
         if (t >= THROW + LAG) finish(t - THROW - LAG);
       } else {

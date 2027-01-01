@@ -120,10 +120,10 @@ const ROOM = ({ seed, rollAfter, chooseAfter }) => {
   for (const [name, value] of [["arcadeTables", fake], ["arcadeNet", { board: true }]]) Object.defineProperty(window, name, { get: () => value, set() {} });
 };
 
-const TURNS = async ({ fps, seconds, skip }) => {
+const TURNS = async ({ fps, seconds, skip, steps }) => {
   const $ = (q) => document.querySelector(q);
-  const out = { cards: [], walks: [], bought: [], rounds: [], replies: [], left: [] };
-  let was = "", roll = 0, squares = 0, hid = 0, buy = 0, mine = 0, theirs = 0;
+  const out = { cards: [], walks: [], bought: [], rounds: [], replies: [], left: [], answers: [], pieces: [], games: [] };
+  let was = "", roll = 0, squares = 0, hid = 0, buy = 0, mine = 0, theirs = 0, opened = 0, skipped = false;
   window.undrawn = true;
   for (let n = 0; n < 4000 && !$("#seats .seat"); n++) {
     await window.simulate(1 / 60, 60);
@@ -131,6 +131,9 @@ const TURNS = async ({ fps, seconds, skip }) => {
   }
   out.over = await window.simulate(seconds, fps, (now) => {
     const card = $("#card");
+    const { game, pieces } = document.body.dataset;
+    if (game && out.games.at(-1) !== game) out.games.push(game);
+    if (pieces && out.pieces.at(-1) !== pieces) out.pieces.push(pieces);
     const open = !card.hidden;
     const buttons = open && !card.matches(".watch") ? [...card.querySelectorAll(".rows button")].filter((b) => b.getAttribute("aria-disabled") !== "true") : [];
     const own = $("#seats .seat")?.matches(".on");
@@ -139,6 +142,9 @@ const TURNS = async ({ fps, seconds, skip }) => {
     if (state !== was) {
       if (window.turnEnds && buttons.length) out.left.push((window.turnEnds - now) / 1000);
       if (was === "my dice" && state === "none") hid = now;
+      if (was === "my card" && skipped) out.answers.push(now - opened);
+      if (was === "my card") skipped = false;
+      if (state === "my card") opened = now;
       if (was === "their card") theirs = now;
       if (state === "their dice" && buy) { out.bought.push(now - buy); buy = 0; }
       if (state === "my card" && roll) {
@@ -147,6 +153,7 @@ const TURNS = async ({ fps, seconds, skip }) => {
         roll = 0;
       }
       if (state === "my roll") {
+        skipped = false;
         if (theirs) out.replies.push(now - theirs);
         if (mine) out.rounds.push(now - mine);
         mine = now;
@@ -154,14 +161,17 @@ const TURNS = async ({ fps, seconds, skip }) => {
       was = state;
     }
     if (state === "my dice") squares = Number(/= (\d+)/.exec(card.querySelector(".result")?.textContent)?.[1] ?? squares);
-    if (skip && state === "none" && own && roll && now - hid > 300) $("#c").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    if (skip && state === "none" && own && roll && now - hid > 300) {
+      skipped = true;
+      $("#c").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    }
     if (buttons.length) {
       const main = buttons.find((b) => b.matches(".main")) ?? buttons[0];
       if (state === "my roll") roll = now;
       if (state === "my card") buy = /^Buy/.test(main.textContent) ? now : 0;
       main.click();
     }
-    return !$("#end").hidden;
+    return !$("#end").hidden || parseInt(game, 10) >= steps;
   });
   window.undrawn = false;
   out.movedForMe = window.movedForMe ?? 0;

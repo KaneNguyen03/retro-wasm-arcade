@@ -687,10 +687,12 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       }
       api.draw();
     },
+    standing: p => SQUARES.findIndex((_, i) => spot(i).distanceTo(men[p].at) < .1),
     turnTo(t) { st.turn = t; dirty = true; },
     out() { st.focus = 0; st.look = -1; },
     skip() {
       fx.tick(9);
+      fx.tick(0);
       for (let n = 0; st.run && n < 500; n++) step(SLICE);
       fx.shaking.size = 0;
       dirty = true;
@@ -791,7 +793,9 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       api.cue(level == HOTEL ? 'hotel' : 'built');
       fx.ring(at, color, 3.6);
       fx.dust(at, 12, 1.2);
-      fx.run(.40, u => stretch(i, 1 + .16 * Math.sin(u * PI * 3) * (1 - u), 1 - .10 * Math.sin(u * PI * 3) * (1 - u))).then(() => {
+      const built = cells[i];
+      fx.run(.40, u => { if (cells[i] == built) stretch(i, 1 + .16 * Math.sin(u * PI * 3) * (1 - u), 1 - .10 * Math.sin(u * PI * 3) * (1 - u)); }).then(() => {
+        if (cells[i] != built) return;
         stretch(i, 1);
         if (st.aside == i) st.aside = -1;
       });

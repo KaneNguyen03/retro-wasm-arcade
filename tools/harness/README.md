@@ -294,9 +294,14 @@ opens. Limits, in simulated time: from ROLL to the choice card, a walk of up to
 two. At 12 frames a second the same limits hold, give or take two frames: a slow device
 shows fewer frames, not a longer turn. A third game is a room against a stand-in
 for the server (`ROOM`, the page's own rules and a 20 s clock a step): every card
-must open with at least 15 of the 20 seconds left. A last one taps during each of
-the player's own walks, which must end at once. Before the `-contest` still the
-page's frames are held, since a contest is over in about two seconds.
+must open with at least 15 of the 20 seconds left. Another one taps during each of
+the player's own walks: the walk must end at once, the card that opens must take
+no press for half a second (the thumb is still there), the next purchase must
+play its scene in full, and every piece must stand where the rules have it
+(`data-pieces` on `body`). Two more games, with and without skips, must reach the
+cash they had before turns were shortened. Before the `-contest` still the page's
+frames are held in the same frame that shows it, since a contest is over in about
+two seconds.
 
 **Solitaire** (`solitaire`). It must be in `window.arcade.games`, its card
 must show in the lobby (photographed: `-lobby`), and its link without

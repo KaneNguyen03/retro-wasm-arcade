@@ -60,8 +60,8 @@ export function effects({ scene, bake }) {
   };
   const tick = dt => {
     if (shaking.size > .002) shaking.size *= Math.exp(-dt * 9); else shaking.size = 0;
-    if (!acts.length) return shaking.size > 0;
     spare = 0;
+    if (!acts.length) return shaking.size > 0;
     if (hold >= dt) { hold -= dt; return true; }
     dt -= hold;
     hold = 0;
