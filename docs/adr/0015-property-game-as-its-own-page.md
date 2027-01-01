@@ -78,8 +78,9 @@ rules, and the turn goes on from there.
   attribute, `javascript:` address, embedded page, `base` or `http-equiv`),
   the dialog, `data:` and origin guardrails, a size ceiling
   (`PAGE_GZIP_BUDGET_BYTES`, about 9% above the 302,262 bytes the check
-  measured when the page was merged; raise it on purpose, in a commit of its
-  own), and in the browser check the touch targets, the
+  measured when the page was merged, then 345,000 on 2027-01-01 for the rooms
+  with friends, which add about 20,000 to each page; raise it on purpose, in a
+  commit of its own), and in the browser check the touch targets, the
   number of WebGL contexts, a lost context and the frame times.
 - The browser check watches bots play for a few seconds; it does not finish a
   game on the page.
