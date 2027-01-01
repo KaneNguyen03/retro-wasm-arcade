@@ -4,6 +4,7 @@ export const TICKS = 60;
 export const SIDE = 5;
 export const PLOTS = 2 * SIDE;
 export const THINK = 30 * TICKS;
+const GRAINS = 5;
 export const DUSK = 24;
 
 const MULL = 50;
@@ -11,13 +12,12 @@ const AHEAD_STEPS = 2;
 const LAST = { lift: 14, reap: 30, walk: 13, eat: 34, peck: 20, rest: 12, refill: 40 };
 
 export const level = round => ({
-  grains: round < 5 ? 5 : 6,
   sow: Math.max(13 - round, 8),
   steps: round < 2 ? [2, 2] : [1, 3],
   chick: round >= 3,
   scare: round >= 4,
   rooster: round >= 5,
-  slips: [0, 50, 25, 0][round] ?? 30,
+  slips: [0, 50, 40, 30][round] ?? 20,
   ahead: round >= 4,
 });
 
@@ -149,10 +149,10 @@ function startTurn(state) {
 }
 
 export function create(seed, round = 1, two = false) {
-  const { grains, chick, scare, rooster } = level(round), turn = (round + 1) % 2;
+  const { chick, scare, rooster } = level(round), turn = (round + 1) % 2;
   const state = {
     seed: seed >>> 0, rng: (seed + Math.imul(round, 0x9e3779b1)) >>> 0, tick: 0, round, two, turn, turns: 0,
-    plots: Array(PLOTS).fill(grains), barn: [0, 0], eaten: 0, hand: 0, birds: [], steps: 2, chick, scare: -1,
+    plots: Array(PLOTS).fill(GRAINS), barn: [0, 0], eaten: 0, hand: 0, birds: [], steps: 2, chick, scare: -1,
     beats: [], beat: null, left: 0, span: 0, event: '', score: 0, winner: -1, ended: '',
   };
   const at = (1 - turn) * SIDE + draw(state, SIDE);
