@@ -3,6 +3,9 @@
 const QUIET = (s) => {
   for (const c of s.covers) Object.assign(c, { left: 0, off: 600, warn: 0 });
 };
+const FAN_ON = (s) => {
+  for (const c of s.covers) Object.assign(c, c.kind == "fan" ? { left: 400, off: 0, warn: 0 } : { left: 0, off: 900, warn: 0 });
+};
 const MIDDLE = (s) => {
   s.pos = Math.floor(s.tiles.length / 2) * 60;
   s.stir = 500;
@@ -15,17 +18,17 @@ const NEAR_GATE = (s) => {
 };
 
 module.exports = async function pictures(first, open) {
-  await first.ticks(20);
+  await first.change(FAN_ON);
   await first.down();
-  await first.ticks(60);
-  await first.shot("2-creeping");
+  await first.ticks(50);
+  await first.shot("2-creeping-under-the-fan");
   await first.up();
-  await first.ticks(24);
+  await first.ticks(12);
   await first.shot("3-standing");
   await first.change(QUIET);
-  await first.change((s) => { s.stir = 900; });
+  await first.change((s) => { s.stir = 940; });
   await first.down();
-  await first.until((s) => s.ended);
+  await first.until((s) => s.ended == "caught");
   await first.up();
   await first.shot("4-caught");
   await first.wait(2500);
