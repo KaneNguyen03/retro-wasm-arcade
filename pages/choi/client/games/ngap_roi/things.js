@@ -94,7 +94,7 @@ export function truck(parent, at) {
   for (let i = 0; i < 4; i++) k.F(g, box(1.86, .92, .08, .03), CAB, [0, 1.18, -1.8 + i * .72]);
   k.F(g, dome(.8), LEAF, [0, 1.6, -.72], { s: [1, .5, 1.4] });
   const crest = k.grp(g);
-  for (const s of S2) for (let i = 0; i < 4; i++) k.F(crest, ball(.34 - .04 * i, 10), RIPPLE, [s * (.75 + .3 * i), .12, 1.9 - .8 * i], { s: [1.1, .8, 1.7] });
+  for (const s of S2) for (let i = 0; i < 4; i++) k.N(crest, ball(.34 - .04 * i, 10), RIPPLE, [s * (.75 + .3 * i), .12, 1.9 - .8 * i], { s: [1.1, .8, 1.7] });
   settle(g);
   return {
     root: g,

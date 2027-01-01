@@ -60,12 +60,12 @@ export function rider(parent) {
   });
   const wings = S2.map(s => {
     const wing = k.grp(g, [s * .16, 0, .7]);
-    for (let i = 0; i < 4; i++) k.F(wing, ball(.15 - .02 * i, 10), SPRAY, [s * (.1 + .17 * i), .1 + .09 * i, -.14 - .3 * i], { s: [1, .8 + .25 * i, 1.5] });
+    for (let i = 0; i < 4; i++) k.N(wing, ball(.15 - .02 * i, 10), SPRAY, [s * (.1 + .17 * i), .1 + .09 * i, -.14 - .3 * i], { s: [1, .8 + .25 * i, 1.5] });
     return wing;
   });
   const puffs = [0, 1, 2].map(i => {
     const puff = k.grp(g, [.1 * (i - 1), .8, -.8]);
-    k.F(puff, ball(.13, 10), STEAM);
+    k.N(puff, ball(.13, 10), STEAM);
     return puff;
   });
   settle(root);

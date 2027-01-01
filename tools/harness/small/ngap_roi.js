@@ -50,10 +50,10 @@ async function play(g) {
   for (let turn = 0; turn < 6000; turn++) {
     const state = await g.page.evaluate(() => window.choi.state);
     if (state.ended) break;
-    const want = state.street > 2 || hold(state);
+    const want = state.street > 1 || hold(state);
     if (want != held) await (want ? g.down() : g.up());
     held = want;
-    await g.wait(20);
+    await g.wait(60);
   }
   await g.up();
 }

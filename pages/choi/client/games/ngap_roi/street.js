@@ -21,25 +21,25 @@ function house(k, parent, x, z, side, n) {
   k.A(g, slab(LOT - .12, floors * high + .3, 3), wall, [0, floors * high / 2, -1.5]);
   k.F(g, slab(2.5, 1.5, .08), SHUTTER[n % 3], [-.3, .85, .02]);
   for (let i = 0; i < 4; i++) k.N(g, slab(2.46, .03, .03), TRIM, [-.3, .4 + i * .32, .07]);
-  for (let i = 0; i < 6; i++) k.F(g, slab(.52, .05, .95), i % 2 ? pale : stripe, [-1.6 + i * .52, 1.82, .42], { r: [.32, 0, 0] });
+  for (let i = 0; i < 6; i++) k.N(g, slab(.52, .05, .95), i % 2 ? pale : stripe, [-1.6 + i * .52, 1.82, .42], { r: [.32, 0, 0] });
   for (let floor = 1; floor < floors; floor++) {
     const y = floor * high;
-    k.F(g, slab(LOT - .1, .12, .7), TRIM, [0, y + .14, .25]);
+    k.N(g, slab(LOT - .1, .12, .7), TRIM, [0, y + .14, .25]);
     for (const s of S2) {
-      k.F(g, slab(.8, 1.05, .06), GLASS, [s * .85, y + 1, .03]);
+      k.N(g, slab(.8, 1.05, .06), GLASS, [s * .85, y + 1, .03]);
       k.N(g, slab(.05, 1.05, .09), TRIM, [s * .85, y + 1, .04]);
     }
-    k.F(g, slab(LOT - .3, .05, .05), SHUTTER[n % 3], [0, y + .62, .56]);
+    k.N(g, slab(LOT - .3, .05, .05), SHUTTER[n % 3], [0, y + .62, .56]);
     for (let i = 0; i < 7; i++) k.N(g, slab(.04, .44, .04), SHUTTER[n % 3], [-1.74 + i * .58, y + .42, .56]);
     if ((n + floor) % 2) {
-      k.F(g, cyl(.2, .14, .24, 10), POT, [1.35, y + .32, .3]);
-      k.F(g, ball(.26, 10), LEAF, [1.35, y + .58, .3]);
-      k.N(g, ball(.08, 8), FLOWER, [1.25, y + .72, .5]);
+      k.N(g, cyl(.2, .14, .24, 10), POT, [1.35, y + .32, .3]);
+      k.N(g, ball(.26, 8), LEAF, [1.35, y + .58, .3]);
+      k.N(g, slab(.13, .13, .13), FLOWER, [1.25, y + .72, .5]);
     }
   }
   if (n % 2) k.A(g, ext('nr-roof', [[-2.05, 0], [2.05, 0], [0, 1]], 3.2), TILE, [0, floors * high + .12, -1.45]);
   else {
-    k.F(g, slab(LOT, .28, .2), TRIM, [0, floors * high + .2, -.02]);
+    k.N(g, slab(LOT, .28, .2), TRIM, [0, floors * high + .2, -.02]);
     k.F(g, cyl(.45, .45, .9, 14), POLE, [.8, floors * high + .7, -1.3], { r: [0, 0, PI / 2] });
   }
 }
@@ -94,7 +94,7 @@ export function row(parent, index) {
 export function water(parent, long = 100) {
   const k = kit(0), g = k.grp(parent), strips = [], foams = [];
   for (let i = 0; i < long / BITS; i++) {
-    const strip = k.N(g, slab(ROAD_WIDE + .02, .04, BITS), WATER[0]);
+    const strip = k.N(g, slab(ROAD_WIDE + .02, .4, BITS), WATER[0]);
     strip.castShadow = false;
     strips.push(strip);
     const foam = k.grp(g);
@@ -110,7 +110,7 @@ export function water(parent, long = 100) {
         const metre = Math.max(0, (first + i) * BITS), depth = depthAt(state, metre * METRE), at = first + i;
         const ahead = Math.abs(at * BITS - pos / METRE), swell = state.swell * RISE * Math.max(0, 1 - ahead / 7);
         strip.material = mat(WATER[Math.min(SHADES - 1, shade(depth))]);
-        strip.position.set(0, y + swell - .02, -(at + .5) * BITS);
+        strip.position.set(0, y + swell - .2, -(at + .5) * BITS);
         foams[i].visible = depth > 60;
         foams[i].position.set(((at * 37 % 30) - 15) / 10 + (calm ? 0 : .12 * Math.sin(time * 1.3 + at)), y + swell + .012, -(at + .5) * BITS);
       });
