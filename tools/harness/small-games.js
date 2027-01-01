@@ -127,11 +127,16 @@ async function played(id, game, open, fail, say) {
   };
 
   const run = await open(360, 640);
+  const fresh = async () => {
+    await run.again();
+    await run.start();
+  };
   await run.start();
   await run.page.click("#pause");
   await run.shown("#panel");
   await stands(run, "the pause button was pressed");
   await goes(run, "the pause button");
+  await fresh();
   await run.page.evaluate(() => {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
     document.dispatchEvent(new Event("visibilitychange"));
@@ -141,11 +146,13 @@ async function played(id, game, open, fail, say) {
   await run.shown("#panel");
   await stands(run, "the tab was hidden and shown again");
   await goes(run, "a hidden tab");
+  await fresh();
   await run.page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await stands(run, "the window lost focus");
   await run.page.keyboard.press("Escape");
   if (await run.page.evaluate(() => window.choi.paused)) fail(`${id}: Escape did not close the pause panel`);
 
+  await fresh();
   await game.play(run);
   const end = await run.page.evaluate(() => window.choi.state);
   const shown = await run.card(), rows = game.card(end).map(String), best = scored ? Number(shown.pop()) : 0;
@@ -157,7 +164,7 @@ async function played(id, game, open, fail, say) {
 
   const wide = await open(844, 390);
   await wide.start();
-  await game.checks?.(wide, (what) => fail(`${id}: ${what}`));
+  await game.checks?.(wide, (what) => fail(`${id}: ${what}`), open);
   await wide.page.keyboard.down("Space");
   await game.lose(wide);
   const guarded = await wide.page.evaluate(async (limit) => {
