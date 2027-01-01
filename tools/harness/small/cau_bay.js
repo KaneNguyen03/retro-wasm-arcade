@@ -150,8 +150,57 @@ async function pictures(first, open) {
   await Promise.all([lane(upright, () => framed("vi")), lane(fifth, () => framed("en"), posed)]);
 }
 
-async function checks(g, fail) {
-  const place = () => g.page.evaluate(() => window.choi.state.people[0].x);
+async function fingers(open, fail) {
+  const g = await open(844, 390), cdp = await g.page.context().newCDPSession(g.page);
+  const touch = (type, ...points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });
+  const place = () => g.change((s) => s.people[0].x);
+  await touch("touchStart", [1, 200, 300]);
+  await touch("touchMove", [1, 240, 300]);
+  await g.ticks(20);
+  const dragged = await place();
+  if (dragged != 77) fail(`the touch that starts the round, dragged 40 px to the right, took the child to ${dragged}, not to 77`);
+  await touch("touchStart", [1, 240, 300], [2, 600, 300]);
+  await touch("touchMove", [1, 240, 300], [2, 500, 300]);
+  await g.ticks(20);
+  const second = await place();
+  if (second != dragged) fail(`a second finger took the child from ${dragged} to ${second}`);
+  await touch("touchMove", [1, 220, 300], [2, 500, 300]);
+  await g.ticks(20);
+  const back = await place();
+  if (back != 38) fail(`with a second finger down, the first finger's drag 20 px to the left took the child from ${second} to ${back}, not to 38`);
+  await touch("touchEnd");
+  await g.close();
+}
+
+async function keys(g, fail) {
+  const at = () => g.change((s) => [s.people[0].x, s.people[0].z, s.kicks]);
+  const [x, z] = await at();
+  await g.page.keyboard.down("ArrowRight");
+  await g.page.keyboard.down("ArrowDown");
+  await g.ticks(10);
+  await g.page.keyboard.up("ArrowDown");
+  await g.page.keyboard.up("ArrowRight");
+  const [right, back, kicks] = await at();
+  if (!(right > x && back > z)) fail(`the right and down arrows together took the child from ${x}, ${z} to ${right}, ${back}`);
+  await g.freeze(true);
+  await g.page.keyboard.down("ArrowLeft");
+  await g.change(TOSSED);
+  await g.change((s) => {
+    s.people[0].x = 20;
+    s.people[0].want = s.people[0].rest = 0;
+    s.shuttle.age = 62;
+  });
+  await g.page.keyboard.down("Space");
+  await g.page.keyboard.up("Space");
+  await g.freeze(false);
+  await g.until((s) => s.shuttle.side == 1 || s.shuttle.mode == "down");
+  const [ran, , kicked] = await at();
+  await g.page.keyboard.up("ArrowLeft");
+  if (!(ran < 20) || kicked != kicks + 1) fail(`Space under a held left arrow: the child went from 20 to ${ran} and kicked ${kicked - kicks} times`);
+}
+
+async function checks(g, fail, open) {
+  const place = () => g.change((s) => s.people[0].x);
   const before = await place();
   await g.down();
   await g.page.mouse.move(844 / 2 + 40, 390 * 0.7);
@@ -159,11 +208,8 @@ async function checks(g, fail) {
   const dragged = await place();
   await g.up();
   if (dragged != before + 77) fail(`a drag of 40 px to the right took the child from ${before} to ${dragged}, not by 77`);
-  await g.page.keyboard.down("ArrowLeft");
-  await g.ticks(10);
-  await g.page.keyboard.up("ArrowLeft");
-  const ran = await place();
-  if (!(ran < dragged)) fail(`the left arrow took the child from ${dragged} to ${ran}`);
+  await keys(g, fail);
+  await fingers(open, fail);
 }
 
 async function lose(g) {
