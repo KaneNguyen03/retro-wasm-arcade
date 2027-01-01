@@ -4,11 +4,10 @@ import { clamp, follow } from '../../ease.js';
 import { screen } from '../../screen.js';
 import { LONG } from './rules.js';
 import { buffalo, child, field, kite, letter, string, swallows } from './shapes.js';
-import { CAMERA, HAND, alarm, along, evening, fov, gone, kitePose, lettersOn, lineY, place, size, wind } from './view.js';
+import { CAMERA, HAND, PASSERS, alarm, along, evening, fov, gone, kitePose, lettersOn, lineY, place, size, wind } from './view.js';
 
 const POINTS = 33;
 const LETTERS = 4;
-const PASSERS = 2;
 const SKY = [[0, 0xbfe4f7], [.55, 0xffdca3], [1, 0x8d6fa8]].map(([at, color]) => [at, new T.Color(color)]);
 const LIGHT = { a: 0xffe6cf, ai: 1.5, c: 0xfff0d2, ci: 2.6, r: 0xffc890, ri: .4, p: [-4, 9, 6], rp: [5, 3, -4] };
 const CLOUDS = [[-3.6, 3, -16], [3.4, 6.5, -18], [-1.2, 10, -17], [5.6, 12.5, -16], [-6.4, 8, -18]];

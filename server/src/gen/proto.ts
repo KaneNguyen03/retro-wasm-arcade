@@ -59,3 +59,6 @@ export const ARENA_BOT_TAKES = 50;
 export const ARENA_PERSON_TAKES = 52;
 export const ARENA_TICK_CODES = 53;
 export const ARENA_LOG_MAX = 16812;
+export const DUEL_LATE = 16;
+export const DUEL_LEFT = 17;
+export const DUEL_LONG = 18;

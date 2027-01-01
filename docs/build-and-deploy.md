@@ -493,6 +493,7 @@ pages/shared/            board, rules wrapper, bots, scenery and page template o
 pages/choi/              the small games at /choi/: one package, its list in client/games.js (docs/adr/0018)
 crates/street/           its rules and bots, for the page and the server
 crates/street-page/      their interface for the pages, built to wasm
+crates/boards/           the rules of the two-person board games, cờ caro first (docs/adr/0019)
 src/page_card.rs         the lobby's card for a game that is a page of its own
 src/harness.rs           Rust side of the test hooks
 src/games/mod.rs         trait ArcadeGame and all(), the one list of the hub's games

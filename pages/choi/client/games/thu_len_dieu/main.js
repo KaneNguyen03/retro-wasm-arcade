@@ -13,6 +13,13 @@ body { background: linear-gradient(#bfe4f7, #9fcbd0) }
 `;
 const percent = share => `${Math.round(1000 * share) / 10}%`;
 
+const worn = new Map();
+const dress = (node, css) => {
+  if (worn.get(node) == css) return;
+  worn.set(node, css);
+  node.style.cssText = css;
+};
+
 const heardBy = voices();
 
 const game = play({
@@ -34,9 +41,9 @@ const game = play({
   },
   hud(state) {
     const { low, high, now } = zone(state);
-    string.fill.parentElement.style.background = `linear-gradient(90deg, #f2a48c ${percent(low)}, #8fd08a ${percent(low)}, #8fd08a ${percent(high)}, #f2a48c ${percent(high)})`;
-    string.fill.style.cssText = `margin-left: calc((100% - 8px) * ${now}); background: ${alarm(state).share > .3 ? '#c22a1c' : '#07060c'}`;
-    left.fill.style.cssText = `width: ${percent(1 - state.tick / DUSK)}; background: #3f97d6`;
+    dress(string.fill.parentElement, `background: linear-gradient(90deg, #f2a48c ${percent(low)}, #8fd08a ${percent(low)}, #8fd08a ${percent(high)}, #f2a48c ${percent(high)})`);
+    dress(string.fill, `margin-left: calc((100% - 8px) * ${now}); background: ${alarm(state).share > .3 ? '#c22a1c' : '#07060c'}`);
+    dress(left.fill, `width: ${percent(1 - state.tick / DUSK)}; background: #3f97d6`);
     write(left.name, `${t.left} ${Math.ceil((DUSK - state.tick) / TICKS)}`);
     return { count: `${state.score} m · ${t.hits} ${state.frays}/${STRANDS}`, hint: game.noted ? '' : t[hint(state)] ?? '' };
   },
