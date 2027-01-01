@@ -29,15 +29,16 @@ const game = play({
   tick(state) {
     step(state, hand.next());
     heard.drip(state);
-    if (state.event) heard.play(state.event);
-    if (state.event == 'lay') learned = true;
-    if (NEWS.includes(state.event)) game.note(game.t[state.event]);
-    if (state.gust.left == WARN) game.note(game.t.gustSoon);
-    if (state.roll.left == WARN) game.note(game.t.rollSoon);
+    for (const event of state.events) heard.play(event);
+    if (state.events.includes('lay')) learned = true;
+    const news = state.events.filter(event => NEWS.includes(event));
+    if (state.gust.left == WARN) news.push('gustSoon');
+    if (state.roll.left == WARN) news.push('rollSoon');
     if (state.tick == STORM.pour) {
-      game.note(game.t.pour);
+      news.push('pour');
       heard.play('pour');
     }
+    if (news.length) game.note(news.map(key => game.t[key]).join(' '));
     if (!state.ended) return;
     hand.drop(state);
     heard.play(state.ended);
@@ -55,21 +56,23 @@ const game = play({
     game.view?.draw(state, aim, frame);
   },
   press(state, { x, key }) {
+    if (hand.busy(key)) return;
     if (!key) {
       Object.assign(aim, { x, cursor: -1 });
-      hand.press(game.view.column(x));
+      hand.press(game.view.column(x), key);
     } else {
       aim.cursor = clamp((aim.cursor < 0 ? (COLS - 1) / 2 : aim.cursor) + (ARROWS[key] ?? 0), 0, COLS - 1);
-      if (key == 'Space') hand.press(aim.cursor);
+      if (key == 'Space') hand.press(aim.cursor, key);
       else hand.move(aim.cursor);
     }
   },
-  move(state, { x }) {
+  move(state, { x, key }) {
+    if (hand.busy(key)) return;
     aim.x = x;
     hand.move(game.view.column(x));
   },
   release(state, { x, key }) {
-    if (key in ARROWS) return;
+    if (key in ARROWS || hand.busy(key)) return;
     if (!key) hand.move(game.view.column(x));
     hand.release();
   },
