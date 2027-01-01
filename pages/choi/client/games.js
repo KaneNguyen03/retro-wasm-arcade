@@ -1,5 +1,14 @@
 export const GAMES = [
   {
+    id: 'quan_mi',
+    vi: 'À Mà Thôi',
+    en: 'On Second Thought',
+    listed: true,
+    players: 1,
+    minutes: 2,
+    how: { vi: 'Nấu mì cho khách hay đổi ý: nhìn mắt khách mà đoán', en: 'Guests keep changing their order: watch their eyes and cook' },
+  },
+  {
     id: 'cau_bay',
     vi: 'Cầu Bay',
     en: 'Over the Bags',
