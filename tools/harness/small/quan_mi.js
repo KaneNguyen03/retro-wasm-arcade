@@ -230,4 +230,4 @@ async function pictures(first, open) {
   await Promise.all([lane(opening, () => framed("vi")), lane(guests, () => framed("en"), posed)]);
 }
 
-module.exports = { pictures, play, far, card, still, free, lose, checks };
+module.exports = { pictures, play, far, card, score: 1, still, free, lose, checks };
