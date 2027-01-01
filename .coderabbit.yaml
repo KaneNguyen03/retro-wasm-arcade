@@ -148,6 +148,14 @@ reviews:
       instructions: |
         The C-like wasm interface of crates/street for its pages. No rule here.
 
+    - path: "crates/boards/**"
+      instructions: |
+        The rules of the board games two people play by turns (cờ caro first), for the hub and the server's tables
+        (docs/adr/0019). #![no_std] with alloc only, no dependencies (its tests may use crates/rng), no clock and no
+        randomness. Duel::apply is the only way a game changes, and a refused move changes nothing: flag a panic a
+        move can reach, a host that works out the turn itself, a rule change without a new VERSION and a test, and
+        points, coins or a ranking for these games.
+
     - path: "crates/cards/**"
       instructions: |
         The rules engine (Tiến lên, Texas Hold'em, Solitaire, Xì dách, bots), shared by the client and, through core-wasm, the
