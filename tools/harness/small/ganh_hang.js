@@ -139,7 +139,7 @@ async function pictures(first, open) {
     await around.freeze(false);
     await around.change((s) => { Object.assign(s, { score: 146, sold: 24 }); });
     if (lang == "vi") await lose(around);
-    else await around.change((s) => { Object.assign(s, { spills: 2, tipping: 200, baskets: [["melon", "melon"], []], slope: 0, cat: { side: 0, stays: 0 } }); });
+    else await around.change((s) => { Object.assign(s, { spills: 2, tipping: 200, baskets: [["melon", "melon", "mango", "mango"], []], slope: 0, cat: { side: 0, stays: 0 } }); });
     await around.shown("#card");
     for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
       await around.size(width, height);

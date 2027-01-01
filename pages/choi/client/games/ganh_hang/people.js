@@ -38,7 +38,6 @@ const board = (c, r) => solid((k, g) => {
   k.F(g, cone(.09, .2, 3), c, [0, -r - .06, 0], { r: [0, 0, PI] });
 }, false, 3);
 
-/** Every look and every sign of one place in the queue: made once, copied for `n` places. */
 export const cast = n => {
   const looks = [...LOOKS.map(look => person(look, false)), person(SUPPLIER, true)].map(one => copies(one, n));
   const signs = { asks: board(PAPER, .36), gives: board(GOLD, .36), hurry: board(RED, .44) };

@@ -1,15 +1,12 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { TEXT } from '../client/games/ganh_hang/text.js';
-import { AHEAD, CAT, GOODS, GRACE, LIMIT, NEW, ROOM, ROUND, SLOPE, SPILLS, WALK, WEIGHT, able, bonus, create, lean, level, patience, step } from '../client/games/ganh_hang/rules.js';
+import { AHEAD, CAT, GOODS, GRACE, LIMIT, NEW, ROOM, ROUND, SLOPE, SPILLS, WALK, WEIGHT, able, bonus, create, lean, leanAfter, level, patience, rescues, step } from '../client/games/ganh_hang/rules.js';
 import { sameWords } from './words.js';
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => i + 1);
 const THINKS = 45;
-const after = (state, side) => {
-  const [guest] = state.queue;
-  return Math.abs(lean(state) + (guest.gives ? 1 : -1) * (side ? 1 : -1) * WEIGHT[guest.good] * guest.count);
-};
+const after = (state, side) => Math.abs(leanAfter(state, side));
 const open = state => [0, 1].filter(side => able(state, side));
 const PLAYERS = {
   level: state => open(state).sort((a, b) => after(state, a) - after(state, b))[0] ?? null,
@@ -46,6 +43,15 @@ test('a round from a fixed seed replays from its recorded taps to the same end',
     assert.ok(first.state.score > 0 && first.state.tick <= ROUND);
   }
   assert.notDeepStrictEqual(create(1).queue, create(2).queue);
+});
+
+test('seed 7 with a fixed row of taps ends where it always did', () => {
+  const state = create(7);
+  for (let n = 0; !state.ended;) step(state, state.tick % 50 ? null : n++ % 3 % 2);
+  const { rng, tick, timeLeft, score, sold, spills, baskets, slope, invited, ended } = state;
+  assert.deepStrictEqual({ rng, tick, timeLeft, score, sold, spills, baskets, slope, invited, ended }, {
+    rng: 808506668, tick: 3051, timeLeft: 1449, score: 95, sold: 25, spills: 3, baskets: [['melon', 'mango'], ['herb']], slope: 2, invited: 53, ended: 'spilt',
+  });
 });
 
 test('choosing the basket well beats tapping blindly, and doing nothing earns nothing', () => {
@@ -106,7 +112,7 @@ test('two of a kind come from one basket, and a guest in a hurry pays double', (
   assert.deepStrictEqual(step(facing({}, two), 0).events, ['lacks']);
   assert.deepStrictEqual(step(facing({}, two), 1).baskets[1], ['herb']);
   assert.strictEqual(step(facing({}, { hurry: true }), 1).score, 6);
-  assert.ok(patience(5, true) < patience(5, false) && patience(40, true) >= 90);
+  assert.ok(patience(5, true) < patience(5, false) && patience(40, true) >= 54);
 });
 
 test('a pole tipped for too long loses the heaviest good of the low side; levelled in time it loses nothing', () => {
@@ -122,8 +128,47 @@ test('a pole tipped for too long loses the heaviest good of the low side; levell
   assert.deepStrictEqual([saved.tipping, saved.spills, Math.abs(lean(saved)) <= LIMIT], [0, 0, true]);
 });
 
+test('a tipped pole spills nothing while no tap would lower it, and the seller walks on with the same grace left', () => {
+  const stuck = facing({ baskets: [['mango', 'mango'], ['melon', 'melon', 'herb']], wait: GRACE + 50 }, { good: 'pineapple' });
+  stuck.baskets[0].push('pineapple');
+  assert.deepStrictEqual([lean(stuck), rescues(stuck)], [2, []]);
+  Object.assign(stuck, { slope: SLOPE + 1 });
+  for (let i = 0; i < GRACE + 40; i++) step(stuck);
+  assert.deepStrictEqual([stuck.spills, stuck.tipping], [0, 1]);
+});
+
+test('on a tipped pole a tap that lowers it starts the grace again, and one that makes it worse drops goods at once', () => {
+  const tipped = () => facing({ baskets: [['melon', 'melon', 'mango'], ['mango']], tipping: GRACE - 2 });
+  const helped = step(tipped(), 0);
+  assert.deepStrictEqual([helped.spills, helped.tipping], [0, 1]);
+  const worse = step(tipped(), 1);
+  assert.deepStrictEqual([worse.spills, worse.moved.what, worse.baskets[0]], [1, 'spill', ['melon', 'mango']]);
+});
+
+test('every spill can be avoided: a player who tips the pole on purpose and then always takes the tap that lowers it loses nothing', () => {
+  let tipped = 0;
+  for (const round of [1, 3, 5, 9]) {
+    for (const seed of SEEDS) {
+      const { state, count } = play(seed, state => {
+        if (state.tipping) return rescues(state).sort((a, b) => after(state, a) - after(state, b))[0] ?? null;
+        return open(state).sort((a, b) => after(state, b) - after(state, a))[0] ?? null;
+      }, round, state => {
+        if (state.events.includes('spill')) assert.fail(`round ${round}, seed ${seed}, tick ${state.tick}`);
+      });
+      assert.strictEqual(state.spills, 0);
+      tipped += count.tipping ?? 0;
+    }
+  }
+  assert.ok(tipped > 1000);
+});
+
+test('rounds go on getting harder after the fifth, down to a floor', () => {
+  for (let now = 1; now < 15; now++) assert.ok(patience(now + 1, false) < patience(now, false) && patience(now + 1, true) < patience(now, true), `level ${now}`);
+  assert.deepStrictEqual([patience(5, false), patience(5, true), patience(60, false), patience(60, true)], [150, 90, 90, 54]);
+});
+
 test('the third spill ends the round', () => {
-  const state = facing({ spills: SPILLS - 1, tipping: GRACE - 1, baskets: [['melon', 'melon'], []] });
+  const state = facing({ spills: SPILLS - 1, tipping: GRACE - 1, baskets: [['melon', 'mango'], []] });
   assert.strictEqual(step(state).ended, 'spilt');
   const { tick } = state;
   assert.strictEqual(step(state, 0).tick, tick);

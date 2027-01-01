@@ -2,7 +2,7 @@ import { el, play, write } from '../../play.js';
 import { SPILLS, ROUND, TICKS, WEIGHT, able, bonus, create, lean, step } from './rules.js';
 import { stage } from './stage.js';
 import { TEXT } from './text.js';
-import { calmness, lesson, pace, scales, sideOf } from './view.js';
+import { ahead, calmness, lesson, pace, scales, sideOf } from './view.js';
 import { sing } from './voices.js';
 
 const EARLY = 14;
@@ -40,7 +40,7 @@ const game = play({
   create: (seed, { round }) => create(seed, round),
   score: state => state.score,
   result: state => ({ title: t[state.ended], lines: [[t.sold, state.sold], [t.score, state.score]] }),
-  keys: ['Space', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'],
+  keys: ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'],
   press(state, at) {
     if (state.walk <= EARLY) tap = sideOf(at, innerWidth);
   },
@@ -67,9 +67,9 @@ const game = play({
     game.lines.dataset.on = game.started;
     asks.hidden = slip.hidden || !!state.ended;
     const [guest] = state.queue, part = pace(state), off = lean(state), loads = scales(state);
-    time.fill.style.cssText = `width: ${100 * state.timeLeft / ROUND}%; background: #3f97d6`;
-    write(time.name, `${t.time} ${Math.ceil(state.timeLeft / TICKS)}`);
-    wait.fill.style.cssText = `width: ${100 * part}%; background: ${part > .35 ? '#4fa35a' : '#e07b2e'}`;
+    fill(time, state.timeLeft / ROUND, '#2f86c4');
+    write(time.name, [t.time, Math.ceil(state.timeLeft / TICKS)].join(' '));
+    fill(wait, part, part > .35 ? '#4fa35a' : '#e07b2e');
     asks.dataset.gives = guest.gives;
     write(asks, `${guest.gives ? t.takes : t.sells}: ${guest.count > 1 ? `${guest.count} ` : ''}${t[guest.good]}, ${guest.count * WEIGHT[guest.good]} kg${guest.hurry ? `, ${t.hurry}` : ''}`);
     for (const side of [0, 1]) {
@@ -82,8 +82,8 @@ const game = play({
     write(middle.big, off ? `${t.lean} ${Math.abs(off)}` : t.flat);
     write(middle.small, `${t.spills} ${state.spills}/${SPILLS}`);
     write(slope, state.slope ? `${state.slope > 0 ? t.slopesRight : t.slopesLeft} +${Math.abs(state.slope)}` : '');
-    const hint = game.noted ? '' : lesson(state, done);
-    return { count: `${t.money}: ${state.score} ${t.unit}`, hint: hint && t[hint] };
+    const hint = lesson(state, done), news = state.ended ? [] : ahead(state).map(name => t[name]);
+    return { count: `${t.money}: ${state.score} ${t.unit}`, hint: hint ? t[hint] : news.length ? `${t.next}: ${news.join(', ')}.` : '' };
   },
   draw(state, show) {
     game.view?.draw(state, show);
@@ -91,12 +91,13 @@ const game = play({
 });
 
 const { t } = game;
+const fill = (meter, part, colour) => Object.assign(meter.fill.style, { width: `${100 * part}%`, background: colour });
 const time = game.meter(t.time), wait = game.meter(t.wait);
 const asks = el('p', game.lines, '', 'asks');
 asks.className = 'chip';
 game.lines.prepend(asks);
-const main = document.querySelector('main');
-const slip = main.insertBefore(el('div', main, '', 'slip'), document.querySelector('#gone'));
+const slip = el('div', document.querySelector('main'), '', 'slip');
+document.querySelector('#gone').before(slip);
 const cell = name => {
   const box = el('div', slip);
   if (name) el('span', box, name);

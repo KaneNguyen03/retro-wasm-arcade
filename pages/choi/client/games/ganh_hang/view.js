@@ -1,5 +1,5 @@
 import { clamp } from '../../ease.js';
-import { LIMIT, ROOM, WALK, lean, load, patience, level } from './rules.js';
+import { LIMIT, ROOM, WALK, lean, level, load, patience, rescues } from './rules.js';
 
 export const APART = 2.3;
 export const SHOULDER = 1.5;
@@ -11,10 +11,9 @@ export const CAMERA = { at: [0, 5.6, 5.2], to: [0, 1.4, -1.5] };
 export const SPOTS = Array.from({ length: ROOM }, (_, i) => (i < 5 ? [.25 * Math.cos(i * 1.2566 + .3), .17, .25 * Math.sin(i * 1.2566 + .3)] : [0, .36, 0]));
 
 export const fov = aspect => 2 * Math.atan(.31 / clamp(aspect, .42, .78)) * 180 / Math.PI;
-export const sideOf = ({ x, key }, width) => (key ? { ArrowLeft: 0, KeyA: 0, ArrowRight: 1, KeyD: 1 }[key] ?? null : +(x >= width / 2));
+export const sideOf = ({ x, key }, width) => (key ? +['ArrowRight', 'KeyD'].includes(key) : +(x >= width / 2));
 export const tilt = state => -.3 * clamp(lean(state) / (LIMIT + 1), -1.15, 1.15);
 
-/** How far the walk to the guest in front has come, 0 to 1. */
 export const walked = (state, part = 0) => clamp(1 - (state.walk - (state.walk ? part : 0)) / WALK);
 export const travelled = (state, part = 0) => (state.queue[0].id + walked(state, part)) * APART;
 
@@ -32,13 +31,15 @@ export const pace = state => (state.walk ? 1 : clamp(state.wait / patience(level
 
 export const lesson = (state, done) => {
   if (state.ended) return '';
-  if (state.tipping) return 'howTip';
+  if (state.tipping) return state.walk || rescues(state).length ? 'howTip' : 'howWait';
   if (done.sell < 2) return 'how';
-  if (!done.take && state.queue[0].gives) return 'howTake';
-  const [, next] = state.queue;
-  if (next.cat >= 0) return 'catAhead';
-  if (next.ground != state.slope) return next.ground ? (next.ground > 0 ? 'slopeRight' : 'slopeLeft') : 'flatAhead';
-  return '';
+  return !done.take && state.queue[0].gives ? 'howTake' : '';
+};
+
+export const ahead = state => {
+  const next = state.queue[state.walk ? 0 : 1], news = next.cat >= 0 ? ['catAhead'] : [];
+  if (next.ground != state.slope) news.push(next.ground ? (next.ground > 0 ? 'slopeRight' : 'slopeLeft') : 'flatAhead');
+  return news;
 };
 
 export const scales = state => [0, 1].map(side => load(state, side));

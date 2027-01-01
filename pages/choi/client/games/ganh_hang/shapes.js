@@ -7,7 +7,6 @@ export const cap = (r, l) => C(`gh-cap${[r, l]}`, () => new T.CapsuleGeometry(r,
 export const cone = (r, h, n = 8) => C(`gh-cone${[r, h, n]}`, () => new T.ConeGeometry(r, h, n));
 export const tor = (R, r, arc = 2 * Math.PI) => C(`gh-tor${[R, r, arc]}`, () => new T.TorusGeometry(R, r, 5, 20, arc));
 
-/** Draws with `make(k, group)` and gives back one group merged to a few meshes; `shade` false for a thing that casts no shadow. */
 export function solid(make, shade = true, px = 2.6) {
   const k = kit(px), raw = new T.Group();
   make(k, raw);

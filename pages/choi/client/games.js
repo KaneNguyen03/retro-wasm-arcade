@@ -5,8 +5,8 @@ export const GAMES = [
     en: 'Which Basket?',
     listed: true,
     players: 1,
-    minutes: 2,
-    how: { vi: 'Gánh hàng qua chợ: lấy hàng từ thúng nào để gánh vẫn cân', en: 'Sell from the left or right basket and keep the pole level' },
+    minutes: 1,
+    how: { vi: 'Khách mua, chọn thúng nào mà lấy cho khỏi lệch', en: 'Sell from the left or right basket and keep the pole level' },
   },
   {
     id: 'bat_muoi',

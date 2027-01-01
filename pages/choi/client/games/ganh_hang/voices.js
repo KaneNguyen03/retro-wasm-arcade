@@ -16,7 +16,7 @@ const SHOTS = {
     tone({ f: 190 * pitch, g: 110 * pitch, d: .16, v: .2, type: 'sine' });
   },
   lacks() {
-    tone({ f: 180, g: 150, d: .12, v: .14, type: 'square', cut: 600 });
+    run([165, 139], .09, { d: .08, v: .16, type: 'triangle', cut: 700 });
   },
   tipping() {
     for (const i of [0, 1, 2]) tone({ at: i * .3, f: 250 + 30 * i, g: 330 + 40 * i, d: .22, v: .12, type: 'sawtooth', cut: 900, attack: .05 });

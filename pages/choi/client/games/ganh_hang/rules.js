@@ -20,7 +20,7 @@ const STEP_UP = 25 * TICKS;
 const TOP_BONUS = 10;
 
 export const level = ({ round, tick }) => round + (tick - tick % STEP_UP) / STEP_UP;
-export const patience = (now, hurry) => Math.max(300 - 30 * now, 150) - (hurry ? 60 : 0);
+export const patience = (now, hurry) => Math.round(Math.max(300 - 30 * Math.min(now, 5) - 6 * Math.max(now - 5, 0), 90) * (hurry ? .6 : 1));
 export const weigh = basket => basket.reduce((sum, good) => sum + WEIGHT[good], 0);
 export const load = (state, side) => weigh(state.baskets[side]) + (state.cat.stays && state.cat.side == side ? CAT : 0);
 export const lean = state => load(state, 1) - load(state, 0) + state.slope;
@@ -29,7 +29,13 @@ export const fits = (state, side, { count }) => state.baskets[side].length + cou
 export const bonus = ({ streak }) => Math.min(2 * streak, TOP_BONUS);
 export const able = (state, side, guest = state.queue[0]) => (guest.gives ? fits : has)(state, side, guest);
 
-const pick = (state, list) => list[draw(state, list.length)];
+export const leanAfter = (state, side) => {
+  const [{ gives, good, count }] = state.queue;
+  return lean(state) + (gives == (side == 1) ? 1 : -1) * WEIGHT[good] * count;
+};
+export const rescues = state => (state.walk ? [] : [0, 1].filter(side => able(state, side) && Math.abs(leanAfter(state, side)) < Math.abs(lean(state))));
+
+const oneOf = (state, options) => options[draw(state, options.length)];
 
 function expected(state) {
   const stock = Object.fromEntries(GOODS.map(good => [good, 0]));
@@ -42,17 +48,17 @@ function ground(state, now) {
   const [before, last] = state.queue.slice(-2).map(guest => guest.ground);
   if (now < NEW.slope || state.queue.length < 2) return 0;
   if (last) return before ? 0 : last;
-  return draw(state, 3) ? 0 : pick(state, [-SLOPE, SLOPE]);
+  return draw(state, now > NEW.hurry ? 2 : 3) ? 0 : oneOf(state, [-SLOPE, SLOPE]);
 }
 
 function invite(state) {
   const now = level(state), stock = expected(state), all = GOODS.reduce((sum, good) => sum + stock[good], 0);
   const gives = state.invited > 1 && (all < 5 || (all < 11 && draw(state, 4) == 0));
   const sorts = GOODS.filter(good => (gives ? good != 'pineapple' || now >= NEW.pineapple : stock[good] > 0));
-  const good = pick(state, sorts);
+  const good = oneOf(state, sorts);
   const pair = !gives && now >= NEW.pair && WEIGHT[good] <= 2 && stock[good] > 1 && draw(state, 3) == 0;
   const hurry = !gives && now >= NEW.hurry && draw(state, 4) == 0;
-  const tame = now >= NEW.cat && !state.queue.some(guest => guest.cat >= 0) && draw(state, 5) == 0;
+  const tame = now >= NEW.cat && !state.queue.some(guest => guest.cat >= 0) && draw(state, now > NEW.hurry ? 3 : 5) == 0;
   state.queue.push({ id: state.invited, gives, good, count: pair ? 2 : 1, hurry, ground: ground(state, now), cat: tame ? draw(state, 2) : -1 });
   state.invited += 1;
 }
@@ -63,7 +69,7 @@ export function create(seed, round = 1) {
     baskets: [[], []], slope: 0, cat: { side: 0, stays: 0 }, queue: [], invited: 0,
     walk: WALK, wait: 0, tipping: 0, moved: null, last: null, events: [], ended: '',
   };
-  const start = ['melon', 'mango', 'herb', pick(state, ['herb', 'mango'])];
+  const start = ['melon', 'mango', 'herb', oneOf(state, ['herb', 'mango'])];
   state.baskets = [[...start], [...start]];
   while (state.queue.length < AHEAD) invite(state);
   return state;
@@ -91,6 +97,7 @@ function arrive(state) {
 function serve(state, side) {
   const [guest] = state.queue, { good, count, gives, hurry } = guest, basket = state.baskets[side];
   if (!able(state, side)) return state.events.push(gives ? 'full' : 'lacks');
+  if (state.tipping) state.tipping = rescues(state).includes(side) ? 1 : GRACE;
   state.moved = { good, count, side, what: gives ? 'take' : 'sell', tick: state.tick };
   if (gives) {
     for (let i = 0; i < count; i++) basket.push(good);
@@ -110,11 +117,12 @@ function tip(state) {
     state.tipping = 0;
     return;
   }
+  if (!state.tipping) state.events.push('tipping');
+  else if (state.tipping < GRACE && !rescues(state).length) return;
   state.tipping += 1;
-  if (state.tipping == 1) state.events.push('tipping');
   if (state.tipping < GRACE) return;
   const side = now > 0 ? 1 : 0, basket = state.baskets[side];
-  const good = basket.reduce((most, one) => (WEIGHT[one] >= WEIGHT[most] ? one : most));
+  const good = GOODS.findLast(one => basket.includes(one));
   basket.splice(basket.lastIndexOf(good), 1);
   state.moved = { good, count: 1, side, what: 'spill', tick: state.tick };
   state.tipping = 0;
@@ -124,7 +132,6 @@ function tip(state) {
   if (state.spills == SPILLS) state.ended = 'spilt';
 }
 
-/** One tick of the round. `side` is the basket just tapped, 0 left and 1 right, or null. */
 export function step(state, side = null) {
   state.events = [];
   if (state.ended) return state;
@@ -142,6 +149,6 @@ export function step(state, side = null) {
     }
   }
   tip(state);
-  if (state.timeLeft == 0 && !state.ended) state.ended = 'closed';
+  if (!state.timeLeft) state.ended ||= 'closed';
   return state;
 }

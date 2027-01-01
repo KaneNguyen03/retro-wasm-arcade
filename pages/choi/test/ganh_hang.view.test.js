@@ -1,13 +1,13 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { LIMIT, WALK, create, step } from '../client/games/ganh_hang/rules.js';
-import { APART, calmness, lesson, pace, sideOf, spotOf, tilt, travelled } from '../client/games/ganh_hang/view.js';
+import { APART, ahead, calmness, lesson, pace, sideOf, spotOf, tilt, travelled } from '../client/games/ganh_hang/view.js';
 
 const leaning = by => Object.assign(create(1), { baskets: by > 0 ? [[], Array(by).fill('herb')] : [Array(-by).fill('herb'), []] });
 
 test('a finger picks the half of the page it is on, and the arrows and A and D do the same', () => {
   assert.deepStrictEqual([10, 194, 196, 380].map(x => sideOf({ x, key: '' }, 390)), [0, 0, 1, 1]);
-  assert.deepStrictEqual(['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD', 'Space'].map(key => sideOf({ x: 0, key }, 390)), [0, 0, 1, 1, null]);
+  assert.deepStrictEqual(['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD'].map(key => sideOf({ x: 0, key }, 390)), [0, 0, 1, 1]);
 });
 
 test('the heavy side hangs lower, and the colour warns before the pole tips', () => {
@@ -38,16 +38,28 @@ test('the patience bar is full while walking and empties while the guest waits',
   assert.ok(full == 1 && pace(state) < full && pace(state) > 0);
 });
 
-test('the hint teaches once, warns of a tipping pole at any time, and then tells what is ahead', () => {
+test('the hint teaches once, and on a tipping pole says whether a tap helps or waiting does', () => {
   const state = create(1), done = { sell: 2, take: 1 };
-  state.queue.forEach(guest => Object.assign(guest, { ground: 0, cat: -1, gives: false }));
+  Object.assign(state, { walk: 0, baskets: [['melon', 'mango'], []] });
+  Object.assign(state.queue[0], { gives: false, good: 'mango', count: 1 });
   assert.strictEqual(lesson(state, { sell: 0, take: 0 }), 'how');
   assert.strictEqual(lesson(state, done), '');
   assert.strictEqual(lesson({ ...state, tipping: 3 }, done), 'howTip');
-  state.queue[1].ground = 2;
-  assert.strictEqual(lesson(state, done), 'slopeRight');
-  state.queue[1].cat = 0;
-  assert.strictEqual(lesson(state, done), 'catAhead');
+  state.queue[0].good = 'herb';
+  assert.strictEqual(lesson({ ...state, tipping: 3 }, done), 'howWait');
+  assert.strictEqual(lesson({ ...state, tipping: 3, walk: 9 }, done), 'howTip');
   state.queue[0].gives = true;
   assert.strictEqual(lesson(state, { sell: 2, take: 0 }), 'howTake');
+});
+
+test('what is ahead names the cat and the slope of one guest together, and during the walk the guest being walked to', () => {
+  const state = create(1);
+  state.queue.forEach(guest => Object.assign(guest, { ground: 0, cat: -1 }));
+  state.walk = 0;
+  assert.deepStrictEqual(ahead(state), []);
+  Object.assign(state.queue[1], { ground: 2, cat: 0 });
+  assert.deepStrictEqual(ahead(state), ['catAhead', 'slopeRight']);
+  state.queue.shift();
+  assert.deepStrictEqual(ahead({ ...state, walk: 20 }), ['catAhead', 'slopeRight']);
+  assert.deepStrictEqual(ahead({ ...state, slope: 2 }), ['flatAhead']);
 });
