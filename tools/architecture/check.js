@@ -10,7 +10,7 @@ const CRATES = {
   arena: { workspace: ["rng"], external: false },
   boards: { workspace: [], external: false },
   cards: { workspace: ["rng"], external: false },
-  "core-wasm": { workspace: ["cards", "proto", "arcade-core", "street"], external: false },
+  "core-wasm": { workspace: ["cards", "proto", "arcade-core", "street", "boards"], external: false },
   "arcade-core": { workspace: ["arena", "proto"], external: false },
   proto: { workspace: [], external: false },
   rng: { workspace: [], external: false },

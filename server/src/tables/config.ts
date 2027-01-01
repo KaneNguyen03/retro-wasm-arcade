@@ -25,10 +25,17 @@ export const ROOMS: Record<RoomId, RoomRules> = {
 
 /** Games supported by tables. A table's game is fixed when it opens; tables
  *  stored before Poker existed have none and are Tiến lên. */
-export type GameId = "tien_len" | "poker" | "board";
+export type GameId = "tien_len" | "poker" | "board" | "caro";
 
 export function isGame(x: unknown): x is GameId {
-  return x === "tien_len" || x === "poker" || x === "board";
+  return x === "tien_len" || x === "poker" || x === "board" || x === "caro";
+}
+
+/** The games two people play by turns (docs/adr/0019), by their number in the rules (`boards::Game`). */
+export const DUELS: Partial<Record<GameId, number>> = { caro: 0 };
+
+export function isDuel(game: GameId): boolean {
+  return DUELS[game] !== undefined;
 }
 
 /** Whether `x` names a set of names and figures of the property board game. */
@@ -42,12 +49,12 @@ export const BOARD_TIME_UP = 5;
 /** The board game: a connected player who missed this many steps in a row, about a minute and a half, is not there. */
 export const BOARD_MISSED_MOST = 20;
 
-/** Why a board game's sockets close (4006) when the game is switched off. */
+/** Why the sockets of a board game or a game for two close (4006) when the game is switched off. */
 export const CLOSED_SWITCHED_OFF = "switched off";
 
-/** Seats at a table of each game: the board game three, Tiến lên four, Poker up to six (a private
+/** Seats at a table of each game: a game for two, two, the board game three, Tiến lên four, Poker up to six (a private
  *  room may choose 2 to 6). */
-export const SEATS: Record<GameId, number> = { tien_len: 4, poker: 6, board: 3 };
+export const SEATS: Record<GameId, number> = { tien_len: 4, poker: 6, board: 3, caro: 2 };
 
 export interface PokerRoom {
   /** The big blind in practice chips (the small blind is half). */
@@ -76,8 +83,8 @@ export function isRoom(x: unknown): x is RoomId {
 
 /** Timers, in milliseconds. */
 export const CLOCK = {
-  /** A connected player's time to move, by game; then a bot plays for them. */
-  turn: { tien_len: 20_000, poker: 15_000, board: 20_000 } satisfies Record<GameId, number>,
+  /** A connected player's time to move, by game; then a bot plays for them. In a game for two it is the same for a player who is offline, and past it they lose. */
+  turn: { tien_len: 20_000, poker: 15_000, board: 20_000, caro: 30_000 } satisfies Record<GameId, number>,
   /** A seat that timed out twice in a row, or whose player is offline, moves after this. */
   away: 1_500,
   /** The board game: the least time from one accepted step to a person's next. It bounds the storage writes a script can cause. */
@@ -88,7 +95,7 @@ export const CLOCK = {
   auto: 800,
   /** A public table starts this long after its first player sits (bots fill the rest). */
   publicFill: 8_000,
-  /** A private room starts when the host presses start, or after this. */
+  /** A private room starts when the host presses start, or after this; one of a game for two only when the host does. */
   privateFill: 180_000,
   /** A public table's results stay up until every connected player presses "play again", or this long. */
   results: 15_000,
@@ -109,7 +116,9 @@ export const CLOCK = {
   /** An empty table (no one seated or connected) closes after this. */
   idleClose: 10 * 60_000,
   /** A private room that cannot deal (fewer than two at the table) closes
-   *  after waiting this long, so a lone host never holds it for ever. */
+   *  after waiting this long, so a lone host never holds it for ever. One of
+   *  a game for two closes after it whoever sits there: nothing starts it but
+   *  its host. */
   lonely: 30 * 60_000,
   /** A table whose last bill failed as it closed (D1 not answering) stays
    *  open and tries again after this, then after twice as long each time,
@@ -156,8 +165,8 @@ export const PRACTICE = {
 };
 
 /** The highest bot level a host may choose, by game: Tiến lên Easy, Normal,
- *  Hard (0 to 2); Poker Easy, Normal (0 to 1). */
-export const MAX_BOT_LEVEL: Record<GameId, number> = { tien_len: 2, poker: 1, board: 0 };
+ *  Hard (0 to 2); Poker Easy, Normal (0 to 1); a game for two has no bot. */
+export const MAX_BOT_LEVEL: Record<GameId, number> = { tien_len: 2, poker: 1, board: 0, caro: -1 };
 
 /** A player who makes no move of their own for this many hands in a row gives up the seat, "play again" or not. */
 export const IDLE_HANDS = 2;
