@@ -101,7 +101,7 @@ in_pictures() { [[ $has_manifest -eq 1 ]] && in_folder "$1" "$PICTURES"; }
 COVERS=pages/choi/covers
 COVER_BYTES=40000
 is_cover() {
-  in_folder "$1" "$COVERS" && [[ "$1" == *.webp && -f "$COVERS/manifest.json" ]] \
+  [[ ! -L "$1" && "${1##*/}" =~ ^[a-z0-9_]+\.webp$ ]] && in_folder "$1" "$COVERS" && [[ -f "$COVERS/manifest.json" ]] \
     && grep -qF "\"file\": \"${1##*/}\"" "$COVERS/manifest.json" && [[ $(wc -c <"$1") -le $COVER_BYTES ]]
 }
 

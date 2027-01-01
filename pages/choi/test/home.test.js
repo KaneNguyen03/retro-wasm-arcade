@@ -41,6 +41,7 @@ test('a hub tile opens its game by the id the hub knows, under the name and the 
     const game = ['', '/mod'].map(tail => join(root, `src/games/${tile.id}${tail}.rs`)).map(file => { try { return readFileSync(file, 'utf8'); } catch { return ''; } }).join('');
     assert.ok(game.includes(`fn id(&self) -> &'static str {\n        "${tile.id}"`), `${tile.id}: its id in src/games`);
     assert.ok(!/fn listed\(&self\)/.test(game), `${tile.id} is not listed in the hub`);
+    assert.ok(game && !game.includes('Chrome::Table'), `${tile.id} is a card game`);
     assert.ok(game.includes(`fn title(&self) -> &'static str {\n        "${tile.en}"`) && tile.vi == tile.en, `${tile.id}: its title`);
     assert.ok(strings.includes(`Line${pascal(tile.id)} => "${tile.how.en}", "${tile.how.vi}";`), `${tile.id}: its line`);
   }
@@ -83,6 +84,7 @@ test('the home page reads Vietnamese without a script: one link a tile, fixed pi
       for (const text of [name, how, ...marks]) assert.ok(page.includes(`>${text}<`), `${tile.id}: ${text}`);
       assert.deepStrictEqual(readFileSync(join(built, 'covers', `${tile.id}.webp`)), readFileSync(join(covers, `${tile.id}.webp`)));
     }
+    assert.ok(page.includes('<ul class="tiles" role="list">') && page.includes('<li class="more"><a class="lobby" href="../"'));
     assert.ok(page.includes(`>${TEXT.vi.fresh}</i>`) && page.includes('<meta name="robots" content="noindex">') && !/<button|onclick/.test(page));
     assert.strictEqual(page.split('<a ').length - 1, TILES.length + 1);
     assert.deepStrictEqual(readdirSync(join(built, 'covers')).sort(), TILES.map(tile => `${tile.id}.webp`).sort());

@@ -56,7 +56,7 @@ export const TEXT = {
     soundOff: 'Âm thanh: tắt',
     playAgain: 'Chơi lại',
     scoreName: 'Điểm',
-    best: 'Cao nhất',
+    best: 'Kỷ lục',
     newBest: 'Kỷ lục mới',
     lost: 'Hình vẽ bị mất. Hãy tải lại trò chơi.',
     reload: 'Tải lại',

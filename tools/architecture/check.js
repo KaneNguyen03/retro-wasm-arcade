@@ -881,7 +881,7 @@ const SMALL_GAMES = "choi";
 const SMALL_STORE = "client/store.js";
 const COVERS = "choi/covers";
 const COVER_BYTES = 40000;
-const PICTURE = /\.(png|jpe?g|gif|webp|bmp|ico|svg|avif|mp4|webm|mov)$/i;
+const PAGE_FILE = /\.(js|mjs|json|html)$/;
 const KEPT = /localStorage|sessionStorage|indexedDB|cookie|net\.account/;
 const SHARED_KIT = ["client/kit.js", "client/parts.js", "client/quality.js", "client/bake.js"];
 
@@ -906,10 +906,10 @@ function pagePictures(pages) {
       const rel = posix(path.relative(pages, p));
       if (e.isDirectory()) {
         if (e.name !== "node_modules") look(p);
-      } else if (PICTURE.test(e.name)) {
+      } else if (!PAGE_FILE.test(e.name)) {
         const entry = named.find((c) => c.file === e.name);
         const bytes = fs.readFileSync(p);
-        const why = posix(path.dirname(rel)) !== COVERS ? `only pages/${COVERS}/ holds pictures`
+        const why = posix(path.dirname(rel)) !== COVERS ? `a page holds .js, .mjs, .json and .html files, and only pages/${COVERS}/ holds pictures`
           : !e.name.endsWith(".webp") ? "a cover is a .webp file"
           : !entry ? "its manifest.json does not name it"
           : bytes.length > COVER_BYTES ? `${bytes.length} bytes, over the ${COVER_BYTES} of a cover`

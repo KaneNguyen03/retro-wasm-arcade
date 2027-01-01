@@ -28,6 +28,10 @@ case_run() {
     text=""
     [[ "$spec" == *::* ]] && text="${spec#*::}"
     mkdir -p "$repo/$(dirname "$path")"
+    if [[ "$text" == "link to "* ]]; then
+      ln -s "${text#link to }" "$repo/$path"
+      continue
+    fi
     printf '%s\n' "$text" >"$repo/$path"
   done
   local out status
@@ -74,6 +78,9 @@ case_run fail "a picture in pages/" "pages/game/client/face.webp"
 COVER_LIST='pages/choi/covers/manifest.json::{ "covers": [{ "file": "demo.webp" }] }'
 case_run pass "a small game's cover that its manifest names" "pages/choi/covers/demo.webp::x" "$COVER_LIST"
 case_run fail "a cover that the manifest does not name" "pages/choi/covers/other.webp::x" "$COVER_LIST"
+case_run fail "a cover that is a link to a picture elsewhere" "docs/big.webp::x" "pages/choi/covers/demo.webp::link to ../../../docs/big.webp" "$COVER_LIST"
+case_run fail "a cover whose name holds a newline" $'pages/choi/covers/de\nmo.webp::x' $'pages/choi/covers/manifest.json::{ "covers": [{ "file": "de\nmo.webp" }] }'
+case_run fail "a cover with an upper-case name" "pages/choi/covers/Demo.webp::x" 'pages/choi/covers/manifest.json::{ "covers": [{ "file": "Demo.webp" }] }'
 case_run fail "a cover with no manifest" "pages/choi/covers/demo.webp::x"
 case_run fail "a cover of another type" "pages/choi/covers/demo.png::x" 'pages/choi/covers/manifest.json::{ "covers": [{ "file": "demo.png" }] }'
 case_run fail "a cover in a folder below" "pages/choi/covers/old/demo.webp::x" "$COVER_LIST"

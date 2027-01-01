@@ -6,9 +6,9 @@ const SIDE = 480;
 const LIMIT = 40000;
 const HUB = [
   { id: "hook_miner", from: "desktop--hook_miner-played.png", cut: { x: 0.216, y: 0.094, side: 0.894 } },
-  { id: "link_tiles", from: "desktop--link_tiles-played.png", cut: { x: 0.216, y: 0.094, side: 0.894 } },
-  { id: "star_flock", from: "desktop--star_flock-played.png", cut: { x: 0.216, y: 0.094, side: 0.894 } },
-  { id: "bomb_factory", from: "desktop--bomb_factory-early.png", cut: { x: 0.105, y: 0.1, side: 0.876 } },
+  { id: "link_tiles", from: "desktop--link_tiles-played.png", cut: { x: 0.216, y: 0.183, side: 0.713 } },
+  { id: "star_flock", from: "desktop--star_flock-played.png", cut: { x: 0.2555, y: 0.18, side: 0.7686 } },
+  { id: "bomb_factory", from: "desktop--bomb_factory-early.png", cut: { x: 0.105, y: 0.305, side: 0.672 } },
   { id: "board", from: "phone-landscape--page-card-pho_nghe-play.png", cut: { x: 0.344, y: 0, side: 1 } },
 ];
 
@@ -39,11 +39,11 @@ async function cover(page, png, cut, out, id) {
 
 async function hubCovers(launch, out) {
   const ready = HUB.filter((c) => fs.existsSync(path.join(out, c.from)));
-  if (!ready.length) return [];
+  const made = HUB.filter((c) => !ready.includes(c)).map(({ id, from }) => ({ id, error: `its picture ${from} is not in ${out}` }));
+  if (!ready.length) return made;
   const browser = await launch();
   try {
     const page = await (await browser.newContext()).newPage();
-    const made = [];
     for (const { id, from, cut } of ready) made.push({ id, from, ...(await cover(page, fs.readFileSync(path.join(out, from)), cut, out, id)) });
     return made;
   } finally {
@@ -51,4 +51,4 @@ async function hubCovers(launch, out) {
   }
 }
 
-module.exports = { HUB, LIMIT, SIDE, cover, hubCovers };
+module.exports = { cover, hubCovers };

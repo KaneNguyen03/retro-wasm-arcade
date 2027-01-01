@@ -19,7 +19,8 @@ to make. Adding one must cost one folder, one list entry and one cover.
 Small games live in one package, `pages/choi/`, served at `/choi/`. It has one
 `package.json` and one `package-lock.json` (`three` and `esbuild`, at the
 versions the other pages pin). `pages/choi/client/games.js` is the only list
-of small games, `{ id, vi, en, listed }`; `listed: false` marks a draft, whose
+of small games, `{ id, vi, en, listed, how, players, minutes }` and an optional
+`fresh` (see the amendment on the home page); `listed: false` marks a draft, whose
 page is built and which the home page does not show. It is a second list of
 games beside `games::all()`: the lobby, the server and the points rule do not
 read it. A game is the folder `client/games/<id>/` with a `main.js`. The build
@@ -111,7 +112,13 @@ then the hub games that one person can play alone (`client/hub.js`), and no
 card game. A hub tile opens its game by the id the hub already knows
 (`/?game=<id>`, `web/arcade_hooks.js`); a test in `pages/choi/test/` holds
 each hub tile to an id in `games::all()`, to the game's title and to its line
-in `src/i18n.rs`, so a renamed or unlisted game fails there. The page reads
+in `src/i18n.rs`, so a renamed or unlisted game fails there, and to a source
+that is no card table. An entry of `games.js` carries what its tile shows:
+`how` (one line in both languages), `players`, `minutes`, and `fresh` for the
+mark "Mới". The newest game goes first in `games.js`, is drawn large and is
+the only one with `fresh`. The hub's own games follow the hub's language
+setting, not `?lang=`, so only the small games and the board get it passed on.
+The page reads
 Vietnamese without a script; its script adds the other language, the links'
 `?lang=` and the player's own best scores through `store.js`.
 
@@ -130,8 +137,12 @@ artifact `small-games-pictures`). No cover shows a name, a logo or a picture
 from elsewhere.
 
 `scripts/guardrails.sh` lets a picture into `pages/` only as such a cover
-(the folder, the type, the size, a name in the manifest), and `checkPages`
-adds the sha256 and refuses a manifest entry whose file is missing; each
+(the folder, a real file and no link, a plain lower-case name, the type, the
+size, a name in the manifest). `checkPages` turns the rule round for all of
+`pages/`: outside `node_modules` a file is `.js`, `.mjs`, `.json` or `.html`,
+or a `.webp` in `pages/choi/covers/` with the sha256 its manifest records, and
+anything else is refused, whatever its ending; it also refuses a manifest
+entry whose file is missing. Each
 limit has a failing self-test case. A test in `pages/choi/test/` holds the
 manifest to the tiles, one cover a tile and nothing else in the folder.
 

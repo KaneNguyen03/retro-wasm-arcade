@@ -275,6 +275,7 @@ function press(event) {
   const key = event.type == 'keydown';
   wake();
   if (key && !event.repeat && (event.code == 'Escape' || event.code == 'KeyP')) return ui.paused ? resume() : pause();
+  if (key && event.repeat && event.code == 'Enter') event.preventDefault();
   if (key && event.code == 'Space' && (event.repeat || (told && performance.now() - toldAt < GUARD_MS))) event.preventDefault();
   if (event.target.closest?.('a, button') || (key && event.code != 'Space')) return;
   event.preventDefault();

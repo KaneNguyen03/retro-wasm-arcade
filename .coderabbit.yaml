@@ -126,13 +126,15 @@ reviews:
         files, pages/shared/, and the packages in its package.json; pages/shared/ imports only its own files
         and packages declared by every game page, never a game page. Neither imports src/, web/ or crates/,
         and neither calls a server: flag a fetch, a WebSocket or an address outside its own site. No picture
-        files, no data: URIs, no native dialogs (beforeunload included). One WebGL context alive at a time.
+        files but the covers in pages/choi/covers/, no data: URIs, no native dialogs (beforeunload included). One WebGL context alive at a time.
         pages/board/ is the mode chooser: no package, no WebGL; a mode is one entry in its client/modes.js
         and one game page folder, never a change in pages/shared/.
         pages/choi/ is the package of small games at /choi/ (docs/adr/0018): one package.json for all of
         them, client/games.js the only list, one folder client/games/<id>/ and one test/<id>.rules.test.js
         per game. pages/choi/covers/ holds the home page's covers, the only picture files in pages/: 480 px
-        WebP screenshots of our own games, each named in manifest.json with its sha256; flag any other.
+        WebP screenshots of our own games, each named in manifest.json with its sha256. A review never sees
+        picture files, so scripts/guardrails.sh and checkPages refuse any other picture in pages/: flag a
+        change that loosens either, or a manifest entry without its game, commit, source and sha256.
         Rules are plain JavaScript in fixed ticks on whole numbers from a seed: flag Math.random,
         Date.now or a frame time inside rules. Best scores stay on the device: flag points, coins, accounts
         or any server call. Every page it builds carries <meta name="robots" content="noindex">.

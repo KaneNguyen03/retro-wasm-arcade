@@ -16,8 +16,9 @@ main { max-width: 1100px }
 h1 { margin: 4px 0 12px }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none }
 .big { grid-column: span 2 }
-a.tile { position: relative; display: grid; align-content: start; min-height: 0; margin: 0; padding: 0; border-radius: 14px; background: #fff7df; overflow: hidden }
+a.tile { position: relative; display: grid; align-content: start; height: 100%; min-height: 0; margin: 0; padding: 0; border-radius: 14px; background: #fff7df; overflow: hidden }
 a.tile:hover { background: #fffdf2 }
+a.tile:active { background: #dccfae }
 a.tile:focus-visible, a.lobby:focus-visible { outline: 3px solid #1f6fb0; outline-offset: 2px }
 .tile img { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; border-bottom: 2.5px solid #07060c; background: #efe3c6 }
 .tile .text { display: grid; gap: 5px; padding: 8px 10px 10px }
@@ -25,18 +26,26 @@ a.tile:focus-visible, a.lobby:focus-visible { outline: 3px solid #1f6fb0; outlin
 .big .name { font-size: 20px }
 .tile .how { font-size: 13px; color: #3a3550 }
 .tile .marks { display: flex; flex-wrap: wrap; gap: 4px }
-.tile .marks i, .tile .best { padding: 1px 7px; border: 1.5px solid #07060c; border-radius: 999px; background: #efe3c6; font-size: 12px; font-style: normal; white-space: nowrap }
+.tile .marks i, .tile .best { padding: 1px 7px; border: 1.5px solid #07060c; border-radius: 999px; background: #efe3c6; font-size: 12px; font-style: normal }
 .tile .best { justify-self: start; background: #cfe6f5 }
 .tile .best[hidden] { display: none }
 .tile .fresh { position: absolute; top: 8px; left: 8px; padding: 2px 9px; border: 2.5px solid #07060c; border-radius: 8px; background: #ffd76a; font-size: 13px; font-style: normal }
-p.more { margin: 16px 0 0 }
+.more { align-self: start }
+.more a.lobby { margin: 0 }
 @media (min-width: 700px) {
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .big { grid-row: span 2 }
-  .big a.tile { height: 100% }
+  .big a.tile { grid-template-rows: minmax(0, 1fr) auto; align-content: stretch }
+  .big img { height: 100%; object-fit: cover }
 }
 @media (min-width: 960px) {
   .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)) }
+}
+@media (min-width: 640px) and (max-height: 480px) {
+  .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+  .big { grid-area: auto }
+  .big a.tile { grid-template-rows: none; align-content: start }
+  .big img { height: auto; object-fit: fill }
 }
 `;
 
@@ -62,7 +71,7 @@ export async function buildSite({ dir, out, games, build }) {
   };
   const bundle = async entry => (await build({ entryPoints: [entry], bundle: true, format: 'esm', target: 'es2022', minify: true, write: false, nodePaths: [join(dir, 'node_modules')] })).outputFiles[0].text;
   const script = await bundle(fileURLToPath(new URL('client/home.js', import.meta.url)));
-  const tiles = `<style>${CSS}</style>` + line('h1', 'title') + `<ul class="tiles">${TILES.map((tile, i) => card(tile, i == 0)).join('')}</ul>` + `<p class="more">${line('a', 'lobby', ' class="lobby" href="../"')}</p>`;
+  const tiles = `<style>${CSS}</style>` + line('h1', 'title') + `<ul class="tiles" role="list">${TILES.map((tile, i) => card(tile, i == 0)).join('')}<li class="more">${line('a', 'lobby', ' class="lobby" href="../"')}</li></ul>`;
   await write('index.html', TEXT.vi.title, tiles, script);
   await write('404.html', TEXT.vi.lost, line('h1', 'lost') + line('a', 'back', ' href="/choi/"') + line('a', 'hub', ' href="/"'), script);
   await mkdir(join(out, 'covers'), { recursive: true });

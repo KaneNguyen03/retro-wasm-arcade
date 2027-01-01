@@ -43,7 +43,7 @@ const READ = async () => {
     lost: window.choi.lost,
     sized: [...document.querySelectorAll("canvas")].some((c) => c.getBoundingClientRect().width > 1 && c.getBoundingClientRect().height > 1),
     veiled: [...document.querySelectorAll("#flash")].some((f) => Number(getComputedStyle(f).opacity) > 0.02),
-    scrolls: page.scrollHeight > innerHeight || page.scrollWidth > innerWidth || scrollY != 0 || scrollX != 0,
+    scrolls: page.scrollHeight > page.clientHeight || page.scrollWidth > page.clientWidth || scrollY != 0 || scrollX != 0,
     calls: Math.round(seen.calls / Math.max(1, seen.frames)),
     triangles: Math.round(seen.triangles / Math.max(1, seen.frames)),
     frameMs: gaps.length ? Math.round(gaps[gaps.length >> 1]) : null,
@@ -71,12 +71,20 @@ async function homePage(browser, base, out, fail, say) {
       const loaded = await page.waitForFunction(() => document.images.length > 0 && [...document.images].every((i) => i.complete && i.naturalWidth == 480 && i.naturalHeight == 480), null, { timeout: 30000 }).then(() => true, () => false);
       const seen = await page.evaluate(() => ({
         covers: [...document.images].map((i) => `${i.getAttribute("src")}:${i.naturalWidth}`),
-        wide: document.documentElement.scrollWidth - innerWidth,
+        wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         lang: document.documentElement.lang,
         names: [...document.querySelectorAll(".tile .name")].map((n) => n.textContent),
         low: [...document.querySelectorAll("a")].filter((a) => a.getBoundingClientRect().height < 44).map((a) => a.textContent.slice(0, 30)),
         links: [...document.querySelectorAll("a")].map((a) => a.href),
       }));
+      const noticed = await page.evaluate(() => {
+        const bar = document.body.appendChild(document.createElement("div"));
+        bar.style.cssText = `width: ${document.documentElement.clientWidth + 500}px; height: 1px`;
+        const wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+        bar.remove();
+        return wide;
+      });
+      if (noticed < 500) fail(`${where}: the check would not notice a page that scrolls sideways (a bar 500 px too wide measured ${noticed})`);
       if (!loaded) fail(`${where}: a cover did not load (${seen.covers.join(" ")})`);
       if (seen.wide > 0) fail(`${where}: the page scrolls sideways by ${seen.wide} px`);
       if (seen.lang != lang) fail(`${where}: the page is in ${seen.lang}`);
@@ -165,7 +173,13 @@ async function played(id, game, open, fail, say) {
   await game.checks?.(wide, (what) => fail(`${id}: ${what}`));
   await wide.page.keyboard.down("Space");
   await game.lose(wide);
-  await wide.shown("#card");
+  const guarded = await wide.page.evaluate(async () => {
+    while (document.querySelector("#card").hidden) await new Promise((done) => requestAnimationFrame(done));
+    const key = new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true });
+    document.querySelector("#again").dispatchEvent(key);
+    return key.defaultPrevented;
+  });
+  if (!guarded) fail(`${id}: a fresh press of Space just after the results card opened would press its button`);
   await wide.wait(300);
   await wide.page.keyboard.down("Space");
   await wide.page.keyboard.up("Space");

@@ -24,9 +24,9 @@
    "game": "link_tiles",
    "commit": "d54f8ad",
    "from": "desktop--link_tiles-played.png of the browser check (tools/harness/check.js), run 53117796078",
-   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
-   "bytes": 39968,
-   "sha256": "a9e7ccd0f6043159eddad5f0eb67f2e6d3e6e5791bec92bdbd2150e26ea157d7"
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded at the best quality under 40,000 bytes; cut again after the review of pull request 279, by cover() in a local Chromium from the harness-out artifact of that run",
+   "bytes": 38854,
+   "sha256": "cc52092c06a6f827ef58d26375a1ce2a543138f546619fd0c3a0a781ba7c6fdd"
   },
   {
    "file": "star_flock.webp",
@@ -42,9 +42,9 @@
    "game": "bomb_factory",
    "commit": "d54f8ad",
    "from": "desktop--bomb_factory-early.png of the browser check (tools/harness/check.js), run 53117796078",
-   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
-   "bytes": 37584,
-   "sha256": "a6a7884e02952bdbcf46a007dc1a55a18a1f9b1224982993ed22a134ecb6d186"
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded at the best quality under 40,000 bytes; cut again after the review of pull request 279, by cover() in a local Chromium from the harness-out artifact of that run",
+   "bytes": 36238,
+   "sha256": "4050cdf38d7ff902a83e6f914d4dcab9bf0745ec00db189d4756198ccc54b9e0"
   },
   {
    "file": "board.webp",

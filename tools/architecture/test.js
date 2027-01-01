@@ -613,6 +613,8 @@ try {
   const listed = (name) => (t) => JSON.stringify({ covers: [...JSON.parse(t).covers, { file: name, sha256: "0" }] });
   run("fail", "a picture in another folder of the small games", ({ write }) => write("pages/choi/client/cover.webp", "x"), false, "only pages/choi/covers/ holds pictures");
   run("fail", "a picture in a board page", ({ write }) => write("pages/pho_nghe/covers/a.webp", "x"), false, "only pages/choi/covers/ holds pictures");
+  run("fail", "a picture under an ending the old list did not know", ({ write }) => write("pages/choi/client/cover.jfif", "x"), false, "only pages/choi/covers/ holds pictures");
+  run("fail", "a document in a board page", ({ write }) => write("pages/pho_nghe/client/notes.pdf", "x"), false, "only pages/choi/covers/ holds pictures");
   run("fail", "a cover of another type", ({ write, edit }) => {
     write("pages/choi/covers/extra.png", "x");
     edit(LIST, listed("extra.png"));
