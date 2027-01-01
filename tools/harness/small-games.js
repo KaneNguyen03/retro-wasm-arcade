@@ -52,6 +52,8 @@ const READ = async () => {
   return read;
 };
 
+const WIDE = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
+
 async function homePage(browser, base, out, fail, say) {
   for (const lang of ["vi", "en"]) {
     for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]]) {
@@ -71,19 +73,17 @@ async function homePage(browser, base, out, fail, say) {
       const loaded = await page.waitForFunction(() => document.images.length > 0 && [...document.images].every((i) => i.complete && i.naturalWidth == 480 && i.naturalHeight == 480), null, { timeout: 30000 }).then(() => true, () => false);
       const seen = await page.evaluate(() => ({
         covers: [...document.images].map((i) => `${i.getAttribute("src")}:${i.naturalWidth}`),
-        wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         lang: document.documentElement.lang,
         names: [...document.querySelectorAll(".tile .name")].map((n) => n.textContent),
         low: [...document.querySelectorAll("a")].filter((a) => a.getBoundingClientRect().height < 44).map((a) => a.textContent.slice(0, 30)),
         links: [...document.querySelectorAll("a")].map((a) => a.href),
       }));
-      const noticed = await page.evaluate(() => {
-        const bar = document.body.appendChild(document.createElement("div"));
-        bar.style.cssText = `width: ${document.documentElement.clientWidth + 500}px; height: 1px`;
-        const wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
-        bar.remove();
-        return wide;
+      seen.wide = await page.evaluate(WIDE);
+      await page.evaluate(() => {
+        document.body.appendChild(Object.assign(document.createElement("div"), { id: "proof" })).style.cssText = `width: ${document.documentElement.clientWidth + 500}px; height: 1px`;
       });
+      const noticed = await page.evaluate(WIDE);
+      await page.evaluate(() => document.querySelector("#proof").remove());
       if (noticed < 500) fail(`${where}: the check would not notice a page that scrolls sideways (a bar 500 px too wide measured ${noticed})`);
       if (!loaded) fail(`${where}: a cover did not load (${seen.covers.join(" ")})`);
       if (seen.wide > 0) fail(`${where}: the page scrolls sideways by ${seen.wide} px`);
@@ -148,7 +148,7 @@ async function played(id, game, open, fail, say) {
 
   await game.play(run);
   const end = await run.page.evaluate(() => window.choi.state);
-  const shown = await run.card(), rows = game.card(end), best = scored ? shown.pop() : 0;
+  const shown = await run.card(), rows = game.card(end).map(String), best = scored ? Number(shown.pop()) : 0;
   say(`${id}: the scripted run ended ${end.ended} with ${rows.join(", ")} on its card after ${end.tick} ticks`);
   if (!end.ended || !game.far(end)) fail(`${id}: the scripted run ended ${end.ended || "never"} with ${rows.join(", ")}`);
   if (String(shown) != String(rows)) fail(`${id}: the results card shows ${shown.join(", ")}, the run ended with ${rows.join(", ")}`);
@@ -160,12 +160,15 @@ async function played(id, game, open, fail, say) {
   await game.checks?.(wide, (what) => fail(`${id}: ${what}`));
   await wide.page.keyboard.down("Space");
   await game.lose(wide);
-  const guarded = await wide.page.evaluate(async () => {
-    while (document.querySelector("#card").hidden) await new Promise((done) => requestAnimationFrame(done));
+  const guarded = await wide.page.evaluate(async (limit) => {
+    for (const began = performance.now(); document.querySelector("#card").hidden;) {
+      if (performance.now() - began > limit) throw new Error("the results card did not open");
+      await new Promise((done) => requestAnimationFrame(done));
+    }
     const key = new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true });
     document.querySelector("#again").dispatchEvent(key);
     return key.defaultPrevented;
-  });
+  }, WAIT_MS);
   if (!guarded) fail(`${id}: a fresh press of Space just after the results card opened would press its button`);
   await wide.wait(300);
   await wide.page.keyboard.down("Space");
@@ -192,7 +195,7 @@ async function played(id, game, open, fail, say) {
     await plain.up();
     return shown;
   };
-  const first = (await blind()).pop();
+  const first = Number((await blind()).pop());
   const stored = JSON.parse((await plain.kept(id)) ?? "{}").best;
   if (!scored) {
     if ((await plain.kept(id)) !== null || (await plain.page.isVisible("#card .fresh"))) fail(`${id}: a game without a best score kept or marked one (${await plain.kept(id)})`);
@@ -212,7 +215,7 @@ async function played(id, game, open, fail, say) {
     await plain.size(360, 640);
     await plain.page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ v: 1, best: 5000 })), `retro-wasm-arcade:choi.${id}`);
     await plain.again();
-    const best2 = (await blind()).pop(), kept2 = JSON.parse((await plain.kept(id)) ?? "{}").best;
+    const best2 = Number((await blind()).pop()), kept2 = JSON.parse((await plain.kept(id)) ?? "{}").best;
     if (best2 !== 5000 || kept2 !== 5000) fail(`${id}: after a reload the card shows best ${best2} for a stored 5000, and ${kept2} is stored after the run`);
     if (await plain.page.isVisible("#card .fresh")) fail(`${id}: a run under a stored best of 5000 is marked as new`);
     await plain.again();
@@ -295,7 +298,7 @@ async function main() {
         shown: (what) => page.waitForSelector(what, { state: "visible", timeout: WAIT_MS }),
         async card() {
           await g.shown("#card");
-          return page.$$eval("#card dd", (all) => all.map((one) => Number(one.textContent)));
+          return page.$$eval("#card dd", (all) => all.map((one) => one.textContent));
         },
         async size(wide, tall) {
           [width, height] = [wide, tall];
@@ -337,6 +340,11 @@ async function main() {
     try {
       const first = await open(390, 844);
       await first.shot("1-before-the-first-tap");
+      for (const [width, height] of [[360, 640], [844, 390]]) {
+        const small = await open(width, height);
+        await small.shot("1-before-the-first-tap");
+        await small.close();
+      }
       await first.start();
       const game = require(file);
       await Promise.all([game.pictures(first, open).then(() => first.close()), played(id, game, open, fail, say)]);

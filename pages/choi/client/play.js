@@ -218,7 +218,7 @@ export function play(game) {
 
   function frame(now) {
     requestAnimationFrame(frame);
-    const whole = now - last, ms = Math.min(whole, 100);
+    const whole = Math.max(0, now - last), ms = Math.min(whole, 100);
     last = now;
     const running = started && !frozen && !ui.paused && gone.hidden && !document.hidden;
     if (running || !started) clock += ms;
