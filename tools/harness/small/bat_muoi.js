@@ -209,13 +209,13 @@ async function pictures(first, open) {
     await page.freeze(true);
     await page.change(HUNT);
     await page.change((s) => {
-      Object.assign(s.gecko, { chew: 29, whole: 36, x: 1400, y: 2040 });
-      Object.assign(s.bugs[0], { x: 1400, y: 2000 });
-      Object.assign(s.bugs[1], { x: 1020, y: 1900 });
+      Object.assign(s.gecko, { chew: 29, whole: 36, x: 1330, y: 1960 });
+      Object.assign(s.bugs[0], { x: 1290, y: 1900 });
+      Object.assign(s.bugs[1], { x: 980, y: 1830 });
       s.bugs.splice(3, 1);
     });
     const light = await torch(page);
-    await light.on({ x: 1220, y: 1950 });
+    await light.on({ x: 1180, y: 1900 });
     await page.wait(1500);
     await page.page.addStyleTag({ content: "main { visibility: hidden }" });
     await page.cover({ x: 0.13, y: 0.2, side: 0.74 });

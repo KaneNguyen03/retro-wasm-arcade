@@ -9,7 +9,7 @@ import { ANGLE, SPREAD, WALL, behind, bites, crawl, daylight, eye, fov, hand, it
 
 const LIGHT = { a: 0x8ea2e8, ai: .4, c: 0xa9bcff, ci: .42, p: [-5, 9, 8], r: 0xffc890, ri: .12, rp: [5, 2, 4] };
 const BRIGHT = { a: 1.5, sun: 2.3, warm: new T.Color(0xffe3c2) };
-const SWARM = 4, GUSTS = 14, LAMP = 4.2;
+const SWARM = 4, GUSTS = 14, LAMP = 4.2, SNOUT = .46;
 const SOUND = 0xbfe3ff, ALARM = 0xff5a4a, MOTHS = 0xe8c48a;
 
 export function stage(canvas, calm, lost, best) {
@@ -52,9 +52,9 @@ export function stage(canvas, calm, lost, best) {
     lizard.apply({ running: g.run > 0, chewing: g.chew > 0 && !out, wary: g.wary / WARY }, time, calm);
     lizard.lick.visible = out > 0 && !state.ended;
     if (!out) return;
-    lizard.lick.position.set(x, y, WALL + .22);
+    lizard.lick.position.set(x - SNOUT * Math.sin(toward), y + SNOUT * Math.cos(toward), WALL + .16);
     lizard.lick.rotation.z = toward;
-    lizard.lick.scale.y = Math.max(.01, out * Math.hypot(prey[0] - x, prey[1] - y));
+    lizard.lick.scale.y = out * Math.max(.14, Math.hypot(prey[0] - x, prey[1] - y) - SNOUT);
   }
 
   function insects(state, beam, late, time) {
