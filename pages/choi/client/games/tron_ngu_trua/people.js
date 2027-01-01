@@ -43,11 +43,12 @@ export function child(parent) {
     apply({ arms: out, lift, stride, tiptoe, droop }) {
       g.position.y = .04 + .05 * tiptoe - .03 * droop;
       head.rotation.x = .45 * droop;
-      arms.forEach((arm, i) => arm.rotation.set(-.3 * lift, 0, S2[i] * (out - .5 * lift * i)));
+      arms.forEach((arm, i) => arm.rotation.set(0, 0, S2[i] * out));
+      g.rotation.z = .07 * stride;
       legs.forEach(({ hip, knee, foot }, i) => {
         const raised = i ? lift : 0;
-        hip.rotation.x = .45 * raised - .55 * stride * S2[i];
-        knee.rotation.x = 1.7 * raised + .5 * Math.max(0, stride * S2[i]);
+        hip.rotation.x = .7 * raised - .6 * stride * S2[i];
+        knee.rotation.x = 2 * raised + .5 * Math.max(0, stride * S2[i]);
         foot.rotation.x = .7 * tiptoe;
       });
     },
@@ -71,7 +72,7 @@ export function grandmother(parent, at) {
   k.F(upper, cap(.25, .42), BA_BA, [0, .06, -.3], { r: [PI / 2, 0, 0] });
   const head = k.grp(upper, [0, .3, -.8]);
   k.F(head, ball(.28), SKIN);
-  k.F(head, dome(.3), GREY, [0, 0, -.02], { r: [-1.1, 0, 0] });
+  k.F(head, dome(.3), GREY, [0, 0, -.02], { r: [-1.45, 0, 0] });
   k.F(head, ball(.14, 12), GREY, [0, .14, -.3]);
   const eyes = S2.map(s => k.N(head, ball(.045, 8), EYE, [s * .11, .2, .17]));
   const lids = S2.map(s => k.N(head, tor(.05, .013, PI), EYE, [s * .11, .2, .17], { r: [-.9, 0, PI] }));
@@ -85,7 +86,7 @@ export function grandmother(parent, at) {
       swing.rotation.z = up ? 0 : sway * (calm ? .5 : Math.sin(time * 2.4));
       body.rotation.z = -.4 * turn * (1 - up);
       upper.rotation.x = 1.15 * up;
-      head.rotation.x = .75 + .2 * turn * (1 - up) - .75 * up;
+      head.rotation.x = .9 + .2 * turn * (1 - up) - .9 * up;
       arm.rotation.set(0, -1.45 * (1 - hand), -.7 * hand * (1 - up));
       for (const one of eyes) one.scale.setScalar(open > .3 ? open : .001);
       for (const one of lids) one.visible = open <= .3;

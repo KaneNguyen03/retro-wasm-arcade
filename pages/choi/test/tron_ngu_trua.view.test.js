@@ -94,7 +94,7 @@ test('the child is on tiptoe with its arms out while it creeps, on one foot when
   const creeping = pose(state, true);
   const standing = pose(state, false);
   assert.ok(creeping.tiptoe == 1 && creeping.arms > 1 && creeping.arms < 1.6 && creeping.lift == 0);
-  assert.deepStrictEqual(standing, { arms: 2.2, lift: 1, stride: 0, tiptoe: 0, droop: 0 });
+  assert.deepStrictEqual(standing, { arms: .16, lift: 1, stride: 0, tiptoe: 0, droop: 0 });
   state.pos = TILE / 4;
   assert.ok(Math.abs(pose(state, true).stride - 1) < 1e-9);
   state.ended = 'time';

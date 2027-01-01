@@ -28,13 +28,17 @@ export function fan(parent, at) {
 export function curtain(parent, at) {
   const k = kit(2.6), g = k.grp(parent, at);
   k.F(g, cyl(.02, .02, .9, 6), TRUNK, [0, 0, 0], { r: [PI / 2, 0, 0] });
-  const strips = [-.27, 0, .27].map(z => {
-    const strip = k.grp(g, [0, 0, z]);
-    k.F(strip, box(.03, 1.4, .25, .01), CLOTH, [0, -.71, 0]);
-    k.N(strip, box(.034, .14, .25, .01), HEM, [0, -1.28, 0]);
-    return strip;
-  });
-  return { apply({ power }, time, calm) { strips.forEach((strip, i) => { strip.rotation.z = power * (.26 + .16 * wave(time + i * .8, 6, calm)); }); } };
+  const cloth = k.grp(g);
+  const sheet = k.F(cloth, box(.05, 1.3, .8, .025), CLOTH, [0, -.66, 0]);
+  k.N(sheet, box(.054, .12, .8, .025), HEM, [0, -.5, 0]);
+  return {
+    apply({ power }, time, calm) {
+      const puffed = 1 + power * (5 + 2 * wave(time, 6, calm));
+      sheet.scale.x = puffed;
+      sheet.position.x = .025 * puffed;
+      cloth.rotation.z = .1 * power;
+    },
+  };
 }
 
 export function tree(parent, at) {

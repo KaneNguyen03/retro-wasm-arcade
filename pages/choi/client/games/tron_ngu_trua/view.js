@@ -33,8 +33,8 @@ export const nap = (stir, ended) => {
 
 export const pose = (state, holding) => {
   if (state.ended) return { arms: .08, lift: 0, stride: 0, tiptoe: 0, droop: 1 };
-  if (!holding) return { arms: 2.2, lift: 1, stride: 0, tiptoe: 0, droop: 0 };
-  return { arms: 1.25, lift: 0, stride: Math.sin(state.pos % TILE / TILE * 2 * Math.PI), tiptoe: 1, droop: 0 };
+  if (!holding) return { arms: .16, lift: 1, stride: 0, tiptoe: 0, droop: 0 };
+  return { arms: 1.35, lift: 0, stride: Math.sin(state.pos % TILE / TILE * 2 * Math.PI), tiptoe: 1, droop: 0 };
 };
 
 export const puff = (state, holding) => {

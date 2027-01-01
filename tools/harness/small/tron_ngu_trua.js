@@ -38,6 +38,10 @@ module.exports = async function pictures(first, open) {
   await fifth.change(MIDDLE);
   await fifth.ticks(12);
   await fifth.shot("7-noon-5-middle-every-noise");
+  await fifth.down();
+  await fifth.ticks(20);
+  await fifth.shot("7b-noon-5-creeping-under-every-noise");
+  await fifth.up();
   await fifth.change(NEAR_GATE);
   await fifth.ticks(6);
   await fifth.shot("8-noon-5-near-the-gate-noise-ending");
