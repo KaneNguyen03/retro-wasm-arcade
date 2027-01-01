@@ -2,6 +2,15 @@
  "note": "Covers of the small games' home page: screenshots of our own games, made by the checks themselves (docs/adr/0018). No picture from elsewhere.",
  "covers": [
   {
+   "file": "thu_len_dieu.webp",
+   "game": "thu_len_dieu",
+   "commit": "b04e663",
+   "from": "the cover pose of tools/harness/small/thu_len_dieu.js in the pictures job, run 53172141238",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 37826,
+   "sha256": "e1b7d356552db4b0f0c3917997dffe917c6bb9c41aba75a3320ff3c15cdeefde"
+  },
+  {
    "file": "tron_ngu_trua.webp",
    "game": "tron_ngu_trua",
    "commit": "d54f8ad",

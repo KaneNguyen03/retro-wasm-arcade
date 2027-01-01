@@ -1,7 +1,8 @@
 import { T } from '../../../../shared/client/kit.js';
 import { ball, kit } from '../../../../shared/client/parts.js';
-import { follow } from '../../ease.js';
+import { clamp, follow } from '../../ease.js';
 import { screen } from '../../screen.js';
+import { LONG } from './rules.js';
 import { buffalo, child, field, kite, letter, string, swallows } from './shapes.js';
 import { CAMERA, HAND, alarm, along, evening, fov, gone, kitePose, lettersOn, lineY, place, size, wind } from './view.js';
 
@@ -54,7 +55,9 @@ export function stage(canvas, calm, lost, best) {
       const spots = lettersOn(state);
       papers.forEach((paper, i) => {
         paper.visible = tied && i < spots.length;
-        if (paper.visible) paper.position.set(...spots[i], .05);
+        if (!paper.visible) return;
+        paper.position.set(...spots[i], .05);
+        paper.scale.setScalar(clamp(state.letters[i] / LONG * 12, .01));
       });
       for (const kind in herds) {
         const here = state.passers.filter(p => p.kind == kind);

@@ -3,7 +3,7 @@ export const GAMES = [
     id: 'thu_len_dieu',
     vi: 'Thư Lên Diều',
     en: 'Letters to the Kite',
-    listed: false,
+    listed: true,
     players: 1,
     minutes: 2,
     how: { vi: 'Nâng hạ dây diều tránh trâu, tránh én cho thư bay lên', en: 'Lift and sag the string so letters reach the kite' },
