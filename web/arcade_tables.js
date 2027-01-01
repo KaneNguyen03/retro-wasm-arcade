@@ -9,6 +9,7 @@
 // arcade_net.js does); messages to it are JSON the wasm writes.
 //
 //   arcade_tables_available() -> u32     1 when a server is set
+//   arcade_tables_duel() -> u32          1 when it has rooms for two (caro)
 //   arcade_tables_join(kind, ptr, len)   1 quick join (arg: room), 2 open a
 //                                        private room (arg: room), 3 join a
 //                                        private room (arg: code), 4 back to a
@@ -39,7 +40,8 @@
 //   arcade_tables_enter_code(flags)      ask for a room code (in the page's
 //                                        sheet, web/arcade_sheet.js), then
 //                                        join it; flags: 1 Vietnamese, 2 a
-//                                        Poker room, 8 Bomb Factory
+//                                        Poker room, 8 Bomb Factory, 16
+//                                        caro
 //   arcade_tables_prompt() -> u32        code prompts closed so far (times
 //                                        4), plus how the last one ended:
 //                                        0 cancelled, 1 a join began,
@@ -120,7 +122,8 @@
       return id === "board" ? "board:" : "";
     }
     var arenaOn = id === "bomb_factory" && Boolean(window.arcadeNet && window.arcadeNet.arena);
-    return id === "poker" || arenaOn ? id + ":" : "";
+    var duelOn = id === "caro" && Boolean(window.arcadeNet && window.arcadeNet.duel);
+    return id === "poker" || arenaOn || duelOn ? id + ":" : "";
   }
 
   try {
@@ -168,9 +171,16 @@
     return window.arcadeNet && window.arcadeNet.base ? window.arcadeNet : null;
   }
 
+  function wake() {
+    if (window.arcadeWake) {
+      window.arcadeWake();
+    }
+  }
+
   function fail(code) {
     status = 5;
     error = code || "error";
+    wake();
   }
 
   function push(obj) {
@@ -185,6 +195,7 @@
     if (queue.length > most) {
       queue.splice(0, queue.length - most);
     }
+    wake();
   }
 
   function clock() {
@@ -234,7 +245,7 @@
     }
   }
 
-  function wake() {
+  function comeBack() {
     if (leaving || !table) {
       return;
     }
@@ -254,11 +265,11 @@
 
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "visible") {
-      wake();
+      comeBack();
     }
   });
-  window.addEventListener("pageshow", wake);
-  window.addEventListener("online", wake);
+  window.addEventListener("pageshow", comeBack);
+  window.addEventListener("online", comeBack);
 
   function roomLink(code) {
     return window.location.origin + window.location.pathname + "?room=" + code + "&g=bomb_factory";
@@ -608,7 +619,7 @@
     if (!link) {
       return;
     }
-    var text = arena || listener ? say(lang, "Join my room at Neon Arcade", "Vào phòng của mình ở Neon Arcade") : say(lang, "Join my card table at Neon Arcade", "Vào bàn bài của mình ở Neon Arcade");
+    var text = arena || listener || game === "caro" ? say(lang, "Join my room at Neon Arcade", "Vào phòng của mình ở Neon Arcade") : say(lang, "Join my card table at Neon Arcade", "Vào bàn bài của mình ở Neon Arcade");
     if (navigator.share) {
       navigator.share({ title: "Neon Arcade", text: text, url: link }).catch(function () {});
       return;
@@ -624,7 +635,7 @@
 
   function enterCode(flags) {
     var lang = flags & 1;
-    var requested = listener ? "board" : flags & 8 ? "bomb_factory" : flags & 2 ? "poker" : "tien_len";
+    var requested = listener ? "board" : flags & 8 ? "bomb_factory" : flags & 16 ? "caro" : flags & 2 ? "poker" : "tien_len";
     var asked = window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), flags & 8 ? typed : "");
     prompted |= 3;
     asked.then(function (raw) {
@@ -663,6 +674,9 @@
   function register_plugin(importObject) {
     importObject.env.arcade_tables_available = function () {
       return net() ? 1 : 0;
+    };
+    importObject.env.arcade_tables_duel = function () {
+      return net() && net().duel ? 1 : 0;
     };
     importObject.env.arcade_tables_join = function (kind, ptr, len) {
       join(kind, UTF8ToString(ptr, len));
@@ -760,5 +774,5 @@
       return table;
     },
   };
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_tables", version: 3 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_tables", version: 4 });
 })();

@@ -643,6 +643,7 @@ try {
   run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
   run("fail", "the server's rules module links the page's interface", ({ meta }) => addDep(meta, "core-wasm", "street-page"), false, null, "depends on workspace crate street-page");
   run("fail", "the two-person board games' rules depend on another crate", ({ meta }) => addDep(meta, "boards", "rng"));
+  run("fail", "the two-person board games' rules use the card rules", ({ meta }) => addDep(meta, "boards", "cards"));
   run("fail", "the two-person board games' rules export a function", ({ write }) => write("crates/boards/src/extra.rs", "pub extern \"C\" fn place() {}\n"), false, null, "in a pure crate");
   run("fail", "the property game's rules export a function", ({ write }) => write("crates/street/src/extra.rs", "pub extern \"C\" fn roll() {}\n"), false, null, "in a pure crate");
 

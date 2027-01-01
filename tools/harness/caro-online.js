@@ -1,0 +1,213 @@
+"use strict";
+const path = require("path");
+const wire = require("./lib/wire");
+const { printRecord } = require("./lib/report");
+
+const DESKTOP = { name: "desktop", width: 1100, height: 700, dpr: 1, touch: false };
+const SMALL = { name: "phone-small", width: 360, height: 640, dpr: 2, touch: true };
+const PHONE = { name: "phone-portrait", width: 390, height: 844, dpr: 2, touch: true };
+const LYING = { name: "phone-landscape", width: 844, height: 390, dpr: 2, touch: true };
+const SIDE = 15;
+const MIN_TARGET = 44;
+const WAIT = 90000;
+const SAYS = {
+  en: { wait: "Waiting for your friend…", turn: /^(Your|Their) turn · \d+ s \|/, row: ["You win! | Five in a row", "You lose | Five in a row"], late: ["You win! | Their time ran out", "You lose | Your time ran out"], up: "You lose | You gave up", again: "They want to play again" },
+  vi: { wait: "Đang chờ bạn của bạn…", turn: /^Lượt (của bạn|đối thủ) · \d+ giây \|/, row: ["Bạn thắng! | Năm quân liền một hàng", "Bạn thua | Năm quân liền một hàng"], late: ["Bạn thắng! | Đối thủ hết giờ", "Bạn thua | Bạn đã hết giờ"], up: "Bạn thua | Bạn đã xin thua", again: "Đối thủ muốn chơi lại" },
+};
+
+module.exports = async function runCaro(browser, site, api, opts, Driver) {
+  wire.scenario("caro-online");
+  const rec = { viewport: "desktop+phone", screen: "online-caro", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
+  const started = Date.now();
+  const players = [];
+  const check = (name, ok, detail = "") => rec.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
+  const probe = async (p) => {
+    try {
+      return JSON.parse((await p.d.state()).probe);
+    } catch (_) {
+      return null;
+    }
+  };
+  const until = async (p, what, test) => {
+    for (const end = Date.now() + WAIT; Date.now() < end; await p.d.frames(1)) {
+      const v = await probe(p);
+      if (v && test(v)) return v;
+    }
+    throw new Error(`${p.view.name}: waited in vain for ${what}: ${JSON.stringify(await probe(p))}`);
+  };
+  const open = async (view, lang) => {
+    const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr, hasTouch: view.touch, isMobile: view.touch });
+    const page = await context.newPage();
+    const p = { context, page, view, d: new Driver(page, await context.newCDPSession(page), view), refused: [], acts: [], says: SAYS[lang] };
+    players.push(p);
+    page.on("pageerror", (e) => rec.issues.push({ kind: "page error", text: `${view.name}: ${e}` }));
+    page.on("dialog", (d) => rec.issues.push({ kind: "native dialog", text: `${view.name}: ${d.message()}` }) && d.dismiss());
+    page.on("websocket", (ws) => {
+      ws.on("framesent", (f) => {
+        const m = JSON.parse(String(f.payload));
+        if (m.t === "act") p.acts.push(m);
+      });
+      ws.on("framereceived", (f) => {
+        const m = JSON.parse(String(f.payload));
+        if (m.t === "refused" && m.reason !== "too_fast") p.refused.push(m.reason);
+      });
+    });
+    return p;
+  };
+  const turnTo = async (p, view) => {
+    await p.page.setViewportSize({ width: view.width, height: view.height });
+    p.view = p.d.viewport = view;
+    await p.d.frames(3);
+  };
+  const still = async (p, label) => {
+    await p.d.frames(6);
+    const { targets } = await p.d.state();
+    const bad = Object.entries(targets)
+      .filter(([name]) => !["field", "status", "board"].includes(name))
+      .filter(([, r]) => r.w < MIN_TARGET - 0.5 || r.h < MIN_TARGET - 0.5 || r.x < -0.5 || r.y < -0.5 || r.x + r.w > p.view.width + 0.5 || r.y + r.h > p.view.height + 0.5)
+      .map(([name, r]) => `${name} ${r.w.toFixed(0)}x${r.h.toFixed(0)}`);
+    check(`${p.view.name}, ${label}: every button is at least ${MIN_TARGET} px and inside the window`, bad.length === 0, bad.join(", "));
+    const file = `${p.view.name}--online-caro-${label}.png`;
+    await p.page.screenshot({ path: path.join(opts.out, file), timeout: WAIT });
+    rec.shots.push({ file, label: `${p.view.name}: caro, ${label}` });
+  };
+  const everywhere = async (p, label) => {
+    const home = p.view;
+    for (const view of [SMALL, LYING, home]) {
+      await turnTo(p, view);
+      await still(p, label);
+    }
+  };
+  const named = async (p, name) => {
+    await p.page.waitForSelector("#arcade-sheet input", { timeout: WAIT });
+    await p.page.fill("#arcade-sheet input", name);
+    await p.page.click("#arcade-sheet-ok");
+    await p.page.waitForSelector("#arcade-sheet", { state: "detached", timeout: WAIT });
+  };
+  const spot = async (p, mv, dx = 0.5, dy = 0.5) => {
+    const b = await p.d.target("board");
+    const c = b.w / SIDE;
+    return [b.x + ((mv % SIDE) + dx) * c, b.y + (Math.floor(mv / SIDE) + dy) * c];
+  };
+  const play = async (p, mv) => {
+    await until(p, `its turn for ${mv}`, (v) => v.myTurn);
+    await p.d.pressAt(...(await spot(p, mv)), 1);
+    if ((await probe(p)).aims) {
+      await until(p, `the aim at ${mv}`, (v) => v.aim === mv);
+      await p.d.press("place", 1);
+    }
+    await until(p, `move ${mv} to be taken`, (v) => v.sent === -1 && !v.myTurn);
+  };
+
+  try {
+    const [a, b] = [await open(DESKTOP, "en"), await open(PHONE, "vi")];
+    const query = { seed: 1, step: 33, api: api.url };
+    await a.d.open(site.url, query);
+    check("the hub has a row for caro beside the card tables", await a.d.reveal("caro"));
+    await still(a, "hub");
+    await a.d.press("caro");
+    await until(a, "the entry screen", (v) => v.screen === "entry");
+    await still(a, "entry");
+    await a.d.press("create");
+    await named(a, "Lan");
+    const room = await until(a, "a room", (v) => v.screen === "waiting" && v.code.length === 8);
+    check("one button opens the room, which says that it waits for the friend", room.words.startsWith(a.says.wait), room.words);
+    await still(a, "waiting");
+    const link = new URL(await a.page.evaluate(() => window.arcadeTables.link()));
+    check("the link names the game and the code", link.searchParams.get("g") === "caro" && link.searchParams.get("room") === room.code, link.href);
+
+    await b.d.open(site.url, { ...query, room: room.code.toLowerCase(), g: "caro" });
+    await named(b, "Bảo");
+    const [va, vb] = [await until(a, "the game", (v) => v.screen === "playing"), await until(b, "the game", (v) => v.screen === "playing")];
+    check("the friend's link is enough: the game begins by itself, and each page says whose turn it is, a link's page in Vietnamese", va.myTurn !== vb.myTurn && a.says.turn.test(va.words) && b.says.turn.test(vb.words), `${va.words} / ${vb.words}`);
+    check("a mouse plays at once, a finger on small squares aims first", !va.aims && vb.aims);
+
+    const [first, second] = va.myTurn ? [a, b] : [b, a];
+    const win = [112, 113, 114, 115, 116];
+    const side = [22, 24, 26, 28];
+    await play(first, win[0]);
+    await play(second, side[0]);
+    await play(first, win[1]);
+    const near = side[1];
+    if (first === a) {
+      const from = b.acts.length;
+      await b.d.pressAt(...(await spot(b, near, 0.1, 0.9)), 1);
+      const aimed = await until(b, "an aim", (v) => v.aim >= 0);
+      check("a tap in the corner of a square aims at that square and plays nothing", aimed.aim === near && b.acts.length === from, `aim ${aimed.aim}, want ${near}`);
+      const [x, y] = await spot(b, near);
+      await b.d.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 0 }] });
+      await until(b, "the loupe", (v) => v.loupe);
+      await still(b, "loupe");
+      await b.d.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await until(b, "the loupe to go", (v) => !v.loupe && v.aim === near);
+      await everywhere(b, "aiming");
+      await b.d.press("place", 1);
+      await until(b, "the move", (v) => v.sent === -1 && !v.myTurn);
+    } else await play(second, near);
+    await still(a, "playing");
+    await still(b, "playing");
+    await play(first, win[2]);
+    await play(second, side[2]);
+    await play(first, win[3]);
+    await play(second, side[3]);
+    await play(first, win[4]);
+    const ends = [await until(a, "the end", (v) => v.screen === "results"), await until(b, "the end", (v) => v.screen === "results")];
+    check("both pages mark the same row", ends.every((v) => [...v.won].sort((x, y) => x - y).join() === win.join()), ends.map((v) => v.won.join()).join(" / "));
+    check("one page says that it won, the other that it lost, and both why", ends[0].words === a.says.row[first === a ? 0 : 1] && ends[1].words === b.says.row[first === b ? 0 : 1], ends.map((v) => v.words).join(" / "));
+    await still(a, "win");
+    await everywhere(b, "win");
+
+    await b.d.press("again", 1);
+    await until(a, "the friend's wish", (v) => v.words.endsWith(a.says.again));
+    await a.d.press("again", 1);
+    const next = await until(a, "the second game", (v) => v.screen === "playing" && v.n === 2);
+    check("play again stays in the room, on an empty board, and the other player begins", next.ply === 0 && next.code === room.code && next.myTurn === (first !== a), JSON.stringify(next));
+    const [slow, quick] = next.myTurn ? [a, b] : [b, a];
+    await slow.page.evaluate(() => (window.arcade.rest = true));
+    await new Promise((r) => setTimeout(r, 3000));
+    const drawn = await slow.page.evaluate(
+      () =>
+        new Promise((done) => {
+          const from = window.arcade.frame;
+          setTimeout(() => done(window.arcade.frame - from), 5000);
+        })
+    );
+    check("while nothing happens the page draws about once a second", drawn >= 1 && drawn <= 12, `${drawn} frames in 5 s`);
+    await slow.page.evaluate(() => (window.arcade.rest = false));
+    const late = await until(slow, "the time to run out", (v) => v.screen === "results");
+    const won = await until(quick, "the time to run out", (v) => v.screen === "results");
+    check("thirty seconds without a move lose the game, and both pages say so", late.words === slow.says.late[1] && won.words === quick.says.late[0], `${late.words} / ${won.words}`);
+    await still(a, "timeout");
+    await everywhere(b, "timeout");
+
+    await a.d.press("again", 1);
+    await until(b, "the friend's wish", (v) => v.words.endsWith(b.says.again));
+    await b.d.press("again", 1);
+    const third = await until(b, "the third game", (v) => v.screen === "playing" && v.n === 3);
+    const giver = third.myTurn ? b : a;
+    await giver.d.press("giveup", 1);
+    await giver.d.press("giveup", 1);
+    const gaveUp = await until(giver, "the end", (v) => v.screen === "results");
+    check("giving up takes two taps and ends the game", gaveUp.words === giver.says.up, gaveUp.words);
+    await b.d.press("leave", 1);
+    await until(b, "the entry screen", (v) => v.screen === "entry");
+    await a.d.press("again", 1);
+    const alone = await until(a, "the waiting room", (v) => v.screen === "waiting");
+    check("after the friend left the room waits again under its code", alone.code === room.code && alone.words.startsWith(a.says.wait), alone.words);
+    await turnTo(b, LYING);
+    await still(b, "entry");
+
+    check("the table refused no message of either page", players.every((p) => p.refused.length === 0), players.map((p) => p.refused.join("+") || "none").join(", "));
+  } catch (e) {
+    rec.issues.push({ kind: "harness", text: String(e.stack || e) });
+    for (const p of players) await still(p, "failed").catch(() => {});
+  } finally {
+    for (const p of players) await p.context.close().catch(() => {});
+  }
+  rec.seconds = (Date.now() - started) / 1000;
+  rec.notes.push(`the caro room took ${rec.seconds.toFixed(0)} s`);
+  check("no page errors, native dialogs or harness issues", rec.issues.length === 0, rec.issues.map((i) => `${i.kind}: ${String(i.text).split("\n").slice(0, 3).join(" ")}`).join(" | "));
+  rec.ok = rec.checks.length >= 15 && rec.checks.every((c) => c.ok);
+  printRecord(rec);
+  return [rec];
+};

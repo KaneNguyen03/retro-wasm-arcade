@@ -420,7 +420,27 @@ cờ caro first, in private rooms on the same routes, tickets, socket and limits
 for production and "on" for the PoC, which does what `TABLE_BOARD` does: while
 it is off the routes answer `bad_game`, a table 404 `unknown_room`, and a room
 still open ends its game with no winner and closes its sockets (4006,
-`switched off`) at its next event. No client plays them yet.
+`switched off`) at its next event.
+
+The hub plays them (`src/games/caro.rs`), on every server but the live one
+(`arcadeNet.duel`, as `arcadeNet.board`): switching production on takes that
+line as well as `TABLE_DUEL`. Where the server has no rooms for two the hub does
+not list the game. Its page:
+
+- **Starts the first game by itself,** as the host's, a second after both are
+  connected. Later games take PLAY AGAIN from both, or the host's START.
+- **Draws the player's stone at once** and takes it back when the table refuses
+  it or the line drops.
+- **Aims on a small board.** With a finger on squares under 44 px a tap only aims;
+  a loupe shows the squares round the finger while it is down, and Place plays.
+  A mouse, or a finger on larger squares, plays at once.
+- **Sends a move again** by itself when the table found it `too_fast`.
+- **Gives up after two taps,** and asks before it leaves a game, as leaving loses.
+- **Takes its seat again by the room's code,** once, when the table gave it up
+  while the page was away (`seat_lost`), such as in a messenger.
+- **Draws about once a second while nothing happens** (`ArcadeGame::rest`,
+  `arcadeRest` in `web/arcade_device.js`): input and messages wake it.
+
 
 - **Open:** `POST /v1/tables/rooms` with `{"game":"caro","room":"beginner"}`.
   `seats` is refused: a room has two. There is no public table, no bot and no

@@ -324,6 +324,10 @@ strings! {
     XdDealerBust XdDealerAceTen XdDealerTwoAces XdDealerFive XdRunWon XdRunLost XdRunEven
     BfNotOpen BfPlaying BfOutOfStep BfVoid BfRoundLost BfLive
     BfDailyLimit BfIdle BfRoomGone BfFull BfBusy BfClosed BfOtherTab BfSignedOut BfSeatClosed BfNoRounds BfBadCode BfTooMany BfLeftRoom BfNoName BfDropped BfLeave BfLeaveAsk BfLeaveBody BfReconnecting BfPlayers BfResult BfNewHost BfHostTag BfNeedTwo BfOldPage BfPing
+    CaLine CaRules CaHow CaWait CaSend CaShare CaBoth CaHost CaAway CaReadyStart CaMine
+    CaTheirs CaOffline CaSending CaBack CaAim CaAimed CaClick CaAhead CaYouAre CaPlace CaPick CaGiveUp
+    CaSure CaWon CaLost CaDraw CaStopped CaWhyRow CaWhyFull CaThemUp CaYouUp CaThemLate CaYouLate CaThemLeft
+    CaLong CaVoid CaAgain CaAsked CaWants CaNewFriend CaTaken CaRefused CaOld CaLeaveAsk CaLeaveBody
 }
 
 /// An amount as the card screens write it: thousands grouped the current
@@ -390,6 +394,7 @@ pub fn all_strings() -> impl Iterator<Item = &'static str> {
     TABLE.iter().flatten().copied().chain(CARDS.with(Cell::get).into_iter().flatten().copied()).chain(
         proto::GAME_IDS
             .into_iter()
+            .chain(proto::UNSCORED_GAMES)
             .filter_map(game_hint_vi)
             .flatten(),
     )
@@ -420,6 +425,7 @@ fn game_hint_vi(id: &str) -> Option<[&'static str; 2]> {
         "poker" => ["Nhấn một nút để chơi Hold'em", "Hai lá riêng + năm lá chung"],
         "bomb_factory" => ["Mũi tên hoặc WASD: di chuyển", "Space/Enter: thả bóng nước"],
         "solitaire" => ["Nhấn một chồng để đi bài", "Kéo bài thả vào chồng khác"],
+        "caro" => ["Nhấn vào ô để đánh", "Năm quân liền là thắng"],
         "xi_dach" => ["Nhấn Rút bài để lấy thêm lá", "Nhấn Dằn khi đủ 16 điểm"],
         _ => return None,
     })
@@ -436,6 +442,7 @@ pub fn game_line(id: &str) -> Option<S> {
         "bomb_factory" => S::LineBombFactory,
         "solitaire" => S::LineSolitaire,
         "xi_dach" => S::LineXiDach,
+        "caro" => S::CaLine,
         _ => return None,
     })
 }
@@ -468,7 +475,7 @@ pub(super) mod tests {
                 assert!(bad.is_empty(), "{key:?} has characters no font draws: {bad:?}");
             }
         }
-        for id in proto::GAME_IDS {
+        for id in proto::GAME_IDS.into_iter().chain(proto::UNSCORED_GAMES) {
             let lines = game_hint_vi(id).expect("a Vietnamese hint for every game");
             assert!(lines.iter().all(|s| s.chars().all(drawable)), "{id}");
         }

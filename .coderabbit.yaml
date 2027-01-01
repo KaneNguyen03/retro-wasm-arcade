@@ -104,7 +104,7 @@ reviews:
         known cycles: docs/architecture.md ("Client modules", "Allowed dependencies", "Known debts"). Flag a new
         edge that makes a listed debt worse (a game using the Lobby or another game, Shared using a group
         above it) and any new cycle.
-        May depend on: the cards and proto crates and third-party crates (today only macroquad); a new crate
+        May depend on: the arena, boards, cards and proto crates and third-party crates (today only macroquad); a new crate
         needs a reason in the PR. Never core-wasm, arcade-core (crates/core) or server code.
         Flag a value the server or the page also needs that is defined here instead of in crates/proto.
         Flag card-game rule, settlement or move-legality logic re-implemented here (it belongs in

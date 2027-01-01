@@ -30,6 +30,7 @@ const { writeReport, printRecord } = require("./lib/report");
 const runPoker = require("./poker-online");
 const runArena = require("./arena-online");
 const runBoard = require("./board-online");
+const runCaro = require("./caro-online");
 const wire = require("./lib/wire");
 const { ownCard, ownPlay, pointsTold, handsHeld, otherHand, retap, modal, sheetOverHand, resultsDue, nextHandAt, handAfter, lastHand, startDealt, playAgain } = require("./lib/table");
 
@@ -141,7 +142,7 @@ async function serveApi(state, arena) {
   const port = await freePort();
   const log = [];
   const configs = arena ? ["-c", "wrangler.toml", "-c", path.join("..", "services", "arena", "wrangler.toml")] : [];
-  const vars = arena ? [] : ["--var", "RANK_BUDGET_TEST:1", "--var", "TABLE_BOARD:on", "--var", "BOARD_WRITES_MOST:14"];
+  const vars = arena ? [] : ["--var", "RANK_BUDGET_TEST:1", "--var", "TABLE_BOARD:on", "--var", "TABLE_DUEL:on", "--var", "BOARD_WRITES_MOST:14"];
   const child = spawn(WRANGLER, ["dev", ...configs, "--local", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", state, "--show-interactive-dev-session=false", "--var", "ALLOW_LOCALHOST:true", ...vars], {
     cwd: SERVER_DIR,
     env,
@@ -1628,6 +1629,7 @@ async function main() {
       records.push(...(await runTable(browser, site, api, opts)));
       records.push(...(await runPoker(browser, site, api, opts, Driver)));
       records.push(...(await runBoard(browser, site, api, opts)));
+      records.push(...(await runCaro(browser, site, api, opts, Driver)));
     }
     if (!opts.tableOnly) records.push(...(await withArena(browser, site, opts)));
     if (!opts.arenaOnly) {
