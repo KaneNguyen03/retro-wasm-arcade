@@ -1,5 +1,5 @@
-import { PI, S2, ball, box, cap, cyl, dome, kit, T } from '../../../../shared/client/parts.js';
-import { bake } from '../../../../shared/client/bake.js';
+import { PI, S2, ball, box, cap, cyl, dome, kit } from '../../../../shared/client/parts.js';
+import { settle } from '../../settle.js';
 
 const SKIN = 0xf3c79a, INK = 0x2b2431, CHEEK = 0xf08f7f, SHIRT = 0xfffaf0, SCARF = 0xd8402f, SOLE = 0xf4f0e6;
 export const NEAR = { trousers: 0x2f5d9b, shoe: 0xd8402f, hair: 0x2b2431 };
@@ -8,9 +8,8 @@ const FUR = 0x6d6a78, PALE = 0xf3ead8, EAR = 0xf2a7a0;
 
 const k = kit(3);
 export const part = (parent, at, make, turn = [0, 0, 0]) => {
-  const group = k.grp(parent, at, turn), draft = new T.Group();
-  make(draft, k);
-  group.add(bake(draft));
+  const group = k.grp(parent, at, turn);
+  make(group);
   return group;
 };
 
@@ -52,6 +51,7 @@ export function pupil(parent, { trousers, shoe, hair, tails = false }) {
     });
     return { hip, knee };
   });
+  settle(root);
   root.scale.setScalar(1.15);
   return {
     root,
@@ -84,6 +84,7 @@ export function cat(parent) {
   });
   const tail = part(body, [-.22, .04, 0], g => k.F(g, cap(.03, .28), FUR, [-.06, .15, 0], { r: [0, 0, .4] }));
   const legs = [[.14, 1], [.14, -1], [-.14, 1], [-.14, -1]].map(([x, s]) => part(body, [x, -.07, s * .06], g => k.F(g, cap(.032, .08), PALE, [0, -.07, 0])));
+  settle(root);
   return {
     root,
     apply(time, way, scared) {

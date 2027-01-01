@@ -20,6 +20,7 @@ export const TEXT = {
     hitBag: 'It hit the bags.',
     hitCat: 'It hit the cat.',
     match: 'Result',
+    points: 'Score',
     over: 'Kicks over the bags',
   },
   vi: {
@@ -43,6 +44,7 @@ export const TEXT = {
     hitBag: 'Cầu vướng cặp.',
     hitCat: 'Cầu trúng mèo.',
     match: 'Tỉ số',
+    points: 'Điểm',
     over: 'Cú đá qua hàng cặp',
   },
 };

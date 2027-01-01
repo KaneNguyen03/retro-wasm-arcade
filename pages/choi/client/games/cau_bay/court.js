@@ -9,7 +9,7 @@ export const REACH = 9;
 
 export function court(scene, calm) {
   const ground = yard(scene), kids = [pupil(scene, NEAR), pupil(scene, FAR)], puss = cat(scene);
-  const was = [null, null], swung = [99, 99];
+  const was = [null, null], swung = [99, 99], paces = [0, 0];
   let kicks = 0, rally = null, scared = 99;
   const facing = [Math.PI, 0];
 
@@ -36,7 +36,7 @@ export function court(scene, calm) {
     ground.marks(coming ? ring(s) : null, coming && aiming && reaches(state, 0) ? forecast(state, 0) : null);
     kids.forEach((kid, i) => {
       const [x, , z] = place([people[i].x, 0, people[i].z]), before = was[i] ?? [x, z];
-      const moved = Math.hypot(x - before[0], z - before[1]), pace = ticks > 0 ? Math.min(1, moved / ticks / .05) : 0;
+      const moved = Math.hypot(x - before[0], z - before[1]), pace = paces[i] += ((ticks > 0 ? Math.min(1, moved / ticks / .05) : 0) - paces[i]) * .3;
       was[i] = [x, z];
       swung[i] += ticks;
       const ahead = i ? 0 : Math.PI;

@@ -1,5 +1,6 @@
 import { LANES, MOST, laneX } from './rules.js';
-import { PI, S2, T, ball, box, cyl, ext, kit, tor } from '../../../../shared/client/parts.js';
+import { settle } from '../../settle.js';
+import { PI, S2, ball, box, cyl, ext, kit, tor } from '../../../../shared/client/parts.js';
 import { part } from './people.js';
 import { UNIT, bagAt, dropped, fallen } from './view.js';
 
@@ -99,6 +100,7 @@ export function yard(scene) {
   const bad = part(root, [0, 0, 0], g => {
     for (const s of S2) k.F(g, box(.62, .13, .08, .02), 0xd62f2f, [0, 0, 0], { r: [0, 0, s * PI / 4], e: 1 });
   });
+  settle(root);
   let falling = null;
 
   return {

@@ -46,10 +46,11 @@ export const fallen = age => {
 export const dropped = age => 1.6 * (1 - clamp(age / 14)) ** 2;
 
 export const LESSON = 3;
-export const hint = (state, started, holding) => {
-  if (!started) return 'how';
-  if (state.ended || state.good[0] >= LESSON) return '';
+export const hint = (state, holding) => {
+  if (state.ended || state.good[0] >= 2 * LESSON) return '';
+  if (state.good[0] >= LESSON) return 'early';
   const { mode, side } = state.shuttle;
+  if (!state.good[0] && mode == 'held') return 'how';
   if (mode != 'fly' || side) return '';
   return holding ? 'letGo' : 'run';
 };

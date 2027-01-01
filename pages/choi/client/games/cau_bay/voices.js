@@ -40,13 +40,10 @@ const SHOTS = {
   lost() {
     for (const [i, f] of [440, 392, 330].entries()) tone({ at: .18 * i, f, d: .28, v: .14 });
   },
-  best() {
-    for (const [i, f] of [784, 988, 1175].entries()) tone({ at: .5 + .1 * i, f, d: .24, v: .12, type: 'sine' });
-  },
 };
 
 export const SOUNDS = Object.keys(SHOTS);
-export const play = (name, how) => SHOTS[name]?.(how);
+export const voice = (name, how) => SHOTS[name]?.(how);
 
 const RALLY = ['ground', 'bag', 'cat'];
 export const heard = ({ event, ended, last, shuttle }) => {

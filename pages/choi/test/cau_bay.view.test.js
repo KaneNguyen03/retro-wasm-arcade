@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { DEEP, SIDE, create, step } from '../client/games/cau_bay/rules.js';
+import { steer } from '../client/games/cau_bay/steer.js';
 import { TEXT } from '../client/games/cau_bay/text.js';
 import { CAMERA, KICK, LESSON, NEWS, drag, fov, hint, pose, reason, ring, wind } from '../client/games/cau_bay/view.js';
 import { SOUNDS, heard } from '../client/games/cau_bay/voices.js';
@@ -42,19 +43,21 @@ test('the landing ring closes as the shuttle comes down', () => {
   assert.deepStrictEqual([at(0).near, at(79).near, at(0).at], [false, true, [1, 2]]);
 });
 
-test('the hint line says how to play before the first touch and goes away once learned', () => {
+test('the hint line says how to play until the first kick goes over and goes away once learned', () => {
   const state = create(1, 1);
-  assert.strictEqual(hint(state, false, false), 'how');
+  assert.strictEqual(hint(state, false), 'how');
   while (state.shuttle.mode != 'fly') step(state, IDLE);
-  assert.deepStrictEqual([hint(state, true, false), hint(state, true, true)], ['run', 'letGo']);
+  assert.deepStrictEqual([hint(state, false), hint(state, true)], ['run', 'letGo']);
   state.good[0] = LESSON;
-  assert.strictEqual(hint(state, true, true), '');
+  assert.strictEqual(hint(state, true), 'early');
+  state.good[0] = 2 * LESSON;
+  assert.strictEqual(hint(state, true), '');
 });
 
 test('every word the game asks for exists in both languages', () => {
   assert.deepStrictEqual(Object.keys(TEXT.en), Object.keys(TEXT.vi));
   const end = (ended, why) => reason({ ended, last: { why } });
-  for (const key of ['how', 'run', 'letGo', ...Object.values(NEWS), end('near'), end('far', 'ground'), end('far', 'bag'), end('far', 'cat')]) assert.ok(TEXT.en[key] && TEXT.vi[key], key);
+  for (const key of ['how', 'run', 'letGo', 'early', ...Object.values(NEWS), end('near'), end('far', 'ground'), end('far', 'bag'), end('far', 'cat')]) assert.ok(TEXT.en[key] && TEXT.vi[key], key);
 });
 
 test('the wind is shown by its direction and strength', () => {
@@ -71,4 +74,28 @@ test('every event of a full round has a sound, and the end has its own', () => {
     }
   }
   assert.ok(made.has('toss') && made.has('ground') && (made.has('lost') || made.has('won')));
+});
+
+test('letting go of a finger or of Space kicks once; an arrow key only runs, and a pause lets go without a kick', () => {
+  const hand = steer(), one = { x: 20, z: 300 };
+  hand.move({ x: 50, y: 50 }, 390);
+  hand.release({ x: 50, y: 50 });
+  assert.deepStrictEqual(hand.next(one), { ...one, kick: false });
+  hand.press({ x: 100, y: 500 }, one);
+  assert.deepStrictEqual(hand.next(one), { ...one, kick: false });
+  hand.move({ x: 130, y: 500 }, 390);
+  assert.ok(hand.holding && hand.next(one).x > one.x);
+  hand.release({ x: 130, y: 500 });
+  assert.deepStrictEqual([hand.next(one).kick, hand.next(one).kick, hand.holding], [true, false, false]);
+  hand.press({ key: 'ArrowLeft' }, one);
+  assert.ok(hand.next(one).x < one.x);
+  hand.press({ key: 'Space' }, one);
+  hand.release({ key: 'ArrowLeft' });
+  assert.deepStrictEqual(hand.next(one), { ...one, kick: false });
+  hand.release({ key: 'Space' });
+  assert.ok(hand.next(one).kick);
+  hand.press({ x: 1, y: 1 }, one);
+  hand.drop();
+  hand.release({ x: 1, y: 1 });
+  assert.deepStrictEqual(hand.next(one), { ...one, kick: false });
 });
