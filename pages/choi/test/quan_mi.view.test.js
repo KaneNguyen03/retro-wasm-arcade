@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { GAP, TRAYS, create, step } from '../client/games/quan_mi/rules.js';
-import { TARGETS, gaze, lesson, nearest, pace, seen } from '../client/games/quan_mi/view.js';
+import { TARGETS, gaze, lesson, nearest, news, pace, seen } from '../client/games/quan_mi/view.js';
 
 const at = (over = {}) => Object.assign(create(1), { gap: 0, age: 100, talk: [] }, over);
 const bowlOf = (state, over) => ({ ...state.bowl, ...over });
@@ -14,6 +14,11 @@ test('a press finds the tray, the bowl or the bucket under it, and nothing far f
 });
 
 test('each tray has its own stare', () => {
+  const idle = gaze('');
+  for (const tray of TRAYS) {
+    const { turn, nod } = gaze(tray);
+    assert.ok(Math.hypot(turn - idle.turn, nod - idle.nod) >= .2, `${tray}: the head hardly moves`);
+  }
   const looks = TRAYS.map(tray => JSON.stringify(gaze(tray)));
   assert.strictEqual(new Set(looks).size, TRAYS.length);
   assert.ok(gaze('noodle').turn < 0 && gaze('egg').turn > 0 && gaze('onion').nod > gaze('beef').nod);
@@ -54,4 +59,13 @@ test('the hint says what to do next, until it has been done once', () => {
   assert.strictEqual(lesson(over, { bin: true, right: false }), '');
   assert.strictEqual(lesson(state, { bin: false, right: true }), '');
   assert.strictEqual(lesson({ ...state, gap: 9 }, learned), '');
+});
+
+test('no note about the cook takes the place of a stare, and a child speaks as a child', () => {
+  const state = at({ look: 'egg' });
+  for (const event of ['hot', 'cold', 'full']) assert.deepStrictEqual([news(state, event, 'auntie'), news({ ...state, look: '' }, event, 'auntie')], ['', event]);
+  assert.deepStrictEqual(['look', 'keep'].map(event => news(state, event, 'auntie')), ['look', 'keep']);
+  assert.deepStrictEqual(['wrong', 'left', 'right'].map(event => news(state, event, 'child')), ['wrongChild', 'leftChild', 'right']);
+  assert.strictEqual(news(state, 'wrong', 'teacher'), 'wrong');
+  assert.deepStrictEqual([news({ ...state, kind: 'rider', guest: 3 }, 'guest', 'auntie'), news({ ...state, kind: 'rider', guest: 4 }, 'guest', 'auntie')], ['rider', '']);
 });
