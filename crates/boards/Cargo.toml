@@ -1,0 +1,10 @@
+[package]
+name = "boards"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "The rules of the board games two people play by turns (cờ caro), for the hub and the server's tables. no_std, no dependencies."
+publish = false
+
+[dev-dependencies]
+rng = { path = "../rng" }
