@@ -4,11 +4,11 @@
   {
    "file": "bat_muoi.webp",
    "game": "bat_muoi",
-   "commit": "b5b6f6d",
-   "from": "the cover pose of tools/harness/small/bat_muoi.js in the pictures job, run 53189734765",
+   "commit": "2cfbca0",
+   "from": "the cover pose of tools/harness/small/bat_muoi.js in the pictures job, run 53194604462",
    "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
-   "bytes": 14870,
-   "sha256": "d7e12ed124a44d12f8997e5ddc024536a8b307c0a684d9f211fc0e3a6f06557d"
+   "bytes": 17216,
+   "sha256": "f40a827c047b097dd0669d2d7ec7559008883883603a4e2d7de20f05eb60ab12"
   },
   {
    "file": "keo_co.webp",
