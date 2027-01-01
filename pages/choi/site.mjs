@@ -32,20 +32,27 @@ a.tile:focus-visible, a.lobby:focus-visible { outline: 3px solid #1f6fb0; outlin
 .tile .fresh { position: absolute; top: 8px; left: 8px; padding: 2px 9px; border: 2.5px solid #07060c; border-radius: 8px; background: #ffd76a; font-size: 13px; font-style: normal }
 .more { align-self: start }
 .more a.lobby { margin: 0 }
+.more:nth-child(even) { grid-column: 1 / -1 }
 @media (min-width: 700px) {
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .big { grid-row: span 2 }
   .big a.tile { grid-template-rows: minmax(0, 1fr) auto; align-content: stretch }
   .big img { height: 100%; object-fit: cover }
+  .more:nth-child(n) { grid-column: auto }
+  .more:nth-child(3n + 1) { grid-column: 1 / -1 }
 }
 @media (min-width: 960px) {
   .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)) }
+  .more:nth-child(n) { grid-column: auto }
+  .more:nth-child(5n + 3) { grid-column: 1 / -1 }
 }
 @media (min-width: 640px) and (max-height: 480px) {
   .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)) }
   .big { grid-area: auto }
   .big a.tile { grid-template-rows: none; align-content: start }
   .big img { height: auto; object-fit: fill }
+  .more:nth-child(n) { grid-column: auto }
+  .more:nth-child(4n + 1) { grid-column: 1 / -1 }
 }
 `;
 
@@ -57,6 +64,8 @@ const card = (tile, first) => {
     + `<span class="text"><b class="name">${safe(name)}</b><span class="how">${safe(how)}</span>`
     + `<span class="marks">${marks.map(mark => `<i>${safe(mark)}</i>`).join('')}</span><span class="best" hidden></span></span></a></li>`;
 };
+export const cards = tiles => tiles.map((tile, i) => card(tile, i == 0)).join('');
+
 export async function buildSite({ dir, out, games, build }) {
   const home = join(dir, 'client/games');
   const folders = existsSync(home) ? (await readdir(home, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => e.name) : [];
@@ -71,7 +80,7 @@ export async function buildSite({ dir, out, games, build }) {
   };
   const bundle = async entry => (await build({ entryPoints: [entry], bundle: true, format: 'esm', target: 'es2022', minify: true, write: false, nodePaths: [join(dir, 'node_modules')] })).outputFiles[0].text;
   const script = await bundle(fileURLToPath(new URL('client/home.js', import.meta.url)));
-  const tiles = `<style>${CSS}</style>` + line('h1', 'title') + `<ul class="tiles" role="list">${TILES.map((tile, i) => card(tile, i == 0)).join('')}<li class="more">${line('a', 'lobby', ' class="lobby" href="../"')}</li></ul>`;
+  const tiles = `<style>${CSS}</style>` + line('h1', 'title') + `<ul class="tiles" role="list">${cards(TILES)}<li class="more">${line('a', 'lobby', ' class="lobby" href="../"')}</li></ul>`;
   await write('index.html', TEXT.vi.title, tiles, script);
   await write('404.html', TEXT.vi.lost, line('h1', 'lost') + line('a', 'back', ' href="/choi/"') + line('a', 'hub', ' href="/"'), script);
   await mkdir(join(out, 'covers'), { recursive: true });
