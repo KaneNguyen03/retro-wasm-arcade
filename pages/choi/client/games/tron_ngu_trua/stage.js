@@ -79,7 +79,7 @@ export function stage(canvas, calm, lost, best) {
       const { at, to } = camera(eye);
       cam.position.set(...at);
       cam.lookAt(...to);
-      raised = follow(raised, state.ended && cam.aspect < 1 ? .2 : 0, seconds / 2, calm);
+      raised = follow(raised, state.ended && cam.aspect < 1 ? (canvas.clientHeight < 700 ? .12 : .2) : 0, seconds / 2, calm);
       if (raised > .001) cam.setViewOffset(canvas.clientWidth, canvas.clientHeight, 0, raised * canvas.clientHeight, canvas.clientWidth, canvas.clientHeight);
       else if (cam.view) cam.clearViewOffset();
       renderer.render(scene, cam);

@@ -4,15 +4,17 @@ import { covering } from './view.js';
 const clamp = x => Math.min(1, Math.max(0, x));
 const OFF = { left: 0, warn: 0 };
 
-export const LEVELS = { fan: .3, cicadas: .34, bike: .6, breath: .2, step: .16 };
+export const LEVELS = { fan: .3, cicadas: .34, bike: .6, breath: .26, step: .14 };
+const WARNED = .7;
+const fading = show => show.power * (show.ending ? WARNED : 1);
 
 export function hear(state, known, holding) {
-  const show = kind => covering(state.covers.find(c => c.kind == kind) ?? OFF, known[kind] || 0);
+  const show = kind => covering((!state.ended && state.covers.find(c => c.kind == kind)) || OFF, known[kind] || 0);
   const fan = show('fan'), cicadas = show('cicadas'), bike = show('bike');
   const passed = bike.on ? 1 - bike.left : 0, stir = state.stir / FULL, covered = fan.on || cicadas.on || bike.on;
   return {
-    fan: { level: LEVELS.fan * fan.power, tick: fan.on ? 3 + 6 * fan.power : 0 },
-    cicadas: { level: LEVELS.cicadas * cicadas.power, thin: cicadas.on ? 1 - cicadas.power : 0 },
+    fan: { level: LEVELS.fan * fading(fan), pitch: .55 + .45 * fan.power, tick: fan.on ? 3 + 6 * fan.power : 0 },
+    cicadas: { level: LEVELS.cicadas * fading(cicadas), thin: cicadas.on ? 1 - cicadas.power : 0 },
     bike: { level: bike.on ? LEVELS.bike * (.15 + .85 * Math.sin(Math.PI * passed)) : 0, pitch: 1 + .1 * Math.cos(Math.PI * passed) },
     breath: state.ended
       ? { level: 0, rate: 0, uneven: 0, mumble: 0 }

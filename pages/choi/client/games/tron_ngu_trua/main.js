@@ -14,6 +14,7 @@ const seed = asked.has('seed') ? Number(asked.get('seed')) >>> 0 : null;
 const t = TEXT[lang];
 const ID = 'tron_ngu_trua';
 const BEAT_MS = 600;
+const GUARD_MS = 400;
 const NOTE_MS = 1400;
 const KINDS = ['fan', 'cicadas', 'bike'];
 const CSS = `
@@ -36,7 +37,7 @@ canvas, #flash { position: fixed; inset: 0; width: 100%; height: 100%; display: 
 #words p[role]:empty { display: block; position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%) }
 #strip { position: absolute; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; pointer-events: none }
 #strip > div { padding: 3px 6px 5px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff7df; font-size: 13px; text-align: center }
-#strip > div[hidden] { display: none }
+#strip[hidden], #strip > div[hidden] { display: none }
 #strip .bar { height: 10px }
 #gone { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 20px; background: #f3bd90; text-align: center }
 #gone[hidden] { display: none }
@@ -115,12 +116,15 @@ const ui = around({
     keepSound(on);
     sound(on);
   },
-  again: () => again(),
+  again: () => again(true),
 });
 sound(soundOn());
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const lost = () => { gone.hidden = false; };
+const lost = () => {
+  gone.hidden = false;
+  rest(true);
+};
 let view = null;
 try {
   view = stage(canvas, calm, lost, seed !== null);
@@ -139,6 +143,8 @@ function fresh() {
 }
 
 let state = fresh();
+let before = best(ID);
+let toldAt = 0;
 let known = {};
 let started = false;
 let holder = null;
@@ -156,10 +162,15 @@ function note(text) {
   notedAt = performance.now();
 }
 
+function keep() {
+  if (seed === null && started) keepBest(ID, state.score);
+}
+
 function pause() {
-  if (!started || state.ended || ui.paused || !gone.hidden) return;
+  if (state.ended || ui.paused || !gone.hidden) return;
   holder = null;
   owed = 0;
+  keep();
   rest(true);
   ui.open(soundOn());
 }
@@ -167,12 +178,13 @@ function pause() {
 function resume() {
   if (!ui.paused) return;
   ui.close();
-  rest(false);
+  rest(!gone.hidden);
 }
 
-function again() {
-  if (!state.ended || performance.now() - endedAt < BEAT_MS) return;
+function again(button) {
+  if (!state.ended || !told || (!button && performance.now() - toldAt < GUARD_MS)) return;
   state = fresh();
+  before = best(ID);
   known = {};
   told = false;
   if (!taught(learned)) learned = { crept: 0, stood: 0 };
@@ -182,7 +194,8 @@ function again() {
 
 function tell() {
   told = true;
-  const reason = state.ended == 'caught' ? t.caught : t.timeUp, before = best(ID), topped = seed === null && keepBest(ID, state.score);
+  toldAt = performance.now();
+  const reason = state.ended == 'caught' ? t.caught : t.timeUp, topped = seed === null && state.score > before;
   write(said, '');
   ui.result({ title: reason, best: topped, lines: [[t.noon, state.noon], [t.scoreName, state.score], [t.best, topped ? state.score : before]] });
   if (topped) heardBy.play('best');
@@ -204,10 +217,14 @@ function tick() {
     requestAnimationFrame(() => { flash.style.transition = ''; flash.style.opacity = 0; });
   } else if (state.event) note(t[state.event]);
   known = spans(known, state.covers);
-  if (state.ended) [endedAt, holder] = [performance.now(), null];
+  if (state.ended) {
+    [endedAt, holder] = [performance.now(), null];
+    keep();
+  }
 }
 
 function hud(now) {
+  strip.hidden = told;
   write(count, started ? `${t.noon} ${state.noon} · ${state.score} ${t.score}` : t.title);
   stir.fill.style.cssText = `width: ${100 * state.stir / FULL}%; background: #d64f86`;
   time.fill.style.cssText = `width: ${100 * state.timeLeft / level(state.noon).time}%; background: #3f97d6`;
@@ -248,7 +265,7 @@ function frame(now) {
 }
 
 function power(kind) {
-  const cover = state.covers.find(c => c.kind == kind);
+  const cover = !state.ended && state.covers.find(c => c.kind == kind);
   return cover ? covering(cover, known[kind] || 0).power : 0;
 }
 
@@ -256,6 +273,7 @@ function press(event) {
   const key = event.type == 'keydown';
   wake();
   if (key && !event.repeat && (event.code == 'Escape' || event.code == 'KeyP')) return ui.paused ? resume() : pause();
+  if (key && event.repeat && event.code == 'Space') event.preventDefault();
   if (event.target.closest?.('a, button') || (key && event.code != 'Space')) return;
   event.preventDefault();
   if (event.repeat || holder !== null || !gone.hidden || ui.paused) return;
@@ -271,8 +289,11 @@ function release(event) {
 function away() {
   holder = null;
   owed = 0;
-  if (started && !state.ended) pause();
-  else rest(document.hidden);
+  if (started && !state.ended) {
+    state.moving = false;
+    state.bird = 0;
+    pause();
+  } else if (!ui.paused) rest(document.hidden || !gone.hidden);
 }
 
 addEventListener('pointerdown', press);

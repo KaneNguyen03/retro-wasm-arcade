@@ -40,7 +40,10 @@ reads and writes only keys under `retro-wasm-arcade:choi.<id>`, and the sound
 switch of all small games is `retro-wasm-arcade:choi.sound`. One file does it,
 `pages/choi/client/store.js`; `checkPages` refuses `localStorage`,
 `sessionStorage`, `indexedDB`, a cookie and the hub's account key anywhere
-else under `pages/choi/client/`, by name and inside a string.
+else under `pages/choi/client/` and in the files of `pages/shared/client/`
+that a small game may import, by name and inside a string; inside `store.js`
+it refuses the text `net.` and the name `clear`. A browser that refuses
+storage gets the values kept for the visit.
 
 What every small game shares lives in `pages/choi/client/`: `frame.js` (the
 pause button and panel, the results card), `store.js` and `sound.js` (Web

@@ -151,4 +151,10 @@ async function checks(g, fail) {
   if (pos != 0) fail(`the hold went on into the next noon: the child stands at ${pos} after 30 ticks with the button still down`);
 }
 
-module.exports = { pictures, hold, far, checks };
+async function lose(g) {
+  await g.change(QUIET);
+  await g.change((s) => { s.stir = 960; });
+  await g.until((s) => s.ended == "caught");
+}
+
+module.exports = { pictures, hold, far, checks, lose };

@@ -15,7 +15,9 @@ test('a quiet house sounds of grandmother alone, so the silence is clear', () =>
 
 test('the fan hums at one level and its blades tick slower through the last half second', () => {
   const running = hear(house({ fan: 100 }), KNOWN, false), ending = hear(house({ fan: 15 }), KNOWN, false), last = hear(house({ fan: 1 }), KNOWN, false);
-  assert.deepStrictEqual([running.fan.level, running.fan.tick], [LEVELS.fan, 9]);
+  assert.deepStrictEqual([running.fan.level, running.fan.tick, running.fan.pitch], [LEVELS.fan, 9, 1]);
+  const warned = hear(house({ fan: WARN }), KNOWN, false).fan;
+  assert.ok(Math.abs(warned.level - .7 * LEVELS.fan) < 1e-9 && warned.pitch == 1 && ending.fan.pitch < 1 && last.fan.pitch >= .55);
   assert.ok(ending.fan.tick < running.fan.tick && last.fan.tick < ending.fan.tick && last.fan.tick >= 3);
   assert.ok(ending.fan.level < running.fan.level && last.fan.level > 0);
 });
@@ -24,6 +26,7 @@ test('the cicadas thin out before they stop', () => {
   const full = hear(house({ cicadas: 80 }), KNOWN, false), ending = hear(house({ cicadas: 10 }), KNOWN, false);
   assert.deepStrictEqual([full.cicadas.level, full.cicadas.thin], [LEVELS.cicadas, 0]);
   assert.ok(ending.cicadas.thin > .6 && ending.cicadas.level < full.cicadas.level / 2);
+  assert.ok(Math.abs(hear(house({ cicadas: WARN }), KNOWN, false).cicadas.level - .7 * LEVELS.cicadas) < 1e-9);
 });
 
 test('the motorbike comes, passes and leaves, falls in pitch as it goes, and is the loudest thing in the house', () => {
@@ -64,4 +67,11 @@ test('a snore is a rumble in, a pause, air out and a pause; an uneven breath cha
     paces.add(Math.round((uneven - before) * 6000));
   }
   assert.ok(Math.abs(even - 3) < 1e-9 && paces.size > 3);
+});
+
+test('an ended run is a house without noise, whatever was on when it ended', () => {
+  for (const ended of ['caught', 'time']) {
+    const h = hear(house({ fan: 100, cicadas: 80, bike: 90, stir: FULL, ended }), KNOWN, true);
+    assert.deepStrictEqual([h.fan.level, h.fan.tick, h.cicadas.level, h.bike.level, h.breath.level, h.step], [0, 0, 0, 0, 0, 0]);
+  }
 });

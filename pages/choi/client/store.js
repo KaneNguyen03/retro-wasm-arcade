@@ -9,7 +9,10 @@ const box = () => {
   }
 };
 
+const visit = new Map();
+
 function read(name) {
+  if (visit.has(name)) return visit.get(name);
   try {
     const kept = JSON.parse(box()?.getItem(PREFIX + name) ?? 'null');
     return kept && typeof kept == 'object' && kept.v === VERSION ? kept : null;
@@ -19,9 +22,14 @@ function read(name) {
 }
 
 function write(name, value) {
+  const kept = { v: VERSION, ...value };
   try {
-    box()?.setItem(PREFIX + name, JSON.stringify({ v: VERSION, ...value }));
+    const shelf = box();
+    shelf.setItem(PREFIX + name, JSON.stringify(kept));
+    if (shelf.getItem(PREFIX + name) !== JSON.stringify(kept)) throw new Error('not kept');
+    visit.delete(name);
   } catch {
+    visit.set(name, kept);
     return false;
   }
   return true;

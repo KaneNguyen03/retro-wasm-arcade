@@ -33,7 +33,7 @@ export function rest(still) {
 
 export function sound(on) {
   wanted = on;
-  if (out) out.gain.setTargetAtTime(on ? LEVEL : 0, ctx.currentTime, .03);
+  if (out) out.gain.setTargetAtTime(on ? LEVEL : 0, ctx.currentTime, resting ? .001 : .03);
 }
 
 const swell = (gain, t, d, v, attack) => {
@@ -43,14 +43,15 @@ const swell = (gain, t, d, v, attack) => {
   gain.gain.linearRampToValueAtTime(0, t + d + .02);
 };
 
-export function tone({ at = 0, f, g = f, d = .2, v = .2, type = 'triangle', attack = .01 }) {
+export function tone({ at = 0, f, g = f, d = .2, v = .2, type = 'triangle', attack = .01, cut = 20000 }) {
   if (!ctx || ctx.state != 'running') return;
-  const t = ctx.currentTime + at, wave = ctx.createOscillator(), gain = ctx.createGain();
+  const t = ctx.currentTime + at, wave = ctx.createOscillator(), soft = ctx.createBiquadFilter(), gain = ctx.createGain();
+  soft.frequency.value = cut;
   wave.type = type;
   wave.frequency.setValueAtTime(f, t);
   wave.frequency.exponentialRampToValueAtTime(Math.max(20, g), t + d);
   swell(gain, t, d, v, attack);
-  wave.connect(gain).connect(out);
+  wave.connect(soft).connect(gain).connect(out);
   wave.start(t);
   wave.stop(t + d + .05);
 }
@@ -66,6 +67,6 @@ export function puff({ at = 0, f, g = f, d = .2, v = .2, q = 1, type = 'bandpass
   band.frequency.exponentialRampToValueAtTime(Math.max(20, g), t + d);
   swell(gain, t, d, v, attack);
   air.connect(band).connect(gain).connect(out);
-  air.start(t, at % 1);
+  air.start(t, 2 * Math.random());
   air.stop(t + d + .05);
 }

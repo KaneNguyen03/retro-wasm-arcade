@@ -59,10 +59,13 @@ async function played(id, game, open, fail, say) {
     if ((await tick(g)) != before || !(await g.page.evaluate(() => window.choi.paused))) fail(`${id}: ${what}, and the rules ran on`);
   };
   const goes = async (g, what) => {
+    const stood = await g.page.evaluate(() => window.choi.state.pos);
     await g.page.click("#go");
     const before = await tick(g);
     await g.page.waitForFunction((t) => window.choi.state.tick > t + 5, before, { timeout: 20000 }).catch(() => fail(`${id}: after ${what}, "go on" did not go on`));
     if (await g.page.evaluate(() => window.choi.paused)) fail(`${id}: after ${what}, the pause panel stayed`);
+    const moved = (await g.page.evaluate(() => window.choi.state.pos)) - stood;
+    if (moved) fail(`${id}: after ${what}, the press on "go on" moved the player by ${moved}`);
   };
 
   const run = await open(360, 640);
@@ -111,9 +114,21 @@ async function played(id, game, open, fail, say) {
   const wide = await open(844, 390);
   await wide.start();
   await game.checks?.(wide, (what) => fail(`${id}: ${what}`));
+  await wide.page.keyboard.down("Space");
+  await game.lose(wide);
+  await wide.shown("#card");
+  await wide.wait(300);
+  await wide.page.keyboard.up("Space");
+  await wide.wait(600);
+  if (!(await wide.page.isVisible("#card"))) fail(`${id}: letting go of Space after the end closed the results card`);
   await wide.close();
 
+  const HUB = "retro-wasm-arcade:net.account", PLANTED = '{"planted":true}';
   const plain = await open(360, 640, {}, false);
+  await plain.page.evaluate(([key, value]) => localStorage.setItem(key, value), [HUB, PLANTED]);
+  await plain.page.click("#pause");
+  await plain.shown("#panel").catch(() => fail(`${id}: the pause button did not open the panel before the first press`));
+  await plain.page.click("#go");
   const blind = async () => {
     await plain.start();
     await plain.wait(300);
@@ -127,9 +142,20 @@ async function played(id, game, open, fail, say) {
   say(`${id}: a run without seed scored ${first}, stored ${stored}`);
   if (!(first > 0) || stored !== first) fail(`${id}: a run without seed scored ${first} and stored ${stored}`);
   if (!(await plain.page.isVisible("#card .fresh"))) fail(`${id}: the first best score is not marked as new`);
+  await plain.size(844, 390);
+  await plain.wait(600);
+  await plain.page.screenshot({ path: path.join(out, `${id}-15-new-best-844x390.png`) });
+  const cut = await plain.page.evaluate(() => {
+    const again = document.querySelector("#again").getBoundingClientRect(), mark = document.querySelector("#card .fresh").getBoundingClientRect();
+    return again.bottom > innerHeight || again.right > innerWidth || mark.top < 0;
+  });
+  if (cut) fail(`${id}: the results card with a new best does not fit a window of 844 by 390`);
+  await plain.size(360, 640);
+  await plain.page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ v: 1, best: 5000 })), `retro-wasm-arcade:choi.${id}`);
   await plain.again();
   const [, second, best2] = await blind();
-  if (best2 !== Math.max(first, second)) fail(`${id}: after a reload the card shows best ${best2}, stored was ${first}, this run ${second}`);
+  if (best2 !== 5000 || second >= 5000) fail(`${id}: after a reload the card shows best ${best2} for a stored 5000 and a run of ${second}`);
+  if (await plain.page.isVisible("#card .fresh")) fail(`${id}: a run of ${second} under a stored best of 5000 is marked as new`);
   await plain.again();
   await plain.start();
   await plain.wait(300);
@@ -144,6 +170,10 @@ async function played(id, game, open, fail, say) {
   await plain.shown("#panel");
   const pressed = await plain.page.getAttribute("#sound", "aria-pressed");
   if (off !== false || pressed != "false") fail(`${id}: the sound switch was not remembered (stored ${off}, shown ${pressed})`);
+  const shelf = await plain.page.evaluate(() => Object.fromEntries(Object.keys(localStorage).map((key) => [key, localStorage.getItem(key)])));
+  if (shelf[HUB] !== PLANTED) fail(`${id}: the hub's account key was changed to ${shelf[HUB]}`);
+  const strange = Object.keys(shelf).filter((key) => ![HUB, `retro-wasm-arcade:choi.${id}`, "retro-wasm-arcade:choi.sound"].includes(key));
+  if (strange.length) fail(`${id}: the game keeps ${strange.join(", ")}`);
   await plain.close();
 }
 

@@ -40,8 +40,8 @@ export const taught = seen => seen.stood >= LESSON.stood;
 
 export const within = ([x, y], wide, top, bottom) => [clamp(x, 44, Math.max(44, wide - 44)), clamp(y, top + 14, Math.max(top + 14, bottom - 14))];
 export const apart = points => points.reduce((placed, [x, y]) => {
-  const near = placed.filter(([px, py]) => Math.abs(px - x) < 110 && Math.abs(py - y) < 22);
-  return [...placed, [x, near.length ? Math.max(...near.map(([, py]) => py)) + 22 : y]];
+  for (const [px, py] of [...placed].sort((a, b) => a[1] - b[1])) if (Math.abs(px - x) < 110 && Math.abs(py - y) < 22) y = py + 22;
+  return [...placed, [x, y]];
 }, []);
 
 export const spans = (before, covers) => Object.fromEntries(covers.map(c => [c.kind, c.left > 0 ? Math.max(before[c.kind] || 0, c.left) : 0]));

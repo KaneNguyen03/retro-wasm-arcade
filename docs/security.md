@@ -17,6 +17,8 @@ code review:
 - points, run tickets, caps, the leaderboard;
 - coins, the coin ledger, stakes and wagers, card tables that play for coins;
 - the client side of these: `web/arcade_net.js`, `src/online.rs`, `src/points.rs`;
+- `pages/choi/client/store.js`, the one file of the small games that keeps anything on the device: it shares
+  the hub's origin, and so the storage that holds the player's device key;
 - dependencies (`Cargo.toml`, any `package.json`), the `Jenkinsfile`,
   `.github/workflows/`, `scripts/deploy*.sh`, `.gitleaks.toml`, `deny.toml`.
 

@@ -6,7 +6,7 @@ const CSS = `
 #panel { top: 0; bottom: 0; place-content: center; padding: 20px; background: rgba(12, 11, 22, .45) }
 #panel > div, #card > div { display: grid; gap: 10px; width: min(100%, 340px); padding: 16px; border: 2.5px solid #07060c; border-radius: 14px; background: #fff7df }
 #card { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); padding: 0 10px; pointer-events: none }
-#card > div { pointer-events: auto; max-height: 50vh }
+#card > div { pointer-events: auto }
 #panel h2, #card h2 { margin: 0; font-size: 18px }
 #panel button, #panel a, #card button { display: flex; align-items: center; justify-content: center; min-height: 46px; margin: 0; padding: 0 16px; border: 2.5px solid #07060c; border-radius: 10px; background: #efe3c6; color: #07060c; font: inherit; text-decoration: none }
 #panel button:focus-visible, #panel a:focus-visible, #card button:focus-visible, #pause:focus-visible { outline: 3px solid #3f97d6; outline-offset: 2px }
@@ -15,7 +15,7 @@ const CSS = `
 #card dd { margin: 0; text-align: right }
 #card .fresh { margin: 0; padding: 4px 8px; border-radius: 8px; background: #ffd76a; font-size: 14px }
 @media (min-aspect-ratio: 1/1) {
-  #card { left: auto; right: 10px; width: 340px; padding: 0 }
+  #card { left: auto; right: calc(10px + env(safe-area-inset-right, 0px)); width: 340px; padding: 0 }
 }
 `;
 
@@ -68,6 +68,9 @@ export function frame({ bar, root, words: t, pause, resume, sound, again }) {
   card.setAttribute('role', 'dialog');
   const reason = el('h2', slip), fresh = el('p', slip, t.fresh), rows = el('dl', slip), more = el('button', slip, t.again, 'again');
   fresh.className = 'fresh';
+  fresh.id = 'card-best';
+  rows.id = 'card-rows';
+  card.setAttribute('aria-describedby', 'card-best card-rows');
   more.type = 'button';
   more.onclick = again;
   root.tabIndex = -1;

@@ -170,5 +170,7 @@ test('a sound word stays between the top bar and the strip, away from the edges,
   assert.deepStrictEqual(within([50, 50], 60, 180, 100), [44, 194]);
   assert.deepStrictEqual(apart([[200, 100], [420, 100], [230, 110], [260, 105]]), [[200, 100], [420, 100], [230, 122], [260, 144]]);
   assert.deepStrictEqual(apart([[200, 100], [200, 130]]), [[200, 100], [200, 130]]);
+  assert.deepStrictEqual(apart([[200, 100], [210, 100], [220, 100]]), [[200, 100], [210, 122], [220, 144]]);
+  assert.deepStrictEqual(apart([[200, 130], [210, 100], [220, 110]]), [[200, 130], [210, 100], [220, 152]]);
   assert.deepStrictEqual(apart([]), []);
 });

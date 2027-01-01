@@ -222,7 +222,9 @@ green. `pictures` builds only the small games (no Rust) and runs
 file in `tools/harness/small/` asks for (artifact `small-games-pictures`,
 kept 7 days), and fails on a page or console error, a lost picture, a page
 that scrolls, a game that does not start at the first tap or a frame in which
-nothing was drawn. `check` runs the full `scripts/check.sh` (lint,
+nothing was drawn. It also plays each game: a scripted run to the results
+card, pause, the best score and the sound switch
+([ADR 0018](adr/0018-small-games-in-one-package.md) lists every reason it fails). `check` runs the full `scripts/check.sh` (lint,
 security, test, server, build, browser, online; no step skipped). Both run on every
 pull request to `main`: when it is opened, reopened, marked ready for review
 and on each push to it. It can also be started by hand on any branch

@@ -601,6 +601,9 @@ try {
     run("fail", `a small game uses ${what}`, ({ write }) => write("pages/choi/client/games/demo/main.js", `${code}\nexport const g = 1;\n`), false, KEEPS);
   }
   run("fail", "the small games' frame keeps something itself", ({ edit }) => edit("pages/choi/client/frame.js", (t) => t + "\nexport const kept = () => localStorage.length;\n"), false, KEEPS);
+  run("fail", "a shared file that a small game may import keeps something", ({ edit }) => edit("pages/shared/client/quality.js", (t) => t + "\nexport const kept = () => localStorage.length;\n"), false, KEEPS);
+  run("fail", "the small games' store names a hub key", ({ edit }) => edit("pages/choi/client/store.js", (t) => t + "\nexport const other = () => box()?.getItem('retro-wasm-arcade:net.table');\n"), false, "touches only the small games' own keys");
+  run("fail", "the small games' store empties the shelf", ({ edit }) => edit("pages/choi/client/store.js", (t) => t + "\nexport const wipe = () => box()?.clear();\n"), false, "touches only the small games' own keys");
   run("pass", "the small games' store uses localStorage, and a board page may", ({ edit, write }) => {
     edit("pages/choi/client/store.js", (t) => t + "\nexport const size = () => localStorage.length;\n");
     write(PAGE, "export const size = () => localStorage.length;\n");

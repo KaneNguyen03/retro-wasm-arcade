@@ -947,7 +947,10 @@ function checkPages(root) {
       if (!client) continue;
       for (const t of tokenize(text)) {
         if (t.type === "name" && PAGE_CALLS.includes(t.value)) errors.push(`${shown}:${t.line}: ${t.value}; a page calls no server`);
-        if (e.name === SMALL_GAMES && rel !== SMALL_STORE && (t.type === "name" || t.type === "string") && KEPT.test(t.value)) errors.push(`${shown}:${t.line}: ${t.value}; only ${SMALL_STORE} keeps anything on the device (docs/adr/0018)`);
+        const word = t.type === "name" || t.type === "string";
+        const small = e.name === SMALL_GAMES || (isShared && SHARED_KIT.includes(rel));
+        if (small && !(e.name === SMALL_GAMES && rel === SMALL_STORE) && word && KEPT.test(t.value)) errors.push(`${shown}:${t.line}: ${t.value}; only ${SMALL_STORE} keeps anything on the device (docs/adr/0018)`);
+        if (e.name === SMALL_GAMES && rel === SMALL_STORE && ((t.type === "string" && t.value.includes("net.")) || (t.type === "name" && t.value === "clear"))) errors.push(`${shown}:${t.line}: ${t.value}; ${SMALL_STORE} touches only the small games' own keys (docs/adr/0018)`);
       }
     }
   }
