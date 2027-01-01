@@ -150,6 +150,9 @@ async function pairKeepsNothing(open, fail) {
 }
 
 async function checks(g, fail, open) {
+  await g.freeze(true);
+  await pairKeepsNothing(open, fail);
+  await g.freeze(false);
   const hit = (selector) => g.page.$eval(selector, (one) => {
     const { left, top, width, height } = one.getBoundingClientRect(), there = document.elementFromPoint(left + width / 2, top + height / 2);
     return { width, height, there: one == there || one.contains(there), name: `${one.className} ${one.getAttribute("aria-label")}` };
@@ -171,7 +174,6 @@ async function checks(g, fail, open) {
   await g.ticks(20);
   const left = await g.page.evaluate((from) => window.choi.state.plots[from], move.from);
   if (left >= before[move.from].n) fail(`Enter on the right arrow did not sow plot ${move.from + 1}: ${left} grains lie there`);
-  await pairKeepsNothing(open, fail);
 }
 
 async function lose(g) {
