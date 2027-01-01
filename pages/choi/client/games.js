@@ -3,7 +3,7 @@ export const GAMES = [
     id: 'nhay_day',
     vi: 'Quay Dây',
     en: 'Rope Turner',
-    listed: false,
+    listed: true,
     players: 1,
     minutes: 2,
     how: { vi: 'Quay dây cho đúng nhịp nhảy của cả nhóm bạn', en: 'Turn the rope to the beat your friends hop to' },

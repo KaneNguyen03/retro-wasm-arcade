@@ -2,6 +2,15 @@
  "note": "Covers of the small games' home page: screenshots of our own games, made by the checks themselves (docs/adr/0018). No picture from elsewhere.",
  "covers": [
   {
+   "file": "nhay_day.webp",
+   "game": "nhay_day",
+   "commit": "85f67fd",
+   "from": "the cover pose of tools/harness/small/nhay_day.js in the pictures job, run 53203152985",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 35702,
+   "sha256": "39f8aa923b44e0e620536c85e69fe9e537e1b9e8b23710c912a8b01b50871298"
+  },
+  {
    "file": "tron_ngu_trua.webp",
    "game": "tron_ngu_trua",
    "commit": "d54f8ad",
