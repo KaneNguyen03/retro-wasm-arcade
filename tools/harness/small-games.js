@@ -211,12 +211,27 @@ async function played(id, game, open, fail, say) {
   await fresh();
   const begun = await run.page.evaluate(() => window.choi.state), from = JSON.stringify(await run.change(game.still));
   if (game.far(begun)) fail(`${id}: far() of tools/harness/small/${id}.js is true right after the start, so it says nothing about the scripted run`);
+  const paused = (want) => run.page.waitForFunction((v) => window.choi.paused == v, want, { timeout: 20000 }).then(() => true, () => false);
+  const onward = async (what) => {
+    const before = await tick(run);
+    await run.page.waitForFunction((t) => window.choi.state.tick > t + 5, before, { timeout: 20000 }).catch(() => fail(`${id}: in the scripted run, after ${what}, the rules did not go on`));
+  };
+  await run.page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  if (!(await paused(true))) fail(`${id}: in the scripted run, a lost focus did not pause`);
+  await run.page.keyboard.press("Escape");
+  if (!(await paused(false))) fail(`${id}: in the scripted run, Escape did not close the pause panel`);
+  await onward("a lost focus and Escape");
+  await run.page.click("#pause");
+  if (!(await paused(true))) fail(`${id}: in the scripted run, the pause button did not pause`);
+  await run.page.click("#go");
+  if (!(await paused(false))) fail(`${id}: in the scripted run, "go on" did not close the pause panel`);
+  await onward('the pause button and "go on"');
   await game.play(run);
   const end = await run.page.evaluate(() => window.choi.state);
   if (JSON.stringify(await run.change(game.still)) == from) fail(`${id}: still() of tools/harness/small/${id}.js gives ${from} at the start of the scripted run and at its end, so "go on" is held to nothing`);
   const shown = await run.card(), rows = game.card(end).map(String), best = scored ? Number(shown.pop()) : 0;
   say(`${id}: the scripted run ended ${end.ended} with ${rows.join(", ")} on its card after ${end.tick} ticks`);
-  if (!end.ended || !game.far(end)) fail(`${id}: the scripted run ended ${end.ended || "never"} with ${rows.join(", ")}`);
+  if (!end.ended || !game.far(end)) fail(`${id}: the scripted run, played on after a lost focus and a pause, ended ${end.ended || "never"} with ${rows.join(", ")}: it did not get as far as a played round`);
   if (String(shown) != String(rows)) fail(`${id}: the results card shows ${shown.join(", ")}, the run ended with ${rows.join(", ")}`);
   if (best != 0 || (await run.kept(id)) !== null) fail(`${id}: a run opened with seed was kept as a best score (${best}, ${await run.kept(id)})`);
   await run.close();
