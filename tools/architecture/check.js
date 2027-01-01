@@ -902,7 +902,7 @@ function pagePackageLists(pages) {
 function coverList(file) {
   if (!fs.existsSync(file)) return { named: [] };
   try {
-    const { covers } = JSON.parse(fs.readFileSync(file, "utf8"));
+    const { covers } = JSON.parse(fs.readFileSync(file, "utf8")) ?? {};
     if (Array.isArray(covers) && covers.every((c) => typeof c?.file === "string")) return { named: covers };
     return { named: [], broken: "its covers are no list of entries with a file" };
   } catch (e) {

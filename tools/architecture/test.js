@@ -646,6 +646,7 @@ try {
     edit(LIST, listed("extra.webp"));
   }, false, "pages/choi/covers/extra.webp: symlink");
   run("fail", "a manifest of the covers that is no list", ({ write }) => write(LIST, '{ "covers": "all" }'), false, "its covers are no list");
+  run("fail", "a manifest of the covers that holds null", ({ write }) => write(LIST, "null"), false, "its covers are no list");
   run("fail", "a manifest of the covers that is no JSON", ({ write }) => write(LIST, "{"), false, "it cannot be read as JSON");
   run("fail", "pages/shared holds an HTML script", ({ write }) => write("pages/shared/more.html", "<script>go()</script>\n"), false, null, TAG);
   run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
