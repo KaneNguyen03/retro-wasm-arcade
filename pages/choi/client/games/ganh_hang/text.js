@@ -76,7 +76,7 @@ export const TEXT = {
     spills: 'Đổ hàng',
     notes: {
       level: 'Cân! Thưởng thêm',
-      unpaid: 'Gánh đang đổ, bán không được tiền!',
+      unpaid: 'Lệch quá, món này không được trả tiền!',
       lacks: 'Thúng đó không có.',
       full: 'Thúng đó đầy rồi.',
       none: 'Hết món đó rồi!',

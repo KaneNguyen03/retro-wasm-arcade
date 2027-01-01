@@ -31,7 +31,7 @@ export const pace = state => (state.walk ? 1 : clamp(state.wait / patience(level
 
 export const lesson = (state, done) => {
   if (state.ended) return '';
-  if (state.tipping) return state.walk || rescues(state).length ? 'howTip' : 'howWait';
+  if (state.tipping && !state.walk) return rescues(state).length ? 'howTip' : 'howWait';
   if (done.sell < 2) return 'how';
   return !done.take && state.queue[0].gives ? 'howTake' : '';
 };
