@@ -181,7 +181,7 @@ async function main() {
       page.on("console", (m) => m.type() == "error" && fail(`${where}: console error: ${m.text().slice(0, 300)}`));
       await page.addInitScript(COUNT);
       const ready = () => page.waitForFunction((hooked) => (!hooked || window.choi) && document.querySelector("#pause") && window.__seen.frames > 4, seeded, { timeout: WAIT_MS });
-      await page.goto(`${server.url}choi/${id}/?${new URLSearchParams(seeded ? { seed: 7, ...query } : query)}`);
+      await page.goto(`${server.url}choi/${id}/?${new URLSearchParams(seeded ? { seed: 7, ...query } : query)}`, { timeout: WAIT_MS, waitUntil: "domcontentloaded" });
       await ready();
       let middle = [width / 2, height * 0.7];
       const g = {
@@ -194,7 +194,7 @@ async function main() {
         },
         wait: (ms) => page.waitForTimeout(ms),
         async again() {
-          await page.reload();
+          await page.reload({ timeout: WAIT_MS, waitUntil: "domcontentloaded" });
           await ready();
         },
         kept: (name) => page.evaluate((key) => localStorage.getItem(key), `retro-wasm-arcade:choi.${name}`),
