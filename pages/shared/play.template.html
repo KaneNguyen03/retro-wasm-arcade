@@ -38,6 +38,8 @@ h1, h2, h3, p { margin: 0 }
 .seat.dead { filter: grayscale(1); opacity: .5 }
 .seat.hot { animation: hot 1s infinite alternate }
 .tag { position: absolute; top: 2px; right: 4px; font-size: 15px }
+.tag svg { width: 16px; height: 16px; vertical-align: -3px }
+.tag b { margin-left: 2px; font-size: 13px; text-shadow: 0 1px 2px #000, 0 0 3px #000 }
 .seat em { position: absolute; left: 0; right: 0; bottom: -8px; font-style: normal; font-size: 17px; text-shadow: 0 0 3px #000, 0 2px 0 #000; animation: rise 1.7s both; z-index: 4; pointer-events: none }
 .up { color: #8cf08c }
 .down { color: #ff8f7a }
@@ -148,6 +150,7 @@ h1, h2, h3, p { margin: 0 }
 .side { position: relative; border: 4px solid var(--ink); border-radius: 14px; background: var(--own); color: var(--on); padding-bottom: 6px; text-align: center; box-shadow: 0 6px 0 rgba(7, 6, 12, .5) }
 .side img { display: block; width: 100%; height: 76px; object-fit: contain; background: rgba(7, 6, 12, .3); border-radius: 9px 9px 0 0 }
 .side b { display: block; font-size: 15px; line-height: 1.2; padding: 3px 4px }
+.side .pick { display: block; font-size: 13px; line-height: 1.2; padding: 4px 4px 0 }
 .side i { display: block; height: 13px; margin: 0 9px; border: 2.5px solid var(--ink); border-radius: 7px; background: #3a1418; overflow: hidden }
 .side u { display: block; width: 100%; height: 100%; background: #7be06a; transition: width .16s }
 .side em { position: absolute; left: 50%; top: 40px; translate: -50% -50%; rotate: -8deg; font-style: normal; white-space: nowrap; font-size: 44px; line-height: 1; -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; animation: slam .34s both }
