@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { TEXT } from '../client/games/quan_mi/text.js';
-import { BIN, COMES, FULL_BOWL, GAP, PUT, ROUND, STRIKES, TOPPINGS, TRAYS, create, level, step } from '../client/games/quan_mi/rules.js';
+import { BIN, COMES, FULL_BOWL, GAP, PUT, ROUND, STRIKES, TOPPINGS, TRAYS, coming, create, level, step } from '../client/games/quan_mi/rules.js';
 import { sameWords } from './words.js';
 
 const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
@@ -19,11 +19,12 @@ const cook = ({ holds = false, waits = false, deaf = false }) => {
     if (!seen || seen.gap || (waits && !seen.done)) return '';
     if (first?.guest != seen.guest) first = seen;
     const want = deaf ? first.want : seen.want;
-    if (spoilt(state.bowl, want)) return 'bin';
-    const next = less(state.bowl, want).find(tray => !holds || tray != seen.look);
+    const bowl = coming(state);
+    if (spoilt(bowl, want)) return 'bin';
+    const next = less(bowl, want).find(tray => !holds || tray != seen.look);
     if (next) return next;
     const risky = holds && state.tick - stared > HAND;
-    return !less(state.bowl, want).length && seen.age >= seen.hot && !risky ? 'bowl' : '';
+    return !less(bowl, want).length && seen.age >= seen.hot && !risky ? 'bowl' : '';
   };
 };
 const PLAYERS = {
@@ -141,21 +142,31 @@ test('the bowl goes out only when the broth is hot, and a hot bowl is worth less
   assert.deepStrictEqual([0, 31, 61, 300].map(worth), [15, 14, 13, 10]);
 });
 
-test('a tap made while the hand is busy is kept, the last one only, and none reaches the next guest', () => {
+test('three quick taps all land, one after the other', () => {
   const state = plain();
-  step(state, 'noodle');
-  step(state, 'egg');
-  step(state, 'noodle');
+  const puts = ['noodle', 'onion', 'egg'].flatMap(tap => step(state, tap).events);
+  assert.deepStrictEqual([puts, state.bowl.noodle, state.bowl.onion, state.bowl.egg], [['put'], 1, 0, 0]);
+  assert.deepStrictEqual([coming(state).onion, coming(state).egg], [1, 1]);
+  run(state, PUT - 2);
+  assert.deepStrictEqual([state.bowl.onion, state.bowl.egg], [1, 0]);
   run(state, PUT);
-  assert.deepStrictEqual([state.bowl.noodle, state.bowl.egg], [2, 0]);
+  assert.deepStrictEqual([state.bowl.noodle, state.bowl.onion, state.bowl.egg], [1, 1, 1]);
+});
+
+test('taps made while the hand is busy are kept in order, and none reaches the next guest', () => {
+  const state = plain({ want: { noodle: 2, onion: 1, egg: 0, chilli: 0, beef: 0, sprout: 0 } });
+  step(state, 'noodle');
+  step(state, 'noodle');
   run(state, 60);
+  assert.strictEqual(state.bowl.noodle, 2);
   step(state, 'onion');
   step(state, 'bowl');
+  step(state, 'chilli');
   run(state, PUT);
   assert.ok(state.gap > 0);
   step(state, 'egg');
   run(state, GAP);
-  assert.deepStrictEqual([state.guest, state.gap, state.bowl.egg], [2, 0, 0]);
+  assert.deepStrictEqual([state.guest, state.gap, state.bowl.egg, state.bowl.chilli, state.score > 0], [2, 0, 0, 0, true]);
 });
 
 test('a tray that is not out yet does nothing', () => {
@@ -269,4 +280,16 @@ test('the last change stays said through a false look and everything the cook do
   }
   assert.ok(step(state, 'bowl').events.includes('right'));
   assert.strictEqual(state.said, '');
+});
+
+test('the taps that wait are counted at once: a full tray takes no more, a shut one nothing, and the bucket empties them too', () => {
+  const state = plain({ open: ['onion', 'egg'] });
+  for (const tap of ['noodle', 'onion', 'onion', 'beef']) step(state, tap);
+  assert.deepStrictEqual([coming(state).noodle, coming(state).onion, coming(state).beef], [1, 1, 0]);
+  step(state, 'bin');
+  step(state, 'egg');
+  const soon = coming(state);
+  assert.deepStrictEqual([soon.noodle, soon.onion, soon.egg], [0, 0, 1]);
+  run(state, 2 * PUT + BIN);
+  assert.deepStrictEqual(state.bowl, soon);
 });

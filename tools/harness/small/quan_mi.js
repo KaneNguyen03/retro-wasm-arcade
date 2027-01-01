@@ -16,7 +16,7 @@ const SPOILT = (s) => {
   s.bowl.onion = 1;
 };
 const ASKS_ALL = (s) => {
-  Object.assign(s, { gap: 0, hot: 1, age: 1, patience: 90000, talk: [], look: "", said: "", busy: 0, next: "", open: Object.keys(s.want).slice(1) });
+  Object.assign(s, { gap: 0, hot: 1, age: 1, patience: 90000, talk: [], look: "", said: "", busy: 0, next: [], open: Object.keys(s.want).slice(1) });
   for (const tray in s.want) [s.want[tray], s.bowl[tray]] = [1, 0];
 };
 const FULL = (s) => {
@@ -52,7 +52,7 @@ async function play(g) {
     const over = TRAYS.some((tray) => s.bowl[tray] > s.want[tray]);
     const next = TRAYS.find((tray) => s.bowl[tray] < s.want[tray] && tray != s.look);
     const right = TRAYS.every((tray) => s.bowl[tray] == s.want[tray]);
-    if (s.gap || s.busy || s.next) await g.wait(30);
+    if (s.gap || s.busy || s.next.length) await g.wait(30);
     else if (far(s)) {
       if (s.age >= s.hot && !right) await tap(g, "bowl");
       else if (right) await g.page.keyboard.press("Backspace");

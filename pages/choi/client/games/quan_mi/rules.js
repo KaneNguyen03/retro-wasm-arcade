@@ -61,7 +61,7 @@ function welcome(state) {
   state.bowl = empty();
   state.age = 0;
   state.busy = 0;
-  state.next = '';
+  state.next = [];
   state.look = '';
   state.said = '';
   state.gap = GAP;
@@ -92,6 +92,13 @@ function serve(state) {
   return part(state, 'right');
 }
 
+const room = (state, tray) => (tray == 'noodle' ? FULL_BOWL : +state.open.includes(tray));
+
+export const coming = state => state.next.reduce((bowl, tap) => {
+  if (tap == 'bin') return empty();
+  return tap == 'bowl' ? bowl : { ...bowl, [tap]: Math.min(bowl[tap] + 1, room(state, tap)) };
+}, state.bowl);
+
 function act(state, tap) {
   if (tap == 'bowl') return serve(state);
   if (tap == 'bin') {
@@ -99,8 +106,8 @@ function act(state, tap) {
     state.bowl = empty();
     state.busy = BIN;
   } else {
-    if (tap != 'noodle' && !state.open.includes(tap)) return;
-    if (state.bowl[tap] >= (tap == 'noodle' ? FULL_BOWL : 1)) return state.events.push('full');
+    if (!room(state, tap)) return;
+    if (state.bowl[tap] >= room(state, tap)) return state.events.push('full');
     state.bowl[tap] += 1;
     state.busy = PUT;
   }
@@ -132,14 +139,10 @@ export function step(state, tap) {
   } else {
     state.age += 1;
     if (state.busy) state.busy -= 1;
-    if (tap) state.next = tap;
+    if (tap) state.next.push(tap);
     if (state.age == state.hot) state.events.push('hot');
     const guest = state.guest;
-    if (state.next && !state.busy) {
-      const now = state.next;
-      state.next = '';
-      act(state, now);
-    }
+    if (state.next.length && !state.busy) act(state, state.next.shift());
     if (state.guest == guest && !state.ended) {
       listen(state);
       if (state.age >= state.patience) part(state, 'left');

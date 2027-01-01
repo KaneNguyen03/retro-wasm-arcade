@@ -1,5 +1,5 @@
 import { el, play, write } from '../../play.js';
-import { COMES, ROUND, STRIKES, TICKS, TRAYS, create, step } from './rules.js';
+import { COMES, ROUND, STRIKES, TICKS, TRAYS, coming, create, step } from './rules.js';
 import { stage } from './stage.js';
 import { TEXT } from './text.js';
 import { lesson, pace } from './view.js';
@@ -78,8 +78,9 @@ const game = play({
     write(patience.name, hot ? t.patience : t.broth);
     write(strikes, lost);
     write(says, state.said && !state.ended ? t[state.said] : '');
+    const held = coming(state);
     for (const tray of TRAYS) {
-      const { cell, amount } = cells[tray], want = state.want[tray], have = state.bowl[tray];
+      const { cell, amount } = cells[tray], want = state.want[tray], have = held[tray];
       const shut = state.gap > 0 || (tray != 'noodle' && !state.open.includes(tray));
       cell.dataset.is = shut ? 'shut' : have > want ? 'over' : want == 0 ? 'no' : have == want ? 'done' : 'more';
       write(amount, `${want == 0 ? t.without : tray == 'noodle' ? t[AMOUNTS[want]] : ''} ${want || have ? `${have}/${want}` : ''}`.trim());
