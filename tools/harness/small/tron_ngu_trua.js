@@ -51,9 +51,11 @@ module.exports = async function pictures(first, open) {
   await fifth.freeze(false);
   await fifth.change((s) => { s.stir = 0; });
   await fifth.down();
-  await fifth.ticks(20);
+  await fifth.ticks(8);
+  await fifth.freeze(true);
   await fifth.shot("7b-noon-5-creeping-under-every-noise");
   await fifth.up();
+  await fifth.freeze(false);
   await fifth.change(NEAR_GATE);
   await fifth.ticks(1);
   await fifth.freeze(true);
@@ -61,7 +63,7 @@ module.exports = async function pictures(first, open) {
   await fifth.shot("8-noon-5-near-the-gate-noise-ending");
   await fifth.size(360, 640);
   await fifth.freeze(false);
-  await fifth.change((s) => { s.timeLeft = 3; });
+  await fifth.change((s) => { s.stir = 0; s.timeLeft = 3; });
   await fifth.until((s) => s.ended == "time");
   await fifth.wait(1500);
   await fifth.shot("12-time-is-over-near-the-gate");
