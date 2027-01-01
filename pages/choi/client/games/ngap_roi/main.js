@@ -20,7 +20,6 @@ const WARNING = .6;
 
 const heardBy = voices();
 let learned = false;
-let gas = false;
 
 const game = play({
   id: 'ngap_roi',
@@ -39,12 +38,8 @@ const game = play({
   },
   score: state => state.score,
   result: state => ({ title: t[state.ended], lines: [[t.street, state.street], [t.scoreName, state.score]] }),
-  press() { gas = true; },
-  release() { gas = false; },
-  drop() { gas = false; },
-  renew() { gas = false; },
   tick(state) {
-    step(state, gas);
+    step(state, game.held);
     if (state.street > 1) learned = true;
     if (state.event) {
       heardBy.play(state.event);
@@ -64,7 +59,7 @@ const game = play({
     };
   },
   draw(state, now) {
-    if (now.running) heardBy.hear(hear(state, depthAt(state, state.pos) + state.swell, gas));
+    if (now.running) heardBy.hear(hear(state, depthAt(state, state.pos) + state.swell, game.held));
     game.view?.draw(state, now);
   },
 });

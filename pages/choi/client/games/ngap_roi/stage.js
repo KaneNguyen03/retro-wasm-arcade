@@ -13,6 +13,7 @@ const SPARES = 4, AHEAD = 60, BEHIND = 6, GONE = -12;
 export function stage(canvas, calm, lost, best) {
   const shown = screen({ canvas, calm, lost, best, sky: 0xbfdce6, reach: 9, light: { a: 0xdfe8f2, ai: 1.6, c: 0xfff3dc, ci: 2.4, r: 0xbfe0ff, ri: .4, p: SUN, rp: [-4, 3, 6] }, fov: () => 58 });
   const { scene, cam, sun } = shown;
+  cam.far = 130;
   const rows = [0, 1, 2].map(i => row(scene, i)), flood = water(scene), bike = rider(scene), lorry = truck(scene);
   const spare = make => Array.from({ length: SPARES }, () => make(scene));
   const spares = { hole: spare(branch), walker: spare(walker) };
