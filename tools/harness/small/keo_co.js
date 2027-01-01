@@ -41,15 +41,16 @@ const YANKED = (s) => {
   s.sides[1] = { act: "yank", since: 9, deaf: 1 };
   s.waves = [];
 };
-const WAITING = (s) => !s.ended && !s.rest && !s.sides[0].deaf && s.waves.some((w) => !w.chick && w.way > 0 && 4200 - w.at < Math.min(1000, 11 * w.pace));
+const WAITING = (s) => !s.ended && !s.rest && !s.sides[0].deaf && s.waves.some((w) => !w.chick && w.way > 0 && 4200 - w.at <= Math.min(1000, 11 * (w.pace >> 1)));
 
 async function play(g) {
   const until = Date.now() + 400000;
   while (Date.now() < until) {
-    await g.page.waitForFunction(`window.choi.state.ended || (${WAITING})(window.choi.state)`, null, { timeout: 120000, polling: "raf" });
+    await g.page.waitForFunction(`window.choi.state.ended || ((${WAITING})(window.choi.state) && (window.choi.frozen = true))`, null, { timeout: 120000, polling: "raf" });
     if (await g.page.evaluate(() => window.choi.state.ended)) return;
     await g.page.keyboard.press("Space");
-    await g.ticks(12);
+    await g.freeze(false);
+    await g.ticks(1);
   }
   throw new Error("keo_co: the scripted round did not end in 400 seconds");
 }
@@ -67,8 +68,7 @@ async function free(g, key = "KeyF") {
 async function pictures(first, open) {
   const sizes = [[390, 844], [360, 640], [844, 390], [1280, 800]];
   const opening = async () => {
-    await first.until((s) => s.waves.some((w) => w.way > 0 && w.at > 3700) || s.sides[0].act || s.sides[1].act);
-    await first.freeze(true);
+    await first.until((s) => (s.waves.some((w) => w.way > 0 && w.at > 3700) || s.sides[0].act || s.sides[1].act) && (window.choi.frozen = true));
     await first.shot("2-first-wave");
     await first.change(TAP_NOW);
     await first.wait(500);
@@ -143,8 +143,11 @@ async function checks(g, fail, open) {
   await g.freeze(true);
   const both = await open(390, 844, {});
   await both.page.click("#pick button:nth-child(2)");
-  await both.ticks(3);
   await both.freeze(true);
+  await both.change((s) => {
+    s.sides = [0, 1].map(() => ({ act: "", since: 90, deaf: 0 }));
+    Object.assign(s, { waves: [], rest: 0, pos: 0 });
+  });
   await both.page.touchscreen.tap(195, 700);
   await both.page.touchscreen.tap(195, 260);
   const acts = await both.change((s) => s.sides.map((one) => one.act));
@@ -165,4 +168,4 @@ async function lose(g) {
   await g.until((s) => s.ended == "far");
 }
 
-module.exports = { pictures, play, far, card, score: 2, still, free, lose, checks };
+module.exports = { pictures, play, far, card, score: 2, still, free, lose, checks, waiting: WAITING };

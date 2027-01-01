@@ -1,4 +1,5 @@
 import assert from 'node:assert';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import { DEAF, EARLY, HANDS, LATE, LINE, REACH, create, due, ground, open, pace, ringing, step, tap, winner } from '../client/games/keo_co/rules.js';
 import { TEXT } from '../client/games/keo_co/text.js';
@@ -6,6 +7,7 @@ import { across, bend, camera, count, lesson, pose, shown, stake, verdict, whose
 import { SOUNDS } from '../client/games/keo_co/voices.js';
 import { sameWords } from './words.js';
 
+const { far, waiting } = createRequire(import.meta.url)('../../../tools/harness/small/keo_co.js');
 const wave = (more = {}) => ({ at: 0, way: 1, pace: 68, force: 1400, over: 0, lead: -99, chick: false, ...more });
 const bare = (more = {}, options = {}) => Object.assign(create(7, { two: true, ...options }), { wait: 9999, ...more });
 const ready = (ticks, more = {}) => {
@@ -199,6 +201,24 @@ test('most rounds of an ordinary player reach the fifth bout, and hammering lose
       if (state.tick % 9 == 0) tap(state, 0);
     }
     assert.strictEqual(state.ended, 'far');
+  }
+});
+
+test('the scripted player of the browser check presses only when the rules take it, at any frame rate', () => {
+  for (const mud of [[], [[3000, 4300]], [[3500, 3700]]]) for (let pace = 76; pace <= 190; pace++) for (let at = 2000; at <= 5000; at += 25) {
+    const state = bare({ mud, waves: [wave({ at, pace })] });
+    assert.ok(!waiting(state) || open(state, 0), `a wave of pace ${pace} at ${at}, mud ${mud}`);
+  }
+  for (const frame of [1, 3, 6]) for (const late of [0, 1]) {
+    const state = create(7);
+    for (let i = 0; i < late; i++) step(state);
+    while (!state.ended) {
+      for (let i = 0; i < frame && !state.ended; i++) step(state);
+      if (!waiting(state)) continue;
+      assert.ok(open(state, 0), `${frame} ticks a frame, tick ${state.tick}`);
+      tap(state, 0);
+    }
+    assert.ok(state.slips == 0 && far(state), `${frame} ticks a frame: ${state.won}, ${state.score} points, ${state.slips} slips`);
   }
 });
 
