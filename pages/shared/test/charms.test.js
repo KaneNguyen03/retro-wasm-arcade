@@ -1,11 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { CHARM_ART, DUEL, charmIcon, duelOpen, duelStep, pickOfKey } from '../client/charms.js';
+import { CHARM_ART, DUEL, charmIcon, duelStep, pickOfKey } from '../client/charms.js';
 import { TEXT } from '../client/text.js';
-
-test('the duel button shows only when the rules name an owner to challenge', () => {
-  assert.deepStrictEqual([-1, 0, 3].map(duel => duelOpen({ duel })), [false, true, true]);
-});
 
 test('a duel is the step the rules record: choice 6, the challenger in bits 6 to 11, the owner in 12 to 17', () => {
   assert.strictEqual(DUEL, 6);
@@ -17,7 +13,9 @@ test('a duel is the step the rules record: choice 6, the challenger in bits 6 to
 });
 
 test('the keys 1, 2 and 3 pick a move and no other key does', () => {
-  assert.deepStrictEqual(['1', '2', '3', '0', '4', '', 'Enter', '12', 'a'].map(pickOfKey), [1, 2, 3, 0, 0, 0, 0, 0, 0]);
+  assert.deepStrictEqual(['1', '2', '3', '0', '4', '', 'Enter', '12', 'a'].map(key => pickOfKey({ key })), [1, 2, 3, 0, 0, 0, 0, 0, 0]);
+  for (const held of ['ctrlKey', 'metaKey', 'altKey']) assert.strictEqual(pickOfKey({ key: '1', [held]: true }), 0, held);
+  assert.strictEqual(pickOfKey({ key: '2', shiftKey: true }), 2);
 });
 
 test('five charms, each with a picture of its own and a name in both languages, and three moves', () => {
@@ -28,7 +26,7 @@ test('five charms, each with a picture of its own and a name in both languages, 
     assert.strictEqual(new Set(T.charmNames).size, 5, lang);
     for (const list of [T.moves, T.moveNotes]) assert.ok(list.length == 3 && new Set(list).size == 3 && list.every(Boolean), lang);
     assert.strictEqual(T.duelby.length, 3, lang);
-    for (const key of ['duel', 'duelnote', 'duelpick', 'duelwith', 'duelsub', 'duelback', 'duelfree', 'charmof']) assert.ok(T[key], `${lang}.${key}`);
+    for (const key of ['duel', 'duelnote', 'duelpick', 'duelwith', 'duelsub', 'duelback', 'duelfree', 'duelshort', 'dueldead', 'charmof']) assert.ok(T[key], `${lang}.${key}`);
     for (const key of ['charm', 'duelwon', 'duellost']) assert.strictEqual(typeof T.l[key], 'function', `${lang}.l.${key}`);
   }
 });

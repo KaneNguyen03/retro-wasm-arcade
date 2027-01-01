@@ -226,6 +226,7 @@ const hud = () => {
     tag.prepend((P.guard ? '🍀' : '') + (P.flight >= 0 ? '✈' : ''));
     if (charm && p == me) tag.append(el('b', '', charm));
     tag.title = [P.guard ? t('guard') : '', P.flight >= 0 ? t('booked') : '', charm && t('charmof', charm)].filter(Boolean).join(', ');
+    tag.setAttribute('role', 'img');
     tag.setAttribute('aria-label', tag.title);
     if (before != null && P.alive && before != P.cash) {
       const d = P.cash - before, f = el('em', d > 0 ? 'up' : 'down', (d > 0 ? '+' : '−') + money(Math.abs(d)));
@@ -411,24 +412,28 @@ const ask = spec => new Promise((done, stop) => {
     go.setAttribute('aria-disabled', 'true');
     for (const e of c.querySelectorAll('[data-i]')) e.setAttribute('aria-pressed', 'false');
   }
-  asking = { done: pick, auto: () => end(stop)(new Auto()), tiles: spec.tiles || [] };
+  const opened = performance.now();
+  asking = { done: pick, auto: () => end(stop)(new Auto()), tiles: spec.tiles || [], keys: spec.keys };
   for (const e of c.querySelectorAll('button')) e.onclick = press => {
-    if (!asking) return;
+    if (!asking || press.detail > 1 && performance.now() - opened < 400) return;
     if (e.getAttribute('aria-disabled') == 'true') cue('stop');
     else if (e.dataset.i) pick(+e.dataset.v, press.detail == 0);
     else end(done)(+e.dataset.v);
   };
   (c.querySelector(spec.focus ? `button[data-v="${spec.focus}"]` : 'button.main:not([aria-disabled="true"])') ?? c.querySelector('button'))?.focus({ preventScroll: true });
 });
+$('#card').onkeydown = e => {
+  const v = asking?.keys?.(e);
+  if (v) asking.done(v);
+};
 const askPick = (s, seat, back) => {
-  const c = $('#card'), foe = seat == s.turn ? s.duel : s.turn;
+  const foe = seat == s.turn ? s.duel : s.turn;
   const asked = ask({
-    p: seat, verb: t('duelpick'), title: t('duelwith', name(foe)), sub: t('duelsub', charmName(s.P[seat].charm), charmName(s.P[foe].charm)),
+    p: seat, verb: t('duelpick'), title: t('duelwith', name(foe)), sub: t('duelsub', charmName(s.P[seat].charm), charmName(s.P[foe].charm)), keys: pickOfKey,
     rows: [1, 2, 3].map(k => ({ v: k, label: `${k} · ${move(k)}`, note: t('moveNotes')[k - 1], main: k == 1 })), back: back ? { v: 0, label: t('duelback') } : null,
   });
-  c.classList.add('duel');
-  c.onkeydown = e => { if (pickOfKey(e.key)) asking?.done(pickOfKey(e.key)); };
-  return asked.finally(() => { c.onkeydown = null; });
+  $('#card').classList.add('duel');
+  return asked;
 };
 const watch = async (spec, choice, id) => {
   const c = show(spec);
@@ -455,9 +460,9 @@ const groupNote = (s, at, seat, buying) => {
   const list = group(at), have = list.filter(i => s.T[i].owner == seat || buying && i == at).length, names = list.map(site).join(', ');
   return have == list.length ? t('groupdone', names, s.P[seat].groups + (s.sets >>> at & 1 ? 0 : 1)) : t('groupleft', names, have, list.length);
 };
-const owing = (s, p, bill) => {
+const owing = (s, p, bill, dead = 'dead', short = 'short') => {
   const lack = bill - s.P[p].cash, sale = s.T.reduce((sum, x) => sum + (x.owner == p ? x.sale : 0), 0);
-  return lack > sale ? t('dead') : lack > 0 ? t('short', money(lack)) : '';
+  return lack > sale ? t(dead) : lack > 0 ? t(short, money(lack)) : '';
 };
 const question = (s, L) => {
   const p = s.turn, P = s.P[p], at = P.at, q = s.T[at], find = c => L.find(o => o.c == c), one = find(1);
@@ -491,7 +496,7 @@ const question = (s, L) => {
       rows: [
         { v: 1, label: one.cost ? t('pay', money(one.cost)) : t('norent'), note: one.cost ? t('lose') : '', main: 1 },
         ...(take ? [{ v: 4, label: t('takeit', money(take.cost)), note: take.wins ? t('wins') : t('winit', money(q.rent), money(q.value), money(q.take - q.rent - q.value)) }] : []),
-        ...(duelOpen(s) ? [{ v: DUEL, label: t('duel'), note: t('duelnote', charmName(P.charm), charmName(s.P[s.duel].charm)) }] : []),
+        ...(duelOpen(s) ? [{ v: DUEL, label: t('duel'), note: [t('duelnote', charmName(P.charm), charmName(s.P[s.duel].charm)), owing(s, p, s.duelRent, 'dueldead', 'duelshort')].filter(Boolean).join(' ') }] : []),
       ],
     };
   }
@@ -1010,7 +1015,7 @@ async function turn(id) {
   region(cur().P[s.turn].at);
   for (;;) {
     const a = cur(), L = offers();
-    if (Q.get('auto') == 'duel' && duelOpen(a) && a.turn == me) { $('#auto').checked = auto = false; speed = .25; }
+    if (auto && Q.get('auto') == 'duel' && duelOpen(a) && a.turn == me) { $('#auto').checked = auto = false; Q.delete('auto'); speed = .25; }
     const choice = await source.choice(a, L, id);
     check(id);
     if (choice[0] != DUEL) { if (!X.decide(...choice)) throw new Error('refused ' + choice); }

@@ -96,6 +96,7 @@ fn write(t: &mut Table) {
         t.buf[CHARM + s] = p.charm.map_or(-1, i32::from);
     }
     t.buf[DUEL_WITH] = index(g.duel());
+    t.buf[DUEL_WITH + 1] = g.duel().map_or(0, |_| g.duel_rent(g.players()[turn].at) as i32);
     for (i, p) in g.plots().iter().enumerate() {
         t.buf[PLOT + i * 8..][..8].copy_from_slice(&[
             index(p.owner),
@@ -432,14 +433,14 @@ mod tests {
         }
         let lap = dice(4, 5, 0);
         assert_eq!((roll(lap), read(SEAT), read(RECEIPT + 7), read(CHARM), decide(1, 99, 99, 0)), (1, 1, 2, 2, 1));
-        assert_eq!((roll(lap + 180), read(SEAT + 12), read(CHARM + 1), read(DUEL_WITH)), (1, 1, 2, 0));
+        assert_eq!((roll(lap + 180), read(SEAT + 12), read(CHARM + 1), read(DUEL_WITH), read(DUEL_WITH + 1)), (1, 1, 2, 0, 180_000));
         let before = TABLE.with_borrow(|t| t.as_ref().map(|t| t.game.clone()));
         assert_eq!([fight(0, 1, 0), fight(1, 4, 0), fight(300, 1, 0), fight(2, 2, 2), step(6, 1, 1, 0)], [-1.0; 5]);
         assert!(TABLE.with_borrow(|t| t.as_ref().map(|t| t.game.clone())) == before, "a refused duel changes nothing");
         assert_eq!(fight(2, 2, 1), f64::from(6 | 2 << 6 | 2 << 12));
         assert_eq!([read(RECEIPT + 3), read(RECEIPT + 4), read(RECEIPT + 6)], [16, 180_000, 0]);
         assert_eq!((0..6).map(|k| read(FOUGHT + k)).collect::<Vec<_>>(), [2, 2, 2, 2, 0, 2]);
-        assert_eq!([read(CHARM), read(CHARM + 1), read(DUEL_WITH), read(0)], [-1, -1, -1, 0]);
+        assert_eq!([read(CHARM), read(CHARM + 1), read(DUEL_WITH), read(DUEL_WITH + 1), read(0)], [-1, -1, -1, 0, 0]);
         assert_eq!(fight(1, 1, 0), -1.0, "no duel is open");
     }
 

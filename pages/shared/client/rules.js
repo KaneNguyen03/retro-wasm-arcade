@@ -20,6 +20,7 @@ export const table = X => {
       return {
         ...row(b, 0, 'turn', 'over', 'plies', 'fest', 'boost', 'winner', 'how', 'block', 'card', 'aims', 'rolled', 'sets', 'nextFest', 'flights'),
         duel: b[324],
+        duelRent: b[325],
         P: Array.from({ length: seats }, (_, s) => ({ ...row(b, 16 + s * 12, 'at', 'cash', 'stuck', 'flight', 'guard', 'alive', 'worth', 'beaches', 'have', 'need', 'groups', 'lacking'), charm: b[320 + s] })),
         T: Array.from({ length: 32 }, (_, i) => row(b, 64 + i * 8, 'owner', 'level', 'rent', 'price', 'take', 'value', 'win', 'sale')),
         R: row(b, 330, 'seat', 'from', 'at', 'act', 'amount', 'sold', 'other', 'charm'),

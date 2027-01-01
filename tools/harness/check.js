@@ -569,6 +569,17 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             check(`${card}: the pick panel takes the focus and offers three moves and a way back`, panel.inside && panel.moves === "1,2,3" && panel.back, JSON.stringify(panel));
             await fits(tab, `${card}, the moves of a duel`);
             await shot(`${card}-duel-pick`, `${card}, the moves of a duel`, tab);
+            await tab.evaluate(() => document.querySelector("#c").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
+            await tab.waitForSelector("#redraw", { state: "visible", timeout: 60000 });
+            await tab.click("#redraw");
+            await tab.waitForSelector(`#card:not(.duel):not(.watch):not([hidden]) ${duel.slice(6)}`, { timeout: 120000 });
+            await tab.keyboard.press("1");
+            await tab.waitForTimeout(1500);
+            const kept = await tab.evaluate(webgl.DUEL_OPEN);
+            check(`${card}: after the board is drawn again over an open pick panel, the key 1 on the rent card does nothing`, kept === "open", `${kept}, at ${await tab.evaluate(webgl.GAME, "game")}`);
+            if (kept !== "open") throw new Error("the duel scenario cannot go on: the rent card is gone");
+            await tab.click(duel);
+            await tab.waitForSelector("#card.duel:not([hidden])", { timeout: 30000 });
             await tab.click('#card button[data-v="0"]');
             await tab.waitForSelector(`#card:not(.duel):not([hidden]) ${duel.slice(6)}`, { timeout: 30000 });
             const back = await tab.evaluate(() => document.activeElement && document.activeElement.dataset.v);

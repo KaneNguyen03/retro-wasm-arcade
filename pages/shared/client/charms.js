@@ -12,6 +12,6 @@ export const charmIcon = c => `<svg viewBox="0 0 16 16" aria-hidden="true">${CHA
 
 export const duelStep = (mine, theirs) => DUEL | mine << 6 | theirs << 12;
 
-export const pickOfKey = key => ['1', '2', '3'].indexOf(key) + 1;
+export const pickOfKey = e => e.ctrlKey || e.metaKey || e.altKey ? 0 : ['1', '2', '3'].indexOf(e.key) + 1;
 
 export const duelOpen = s => s.duel >= 0;
