@@ -59,8 +59,16 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   `dist/choi/<id>/index.html` and the 404 page to `PAGE_GZIP_BUDGET_BYTES`
   (`scripts/pages-check.sh`, with its self-test); a test in `pages/choi/test/`
   fails when a listed game has no rules test.
-- No browser check opens `/choi/` yet; that comes with the first playable
-  games.
+- The pull request check has a second job, `pictures`, that builds only the
+  small games and runs `tools/harness/small-games.js`: it opens every game of
+  `games.js` in headless Chromium, takes the pictures its file in
+  `tools/harness/small/` asks for, and fails on a page or console error, a
+  lost picture, a page that scrolls or a game that does not start at the first
+  tap. The rest of the browser check of small games comes later.
+- A small game follows the hub's test hooks: with `?seed=<n>` in its address,
+  and only then, it plays that seed, opens the noon or level a second value
+  names (`&noon=<n>` in Trốn Ngủ Trưa) and puts its state on one object,
+  `window.choi`. A run opened with `seed` never counts as a best score.
 - Every small game's page carries its own copy of what it bundles, three.js
   included, until one shared file is built.
 - The server cannot judge a small game's score: its rules are not in Rust. A

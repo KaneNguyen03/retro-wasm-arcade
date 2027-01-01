@@ -418,6 +418,7 @@ Cargo.toml
 Trunk.toml
 Jenkinsfile              CI: lint, security, test, server tests, build, browser and online checks, deploy main, verify live, deploy the server (off until enabled)
 .github/workflows/check.yml  the pull request check: scripts/check.sh on GitHub Actions, no secrets, no deploy
+tools/harness/small-games.js  pictures of every small game in headless Chromium; the pull request check's second job, artifact small-games-pictures
 .github/workflows/fuzz-nightly.yml  the nightly fuzz (docs/fuzz.md): read-only, no secrets, no deploy
 scripts/check.sh         the one check: lint, security, tests, server tests, build, browser and online checks
 scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker); needs D1_DATABASE_ID

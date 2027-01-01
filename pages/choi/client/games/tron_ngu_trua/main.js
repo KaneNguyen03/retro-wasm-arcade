@@ -1,9 +1,11 @@
-import { FULL, TICKS, create, level, step } from './rules.js';
+import { FULL, STEP, TICKS, TILE, create, level, step } from './rules.js';
 import { stage } from './stage.js';
 import { TEXT } from './text.js';
 import { covering, spans } from './view.js';
 
-const lang = new URLSearchParams(location.search).get('lang') == 'en' ? 'en' : 'vi';
+const asked = new URLSearchParams(location.search);
+const lang = asked.get('lang') == 'en' ? 'en' : 'vi';
+const seed = asked.has('seed') ? Number(asked.get('seed')) >>> 0 : null;
 const t = TEXT[lang];
 const BEAT_MS = 600;
 const NOTE_MS = 1400;
@@ -89,7 +91,17 @@ try {
   lost();
 }
 
-let state = create(Date.now());
+function fresh() {
+  const run = create(seed ?? Date.now());
+  for (let noon = Math.min(asked.get('noon') | 0, 40); seed !== null && run.noon < noon;) {
+    run.stir = 0;
+    run.pos = run.tiles.length * TILE - STEP;
+    step(run, true);
+  }
+  return run;
+}
+
+let state = fresh();
 let known = {};
 let started = false;
 let holder = null;
@@ -152,7 +164,7 @@ function press(event) {
   if (!started) started = true;
   else if (!state.ended) holder = key ? 'Space' : event.pointerId;
   else if (performance.now() - endedAt >= BEAT_MS) {
-    state = create(Date.now());
+    state = fresh();
     known = {};
     write(said, '');
   }
@@ -176,4 +188,5 @@ for (const type of ['contextmenu', 'dblclick', 'gesturestart', 'selectstart']) a
 addEventListener('touchmove', event => event.preventDefault(), { passive: false });
 addEventListener('pagehide', () => view?.free());
 addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+if (seed !== null) window.choi = { get state() { return state; }, get started() { return started; }, get lost() { return !gone.hidden; } };
 requestAnimationFrame(frame);

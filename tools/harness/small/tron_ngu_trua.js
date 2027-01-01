@@ -1,0 +1,53 @@
+"use strict";
+
+const QUIET = (s) => {
+  for (const c of s.covers) Object.assign(c, { left: 0, off: 600, warn: 0 });
+};
+const MIDDLE = (s) => {
+  s.pos = Math.floor(s.tiles.length / 2) * 60;
+  s.stir = 500;
+  for (const c of s.covers) Object.assign(c, { left: c.kind == "bike" ? 100 : 60, off: 0, warn: 0 });
+};
+const NEAR_GATE = (s) => {
+  s.pos = (s.tiles.length - 2) * 60;
+  s.stir = 850;
+  for (const c of s.covers) Object.assign(c, { left: 26, off: 0, warn: 26 });
+};
+
+module.exports = async function pictures(first, open) {
+  await first.ticks(20);
+  await first.down();
+  await first.ticks(60);
+  await first.shot("2-creeping");
+  await first.up();
+  await first.ticks(24);
+  await first.shot("3-standing");
+  await first.change(QUIET);
+  await first.change((s) => { s.stir = 900; });
+  await first.down();
+  await first.until((s) => s.ended);
+  await first.up();
+  await first.shot("4-caught");
+  await first.wait(2500);
+  await first.shot("5-caught-later");
+
+  const fifth = await open(390, 844, { noon: 5 });
+  await fifth.start();
+  await fifth.ticks(4);
+  await fifth.shot("6-noon-5-start");
+  await fifth.change(MIDDLE);
+  await fifth.ticks(12);
+  await fifth.shot("7-noon-5-middle-every-noise");
+  await fifth.change(NEAR_GATE);
+  await fifth.ticks(6);
+  await fifth.shot("8-noon-5-near-the-gate-noise-ending");
+  await fifth.close();
+
+  for (const [width, height] of [[844, 390], [360, 640], [1280, 800]]) {
+    const third = await open(width, height, { noon: 3 });
+    await third.start();
+    await third.ticks(4);
+    await third.shot("9-noon-3");
+    await third.close();
+  }
+};
