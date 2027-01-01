@@ -1,5 +1,5 @@
 import { bake } from '../../../../shared/client/bake.js';
-import { PI, S2, T, V, ball, box, cap, cyl, dome, ext, kit, rng, tor } from '../../../../shared/client/parts.js';
+import { C, PI, S2, T, V, ball, box, cap, cyl, dome, ext, kit, rng, tor } from '../../../../shared/client/parts.js';
 import { follow } from '../../ease.js';
 
 const SKIN = 0xf3c796, HAIR = 0x2b2431, STRAW = 0xe9cf8d, STRAW_DARK = 0xc9a24f, SHIRT = 0xf6efe0, SHORTS = 0x3b5b8c;
@@ -17,9 +17,9 @@ const solid = (parent, at, draw) => {
   parent.add(out);
   return out;
 };
-const limb = (k, g, a, b, r, c) => {
+const limb = (k, g, a, b, r, c, shape = cap) => {
   const from = V(...a), way = V(...b).sub(from);
-  k.F(g, cap(r, +way.length().toFixed(2)), c, from.clone().addScaledVector(way, .5).toArray()).quaternion.setFromUnitVectors(V(0, 1, 0), way.normalize());
+  k.F(g, shape(r, +way.length().toFixed(2)), c, from.clone().addScaledVector(way, .5).toArray()).quaternion.setFromUnitVectors(V(0, 1, 0), way.normalize());
 };
 
 export function child(parent, [x, y]) {
@@ -163,12 +163,14 @@ export function swallows(parent) {
   };
 }
 
+const cane = (r, long) => cyl(r, r, long, 5);
+const leaf = () => C('td-leaf', () => new T.SphereGeometry(.3, 8, 5));
 const clump = (g, x, z, seed) => {
   const r = rng(seed);
   for (let i = 0; i < 9; i++) {
     const a = r() * 2 * PI, lean = .3 + r() * .5, tall = 2.2 + r() * 1.6, foot = [x + Math.cos(a) * .25, 0, z + Math.sin(a) * .25], tip = [x + Math.cos(a) * lean * 1.6, tall, z + Math.sin(a) * lean];
-    limb(SMALL, g, foot, tip, .05, CANE);
-    for (let j = 0; j < 4; j++) SMALL.F(g, ball(.3, 8), j % 2 ? BAMBOO : LEAF, [tip[0] + (r() - .5) * .9, tip[1] - j * .35, tip[2] + (r() - .5) * .5], { s: [1.3, .55, .8] });
+    limb(SMALL, g, foot, tip, .05, CANE, cane);
+    for (let j = 0; j < 4; j++) SMALL.F(g, leaf(), j % 2 ? BAMBOO : LEAF, [tip[0] + (r() - .5) * .9, tip[1] - j * .35, tip[2] + (r() - .5) * .5], { s: [1.3, .55, .8] });
   }
 };
 
