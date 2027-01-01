@@ -118,6 +118,7 @@ async function checks(g, fail, open) {
   const both = await open(390, 844, {});
   await both.page.click("#pick button:nth-child(2)");
   await both.ticks(3);
+  await both.freeze(true);
   await both.page.touchscreen.tap(195, 700);
   await both.page.touchscreen.tap(195, 260);
   const acts = await both.change((s) => s.sides.map((one) => one.act));
