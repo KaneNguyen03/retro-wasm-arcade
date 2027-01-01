@@ -1,4 +1,4 @@
-import { T, PI, V, box, lerp, kit, loft, ringSkin, tube, prof, rand, coil } from './shapes.js';
+import { T, PI, V, box, cyl, ball, tor, slab, lerp, kit, loft, ringSkin, tube, prof, rand, coil } from './shapes.js';
 
 const PAL = {
   nhai: { main: 0x1f9496, vest: 0x166e74, dark: 0x105259, helm: 0x1b8084, lite: 0x4cc4bc },
@@ -12,14 +12,6 @@ const ROPE = 0xdfbd72, BRASS = 0xd0a548, CANVAS = 0xdccba4, REFLECT = 0xdfe8ea;
 const SKIN = 0xc8946e, MASK = 0x464a54, GLOVE = 0x40424a, BOOT = 0x5c4330, SOLE = 0x2c2420, WEB = 0x454650;
 const STEEL = 0x8e96a4, STEEL_L = 0xc4ccd6, STEEL_D = 0x565d6a, GLASS = 0x1c2a34, GLINT = 0x7f98a8, WOOD = 0x9a7244;
 
-const ball = (r, a = 14, b = 10) => new T.SphereGeometry(r, a, b);
-const cyl = (a, b, h, n = 20) => new T.CylinderGeometry(a, b, h, n);
-const torus = (r, t, n = 28, m = 8) => new T.TorusGeometry(r, t, m, n);
-const slab = (pts, depth, bev = .025) => {
-  const g = new T.ExtrudeGeometry(new T.Shape(pts.map(p => new T.Vector2(...p))), { depth, bevelEnabled: bev > 0, bevelSize: bev, bevelThickness: bev, bevelSegments: 1 });
-  g.translate(0, 0, -depth / 2);
-  return g;
-};
 const hex = (w, h, d, bev) => slab([[-w * .62, h], [w * .62, h], [w, h * .38], [w, -h * .5], [w * .52, -h], [-w * .52, -h], [-w, -h * .5], [-w, h * .38]], d, bev);
 const caps = rings => {
   const mid = r => {
@@ -50,7 +42,7 @@ const grip = (k, g, p, axis, side, s = 1) => {
   const q = k.grp(g, p.toArray(), [0, 0, 0], s);
   aim(q, axis);
   k.A(q, cyl(.11, .105, .28, 12), GLOVE);
-  for (let i = 0; i < 4; i++) k.F(q, torus(.108, .042, 18), GLOVE, [0, -.11 + i * .073, 0], { r: [PI / 2, 0, 0] });
+  for (let i = 0; i < 4; i++) k.F(q, tor(.108, .042), GLOVE, [0, -.11 + i * .073, 0], { r: [PI / 2, 0, 0] });
   k.F(q, tube([V(side * .09, .1, .07), V(0, .14, .15), V(-side * .08, .08, .13)], .043, { n: 8, seg: 8 }), GLOVE);
 };
 
@@ -60,10 +52,10 @@ const legs = (k, limb, c, b) => {
     const hip = V(s * .25, 2.22, -.02), knee = V(s * .34, 1.25, .04), ankle = V(s * .39, .42, .01);
     k.A(thigh, tube([hip, V(s * .31, 1.74, .03), knee], prof([[0, .24 * b], [.45, .232 * b], [1, .178 * b]]), { n: 18, seg: 18 }), c.main);
     k.A(shin, tube([knee, V(s * .365, .85, .0), ankle], prof([[0, .178 * b], [.3, .198 * b], [.72, .162 * b], [1, .19 * b]]), { n: 18, seg: 18 }), c.main);
-    k.F(shin, torus(.158 * b, .06 * b, 24), c.main, [s * .388, .57, .012], { r: [PI / 2, 0, 0] });
+    k.F(shin, tor(.158 * b, .06 * b), c.main, [s * .388, .57, .012], { r: [PI / 2, 0, 0] });
     k.A(shin, hex(.14 * b, .19, .07), c.dark, [s * .342, 1.25, .165 * b + .02], { r: [-.06, s * .08, 0] });
     k.F(shin, hex(.075, .09, .03, .015), c.vest, [s * .342, 1.25, .165 * b + .085]);
-    k.F(shin, torus(.185 * b, .022, 28, 6), WEB, [s * .345, 1.13, .03], { r: [PI / 2, 0, 0] });
+    k.F(shin, tor(.185 * b, .022), WEB, [s * .345, 1.13, .03], { r: [PI / 2, 0, 0] });
     const px = s * (.31 + .215 * b);
     k.A(thigh, box(.13, .34, .27, .05), c.main, [px, 1.7, .02], { r: [0, 0, s * .11] });
     k.F(thigh, box(.155, .09, .29, .035), c.vest, [px + s * .012, 1.85, .02], { r: [0, 0, s * .11] });
@@ -109,15 +101,15 @@ const arm = (k, g, c, s, elbow, wrist, unit) => {
   k.A(g, tube([root, delt, delt.clone().lerp(elbow, .55).add(V(s * .02, 0, 0)), elbow], prof([[0, .19 * b], [.3, .215 * b], [.65, .18 * b], [1, .148 * b]]), { n: 18, seg: 22 }), c.main);
   const patch = delt.clone().lerp(elbow, .2).add(V(s * .19 * b, .03, 0));
   k.F(g, hex(.14, .17, .045, .02), c.vest, patch.toArray(), { r: [0, s * PI / 2, 0] }).rotateX(-.22);
-  k.A(g, ball(.152 * b, 18, 12), c.main, elbow.toArray());
+  k.A(g, ball(.152 * b), c.main, elbow.toArray());
   k.A(g, hex(.11, .14, .06, .025), c.dark, elbow.clone().add(V(s * .14 * b, 0, -.04)).toArray(), { r: [0, s * 2.1, 0] });
   k.A(g, tube([elbow, elbow.clone().lerp(wrist, .45), wrist], prof([[0, .148 * b], [.35, .158 * b], [1, .108 * b]]), { n: 18, seg: 16 }), c.main);
   const f = wrist.clone().sub(elbow).normalize();
-  aim(k.F(g, torus(.115 * b, .045, 22), GLOVE, wrist.clone().addScaledVector(f, -.02).toArray()), f, V(0, 0, 1));
-  aim(k.F(g, torus(.158 * b, .026, 22), c.vest, elbow.clone().lerp(wrist, .28).toArray()), f, V(0, 0, 1));
+  aim(k.F(g, tor(.115 * b, .045), GLOVE, wrist.clone().addScaledVector(f, -.02).toArray()), f, V(0, 0, 1));
+  aim(k.F(g, tor(.158 * b, .026), c.vest, elbow.clone().lerp(wrist, .28).toArray()), f, V(0, 0, 1));
 };
 
-const head = (k, g, c, unit) => {
+const head = (k, g, c) => {
   k.A(g, cyl(.135, .165, .24, 18), MASK, [0, 3.45, -.01]);
   k.A(g, loft([[3.45, .11, .12, .04, 0, 2.4], [3.54, .175, .18, .025, 0, 2.4], [3.66, .198, .2, .01, 0, 2.2], [3.8, .2, .2, 0, 0, 2.2]], 32), SKIN);
   k.A(g, loft([[3.44, .118, .135, .045, 0, 2.4], [3.52, .185, .195, .035, 0, 2.4], [3.575, .2, .212, .022, 0, 2.3], [3.585, .17, .18, .02, 0, 2.3]], 32), MASK);
@@ -136,7 +128,7 @@ const head = (k, g, c, unit) => {
   for (const s of [-1, 1]) {
     k.F(g, box(.035, .045, .3, .012), STEEL_D, [s * .275, 3.78, -.03]);
     k.A(g, cyl(.092, .092, .09, 18), WEB, [s * .278, 3.6, -.02], { r: [0, 0, PI / 2] });
-    k.F(g, torus(.06, .018, 18), STEEL_D, [s * .325, 3.6, -.02], { r: [0, PI / 2, 0] });
+    k.F(g, tor(.06, .018), STEEL_D, [s * .325, 3.6, -.02], { r: [0, PI / 2, 0] });
     k.F(g, tube([V(s * .26, 3.6, .05), V(s * .2, 3.47, .14), V(0, 3.43, .2)], .018, { n: 6, seg: 10 }), WEB);
   }
   k.A(g, box(.13, .085, .06, .018), STEEL_D, [0, 3.83, .3]);
@@ -156,9 +148,9 @@ const frog = (k, body, gear, c) => {
     k.A(gear, cyl(.215, .215, 1.2, 26), STEEL_L, [x, 2.86, z]);
     k.A(gear, new T.SphereGeometry(.215, 26, 10, 0, PI * 2, 0, PI / 2), STEEL_L, [x, 3.46, z]);
     k.A(gear, new T.SphereGeometry(.215, 26, 8, 0, PI * 2, PI / 2, PI / 2), STEEL_L, [x, 2.26, z], { s: [1, .5, 1] });
-    for (const y of [2.5, 3.22]) k.F(gear, torus(.222, .032, 30), c.dark, [x, y, z], { r: [PI / 2, 0, 0] });
+    for (const y of [2.5, 3.22]) k.F(gear, tor(.222, .032), c.dark, [x, y, z], { r: [PI / 2, 0, 0] });
     k.A(gear, cyl(.065, .085, .2, 14), STEEL_D, [x, 3.72, z]);
-    k.A(gear, torus(.075, .028, 16), c.lite, [x, 3.84, z], { r: [PI / 2, 0, 0] });
+    k.A(gear, tor(.075, .028), c.lite, [x, 3.84, z], { r: [PI / 2, 0, 0] });
   }
   k.A(gear, tube([V(-.36, 3.72, -.6), V(0, 3.66, -.58), V(.36, 3.72, -.6)], .05, { n: 10, seg: 10 }), STEEL_D);
   k.A(gear, box(.62, 1.0, .18, .07), c.dark, [0, 2.86, -.45]);
@@ -189,7 +181,7 @@ const frog = (k, body, gear, c) => {
   for (const s of [-1, 1]) k.F(gear, tube([V(x + .03 + s * .06, 3.34, z), V(x + s * .155, 2.95, z + .02), V(x + s * .09, 2.42, z + .04)], .024, { n: 6, seg: 14 }), SOLE);
   k.A(gear, box(.1, .27, .11, .035), WEB, [x, 2.02, z - .12], { r: [.55, 0, 0] });
   k.A(gear, cyl(.11, .11, .1, 18), STEEL, [x + .1, 2.55, z + .03], { r: [0, 0, PI / 2] });
-  k.F(gear, torus(.075, .022, 18), c.lite, [x + .155, 2.55, z + .03], { r: [0, PI / 2, 0] });
+  k.F(gear, tor(.075, .022), c.lite, [x + .155, 2.55, z + .03], { r: [0, PI / 2, 0] });
 };
 
 const eod = (k, body, gear, c, { limb, apron, arm }) => {
@@ -206,8 +198,8 @@ const eod = (k, body, gear, c, { limb, apron, arm }) => {
   for (const s of [-1, 1]) {
     const { shin } = limb(s);
     k.A(shin, hex(.19, .33, .11, .04), c.vest, [s * .37, .82, .2], { r: [.02, s * .12, -s * .04] });
-    for (const y of [.66, .98]) k.F(shin, torus(.215, .03, 28, 6), WEB, [s * .37, y, .0], { r: [PI / 2, 0, 0] });
-    for (const t of [.35, .66]) k.F(arm(s), torus(.19, .045, 26), c.main, [s * (.93 + .06 * t), lerp(2.45, 1.86, t), .02 + .08 * t], { r: [PI / 2, s * .12, 0] });
+    for (const y of [.66, .98]) k.F(shin, tor(.215, .03), WEB, [s * .37, y, .0], { r: [PI / 2, 0, 0] });
+    for (const t of [.35, .66]) k.F(arm(s), tor(.19, .045), c.main, [s * (.93 + .06 * t), lerp(2.45, 1.86, t), .02 + .08 * t], { r: [PI / 2, s * .12, 0] });
   }
 
   const glass = new T.Mesh(band(3.42, 3.82, .325, .365, .014, 1.12), new T.MeshBasicMaterial({ color: 0x9fd4e4, transparent: true, opacity: .26, depthWrite: false, side: T.DoubleSide }));
@@ -220,8 +212,8 @@ const eod = (k, body, gear, c, { limb, apron, arm }) => {
   }
 
   const d = V(-1.34, .1, .84);
-  k.A(gear, torus(.4, .065, 40, 10), STEEL_D, d.toArray(), { r: [PI / 2, 0, 0] });
-  k.A(gear, torus(.22, .04, 32, 8), c.lite, d.toArray(), { r: [PI / 2, 0, 0] });
+  k.A(gear, tor(.4, .065), STEEL_D, d.toArray(), { r: [PI / 2, 0, 0] });
+  k.A(gear, tor(.22, .04), c.lite, d.toArray(), { r: [PI / 2, 0, 0] });
   for (const r of [0, PI / 2]) k.F(gear, box(.78, .035, .07, .012), STEEL, d.toArray(), { r: [0, r + PI / 4, 0] });
   k.A(gear, cyl(.075, .1, .13, 14), STEEL_D, [d.x, .16, d.z]);
   k.A(gear, tube([V(d.x, .2, d.z), V(-1.2, 1.25, .62), V(-1.08, 2.14, .38), V(-1.02, 2.52, .2)], .046, { n: 10, seg: 24, tension: .2 }), STEEL_L);
@@ -229,7 +221,7 @@ const eod = (k, body, gear, c, { limb, apron, arm }) => {
   k.F(gear, box(.13, .1, .02, .012), GLASS, [-1.155, 1.73, .585], { r: [-.3, 0, -.08] });
   for (const x of [-1.19, -1.11]) k.F(gear, cyl(.028, .028, .03, 10), STEEL_L, [x, 1.59, .57], { r: [PI / 2 - .3, 0, 0] });
   k.A(gear, coil(V(d.x + .02, .28, d.z - .02), V(-1.17, 1.46, .57), .066, 9, .015), SOLE);
-  k.A(gear, torus(.14, .04, 22, 8), WEB, [-1.02, 2.5, .19], { r: [PI / 2 + .4, 0, 0] });
+  k.A(gear, tor(.14, .04), WEB, [-1.02, 2.5, .19], { r: [PI / 2 + .4, 0, 0] });
 };
 
 const breach = (k, body, gear, c) => {
@@ -247,7 +239,7 @@ const breach = (k, body, gear, c) => {
   k.N(gear, box(.13, .022, .012, .004), GLINT, [x0 - .1, 2.75, z0 + .07], { r: [0, 0, .5] });
   for (const s of [-1, 1]) for (const y of [.8, 1.34, 1.8, 2.26, 2.92]) {
     const a = s * half * .86;
-    k.F(gear, ball(.04, 10, 8), STEEL_L, [x0 + Math.sin(a) * (R + (y == 1.34 || y == 2.26 ? .04 : .008)), y, z0 - R + Math.cos(a) * (R + (y == 1.34 || y == 2.26 ? .04 : .008))]);
+    k.F(gear, ball(.04), STEEL_L, [x0 + Math.sin(a) * (R + (y == 1.34 || y == 2.26 ? .04 : .008)), y, z0 - R + Math.cos(a) * (R + (y == 1.34 || y == 2.26 ? .04 : .008))]);
   }
 
   const from = V(.66, 1.42, -.6), to = V(-.82, 3.9, -.6), u = to.clone().sub(from).normalize();
@@ -377,7 +369,7 @@ const driver = (k, body, gear, c) => {
   const mid = V(-1.12, 1.56, .34), n = V(-.45, 0, .9).normalize();
   for (let i = 0; i < 4; i++) {
     const ring = aim(k.grp(body, mid.clone().addScaledVector(n, (i - 1.5) * .06).toArray()), n, V(0, 0, 1));
-    k.A(ring, torus(.37 - (i % 2) * .035, .042, 36), ROPE);
+    k.A(ring, tor(.37 - (i % 2) * .035, .042), ROPE);
   }
   for (const y of [.3, -.3]) k.F(body, box(.17, .08, .3, .025), WEB, [mid.x, mid.y + y * 1.18, mid.z], { r: [0, -.46, 0] });
   k.A(body, tube([V(mid.x - .03, 1.2, mid.z), V(mid.x - .1, .95, mid.z + .06), V(mid.x - .06, .72, mid.z + .08)], .042, { n: 8, seg: 10 }), ROPE);
@@ -411,17 +403,17 @@ const gunner = (k, body, gear, c) => {
   k.A(gun, cyl(.145, .16, .14, 8), WEB, [0, -.02, 0]);
   k.A(gun, cyl(.075, .075, .16, 8), STEEL_D, [0, .12, 0]);
   k.A(gun, cyl(.13, .135, .92, 6), STEEL_D, [0, .66, 0]);
-  for (const y of [.3, .64, .98]) k.F(gun, torus(.137, .024, 6, 6), STEEL, [0, y, 0], { r: [PI / 2, 0, 0] });
+  for (const y of [.3, .64, .98]) k.F(gun, new T.TorusGeometry(.137, .024, 6, 6), STEEL, [0, y, 0], { r: [PI / 2, 0, 0] });
   k.A(gun, cyl(.062, .062, 1.5, 14), STEEL, [0, 1.86, 0]);
   for (let i = 0; i < 6; i++) k.A(gun, cyl(.125, .125, .06, 16), STEEL_D, [0, 1.32 + i * .17, 0]);
   k.A(gun, cyl(.12, .07, .2, 12), STEEL_D, [0, 2.66, 0]);
-  k.F(gun, torus(.11, .025, 18), STEEL_L, [0, 2.77, 0], { r: [PI / 2, 0, 0] });
+  k.F(gun, tor(.11, .025), STEEL_L, [0, 2.77, 0], { r: [PI / 2, 0, 0] });
   k.A(gun, tube([V(0, .86, .11), V(0, .9, .29), V(0, 1.28, .29), V(0, 1.32, .11)], .035, { n: 8, seg: 20, tension: .1 }), STEEL_L);
   k.A(gun, box(.09, .1, .25, .03), WEB, [0, .4, -.2], { r: [.25, 0, 0] });
-  k.F(gun, torus(.09, .018, 18), STEEL_D, [0, .6, -.15], { r: [0, PI / 2, 0] });
+  k.F(gun, tor(.09, .018), STEEL_D, [0, .6, -.15], { r: [0, PI / 2, 0] });
   k.A(gun, box(.3, .34, .28, .06), c.dark, [0, .92, -.24]);
   k.F(gun, box(.32, .05, .3, .012), STEEL_L, [0, .92, -.24]);
-  k.F(gun, torus(.075, .02, 18), STEEL_L, [0, 1.14, .2], { r: [PI / 2, 0, 0] });
+  k.F(gun, tor(.075, .02), STEEL_L, [0, 1.14, .2], { r: [PI / 2, 0, 0] });
 
   rounds(k, gear, [V(.02, 2.14, .8), V(.3, 2.5, .72), V(.46, 3.0, .56), V(.5, 3.42, .26), V(.46, 3.47, -.14), V(.24, 3.05, -.48), V(-.14, 2.66, -.5), V(-.42, 2.3, -.45)]);
   rounds(k, gear, [V(-.3, 2.98, -.48), V(-.48, 3.42, -.18), V(-.48, 3.47, .18), V(-.45, 3.08, .56), V(-.34, 2.66, .62), V(-.16, 2.4, .66)]);
@@ -431,12 +423,12 @@ const gunner = (k, body, gear, c) => {
 const climber = (k, body, gear, c, { limb }) => {
   k.A(body, loft([[2.06, .5, .34, 0, 0, 2.8], [2.2, .52, .36, 0, 0, 2.8]], 40), c.dark);
   for (const s of [-1, 1]) {
-    k.A(limb(s).thigh, torus(.262, .05, 30), WEB, [s * .305, 1.72, .025], { r: [PI / 2 - .08, -s * .1, 0] });
+    k.A(limb(s).thigh, tor(.262, .05), WEB, [s * .305, 1.72, .025], { r: [PI / 2 - .08, -s * .1, 0] });
     k.A(body, tube([V(s * .2, 2.1, .36), V(s * .3, 1.92, .34), V(s * .33, 1.74, .29)], .04, { n: 8, seg: 8, flat: .5 }), WEB);
-    k.F(body, torus(.055, .019, 18), STEEL, [s * .36, 2.05, .39], { r: [0, 0, s * .4] });
+    k.F(body, tor(.055, .019), STEEL, [s * .36, 2.05, .39], { r: [0, 0, s * .4] });
   }
-  k.F(body, torus(.075, .026, 20), STEEL_L, [0, 2.02, .41]);
-  for (const x of [-.56, -.66]) k.F(body, torus(.085, .024, 18), STEEL, [x, 2.0, .12], { r: [0, .9, 0] });
+  k.F(body, tor(.075, .026), STEEL_L, [0, 2.02, .41]);
+  for (const x of [-.56, -.66]) k.F(body, tor(.085, .024), STEEL, [x, 2.0, .12], { r: [0, .9, 0] });
 
   const way = [V(-.54, 3.5, .06), V(-.34, 3.12, .56), V(.08, 2.66, .66), V(.5, 2.28, .52), V(.68, 2.1, .06), V(.46, 2.34, -.42), V(.02, 2.84, -.5), V(-.38, 3.26, -.42), V(-.54, 3.5, .06)];
   for (let i = 0; i < 5; i++) {
@@ -445,12 +437,12 @@ const climber = (k, body, gear, c, { limb }) => {
   }
   for (const [p, q] of [[way[2], way[1]], [way[3], way[2]]]) {
     const at = p.clone().lerp(q, .45), along = q.clone().sub(p).normalize();
-    aim(k.A(gear, torus(.19, .035, 24), c.dark, at.clone().add(V(0, 0, .02)).toArray()), along, V(0, 0, 1));
+    aim(k.A(gear, tor(.19, .035), c.dark, at.clone().add(V(0, 0, .02)).toArray()), along, V(0, 0, 1));
   }
 
   const x = 1.27, z = .4;
   k.A(gear, tube([V(x, 2.72, z), V(x, 4.08, z)], .055, { n: 10, seg: 2 }), STEEL_L);
-  k.A(gear, torus(.11, .035, 22), STEEL_L, [x, 2.62, z]);
+  k.A(gear, tor(.11, .035), STEEL_L, [x, 2.62, z]);
   k.A(gear, cyl(.1, .075, .2, 12), STEEL_D, [x, 4.08, z]);
   for (const a of [-.15, 1.95, PI + .15]) {
     const at = (r, y) => V(x + Math.cos(a) * r, y, z + Math.sin(a) * r);
@@ -462,7 +454,7 @@ const climber = (k, body, gear, c, { limb }) => {
   k.A(holster, loft([[-.3, .075, .09, .02, 0, 3], [.0, .11, .11, 0, 0, 3], [.16, .12, .12, 0, 0, 3]], 20), WEB);
   k.A(holster, box(.1, .2, .13, .03), STEEL, [.01, .25, -.01], { r: [-.3, 0, 0] });
   k.F(holster, box(.11, .08, .2, .02), STEEL_L, [.01, .17, .02]);
-  for (const y of [1.74, 1.47]) k.F(limb(1).thigh, torus(.235, .028, 28), WEB, [.335, y, .02], { r: [PI / 2, .08, 0] });
+  for (const y of [1.74, 1.47]) k.F(limb(1).thigh, tor(.235, .028), WEB, [.335, y, .02], { r: [PI / 2, .08, 0] });
 };
 
 const medic = (k, body, gear, c) => {
@@ -485,8 +477,8 @@ const medic = (k, body, gear, c) => {
       k.A(gear, tube([V(s * .3, roll.y + dy, roll.z + dz), V(s * 1.46, roll.y + dy, roll.z + dz)], .05, { n: 8, seg: 2 }), STEEL_L);
       k.A(gear, cyl(.074, .074, .24, 10), WEB, [s * 1.42, roll.y + dy, roll.z + dz], { r: [0, 0, PI / 2] });
     }
-    k.F(gear, torus(.2, .035, 24), c.dark, [s * .62, roll.y, roll.z], { r: [0, PI / 2, 0] });
-    k.N(gear, torus(.1, .016, 18), c.dark, [s * 1.015, roll.y, roll.z], { r: [0, PI / 2, 0] });
+    k.F(gear, tor(.2, .035), c.dark, [s * .62, roll.y, roll.z], { r: [0, PI / 2, 0] });
+    k.N(gear, tor(.1, .016), c.dark, [s * 1.015, roll.y, roll.z], { r: [0, PI / 2, 0] });
   }
 
   const bag = k.grp(body, [-1.13, 1.17, .28], [0, .28, 0]);
@@ -529,7 +521,7 @@ export function operator(unit, px = 5) {
   const side = s => s < 0 ? 0 : 1, limb = s => b.leg[side(s)], armOf = s => STILL[unit].includes(s) ? torsoGroup : b.arm[side(s)];
   legs(k, limb, c, unit == 'min' ? 1.24 : 1);
   torso(k, torsoGroup, c, unit);
-  head(k, torsoGroup, c, unit);
+  head(k, torsoGroup, c);
   for (const s of [-1, 1]) {
     const [elbow, wrist] = POSE[unit](s), g = armOf(s);
     arm(k, g, c, s, elbow, wrist, unit);

@@ -23,6 +23,7 @@ describe("the property board game in the rules module", () => {
       expect(view(a).order.slice(0, seated.length).sort()).toEqual(seated);
       const steps: number[] = [];
       for (let step = core().bg_bot(a); step >= 0; step = core().bg_bot(a)) {
+        expect(step % 64, "no duel in a game dealt without charms").not.toBe(6);
         const { turn } = view(a);
         expect(seated).toContain(turn);
         const code = core().bg_apply(a, turn, step);

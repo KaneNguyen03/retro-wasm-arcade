@@ -282,6 +282,14 @@ try {
     write("server/src/tables/poker.ts", 'import { SEATS } from "./config";\nimport type { Env } from "../index";\nexport const B = SEATS;\n');
     write("server/src/tables/games.ts", 'import { A } from "./tien_len";\nimport { B } from "./poker";\nexport const GAMES = [A, B];\n');
   });
+  run("pass", "tables/rules_board.ts is framework, whatever game it wraps: the table imports it, and an adapter may reach it", ({ write }) => {
+    write("server/src/tables/tien_len.ts", 'import { CardTable } from "./table";\nimport { BoardHand } from "./rules_board";\nexport const A = [CardTable, BoardHand];\n');
+    write("server/src/tables/poker.ts", 'import { BoardHand } from "./rules_board";\nexport const B = BoardHand;\n');
+  });
+  run("fail", "the same wrapper under a name that starts with its game is an adapter", ({ write }) => {
+    write("server/src/tables/board_rules.ts", "export const A = 1;\n");
+    write("server/src/tables/poker.ts", 'import { A } from "./board_rules";\nexport const B = A;\n');
+  });
   run("fail", "an adapter imports a registry that re-exports every game", ({ write }) => {
     write("server/src/tables/tien_len.ts", "export const A = 1;\n");
     write("server/src/tables/games.ts", 'export * from "./tien_len";\nexport * from "./poker";\n');
@@ -570,6 +578,11 @@ try {
   run("fail", "a page's client imports its build tool", ({ write }) => write(PAGE, 'import { build } from "esbuild";\n'), false, null, "a page imports its own files");
   run("fail", "a page fetches", ({ write }) => write(PAGE, 'export const f = () => fetch("https://example.com/x");\n'), false, null, "a page calls no server");
   run("fail", "a page opens a socket", ({ write }) => write(PAGE, 'export const f = () => new WebSocket("wss://example.com");\n'), false, null, "a page calls no server");
+  run("fail", "a page talks to the tables beside the room module", ({ write }) => write(PAGE, 'export const f = () => window.arcadeTables.join(2, "board:x");\n'), false, null, "only pages/shared/client/room.js");
+  run("fail", "pages/shared calls the account client", ({ write }) => write("pages/shared/client/extra.js", 'export const f = () => window["arcadeNet"].authorised("POST", "/v1/me", "");\n'), false, null, "only pages/shared/client/room.js");
+  run("pass", "a page asks whether there are board rooms", ({ write }) => write(PAGE, "export const f = () => window.arcadeNet.board || window.arcadeNet?.board;\n"));
+  run("fail", "a string that only looks like the flag", ({ write }) => write(PAGE, 'export const f = [window.arcadeNet\n". board"];\n'), false, null, "only pages/shared/client/room.js");
+  run("fail", "a page reads more of the account client than that", ({ write }) => write(PAGE, "export const f = () => window.arcadeNet?.base;\n"), false, null, "only pages/shared/client/room.js");
   const HTML = "pages/shared/play.template.html";
   const TAG = "nothing else that runs code or loads a page";
   const page = fs.readFileSync(path.join(__dirname, "../..", HTML), "utf8");

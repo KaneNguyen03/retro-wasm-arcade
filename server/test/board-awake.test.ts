@@ -1,11 +1,12 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CLOSE_DAILY_HANDS, CLOSE_TABLES_FULL, TABLE_JOIN_PATH } from "../src/gen/proto";
-import { TABLE_LIMITS } from "../src/limits/budgets";
+import { CLOSE_DAILY_HANDS, CLOSE_TABLES_FULL, DAY_MS, TABLE_JOIN_PATH } from "../src/gen/proto";
+import { TABLE_LIMITS, tableBudgets } from "../src/limits/budgets";
 import { AWAKE_HOLD, shareKey, shareWindow } from "../src/limits/tables";
-import { utcDayOf } from "../src/shared/time";
+import { dayOf, utcDayOf } from "../src/shared/time";
 import { CLOCK } from "../src/tables/config";
-import { patch, snapshot } from "./seams";
+import { call } from "./helpers";
+import { clock, internals, patch, snapshot } from "./seams";
 import { advance, banked, coins, deal, plainDeals, Player, skew, until } from "./tables-helpers";
 
 const LINE = TABLE_LIMITS.quaysAwakeMsDay;
@@ -50,6 +51,10 @@ async function share(account: string): Promise<number | null> {
 
 async function setShare(account: string, window: number, count: number): Promise<void> {
   await env.DB.prepare("INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET window_start = excluded.window_start, count = excluded.count").bind(shareKey(account), window, count).run();
+}
+
+async function counted(key: string, at: number, hands: number, requests: number): Promise<void> {
+  await env.DB.prepare("INSERT INTO table_hands (account_id, day, hands, requests) VALUES (?, ?, ?, ?) ON CONFLICT(account_id, day) DO UPDATE SET hands = excluded.hands, requests = excluded.requests").bind(key, dayOf(at), hands, requests).run();
 }
 
 beforeEach(async () => {
@@ -121,6 +126,67 @@ describe("the board game's rooms: each account's share of the day's awake time",
     await deal(a, START);
     expect(await snapshot(a.table, (v) => [v.state!.phase, v.state!.hand!.seated])).toEqual(["playing", 0b011]);
     expect([await share(a.id), await share(b.id), await share(c.id)]).toEqual([GAME, GAME, SHARE - GAME + 1]);
+  });
+
+  it("one millisecond lower, the player is dealt in", async () => {
+    const [a, b] = await room();
+    await setShare(b.id, shareWindow(await snapshot(a.table, (v) => v.now)), SHARE - GAME);
+    await deal(a, START);
+    expect([b.closedWith, await phase(a.table), await share(b.id)]).toEqual([null, "playing", SHARE]);
+  });
+
+  it("a player closed for the share may join again once the UTC day has turned", async () => {
+    const [a, b] = await room(3);
+    const code = (await a.latest()).code;
+    const at = await clock(a.table, (c) => {
+      const late = (Math.floor(c.now() / DAY_MS) + 1) * DAY_MS - 120_000;
+      c.hold(late - c.skew);
+      return late;
+    });
+    await setShare(b.id, shareWindow(at), SHARE);
+    a.send(START);
+    await until(() => b.closedWith !== null, "the player past the share is closed");
+    expect((await b.join(TABLE_JOIN_PATH, { code, game: "board" })).status).toBe(429);
+    await skew(a.table, 180_000);
+    const back = await call("POST", TABLE_JOIN_PATH, { key: b.key, body: { code, game: "board" }, now: at + 180_000 });
+    expect(back.status).toBe(200);
+    await b.connect(back.data.ticket);
+  });
+
+  it("a player the deal counts past the day's hands, or whose requests were spent, holds no time, and the game's end leaves their share alone", async () => {
+    for (const [hands, requests] of [[TABLE_LIMITS.handsPerAccountDay, 0], [0, tableBudgets({}).guestShare]]) {
+      const [a, b, c] = await room(3);
+      const at = await snapshot(a.table, (v) => v.now);
+      await counted(b.id, at, hands, requests);
+      await setShare(b.id, shareWindow(at), 500_000);
+      await deal(a, START);
+      await until(() => b.closedWith !== null, "the player past the day's count is closed");
+      expect([a.closedWith, c.closedWith]).toEqual([null, null]);
+      expect(await snapshot(a.table, (v) => [v.state!.phase, v.state!.hand!.seated])).toEqual(["playing", 0b101]);
+      expect([await share(a.id), await share(b.id), await share(c.id)]).toEqual([GAME, 500_000, GAME]);
+      await advance(a.table, GAME + 1);
+      await until(() => a.state.phase === "results", "the game's time is up");
+      expect(await share(b.id)).toBe(500_000);
+    }
+  });
+
+  it("a guest whose address has spent its requests is closed and holds no time", async () => {
+    const [a, b] = await room();
+    const at = await snapshot(a.table, (v) => v.now);
+    const ip = await snapshot(a.table, (v) => v.state!.seats[1].ipKey);
+    await counted(`ip:${ip}`, at, 0, tableBudgets({}).addressShare);
+    a.send(START);
+    await until(() => b.closedWith !== null, "the guest is closed");
+    expect([a.closedWith, await share(b.id)]).toEqual([null, null]);
+  });
+
+  it("a deal held and then dealt to nobody gives the 20 minutes back to the player it held them for", async () => {
+    const [a, b] = await room();
+    await counted(b.id, await snapshot(a.table, (v) => v.now), TABLE_LIMITS.handsPerAccountDay, 0);
+    a.send(START);
+    await until(() => b.closedWith !== null, "the player past the day's hands is closed");
+    await internals(a.table, (t) => t.exclusive(() => t.billSoftly(true), () => undefined));
+    expect([a.closedWith, await phase(a.table), await share(a.id), await share(b.id), await holds()]).toEqual([null, "waiting", 0, null, []]);
   });
 
   it("the shared line still closes the whole table with 4006 when it is spent, and holds no share", async () => {

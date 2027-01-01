@@ -49,8 +49,8 @@ this record.
 
 **Amended 2026-12-31: private rooms.** Rooms run on the shared card table
 ([0002](0002-server-authoritative-tables-on-durable-objects.md)) through
-`server/src/tables/rules_board.ts`, behind `TABLE_BOARD`, off in every
-deployment until the room's page exists. A room has two or three people and
+`server/src/tables/rules_board.ts`, behind `TABLE_BOARD`, on for the
+PoC only since the room's page exists (2027-01-01). A room has two or three people and
 bots the host adds. By the owner's decision a game still open after 20 minutes
 ends for whoever is worth most, by the rule and the tie rule of the step cap.
 

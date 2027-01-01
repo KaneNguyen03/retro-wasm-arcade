@@ -1,6 +1,7 @@
 # Online tables
 
-The table service runs the two card games, Tiến lên and Poker. Lantern
+The table service runs two card games, Tiến lên and Poker, and the
+[property board game's private rooms](#board-game-private-rooms). Lantern
 Quays' private rooms ran on it until the game was removed:
 [what is left of them](#rooms-of-a-game-that-was-removed).
 
@@ -187,8 +188,8 @@ changed no row.
   with `unknown_message`.
 - **A room stored from before.** A table object whose stored game the
   server no longer runs closes at its next event, a join, a message or its
-  alarm (`CardTable.retire`). A game in play ends first as an aborted
-  hand: that releases its hold and gives each player's share back the
+  alarm (`CardTable.retire`; the stored id is `lantern_quays`). A game in play
+  ends first as an aborted hand, with the reason `game_removed`: that releases its hold and gives each player's share back the
   awake time the game did not use, in the bill a table always sent. Then
   the table closes as any table does: its last bill, sockets closed with
   4002, the lobby told, its storage deleted. While that last bill fails
@@ -330,10 +331,28 @@ tables count this game's awake time and stop dealing it at a line.
 
 The property board game ([ADR 0016](adr/0016-board-game-steps-and-chances.md))
 uses the same routes, tickets, socket, clocks and limits. It is behind
-`TABLE_BOARD`, "off" in `server/wrangler.toml` for production and the PoC.
+`TABLE_BOARD`, "off" in `server/wrangler.toml` for production and "on" for the PoC.
 While it is off the routes answer `bad_game`, a table refuses (404
 `unknown_room`), and a room still open ends its game and closes its sockets
-at its next event. No page plays it yet.
+(4006, with the reason `switched off`) at its next event.
+
+The game's own pages play it (`pages/shared/client/room.js`, "Play with
+friends"). They hold the hub's account and table client (`web/arcade_net.js`,
+`web/arcade_tables.js`), put in by the page's build, so the key, the name, the
+invite link, the ticket, the heartbeat and the reconnecting are the card tables'
+own. The seat is remembered apart from a card table's (`net.board`), and nothing
+of the one-device game is touched. The button shows on every server but the live
+one (`arcadeNet.board`): switching production on takes that line as well as
+`TABLE_BOARD`.
+
+- **Steps come from the server only.** The page asks its player, sends the
+  step's number and plays the step once the record has it. It waits out the
+  one-second pace before it sends and says that it is sending. A step the server
+  took first (time ran out) is played in place of the answer, and said. A page
+  that falls behind plays faster, and at six steps behind goes straight to the
+  present.
+- **The link** opens the mode's page: `/<mode>/?room=CODE`. A code typed on the
+  other mode's page moves the player to the right one.
 
 - **Open:** `POST /v1/tables/rooms` with `{"game":"board","room":"beginner",
   "mode":"pho_nghe"}`. `mode` is one of `BOARD_MODES` (`crates/proto`), stays
@@ -352,6 +371,8 @@ at its next event. No page plays it yet.
 - **`state.hand`:** `n`, `ply`, `seated` (a mask), `order` (the seats as they
   play, those not dealt in last), `turn`, `turnLeft`, `turnTotal` and `gameLeft`
   in milliseconds.
+- **`state.last`:** the last step's `seat` and whether the server took it
+  (`bot`), so a page can say that a person's time ran out.
 - **`state.record`:** `{"n","from":[step,chance],"steps","chances"}`: what this
   connection has not had yet, and the index of the first of each. The page keeps
   what is before `from` and puts the rest after it. It starts a game with
@@ -366,7 +387,9 @@ at its next event. No page plays it yet.
 - **Nobody there:** when everyone left, was offline for two minutes or missed 20
   steps in a row, the game ends and the room goes back to waiting with their
   seats free. During a game only an accepted step counts as being there, not a
-  START or another command. Whoever was waiting for a seat gets it, and the room
+  START or another command. Steps missed while offline count too: after 80 since
+  the last one they took or the deal, a player is not there even if they keep
+  reconnecting (80 is the most the two minutes a seat is held can hold). Whoever was waiting for a seat gets it, and the room
   then waits as before any first game: for START, or three minutes with two at
   the table. With nobody waiting, no new game is dealt.
 - **Writes:** each accepted step is saved, about a write a step and an alarm
@@ -1979,10 +2002,15 @@ between people who talk; the caps above bound what collusion can move.
   deal takes the awake hold and is refused at the day's line with nothing
   else changed; games in play count as their longest; a player past their
   share is closed alone, refused by that room for the day, and the next
-  start deals to the rest; a spent line closes the whole table and holds
+  start deals to the rest; one millisecond less and they are dealt in; they
+  may join again once the UTC day has turned; a player the deal does not
+  take (past the day's hands, or the requests of their share or address
+  spent) holds no time; a deal held and then dealt to nobody gives its time
+  back; a spent line closes the whole table and holds
   no share; a game that ends early gives back what it did not use. The
   cases Lantern Quays' tests had beyond these (D1 stuck for whole events,
-  a bill sent twice, the UTC rollover, a clock that moves back) are in the
+  a bill sent twice, a game that crosses 00:00 UTC, a share spent just before
+  it, everyone at the start past the share, a clock that moves back) are in the
   history at 384eb4e (`quays-awake.test.ts`, `quays-share.test.ts`).
 - `server/test/retired-game.test.ts`: a room stored for a removed game, in
   play and waiting: it closes at the next event, its hold released, no
