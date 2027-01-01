@@ -70,3 +70,41 @@ export function puff({ at = 0, f, g = f, d = .2, v = .2, q = 1, type = 'bandpass
   air.start(t, 2 * Math.random());
   air.stop(t + d + .05);
 }
+
+export const cheer = () => {
+  for (const [i, f] of [523, 659, 784].entries()) tone({ at: i * .13, f, d: .3, v: .14, type: 'sine' });
+};
+
+export function wires({ ctx, hiss }) {
+  const gain = (to, level = 0) => {
+    const node = ctx.createGain();
+    node.gain.value = level;
+    node.connect(to);
+    return node;
+  };
+  const band = (to, type, f, q = 1) => {
+    const node = ctx.createBiquadFilter();
+    node.type = type;
+    node.frequency.value = f;
+    node.Q.value = q;
+    node.connect(to);
+    return node;
+  };
+  const wave = (to, type, f) => {
+    const node = ctx.createOscillator();
+    node.type = type;
+    node.frequency.value = f;
+    node.connect(to);
+    node.start();
+    return node;
+  };
+  const air = to => {
+    const node = ctx.createBufferSource();
+    node.buffer = hiss;
+    node.loop = true;
+    node.connect(to);
+    node.start();
+    return node;
+  };
+  return { gain, band, wave, air };
+}

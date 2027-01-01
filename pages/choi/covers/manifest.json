@@ -1,0 +1,59 @@
+{
+ "note": "Covers of the small games' home page: screenshots of our own games, made by the checks themselves (docs/adr/0018). No picture from elsewhere.",
+ "covers": [
+  {
+   "file": "tron_ngu_trua.webp",
+   "game": "tron_ngu_trua",
+   "commit": "d54f8ad",
+   "from": "the cover pose of tools/harness/small/tron_ngu_trua.js in the pictures job, run 53117796078",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 34678,
+   "sha256": "3232ce867670a9c181efd804ff1b98b6e31e9ea7c24bd187eb233344d26b3de9"
+  },
+  {
+   "file": "hook_miner.webp",
+   "game": "hook_miner",
+   "commit": "d54f8ad",
+   "from": "desktop--hook_miner-played.png of the browser check (tools/harness/check.js), run 53117796078",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 20150,
+   "sha256": "22a013971b4d36c52fd4eb8f3d383f60d6ddc7510fd4b2148dbe3bbfc6ed86f2"
+  },
+  {
+   "file": "link_tiles.webp",
+   "game": "link_tiles",
+   "commit": "d54f8ad",
+   "from": "desktop--link_tiles-played.png of the browser check (tools/harness/check.js), run 53117796078",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded at the best quality under 40,000 bytes; cut again after the review of pull request 279, by cover() in a local Chromium from the harness-out artifact of that run",
+   "bytes": 38854,
+   "sha256": "cc52092c06a6f827ef58d26375a1ce2a543138f546619fd0c3a0a781ba7c6fdd"
+  },
+  {
+   "file": "star_flock.webp",
+   "game": "star_flock",
+   "commit": "d54f8ad",
+   "from": "desktop--star_flock-played.png of the browser check (tools/harness/check.js), run 53117796078",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 17678,
+   "sha256": "2d3e60071070ff8ba0dc3aa27d31af5acb95f5b9eaf6d1ebb2c9e20887a2cf2c"
+  },
+  {
+   "file": "bomb_factory.webp",
+   "game": "bomb_factory",
+   "commit": "d54f8ad",
+   "from": "desktop--bomb_factory-early.png of the browser check (tools/harness/check.js), run 53117796078",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded at the best quality under 40,000 bytes; cut again after the review of pull request 279, by cover() in a local Chromium from the harness-out artifact of that run",
+   "bytes": 36238,
+   "sha256": "4050cdf38d7ff902a83e6f914d4dcab9bf0745ec00db189d4756198ccc54b9e0"
+  },
+  {
+   "file": "board.webp",
+   "game": "board",
+   "commit": "d54f8ad",
+   "from": "phone-landscape--page-card-pho_nghe-play.png of the browser check (tools/harness/check.js), run 53117796078",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 38068,
+   "sha256": "03af6e3f2efb5f50663ea61b2fa6e30daaee0345905123ca97c6af173582bd7e"
+  }
+ ]
+}
