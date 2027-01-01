@@ -877,6 +877,8 @@ function pageHtml(dir) {
 
 const SHARED_PAGE = "shared";
 const SMALL_GAMES = "choi";
+const SMALL_STORE = "client/store.js";
+const KEPT = /localStorage|sessionStorage|indexedDB|cookie|net\.account/;
 const SHARED_KIT = ["client/kit.js", "client/parts.js", "client/quality.js", "client/bake.js"];
 
 function pagePackageLists(pages) {
@@ -945,6 +947,7 @@ function checkPages(root) {
       if (!client) continue;
       for (const t of tokenize(text)) {
         if (t.type === "name" && PAGE_CALLS.includes(t.value)) errors.push(`${shown}:${t.line}: ${t.value}; a page calls no server`);
+        if (e.name === SMALL_GAMES && rel !== SMALL_STORE && (t.type === "name" || t.type === "string") && KEPT.test(t.value)) errors.push(`${shown}:${t.line}: ${t.value}; only ${SMALL_STORE} keeps anything on the device (docs/adr/0018)`);
       }
     }
   }

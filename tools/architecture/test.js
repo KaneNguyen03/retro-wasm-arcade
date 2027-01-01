@@ -596,6 +596,15 @@ try {
     write("pages/choi/net.js", 'export const send = () => fetch("https://example.com/x");\n');
   }, false, "a page's client imports only files under client/");
   run("fail", "a page's client imports a file of pages/shared outside client/", ({ write }) => write(PAGE, 'import { buildPage } from "../../shared/build.mjs";\nexport const g = buildPage;\n'), false, "a page's client imports only files under client/");
+  const KEEPS = "only client/store.js keeps anything on the device";
+  for (const [what, code] of [["localStorage", "localStorage.setItem('a', 1);"], ["sessionStorage", "sessionStorage.setItem('a', 1);"], ["indexedDB", "indexedDB.open('a');"], ["a cookie", "document.cookie = 'a=1';"], ["the hub's account key", "const key = 'retro-wasm-arcade:net.account';"], ["window['localStorage']", "window['localStorage'].setItem('a', 1);"], ["globalThis.localStorage", "globalThis.localStorage.getItem('a');"], ["a template with the store's name", "const box = window[`localStorage`];"]]) {
+    run("fail", `a small game uses ${what}`, ({ write }) => write("pages/choi/client/games/demo/main.js", `${code}\nexport const g = 1;\n`), false, KEEPS);
+  }
+  run("fail", "the small games' frame keeps something itself", ({ edit }) => edit("pages/choi/client/frame.js", (t) => t + "\nexport const kept = () => localStorage.length;\n"), false, KEEPS);
+  run("pass", "the small games' store uses localStorage, and a board page may", ({ edit, write }) => {
+    edit("pages/choi/client/store.js", (t) => t + "\nexport const size = () => localStorage.length;\n");
+    write(PAGE, "export const size = () => localStorage.length;\n");
+  });
   run("fail", "pages/shared holds an HTML script", ({ write }) => write("pages/shared/more.html", "<script>go()</script>\n"), false, null, TAG);
   run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
   run("fail", "the server's rules module links the page's interface", ({ meta }) => addDep(meta, "core-wasm", "street-page"), false, null, "depends on workspace crate street-page");

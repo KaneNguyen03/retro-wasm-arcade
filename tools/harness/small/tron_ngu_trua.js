@@ -18,7 +18,10 @@ const NEAR_GATE = (s) => {
   for (const c of s.covers) Object.assign(c, { left: 22, off: 0, warn: 22 });
 };
 
-module.exports = async function pictures(first, open) {
+const hold = (s) => s.noon > 1 || s.covers.some((c) => c.left > 40);
+const far = (s) => s.noon >= 2;
+
+async function pictures(first, open) {
   await first.change(FAN_ON);
   await first.down();
   await first.ticks(50);
@@ -100,4 +103,33 @@ module.exports = async function pictures(first, open) {
   await third.shot("11-on-a-loose-tile");
   await third.up();
   await third.close();
-};
+
+  for (const lang of ["vi", "en"]) {
+    const around = await open(390, 844, { lang });
+    await around.start();
+    await around.ticks(30);
+    await around.page.click("#pause");
+    await around.shown("#panel");
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+      await around.size(width, height);
+      await around.wait(300);
+      await around.shot(`13-paused-${lang}`);
+    }
+    await around.size(390, 844);
+    await around.page.click("#go");
+    await around.change(QUIET);
+    await around.change((s) => { s.stir = 960; s.score = 37; });
+    await around.down();
+    await around.until((s) => s.ended == "caught");
+    await around.up();
+    await around.shown("#card");
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+      await around.size(width, height);
+      await around.wait(300);
+      await around.shot(`14-results-${lang}`);
+    }
+    await around.close();
+  }
+}
+
+module.exports = { pictures, hold, far };

@@ -1,12 +1,18 @@
+import { frame as around } from '../../frame.js';
+import { rest, sound, wake } from '../../sound.js';
+import { best, keepBest, keepSound, soundOn } from '../../store.js';
+import { hear } from './hear.js';
 import { FULL, STEP, TICKS, TILE, create, level, step } from './rules.js';
 import { stage } from './stage.js';
 import { TEXT } from './text.js';
+import { voices } from './voices.js';
 import { LESSON, covering, lesson, spans, within } from './view.js';
 
 const asked = new URLSearchParams(location.search);
 const lang = asked.get('lang') == 'en' ? 'en' : 'vi';
 const seed = asked.has('seed') ? Number(asked.get('seed')) >>> 0 : null;
 const t = TEXT[lang];
+const ID = 'tron_ngu_trua';
 const BEAT_MS = 600;
 const NOTE_MS = 1400;
 const KINDS = ['fan', 'cicadas', 'bike'];
@@ -16,15 +22,15 @@ body { background: linear-gradient(90deg, #c98d66, #f3bd90 32%, #f3bd90 68%, #c9
 main { position: fixed; top: 0; bottom: 0; left: 0; right: 0; width: min(100vw, 62vh); width: min(100vw, 62dvh); max-width: none; margin: 0 auto; padding: 0; overflow: hidden }
 canvas, #flash { position: fixed; inset: 0; width: 100%; height: 100%; display: block }
 #flash { background: #fff8e2; opacity: 0; pointer-events: none; transition: opacity .45s }
-#top { position: absolute; top: calc(6px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center }
+#top { position: absolute; top: calc(6px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; align-items: center }
 #top a { margin: 0; padding: 0 12px; min-height: 44px; font-size: 13px }
 .chip { padding: 5px 10px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff7df; font-size: 14px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-#meters { grid-column: 1 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+#meters { grid-column: 1 / 4; grid-row: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
 #heard b { position: fixed; left: 0; top: 0; margin: -13px 0 0 -60px; width: 120px; text-align: center; font-size: 18px; white-space: nowrap; color: #07060c; text-shadow: 1.5px 0 #fff7df, -1.5px 0 #fff7df, 0 1.5px #fff7df, 0 -1.5px #fff7df, 1px 1px #fff7df, -1px 1px #fff7df, 1px -1px #fff7df, -1px -1px #fff7df; pointer-events: none; will-change: transform, opacity }
 .meter { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; font-size: 13px }
 .bar { height: 12px; border: 2.5px solid #07060c; border-radius: 7px; background: #fff7df; overflow: hidden }
 .bar i { display: block; height: 100%; width: 0 }
-#words { grid-column: 1 / 3; display: grid; gap: 6px; justify-items: center; text-align: center; pointer-events: none }
+#words { grid-column: 1 / 4; grid-row: 3; display: grid; gap: 6px; justify-items: center; text-align: center; pointer-events: none }
 #words p { margin: 0; color: #07060c; font-size: 15px; white-space: normal }
 #words p:empty { display: none }
 #words p[role]:empty { display: block; position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%) }
@@ -39,9 +45,10 @@ canvas, #flash { position: fixed; inset: 0; width: 100%; height: 100%; display: 
 #gone button { min-height: 46px; padding: 0 18px; border: 2.5px solid #07060c; border-radius: 10px; background: #efe3c6; color: #07060c; font: inherit }
 @media (min-aspect-ratio: 1/1) {
   main { width: 100vw }
-  #top { grid-template-columns: auto auto 1fr }
-  #meters { grid-column: 3; max-width: 360px; justify-self: end; width: 100% }
-  #words { grid-column: 1 / 4 }
+  #top { grid-template-columns: auto auto 1fr auto }
+  #meters { grid-column: 3; grid-row: 1; max-width: 360px; justify-self: end; width: 100% }
+  #top #pause { grid-column: 4 }
+  #words { grid-column: 1 / 5; grid-row: 2 }
   #strip { left: auto; width: 340px }
 }
 `;
@@ -97,6 +104,21 @@ el('p', gone, t.lost);
 el('button', gone, t.reload).onclick = () => location.reload();
 el('a', gone, t.hub).href = '../../';
 
+const heardBy = voices();
+const ui = around({
+  bar: top,
+  root: main,
+  words: { pause: t.pause, paused: t.paused, resume: t.resume, soundOn: t.soundOn, soundOff: t.soundOff, lobby: t.hub, again: t.playAgain, fresh: t.newBest },
+  pause: () => pause(),
+  resume: () => resume(),
+  sound(on) {
+    keepSound(on);
+    sound(on);
+  },
+  again: () => again(),
+});
+sound(soundOn());
+
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lost = () => { gone.hidden = false; };
 let view = null;
@@ -124,6 +146,8 @@ let endedAt = 0;
 let notedAt = 0;
 let frozen = false;
 let learned = { crept: false, stood: 0 };
+let clock = 0;
+let told = false;
 let last = performance.now();
 let owed = 0;
 
@@ -132,9 +156,44 @@ function note(text) {
   notedAt = performance.now();
 }
 
+function pause() {
+  if (!started || state.ended || ui.paused || !gone.hidden) return;
+  holder = null;
+  owed = 0;
+  rest(true);
+  ui.open(soundOn());
+}
+
+function resume() {
+  if (!ui.paused) return;
+  ui.close();
+  rest(false);
+}
+
+function again() {
+  if (!state.ended || performance.now() - endedAt < BEAT_MS) return;
+  state = fresh();
+  known = {};
+  told = false;
+  write(said, '');
+  ui.clear();
+}
+
+function tell() {
+  told = true;
+  const reason = state.ended == 'caught' ? t.caught : t.timeUp, before = best(ID), topped = seed === null && keepBest(ID, state.score);
+  write(said, reason);
+  ui.result({ title: reason, best: topped, lines: [[t.noon, state.noon], [t.scoreName, state.score], [t.best, topped ? state.score : before]] });
+  if (topped) heardBy.play('best');
+}
+
 function tick() {
-  learned = lesson(learned, state, holder !== null);
-  step(state, holder !== null);
+  const holding = holder !== null;
+  learned = lesson(learned, state, holding);
+  step(state, holding);
+  if (holding && state.pos % (TILE / 2) == 0) heardBy.step(hear(state, known, true).step);
+  if (state.event) heardBy.play(state.event);
+  if (state.ended) heardBy.play('caught');
   if (state.event == 'gate') {
     known = {};
     holder = null;
@@ -160,59 +219,65 @@ function hud(now) {
     fill.style.cssText = `width: ${100 * (kind == 'cicadas' ? show.power : show.left)}%; background: ${show.ending ? '#c8640f' : '#4fa35a'}`;
   }
   write(hint, !started ? t.start : learned.stood < LESSON && !state.ended && !said.textContent ? t.how : '');
-  if (state.ended && now - endedAt >= BEAT_MS) write(said, `${state.ended == 'caught' ? t.caught : t.timeUp} ${t.again}`);
-  else if (now - notedAt >= NOTE_MS) write(said, '');
+  if (state.ended) {
+    if (!told && now - endedAt >= BEAT_MS) tell();
+  } else if (now - notedAt >= NOTE_MS) write(said, '');
 }
 
 function frame(now) {
   requestAnimationFrame(frame);
   const whole = now - last, ms = Math.min(whole, 100);
   last = now;
-  if (started && !frozen && gone.hidden && !state.ended && !document.hidden) owed = Math.min(owed + ms * TICKS / 1000, 6);
+  const running = started && !frozen && !ui.paused && gone.hidden && !document.hidden;
+  if (running || !started) clock += ms;
+  if (running && !state.ended) owed = Math.min(owed + ms * TICKS / 1000, 6);
   for (; owed >= 1 && !state.ended; owed -= 1) tick();
   if (state.ended) owed = 0;
   hud(now);
-  const heard = view?.draw(state, known, holder !== null, owed, ms, now / 1000, whole);
+  const still = ui.paused ? 0 : ms;
+  if (running) heardBy.hear(hear(state, known, holder !== null), ms / 1000);
+  const heard = view?.draw(state, known, holder !== null, owed, still, clock / 1000, whole);
   const free = heard && top.getBoundingClientRect().bottom;
   for (const kind of KINDS) {
     const cover = state.covers.find(c => c.kind == kind), power = cover && heard?.[kind] ? covering(cover, known[kind] || 0).power : 0;
     const [x, y] = power ? within(heard[kind], innerWidth, innerHeight, free) : [0, 0];
-    const shake = calm ? 0 : 2 * Math.sin(now / 45 + kind.length);
+    const shake = calm ? 0 : 2 * Math.sin(clock / 45 + kind.length);
     words[kind].style.cssText = power ? `opacity: ${Math.min(1, power * 1.5)}; transform: translate(${x}px, ${y + shake}px) scale(${.7 + .3 * power})` : 'opacity: 0';
   }
 }
 
 function press(event) {
   const key = event.type == 'keydown';
+  wake();
+  if (key && !event.repeat && (event.code == 'Escape' || event.code == 'KeyP')) return ui.paused ? resume() : pause();
   if (event.target.closest?.('a, button') || (key && event.code != 'Space')) return;
   event.preventDefault();
-  if (event.repeat || holder !== null || !gone.hidden) return;
+  if (event.repeat || holder !== null || !gone.hidden || ui.paused) return;
   if (!started) started = true;
   else if (!state.ended) holder = key ? 'Space' : event.pointerId;
-  else if (performance.now() - endedAt >= BEAT_MS) {
-    state = fresh();
-    known = {};
-    write(said, '');
-  }
+  else again();
 }
 
 function release(event) {
   if (holder === (event.type == 'keyup' ? event.code : event.pointerId)) holder = null;
 }
 
-function rest() {
+function away() {
   holder = null;
   owed = 0;
+  if (started && !state.ended) pause();
+  else rest(document.hidden);
 }
 
 addEventListener('pointerdown', press);
 addEventListener('keydown', press);
 for (const type of ['pointerup', 'pointercancel', 'keyup']) addEventListener(type, release);
-addEventListener('blur', rest);
-document.addEventListener('visibilitychange', rest);
+addEventListener('blur', away);
+document.addEventListener('visibilitychange', away);
+for (const type of ['pointerup', 'touchend']) addEventListener(type, wake);
 for (const type of ['contextmenu', 'dblclick', 'gesturestart', 'selectstart']) addEventListener(type, event => event.preventDefault());
 addEventListener('touchmove', event => event.preventDefault(), { passive: false });
 addEventListener('pagehide', () => view?.free());
 addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
-if (seed !== null) window.choi = { get state() { return state; }, get started() { return started; }, get lost() { return !gone.hidden; }, set frozen(still) { frozen = still; } };
+if (seed !== null) window.choi = { get state() { return state; }, get started() { return started; }, get lost() { return !gone.hidden; }, get paused() { return ui.paused; }, set frozen(still) { frozen = still; } };
 requestAnimationFrame(frame);
