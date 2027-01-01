@@ -3,7 +3,7 @@ import { core, readOut } from "../src/core";
 import coreWasm from "../src/core.wasm";
 import { mulberry32 } from "./tables-helpers";
 
-function view(h: number, since = 0): { turn: number; over: boolean; winner: number; order: number[]; chances: number[] } {
+function view(h: number, since = 0): { turn: number; over: boolean; winner: number; how: number; leader: number; order: number[]; chances: number[] } {
   return JSON.parse(readOut(core().bg_view(h, since)));
 }
 
@@ -35,7 +35,7 @@ describe("the property board game in the rules module", () => {
       const { chances } = view(a);
       expect(view(a, chances.length - 2).chances).toEqual(chances.slice(-2));
       expect(view(a, chances.length + 9).chances).toEqual([]);
-      expect(Object.keys(view(a)).sort()).toEqual(["chances", "order", "over", "turn", "winner"]);
+      expect(Object.keys(view(a)).sort()).toEqual(["chances", "how", "leader", "order", "over", "turn", "winner"]);
       expect(view(a).over && seated.includes(view(a).winner)).toBe(true);
       expect(core().bg_apply(a, view(a).turn, 0)).toBe(-1);
       core().bg_free(a);

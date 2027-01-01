@@ -5,6 +5,9 @@ use std::fmt::Write;
 use street::rules::steps::{Refused, Step};
 use street::rules::{Game, DUEL, STRIKE};
 
+const BOARDS_MOST: usize = 64;
+const FULL: i32 = -11;
+
 struct Board {
     game: Game,
     rng: Rng,
@@ -38,8 +41,9 @@ impl Board {
 
     fn view(&self, since: usize) -> String {
         let g = &self.game;
+        let (winner, how) = g.victory().map_or((-1, -1), |v| (v.0 as i32, v.1 as i32));
         let mut out = String::from(r#"{"turn":"#);
-        let _ = write!(out, r#"{},"over":{},"winner":{},"order":"#, g.turn(), g.over(), g.victory().map_or(-1, |v| v.0 as i32));
+        let _ = write!(out, r#"{},"over":{},"winner":{winner},"how":{how},"leader":{},"order":"#, g.turn(), g.over(), g.leader().map_or(-1, |s| s as i32));
         list(&mut out, g.order());
         out.push_str(r#","chances":"#);
         list(&mut out, self.chances.iter().skip(since));
@@ -57,14 +61,22 @@ fn with<R>(h: u32, f: impl FnOnce(&mut Board) -> R) -> Option<R> {
 }
 
 /// Deals a board game to the seats marked in bits 0 to 3 of `mask` (two or more
-/// of four) from a seed, which also draws the order of play: its handle, or -10.
-/// Bit 4 of `mask` deals a game with craft charms and duels.
+/// of four) from a seed, which also draws the order of play: its handle, -10 for
+/// seats that cannot play, or -11 while the module holds 64 boards. Bit 4 of
+/// `mask` deals a game with craft charms and duels. A table that lost its
+/// memory never frees its own, so the host then throws the module away.
 #[no_mangle]
 pub extern "C" fn bg_new(hi: u32, lo: u32, mask: u32) -> i32 {
     let Some(board) = Board::deal(seed_of(hi, lo), mask) else {
         return BAD_INPUT;
     };
-    BOARDS.with_borrow_mut(|s| s.put(board))
+    BOARDS.with_borrow_mut(|s| if s.live() < BOARDS_MOST { s.put(board) } else { FULL })
+}
+
+/// The version of the rules a page must have to play here (`street::rules::VERSION`).
+#[no_mangle]
+pub extern "C" fn bg_rules() -> u32 {
+    street::rules::VERSION
 }
 
 /// Ends the use of a handle, which a later deal may give out again.
@@ -130,7 +142,8 @@ pub extern "C" fn bg_duel(h: u32) -> i32 {
 }
 
 /// What everyone at the table may know, as JSON: whose turn it is, whether the
-/// game is over and who won, the order of play, and the chances used so far, but
+/// game is over, who won and how (`street::rules::Win`), who is worth most now,
+/// the order of play, and the chances used so far, but
 /// for the first `since`. With the steps the table accepted, all of them are the
 /// whole game. Never the seed.
 #[no_mangle]
@@ -175,6 +188,17 @@ mod tests {
         assert_eq!(bg_new(1, 2, 3) as u32, a, "a freed handle is used again");
         bg_free(a);
         bg_free(b);
+    }
+
+    #[test]
+    fn the_module_holds_no_more_boards_than_it_may() {
+        let all: Vec<u32> = (0..BOARDS_MOST).map(|i| bg_new(1, i as u32, 3) as u32).collect();
+        assert_eq!((bg_new(1, 99, 3), bg_new(1, 99, 1)), (FULL, BAD_INPUT));
+        bg_free(all[5]);
+        assert_eq!(bg_new(1, 99, 3), all[5] as i32);
+        for h in all {
+            bg_free(h);
+        }
     }
 
     #[test]
@@ -254,6 +278,9 @@ mod tests {
             }
             let view = seen(h);
             assert!(view.contains(r#""over":true"#) && !view.contains("seed"));
+            let (won, leader) = with(h, |b| (b.game.victory(), b.game.leader())).expect("a board");
+            let (winner, how) = won.expect("a winner");
+            assert!(view.contains(&format!(r#""winner":{winner},"how":{},"leader":{},"#, how as i32, leader.expect("a leader"))));
             assert_eq!((bg_apply(h, 0, 0.0), bg_apply(h, 9, f64::NAN), bg_fight(h, 1, 1), bg_fight(h, 0, 300)), (-1, -1, -1, -1), "over comes first");
 
             let page = street_page::join(mask, order.iter().enumerate().fold(0u32, |m, (k, &s)| m | s << (2 * k)));

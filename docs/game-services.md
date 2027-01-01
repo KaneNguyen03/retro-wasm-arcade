@@ -754,7 +754,7 @@ the guests at one address share a cap. Nothing reaches them yet: no
 deployment binds the arena and there is no client. The room (PR 4) calls
 them through a binding to the `ArenaCalls` entrypoint (PR 6a,
 `server/src/services/entry.ts`). The meter holds a round's most and gives back
-what it did not use, as Lantern Quays' meter does
+what it did not use, as the tables' awake-time meter does
 (`docs/online-tables.md`, "Awake time"):
 
 - **`open` holds** the round's registered most by its people (630,
@@ -780,8 +780,8 @@ what it did not use, as Lantern Quays' meter does
   (`arenaRequestsPerAccountDay`, `arenaAwakeMsPerAccountDay`; a quarter
   of a deployment's own line would let the PoC, with two rounds, open
   none), taken at `open` for each person's seat at the round's
-  whole hold, as Lantern Quays takes a game's whole time from each
-  player. Both counters are on one row (`arena:<account>` in
+  whole hold, as the tables' awake-time meter takes a game's whole time
+  from each player. Both counters are on one row (`arena:<account>` in
   `rate_limits`, its `count` and its `awake_ms`; a share's window never
   moves back for a table or room whose clock lags). A seat past either
   is answered `daily_hands`.
@@ -1611,7 +1611,7 @@ holds the sum).
 | The arena: an admit's count outside rounds, and a socket's | 8 and 18 (1 when the room refuses the socket); an address key a fifth of the line | the same, of 1,400 |
 | The arena: an address's hourly admits, new rooms, upgrades, wrong codes | 150, 20, 300, 20 (by IPv4, or IPv6 /56; wrong codes by /64) | the same |
 
-- **The account's other daily limits.** Awake: Lantern Quays on both
+- **The account's other daily limits.** Awake: the tables' metered games on both
   deployments 4,800 GB-s, the card tables 2,000, the arena 2,800 and the
   PoC's 666: 10,266 of 13,000. D1 rows written: the card tables' line
   25,000, the arena's 10,000 and the PoC's 1,500 and 1,000, 37,500 of

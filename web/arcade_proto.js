@@ -4,8 +4,7 @@ var ARCADE_PROTO = Object.freeze({
   WIN_BONUS: 15,
   BEST_BONUS: 5,
   DAILY_POINTS: 1000,
-  GAME_IDS: ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "lantern_quays", "bomb_factory", "solitaire", "xi_dach"],
-  QUAYS_SEATS: 4,
+  GAME_IDS: ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "bomb_factory", "solitaire", "xi_dach"],
   BOARD_RANK_CAP: 1000,
   NICKNAME_MAX: 16,
   NAME_LETTERS: "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿĂăĐđĨĩŨũƠơƯưẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹ",
@@ -46,4 +45,5 @@ var ARCADE_PROTO = Object.freeze({
   CLOSE_TOO_LARGE: 4009,
   VN_OFFSET_MS: 25200000,
   DAY_MS: 86400000,
+  BOARD_MODES: ["pho_nghe", "dac_nhiem"],
 });

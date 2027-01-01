@@ -44,6 +44,7 @@ TABLE_STAKES = "off"
 # finished run (docs/online-tables.md, "Weekly points"). Set to "off", it is
 # the kill switch: nothing more is banked, and queued points are dropped.
 TABLE_POINTS = "on"
+TABLE_BOARD = "off"
 
 # Online card tables (docs/online-tables.md): a Durable Object per table and
 # one for the quick-join lobby. SQLite-backed: the only kind the Workers Free
@@ -105,6 +106,7 @@ ARENA_OPENS_KEY_DAY = "48"
 GOOGLE_CLIENT_ID = ""
 TABLE_STAKES = "off"
 TABLE_POINTS = "on"
+TABLE_BOARD = "off"
 SHARE_BASE = "https://poc.neon-arcade-f2w.pages.dev/?room="
 
 [env.poc.triggers]

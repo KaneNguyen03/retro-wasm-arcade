@@ -468,18 +468,8 @@ What the players reach, all asserted through `window.arcade`:
 | Link Tiles | solving a pair from the probed board | time-up (fast-forwarded) | solving all 48 pairs |
 | Star Flock | sliding under the flock | worn down when parked (fast-forwarded) | the game has no win |
 | Tiến lên | tapping the cards the HINT button would pick (from the probed hand), then PLAY or PASS, until it wins a round | playing the whole `?seed=1` hand that way in the beginner room: 3rd place (unit test `the_browser_script_plays_the_seed_one_deal_to_a_loss`) | **not played**: a win depends on the deal; unit tests `going_out_first_wins_and_last_loses`, `a_full_hand_ends_with_a_ranking_and_the_place_scores` |
-| Lantern Quays | starting with one bot, rolling and buying the first city | two humans, the second invests while the first passes, sells or takes the second's lots over | reverse the two strategies and finish all 12 rounds |
 | Xì dách | Deal, then Hit under 17 points, else Stand, then Next, each tap once the probed `ready` is true, until a hand is won | **not in this loop**: the `xi_dach-run` scene plays a run to its results (a test run is never ranked, so the loop's points check cannot apply) | as Lost |
 | Xếp bài (Solitaire) | tapping the pile the hint moves from (the probed `hint`) until a card is home | **not in this loop**: the `solitaire-nomove` scene plays a stalled deal to New deal (a test run is never ranked, so the loop's points check cannot apply) | **not in this loop**: the `solitaire` scene wins a deal by the hints' piles, with one hint and one undo |
-
-For Lantern Quays the JSON in `state.probe` reports the screen, people, bots,
-move count (`ply`), turn, winner mask and wealth per seat. Online it includes
-the game number, local seat, occupied count and room code. The extra run
-opens the Vietnamese guide, checks the two dice against each new position,
-gives four people a turn on one device and checks the property ledger. It plays
-on until a festival or flight choice comes up, moves it with the arrows and
-places it, and photographs the first takeover offer if one comes up. It uses the keyboard as well as clicks
-on desktop, and taps on touch screens.
 
 Scoring runs at every screen size, with that size's input. Endings run on
 the desktop only: they do not depend on the screen size and cost frames.
@@ -529,14 +519,6 @@ error or failed request fails the screen, except the refused connections of
 the `offline` screen. Report: `harness-out/online/index.html`. Google
 sign-in itself is not driven (it needs Google); its server side is tested
 with locally made keys in `server/test/google.test.ts`.
-
-The private Lantern Quays check (`--quays-only`) opens four independent
-browser contexts against the same local Worker. One device at each of
-the four sizes joins the room by link or code, with one as host. It
-checks cancelled and malformed codes, host bot controls, a reload,
-the final balances and winners after 48 turns (96 actions), and a fresh rematch. The
-report has the room, play and results at all four sizes. The four seats
-are needed even with `--quick`. This check also runs with `--table-only`.
 
 The Bomb Factory room check (`--arena-only` runs it alone, without the
 seeding and the `no-preflight` record) plays a real room: a second
@@ -736,7 +718,6 @@ random seeds and runs on the real clock ([backend.md](../../docs/backend.md),
 ```
 check.js          the run: viewports, checks, report
 online.js         the online check against a local wrangler dev
-quays-online.js   four devices in one private Lantern Quays game
 arena-online.js   two pages in one real Bomb Factory room (online-arena, online-arena-drop)
 reconnect.js      reconnects against a running local server (--api)
 end-of-hand.js    the end of a hand on two pages, against a running local server (--api)

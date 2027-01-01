@@ -43,16 +43,22 @@ describe("the points rule", () => {
 });
 
 describe("runs", () => {
-  it("credits a local Lantern Quays run and refuses an early win or impossible score", async () => {
+  it("a game the server no longer runs: no new ticket, and a ticket from before ends once as unknown_game with no points or coins", async () => {
     const a = await newAccount();
     const game = "lantern_quays";
-    const ok = await play(a.key, game, 520, { won: true, seconds: 45 });
-    expect(ok.status).toBe(200);
-    expect(ok.data.points).toBe(pointsFor(520, true, true));
-    const early = await play(a.key, game, 120, { won: true, seconds: 9 });
-    expect(early.data.error).toBe("win_too_fast");
-    const high = await play(a.key, game, 1321, { won: true, seconds: 120 });
-    expect(high.data.error).toBe("score_out_of_range");
+    const fresh = await call("POST", "/v1/runs", { key: a.key, body: { game }, now: NOW });
+    expect([fresh.status, fresh.data.error]).toEqual([400, "unknown_game"]);
+    const owned = () => env.DB.prepare("SELECT total, day_points, coins FROM accounts WHERE id = ?").bind(a.id).first();
+    const before = await owned();
+    const ticket = "A".repeat(22);
+    await env.DB.prepare("INSERT INTO tickets (id, account_id, game, created_at) VALUES (?, ?, ?, ?)").bind(ticket, a.id, game, NOW).run();
+    const body = { ticket, score: 520, won: true, seconds: 45 };
+    const late = await call("POST", RUN_FINISH_PATH, { key: a.key, body, now: NOW + 45_000 });
+    expect([late.status, late.data.error]).toEqual([422, "unknown_game"]);
+    const again = await call("POST", RUN_FINISH_PATH, { key: a.key, body, now: NOW + 46_000 });
+    expect([again.status, again.data.error]).toEqual([409, "ticket_used"]);
+    expect(await env.DB.prepare("SELECT spends, points, verdict FROM tickets WHERE id = ?").bind(ticket).first()).toEqual({ spends: 1, points: 0, verdict: "unknown_game" });
+    expect(await owned()).toEqual(before);
   });
 
   it("credits a Bomb Factory round and refuses one above its limits", async () => {

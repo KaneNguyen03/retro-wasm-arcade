@@ -39,7 +39,6 @@ const EXPECTED_GAMES: Record<string, GameRules> = {
   hook_miner: { maxScore: 200_000, perSecond: 400, burst: 1_200, minSeconds: 2, minWinSeconds: null },
   link_tiles: { maxScore: 4_860, perSecond: 100, burst: 1_600, minSeconds: 2, minWinSeconds: 20 },
   star_flock: { maxScore: 500_000, perSecond: 400, burst: 600, minSeconds: 2, minWinSeconds: null },
-  lantern_quays: { maxScore: 1_320, perSecond: 90, burst: 240, minSeconds: 2, minWinSeconds: 10 },
   bomb_factory: { maxScore: 625, perSecond: 150, burst: 25, minSeconds: 2, minWinSeconds: 4 },
   solitaire: { maxScore: 1_044, perSecond: 30, burst: 600, minSeconds: 2, minWinSeconds: 15 },
   xi_dach: { maxScore: 600, perSecond: 23, burst: 510, minSeconds: 2, minWinSeconds: 4 },
@@ -178,7 +177,7 @@ describe("the judge of a run's result, in the server's wasm", () => {
       for (const score of [0, 1, 400]) for (const won of [false, true]) same(game, score, won, 60);
     }
     expect([...seen].sort()).toEqual([null, "game_has_no_win", "score_out_of_range", "scored_too_fast", "too_short", "unknown_game", "win_too_fast"].sort());
-    expect(checks).toBe(163_344);
+    expect(checks).toBe(145_198);
     expect(quick).toBe(574);
   });
 

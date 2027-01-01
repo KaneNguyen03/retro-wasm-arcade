@@ -10,10 +10,6 @@ game, Phố Nghề, is a page of its own that the lobby opens
 ([ADR 0015](adr/0015-property-game-as-its-own-page.md)).
 The README's table lists the games.
 
-- **Lantern Quays** (off the lobby, to be removed). Two to four seats (people or bots) play on one device, or friends
-  join a private room by link or room code, and compete for the most wealth over 12 rounds.
-  The first seat earns a local run score. Private rooms are practice
-  ([lantern-quays.md](lantern-quays.md)).
 - **Online card tables.** You can take a seat at a public table, or open a private
   room and share its link. The host picks the bots, their level, the practice amounts
   and, for Tiến lên, the house rules.
@@ -31,9 +27,7 @@ The README's table lists the games.
 - **Keyboard shortcuts:** in a game, Esc goes back to the lobby and P pauses (play
   again is on the pause sheet); in the lobby, 1-9 start a game; anywhere, M cycles the sound.
 
-The games are original designs that use familiar mechanics, with one exception: Lantern
-Quays is being reworked after a review found its design too close to existing commercial
-board games.
+The games are original designs that use familiar mechanics.
 
 ## The problem
 
@@ -62,8 +56,6 @@ flowchart LR
   rules["crates/cards<br/>no_std rules engine<br/>Tiến lên, Poker, bots"]
   rules -- "linked into" --> client
   rules -- "core-wasm" --> rwasm["core.wasm"]
-  market["crates/quays<br/>Lantern Quays rules"] --> client
-  market -- "core-wasm" --> rwasm
 
   pages["Cloudflare Pages<br/>static site"]
   pages -- "index.html, wasm, JS" --> Browser
@@ -93,9 +85,9 @@ flowchart LR
   jobs -. "deploy Worker + D1 migrations<br/>(opt-in)" .-> Worker
 ```
 
-- **One rules engine, two runtimes.** The card rules live in `crates/cards` and the
-  property rules in `crates/quays`. The client links these `no_std` crates for offline play.
-  `crates/core-wasm` compiles the same crates to a small C-like WebAssembly interface,
+- **One rules engine, two runtimes.** The card rules live in `crates/cards`. The client
+  links this `no_std` crate for offline play.
+  `crates/core-wasm` compiles the same crate to a small C-like WebAssembly interface,
   and the Worker's `CardTable` Durable Object loads that module. The server has no
   TypeScript copy of any rule.
 - **Server-authoritative tables.** Each table is a Durable Object that holds its seats,

@@ -3,6 +3,10 @@
 
 pub mod steps;
 
+/// Goes up with any change to what a step, a chance or a square does. A table and
+/// a page play together only on the same version.
+pub const VERSION: u32 = 2;
+
 pub const SEATS: usize = 4;
 pub const STOPS: usize = 32;
 pub const START_CASH: u32 = 2_000_000;
