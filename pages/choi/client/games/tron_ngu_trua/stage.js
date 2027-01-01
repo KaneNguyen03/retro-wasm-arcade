@@ -14,8 +14,8 @@ export function stage(canvas, calm, lost) {
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(50, 1, .5, 90);
   scene.background = new T.Color(0xfff1d6);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.BasicShadowMap;
-  const sun = lit(scene, 13, { a: 0xffe6cf, ai: 1.5, c: 0xfff0d2, ci: 2.7, r: 0xffc890, ri: .4, p: SUN, rp: [-4, 3, 6] });
+  renderer.shadowMap.type = T.PCFShadowMap;
+  const sun = lit(scene, 8, { a: 0xffe6cf, ai: 1.5, c: 0xfff0d2, ci: 2.7, r: 0xffc890, ri: .4, p: SUN, rp: [-4, 3, 6] });
   const kid = child(scene);
   let home = null, built = null, eye = 0, size = '', gone = false;
 
@@ -49,7 +49,7 @@ export function stage(canvas, calm, lost) {
     }
     home = house(scene, tiles);
     built = tiles;
-    sun.position.set(SUN[0] * 13 / 8, SUN[1] * 13 / 8, SUN[2] * 13 / 8 + home.mid);
+    sun.position.set(SUN[0], SUN[1], SUN[2] + home.mid);
     sun.target.position.set(0, 0, home.mid);
     eye = 0;
   };

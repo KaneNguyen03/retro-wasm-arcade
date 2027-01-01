@@ -2,18 +2,19 @@ import { FULL, PATIENCE, STEP, TILE, WARN } from './rules.js';
 
 const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
 
-export const CAMERA = { back: 4.4, up: 4, ahead: 5.6 };
+export const DEPTH = .5;
+export const CAMERA = { back: 3.6, up: 3.8, ahead: 4.2 };
 export const WIDEST = .62;
 
-export const fov = aspect => 2 * Math.atan(.28 / clamp(aspect, .4, WIDEST)) * 180 / Math.PI;
+export const fov = aspect => 2 * Math.atan(.36 / clamp(aspect, .4, WIDEST)) * 180 / Math.PI;
 export const camera = z => ({ at: [0, CAMERA.up, z + CAMERA.back], to: [0, 0, z - CAMERA.ahead] });
 export const follow = (from, to, seconds, calm) => (calm ? to : from + (to - from) * (1 - Math.exp(-8 * seconds)));
 
-export const childZ = (state, holding, part) => -(state.pos + (holding && !state.ended ? STEP * part : 0)) / TILE;
+export const childZ = (state, holding, part) => -(state.pos + (holding && !state.ended ? STEP * part : 0)) / TILE * DEPTH;
 
 export const laneX = (tiles, z) => {
   const cat = tiles.indexOf('cat');
-  return cat < 0 ? 0 : 0 - .3 * clamp(1.4 - Math.abs(-z - cat - .5));
+  return cat < 0 ? 0 : 0 - .3 * clamp(1.4 - Math.abs(-z / DEPTH - cat - .5));
 };
 
 export const spans = (before, covers) => Object.fromEntries(covers.map(c => [c.kind, c.left > 0 ? Math.max(before[c.kind] || 0, c.left) : 0]));
@@ -32,7 +33,7 @@ export const nap = (stir, ended) => {
 
 export const pose = (state, holding) => {
   if (state.ended) return { arms: .08, lift: 0, stride: 0, tiptoe: 0, droop: 1 };
-  if (!holding) return { arms: .55, lift: 1, stride: 0, tiptoe: 0, droop: 0 };
+  if (!holding) return { arms: 2.2, lift: 1, stride: 0, tiptoe: 0, droop: 0 };
   return { arms: 1.25, lift: 0, stride: Math.sin(state.pos % TILE / TILE * 2 * Math.PI), tiptoe: 1, droop: 0 };
 };
 

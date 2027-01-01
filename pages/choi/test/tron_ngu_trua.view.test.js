@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { FULL, PATIENCE, TILE, WARN, create, step } from '../client/games/tron_ngu_trua/rules.js';
-import { CAMERA, WIDEST, camera, childZ, covering, follow, fov, laneX, nap, pose, puff, spans } from '../client/games/tron_ngu_trua/view.js';
+import { CAMERA, DEPTH, WIDEST, camera, childZ, covering, follow, fov, laneX, nap, pose, puff, spans } from '../client/games/tron_ngu_trua/view.js';
 
 const SCREENS = [390 / 844, 360 / 640, 844 / 390, 1];
 
@@ -18,18 +18,18 @@ const seen = (z, point, aspect) => {
 
 test('the camera shows the child, the next six tiles across their width, and the gate of the longest house, on every screen', () => {
   for (const aspect of SCREENS) {
-    for (const z of [0, -7, -19.9]) {
+    for (const z of [0, -4, -9.9]) {
       const feet = seen(z, [0, 0, z], aspect);
       const head = seen(z, [0, 1.2, z], aspect);
       assert.ok(feet.y > -.92 && head.y < 0, `child at ${z} on ${aspect}: ${feet.y} to ${head.y}`);
       for (let tile = 0; tile <= 6; tile++) {
-        const edge = seen(z, [.5, 0, z - tile], aspect);
+        const edge = seen(z, [.5, 0, z - tile * DEPTH], aspect);
         assert.ok(Math.abs(edge.y) < .95 && edge.x < .95, `tile ${tile} ahead at ${z} on ${aspect}: ${edge.x}, ${edge.y}`);
       }
     }
-    const foot = seen(0, [.9, 0, -21], aspect);
-    const top = seen(0, [.9, 2.7, -21], aspect);
-    assert.ok(foot.y > 0 && top.y < .8 && foot.x < 1, `gate on ${aspect}: ${foot.y} to ${top.y}, ${foot.x}`);
+    const foot = seen(0, [.9, 0, -11], aspect);
+    const top = seen(0, [.9, 2.7, -11], aspect);
+    assert.ok(foot.y > 0 && top.y < .75 && foot.x < 1, `gate on ${aspect}: ${foot.y} to ${top.y}, ${foot.x}`);
   }
   assert.deepStrictEqual(camera(-3).at, [0, CAMERA.up, -3 + CAMERA.back]);
 });
@@ -51,9 +51,9 @@ test('the camera follows softly, and at once when motion is reduced', () => {
 test('the child is drawn between two ticks only while it creeps', () => {
   const state = create(1);
   state.pos = 90;
-  assert.deepStrictEqual([childZ(state, false, .5), childZ(state, true, 0), childZ(state, true, .5)], [-1.5, -1.5, -91 / TILE]);
+  assert.deepStrictEqual([childZ(state, false, .5), childZ(state, true, 0), childZ(state, true, .5)], [-.75, -.75, -91 / TILE * DEPTH]);
   state.ended = 'caught';
-  assert.strictEqual(childZ(state, true, .5), -1.5);
+  assert.strictEqual(childZ(state, true, .5), -.75);
 });
 
 test('a cover shows how much of it is left, and fades through its warning', () => {
@@ -93,8 +93,8 @@ test('the child is on tiptoe with its arms out while it creeps, on one foot when
   const state = create(1);
   const creeping = pose(state, true);
   const standing = pose(state, false);
-  assert.ok(creeping.tiptoe == 1 && creeping.arms > 1 && creeping.lift == 0);
-  assert.deepStrictEqual(standing, { arms: .55, lift: 1, stride: 0, tiptoe: 0, droop: 0 });
+  assert.ok(creeping.tiptoe == 1 && creeping.arms > 1 && creeping.arms < 1.6 && creeping.lift == 0);
+  assert.deepStrictEqual(standing, { arms: 2.2, lift: 1, stride: 0, tiptoe: 0, droop: 0 });
   state.pos = TILE / 4;
   assert.ok(Math.abs(pose(state, true).stride - 1) < 1e-9);
   state.ended = 'time';
@@ -113,7 +113,7 @@ test('the mynah puffs up only while the child stands at its cage', () => {
 
 test('the child steps round the cat and walks the middle of the tiles everywhere else', () => {
   const tiles = ['plain', 'plain', 'plain', 'cat', 'plain', 'plain', 'plain'];
-  assert.deepStrictEqual([laneX(tiles, 0), laneX(tiles, -1.9), laneX(tiles, -5.2), laneX(['plain', 'creak'], -1.5)], [0, 0, 0, 0]);
-  assert.ok(Math.abs(laneX(tiles, -3.5) + .3) < 1e-9 && Math.abs(laneX(tiles, -3) + .27) < 1e-9);
-  for (let z = 0; z > -7; z -= .01) assert.ok(Math.abs(laneX(tiles, z) - laneX(tiles, z - .01)) < .0031);
+  assert.deepStrictEqual([laneX(tiles, 0), laneX(tiles, -.95), laneX(tiles, -2.6), laneX(['plain', 'creak'], -.75)], [0, 0, 0, 0]);
+  assert.ok(Math.abs(laneX(tiles, -1.75) + .3) < 1e-9 && Math.abs(laneX(tiles, -1.5) + .27) < 1e-9);
+  for (let z = 0; z > -3.5; z -= .01) assert.ok(Math.abs(laneX(tiles, z) - laneX(tiles, z - .01)) < .0061);
 });

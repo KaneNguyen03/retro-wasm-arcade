@@ -1,10 +1,11 @@
 import { T } from '../../../../shared/client/kit.js';
 import { PI, S2, arch, box, cyl, holes, kit, tor } from '../../../../shared/client/parts.js';
+import { DEPTH } from './view.js';
 import { curtain, fan, motorbike, sunPatch, teaSet, tree } from './covers.js';
 import { cat, grandmother, mynah, rod } from './people.js';
 
 const WALL = 0xf3bd90, DADO = 0xe0a077, SKIRT = 0xb9774f, WOOD = 0x9a6a3e, WOOD_LIGHT = 0xc08d57, DOOR = 0x6b4430;
-const GATE = 0x3f8055, DAY = 0xfffbe2, YARD = 0xf3e7b9, LOOSE = 0xe7c08a, CRACK = 0x5b4436, IRON = 0xaab4bf;
+const GATE = 0x3f8055, DAY = 0xfffbe2, YARD = 0xf3e7b9, LOOSE = 0xf2d7a0, CRACK = 0x5b4436, IRON = 0xaab4bf;
 const HALF = 1.5, TALL = 3, BEHIND = 3, THICK = 30;
 
 let floorTexture = null;
@@ -43,7 +44,7 @@ const floorMap = () => {
 };
 
 const SHADE = new T.MeshBasicMaterial({ color: 0x51617f, transparent: true, opacity: .3, depthWrite: false });
-const SQUARE = new T.PlaneGeometry(.94, .94);
+const SQUARE = new T.PlaneGeometry(.94, DEPTH - .04);
 
 function gate(k, g, z) {
   const wall = k.grp(g, [0, 0, z]);
@@ -85,7 +86,7 @@ function door(k, g, z) {
 }
 
 export function house(parent, tiles) {
-  const k = kit(2.6), g = k.grp(parent), n = tiles.length, far = -(n + 1), long = BEHIND - far, mid = (BEHIND + far) / 2;
+  const k = kit(2.6), g = k.grp(parent), n = tiles.length, far = -(n * DEPTH + 1), long = BEHIND - far, mid = (BEHIND + far) / 2;
   const map = floorMap().clone();
   map.needsUpdate = true;
   map.repeat.set(HALF * 2, long);
@@ -102,21 +103,21 @@ export function house(parent, tiles) {
   gate(k, g, far);
 
   const shown = { fan: [], cicadas: [], bike: [] };
-  for (let z = -2.5; z > far + 2; z -= 4) shown.cicadas.push(shutter(k, g, z));
-  for (let z = -4.5; z > far + 4.6; z -= 5) shown.fan.push(door(k, g, z));
-  shown.fan.push(fan(g, [1, 0, far + 3.1]));
+  for (let z = -1.5; z > far + 1.6; z -= 2.6) shown.cicadas.push(shutter(k, g, z));
+  for (let z = -3.2; z > far + 4.4; z -= 4) shown.fan.push(door(k, g, z));
+  shown.fan.push(fan(g, [1.05, 0, far + 2.9]));
   shown.cicadas.push(tree(g, [.95, 0, far - 2.4]));
-  shown.bike.push(motorbike(g, [0, 0, far - 1.2]), table(k, g, [1.12, 0, -Math.round(n * .45) - .5]));
+  shown.bike.push(motorbike(g, [0, 0, far - 1.2]), table(k, g, [1.12, 0, -Math.round(n * .36) * DEPTH - .2]));
 
-  const granny = grandmother(g, [-1.02, 1.72, far + 2.4]);
+  const granny = grandmother(g, [-.9, 1.72, far + 2.35]);
   let bird = null;
   tiles.forEach((kind, i) => {
-    const z = -(i + .5);
+    const z = -(i + .5) * DEPTH;
     if (kind == 'creak') {
-      const slab = k.grp(g, [0, .03, z], [.05, .3 * (i % 3 - 1), .07]);
-      k.F(slab, box(.93, .07, .93, .02), LOOSE);
-      k.N(slab, box(.5, .02, .03, .005), CRACK, [.08, .04, -.1], { r: [0, .6, 0] });
-      k.N(slab, box(.32, .02, .03, .005), CRACK, [-.12, .04, .16], { r: [0, -.5, 0] });
+      const slab = k.grp(g, [0, .03, z], [.03, .1 * (i % 3 - 1), .05]);
+      k.F(slab, box(.93, .06, DEPTH - .05, .02), LOOSE);
+      k.N(slab, box(.5, .02, .025, .005), CRACK, [.08, .035, -.04], { r: [0, .3, 0] });
+      k.N(slab, box(.3, .02, .025, .005), CRACK, [-.14, .035, .08], { r: [0, -.4, 0] });
     }
     if (kind == 'cat') cat(g, [.2, .02, z]);
     if (kind == 'bird') {
@@ -125,9 +126,9 @@ export function house(parent, tiles) {
       mark.position.set(0, .014, z);
       g.add(mark);
       if (tiles[i - 1] == 'bird') {
-        k.F(g, box(.9, .05, .05, .02), IRON, [HALF - .45, 2.2, z + .5]);
-        rod(k, g, [.62, 2.2, z + .5], [.62, 1.98, z + .5], .012, IRON);
-        bird = mynah(g, [.62, 1.55, z + .5]);
+        k.F(g, box(.9, .05, .05, .02), IRON, [HALF - .45, 2.2, z + DEPTH / 2]);
+        rod(k, g, [.62, 2.2, z + DEPTH / 2], [.62, 1.98, z + DEPTH / 2], .012, IRON);
+        bird = mynah(g, [.62, 1.55, z + DEPTH / 2]);
       }
     }
   });

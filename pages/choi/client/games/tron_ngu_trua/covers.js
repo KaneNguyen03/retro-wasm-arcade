@@ -1,7 +1,7 @@
 import { T } from '../../../../shared/client/kit.js';
 import { PI, S2, ball, box, cyl, kit, tor } from '../../../../shared/client/parts.js';
 
-const IRON = 0xaab4bf, FAN = 0x6fb3b8, CLOTH = 0x9fc7d3, LEAF = 0x6fae5a, LEAF_LIGHT = 0x9acb6a, TRUNK = 0x8a5a3a, SHADOW = 0x4a3f52, CUP = 0xfbf1dc, POT = 0xd98a4e;
+const IRON = 0xaab4bf, FAN = 0x6fb3b8, CLOTH = 0xf6eeda, HEM = 0xd8503f, LEAF = 0x6fae5a, LEAF_LIGHT = 0x9acb6a, TRUNK = 0x8a5a3a, SHADOW = 0x4a3f52, CUP = 0xfbf1dc, POT = 0xd98a4e;
 
 const wave = (time, speed, calm) => (calm ? 0 : Math.sin(time * speed));
 
@@ -28,9 +28,13 @@ export function fan(parent, at) {
 export function curtain(parent, at) {
   const k = kit(2.6), g = k.grp(parent, at);
   k.F(g, cyl(.02, .02, .9, 6), TRUNK, [0, 0, 0], { r: [PI / 2, 0, 0] });
-  const cloth = k.grp(g);
-  k.F(cloth, box(.04, 1.5, .8, .02), CLOTH, [0, -.76, 0]);
-  return { apply({ power }, time, calm) { cloth.rotation.z = power * (.3 + .12 * wave(time, 6, calm)); } };
+  const strips = [-.27, 0, .27].map(z => {
+    const strip = k.grp(g, [0, 0, z]);
+    k.F(strip, box(.03, 1.4, .25, .01), CLOTH, [0, -.71, 0]);
+    k.N(strip, box(.034, .14, .25, .01), HEM, [0, -1.28, 0]);
+    return strip;
+  });
+  return { apply({ power }, time, calm) { strips.forEach((strip, i) => { strip.rotation.z = power * (.26 + .16 * wave(time + i * .8, 6, calm)); }); } };
 }
 
 export function tree(parent, at) {

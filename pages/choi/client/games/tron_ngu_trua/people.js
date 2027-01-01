@@ -2,7 +2,7 @@ import { PI, S2, V, ball, box, cap, cyl, dome, kit, tor } from '../../../../shar
 
 const SKIN = 0xf6cfa4, HAIR = 0x2b2431, GREY = 0xb9b6bd, EYE = 0x2b2431, BLUSH = 0xf2938c;
 const STRIPES = [0xd8503f, 0xf6efe0, 0xd8503f, 0xf6efe0, 0xd8503f], SHORTS = 0x3b5b8c;
-const BA_BA = 0xd9d2ee, NET = 0xf1e8d3, ROPE = 0xc9a66b, BAMBOO = 0xb98746, BIRD = 0x27232e, BEAK = 0xf2b632, CAT = 0x4a4752;
+const BA_BA = 0xc9d6f2, NET = 0xfbf4e2, STRIPE = 0x7fb0c4, PILLOW = 0xffffff, ROPE = 0xc9a66b, BAMBOO = 0xb98746, BIRD = 0x27232e, BEAK = 0xf2b632, CAT = 0x4a4752;
 
 export const rod = (k, g, a, b, r, c) => {
   const from = V(...a), way = V(...b).sub(from);
@@ -43,11 +43,11 @@ export function child(parent) {
     apply({ arms: out, lift, stride, tiptoe, droop }) {
       g.position.y = .04 + .05 * tiptoe - .03 * droop;
       head.rotation.x = .45 * droop;
-      arms.forEach((arm, i) => arm.rotation.set(-.5 * lift, 0, S2[i] * out));
+      arms.forEach((arm, i) => arm.rotation.set(-.3 * lift, 0, S2[i] * (out - .5 * lift * i)));
       legs.forEach(({ hip, knee, foot }, i) => {
         const raised = i ? lift : 0;
-        hip.rotation.x = -1.1 * raised - .55 * stride * S2[i];
-        knee.rotation.x = 1.4 * raised + .5 * Math.max(0, stride * S2[i]);
+        hip.rotation.x = .45 * raised - .55 * stride * S2[i];
+        knee.rotation.x = 1.7 * raised + .5 * Math.max(0, stride * S2[i]);
         foot.rotation.x = .7 * tiptoe;
       });
     },
@@ -57,33 +57,38 @@ export function child(parent) {
 export function grandmother(parent, at) {
   const k = kit(3), hang = k.grp(parent, at), swing = k.grp(hang);
   for (const s of S2) {
-    k.F(hang, tor(.07, .02), ROPE, [-.45, 0, s * 1.5], { r: [0, PI / 2, 0] });
-    rod(k, hang, [-.45, 0, s * 1.5], [0, 0, s * 1.5], .014, ROPE);
-    for (const x of [-.34, 0, .34]) rod(k, swing, [0, 0, s * 1.5], [x, -.56, s * .92], .014, ROPE);
+    k.F(hang, tor(.07, .02), ROPE, [-.58, 0, s * 1.75], { r: [0, PI / 2, 0] });
+    rod(k, hang, [-.58, 0, s * 1.75], [0, 0, s * 1.75], .016, ROPE);
+    for (const x of [-.42, 0, .42]) rod(k, swing, [0, 0, s * 1.75], [x, -.56, s * 1.05], .014, ROPE);
   }
-  k.F(swing, dome(1), NET, [0, -.55, 0], { r: [PI, 0, 0], s: [.46, .5, 1.12] });
-  const body = k.grp(swing, [0, -.8, 0]);
-  k.F(body, cap(.19, .7), BA_BA, [0, .02, .5], { r: [PI / 2, 0, 0] });
-  for (const s of S2) k.F(body, ball(.1, 10), SKIN, [s * .09, .04, 1.02], { s: [.8, .7, 1.3] });
+  k.F(swing, dome(1), NET, [0, -.55, 0], { r: [PI, 0, 0], s: [.56, .5, 1.3] });
+  for (const z of [-.6, 0, .6]) k.N(swing, tor(.5, .018, PI), STRIPE, [0, -.56, z], { r: [0, 0, PI], s: [1.1, .96, 1] });
+  const body = k.grp(swing, [0, -.78, 0]);
+  k.F(body, cap(.2, .7), BA_BA, [0, .02, .5], { r: [PI / 2, 0, 0] });
+  for (const s of S2) k.F(body, ball(.1, 10), SKIN, [s * .09, .05, 1.04], { s: [.8, .7, 1.3] });
+  k.F(body, ball(.3, 12), PILLOW, [0, 0, -.86], { s: [1.1, .45, .8] });
   const upper = k.grp(body);
-  k.F(upper, cap(.24, .42), BA_BA, [0, .05, -.3], { r: [PI / 2, 0, 0] });
-  const head = k.grp(upper, [0, .16, -.8], [.5, 0, 0]);
-  k.F(head, ball(.26), SKIN);
-  k.F(head, dome(.275), GREY, [0, -.03, -.03], { r: [-PI / 2, 0, 0] });
-  k.F(head, ball(.12, 12), GREY, [0, -.02, -.3]);
-  const eyes = S2.map(s => k.N(head, ball(.04, 8), EYE, [s * .1, .22, .08]));
-  for (const s of S2) k.N(head, ball(.05, 8), BLUSH, [s * .17, .17, .15], { s: [1, .5, .7] });
-  const arm = k.grp(upper, [.2, .16, -.42]);
+  k.F(upper, cap(.25, .42), BA_BA, [0, .06, -.3], { r: [PI / 2, 0, 0] });
+  const head = k.grp(upper, [0, .3, -.8]);
+  k.F(head, ball(.28), SKIN);
+  k.F(head, dome(.3), GREY, [0, 0, -.02], { r: [-1.1, 0, 0] });
+  k.F(head, ball(.14, 12), GREY, [0, .14, -.3]);
+  const eyes = S2.map(s => k.N(head, ball(.045, 8), EYE, [s * .11, .2, .17]));
+  const lids = S2.map(s => k.N(head, tor(.05, .013, PI), EYE, [s * .11, .2, .17], { r: [-.9, 0, PI] }));
+  for (const s of S2) k.N(head, ball(.06, 8), BLUSH, [s * .19, .12, .18], { s: [1, .5, .7] });
+  const arm = k.grp(upper, [.22, .18, -.42]);
   k.F(arm, cap(.07, .46), BA_BA, [.26, 0, 0], { r: [0, 0, PI / 2] });
-  k.F(arm, ball(.08, 10), SKIN, [.58, 0, 0]);
+  k.F(arm, ball(.085, 10), SKIN, [.58, 0, 0]);
   return {
     apply({ sway, turn, hand, eye, up }, time, calm) {
+      const open = Math.max(eye, up);
       swing.rotation.z = up ? 0 : sway * (calm ? .5 : Math.sin(time * 2.4));
-      body.rotation.z = -.45 * turn * (1 - up);
+      body.rotation.z = -.4 * turn * (1 - up);
       upper.rotation.x = 1.15 * up;
-      arm.rotation.set(0, -1.45 * (1 - hand), -.6 * hand * (1 - up));
-      head.rotation.x = .5 + .3 * turn * (1 - up) - .5 * up;
-      for (const one of eyes) one.scale.set(1, 1, .2 + .8 * Math.max(eye, up));
+      head.rotation.x = .75 + .2 * turn * (1 - up) - .75 * up;
+      arm.rotation.set(0, -1.45 * (1 - hand), -.7 * hand * (1 - up));
+      for (const one of eyes) one.scale.setScalar(open > .3 ? open : .001);
+      for (const one of lids) one.visible = open <= .3;
     },
   };
 }

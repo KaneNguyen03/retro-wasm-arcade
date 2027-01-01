@@ -18,13 +18,13 @@ canvas, #flash { position: fixed; inset: 0; width: 100%; height: 100%; display: 
 #flash { background: #fff8e2; opacity: 0; pointer-events: none; transition: opacity .45s }
 #top { position: absolute; top: calc(6px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center }
 #top a { margin: 0; padding: 0 12px; min-height: 44px; font-size: 13px }
-.chip { padding: 5px 10px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff7df; font-size: 14px; line-height: 1.2 }
+.chip { padding: 5px 10px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff7df; font-size: 14px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #meters { grid-column: 1 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
 .meter { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; font-size: 13px }
 .bar { height: 12px; border: 2.5px solid #07060c; border-radius: 7px; background: #fff7df; overflow: hidden }
 .bar i { display: block; height: 100%; width: 0 }
 #words { grid-column: 1 / 3; display: grid; gap: 6px; justify-items: center; text-align: center; pointer-events: none }
-#words p { margin: 0; color: #07060c; font-size: 16px }
+#words p { margin: 0; color: #07060c; font-size: 15px; white-space: normal }
 #words p:empty { display: none }
 #strip { position: absolute; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; pointer-events: none }
 #strip > div { padding: 3px 6px 5px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff7df; font-size: 13px; text-align: center }
@@ -34,6 +34,13 @@ canvas, #flash { position: fixed; inset: 0; width: 100%; height: 100%; display: 
 #gone[hidden] { display: none }
 #gone p { color: #07060c; font-size: 16px }
 #gone button { min-height: 46px; padding: 0 18px; border: 2.5px solid #07060c; border-radius: 10px; background: #efe3c6; color: #07060c; font: inherit }
+@media (min-aspect-ratio: 1/1) {
+  main { width: 100vw }
+  #top { grid-template-columns: auto auto 1fr }
+  #meters { grid-column: 3; max-width: 360px; justify-self: end; width: 100% }
+  #words { grid-column: 1 / 4 }
+  #strip { left: auto; width: 340px }
+}
 `;
 
 const el = (tag, parent, text = '', id = '') => {
