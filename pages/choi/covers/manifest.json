@@ -4,11 +4,11 @@
   {
    "file": "cau_bay.webp",
    "game": "cau_bay",
-   "commit": "904f6c0",
-   "from": "the cover pose of tools/harness/small/cau_bay.js in the pictures job, run 53174447548",
+   "commit": "2e0ac96",
+   "from": "the cover pose of tools/harness/small/cau_bay.js in the pictures job, run 53198643783",
    "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
-   "bytes": 25844,
-   "sha256": "31d1fce10e66287db32d809b6bd2933914ae11ef9610bbafe4bde398ecaea614"
+   "bytes": 25578,
+   "sha256": "cc5e09f00d3aab8f01823e72bce16b689ecb38657e64e81c8fc303a5acc2d48b"
   },
   {
    "file": "thu_len_dieu.webp",
