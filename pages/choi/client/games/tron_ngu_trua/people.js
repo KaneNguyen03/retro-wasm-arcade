@@ -137,7 +137,7 @@ export function grandmother(parent, at) {
       swing.rotation.z = awake ? 0 : sway * (calm ? .5 : Math.sin(time * 2.4));
       lying.rotation.z = -.2 * turn;
       head.rotation.set(-.3, .7 * turn, 0);
-      arm.rotation.set(0, -1.45 * (1 - hand), -.5 * hand);
+      arm.rotation.set(0, -1.45 * (1 - hand), -.9 * hand);
       for (const one of shut) one.visible = eye <= .3;
       for (const one of wide) {
         one.visible = eye > .3;
