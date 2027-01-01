@@ -2,8 +2,8 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { hands } from '../client/games/hung_mua_dot/hands.js';
 import { landings, rainLevel, slosh } from '../client/games/hung_mua_dot/hear.js';
-import { AWAY, COLS, FLOOD, POTS, WARN, create, step } from '../client/games/hung_mua_dot/rules.js';
-import { FALL, columnAt, columnX, fallen, fill, fingerX, fov, landing, shake, trip } from '../client/games/hung_mua_dot/view.js';
+import { AWAY, COLS, FLOOD, NIGHT, POTS, WARN, create, step } from '../client/games/hung_mua_dot/rules.js';
+import { FALL, above, columnAt, columnX, daylight, fallen, fill, fingerX, fov, landing, shake, trip } from '../client/games/hung_mua_dot/view.js';
 
 const SCREENS = [[390, 844], [360, 640], [844, 390], [1280, 800], [820, 1180]];
 
@@ -98,4 +98,10 @@ test('a pause puts the tile back, and the finger that went away moves nothing', 
   hand.move(hole);
   step(state, hand.next());
   assert.deepStrictEqual([state.held, state.roof], [-1, roof]);
+});
+
+test('the house stands lower only where an upright screen has room under it, and the sky lightens at the end of the night', () => {
+  assert.ok(above(390 / 844) > above(360 / 640) && above(360 / 640) > above(844 / 390));
+  assert.strictEqual(above(844 / 390), above(1280 / 800));
+  assert.deepStrictEqual([daylight(0), daylight(NIGHT * .9), daylight(NIGHT)], [0, 0, 1]);
 });

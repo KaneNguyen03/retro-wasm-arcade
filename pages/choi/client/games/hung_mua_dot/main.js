@@ -7,7 +7,11 @@ import { hands } from './hands.js';
 import { soaked } from './view.js';
 import { voices } from './voices.js';
 
-const CSS = ':root { --wall: #e9c489 } body { background: #2c3a5e }';
+const CSS = `
+:root { --wall: #e9c489 }
+body { background: #2c3a5e }
+@media (min-aspect-ratio: 1/1) { #words { justify-self: start; justify-items: start; max-width: 260px; text-align: left } }
+`;
 const NEWS = ['gust', 'cat', 'roll'];
 const ARROWS = { ArrowLeft: -1, ArrowRight: 1 };
 

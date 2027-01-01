@@ -1,5 +1,5 @@
 import { clamp } from '../../ease.js';
-import { AWAY, COLS, FLOOD, POTS, WARN, open } from './rules.js';
+import { AWAY, COLS, FLOOD, NIGHT, POTS, WARN, open } from './rules.js';
 
 const smooth = x => x * x * (3 - 2 * x);
 
@@ -11,7 +11,10 @@ const DEEP = Math.hypot(...CAMERA.at.map((x, i) => x - CAMERA.to[i]));
 const WIDE = 2.55, TALL = 3.9;
 
 export const columnX = i => (i - (COLS - 1) / 2) * SPAN;
-export const fov = aspect => 2 * Math.atan(Math.max(WIDE / aspect, TALL) / DEEP) * 180 / Math.PI;
+const half = aspect => Math.max(WIDE / aspect, TALL);
+export const fov = aspect => 2 * Math.atan(half(aspect) / DEEP) * 180 / Math.PI;
+export const above = aspect => .8 * (half(aspect) - TALL) - .12;
+export const daylight = tick => smooth(clamp((tick / NIGHT - .9) / .1));
 export const fingerX = (px, width, height) => (2 * px / width - 1) * Math.max(WIDE, TALL * width / height);
 export const columnAt = x => clamp(Math.round(x / SPAN + (COLS - 1) / 2), 0, COLS - 1);
 

@@ -151,15 +151,13 @@ async function pictures(first, open) {
     await page.close();
   };
   const framed = async (lang) => {
-    const page = await open(390, 844, { lang });
+    const page = await open(360, 640, { lang });
     await page.start();
     await page.change((s) => {
       s.gust = { at: s.roof.indexOf(true), left: 61 };
     });
     await page.ticks(3);
     await page.freeze(true);
-    await page.size(360, 640);
-    await page.wait(300);
     await page.shot(`7-warned-${lang}`);
     await page.freeze(false);
     await page.page.click("#pause");
@@ -184,7 +182,7 @@ async function pictures(first, open) {
     await pose.freeze(true);
     await pose.wait(1500);
     await pose.page.addStyleTag({ content: "main { visibility: hidden }" });
-    await pose.cover({ x: 0.1, y: 0.08, side: 0.8 });
+    await pose.cover({ x: 0.04, y: 0.04, side: 0.92 });
     await pose.close();
   };
   const lane = async (...steps) => {
