@@ -148,4 +148,4 @@ async function checks(g, fail) {
   await g.change(CALM);
 }
 
-module.exports = { pictures, play, far, card, still, free, lose, checks };
+module.exports = { pictures, play, far, card, score: 0, still, free, lose, checks };
