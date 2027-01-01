@@ -21,6 +21,7 @@ const NEAR_GATE = (s) => {
 const hold = (s) => s.noon > 1 || s.covers.some((c) => c.left > 40);
 const far = (s) => s.noon >= 2;
 const card = (s) => [s.noon, s.score];
+const score = 1;
 const still = (s) => s.pos;
 const free = (g) => g.down();
 
@@ -192,4 +193,4 @@ async function lose(g) {
   await g.until((s) => s.ended == "caught");
 }
 
-module.exports = { pictures, play, far, card, still, free, lose, checks };
+module.exports = { pictures, play, far, card, score, still, free, lose, checks };

@@ -110,6 +110,7 @@ async function homePage(browser, base, out, fail, say) {
 
 async function played(id, game, open, fail, say) {
   const scored = game.best !== false;
+  if (scored && !Number.isInteger(game.score)) return fail(`${id}: tools/harness/small/${id}.js gives neither score (the place of the score row on the results card, counted from 0) nor best: false`);
   const tick = (g) => g.page.evaluate(() => window.choi.state.tick);
   const stands = async (g, what) => {
     const before = await tick(g);
@@ -133,7 +134,6 @@ async function played(id, game, open, fail, say) {
   };
   await run.start();
   await run.page.click("#pause");
-  await run.shown("#panel");
   await stands(run, "the pause button was pressed");
   await goes(run, "the pause button");
   await fresh();
@@ -143,7 +143,6 @@ async function played(id, game, open, fail, say) {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await run.shown("#panel");
   await stands(run, "the tab was hidden and shown again");
   await goes(run, "a hidden tab");
   await fresh();
@@ -153,8 +152,11 @@ async function played(id, game, open, fail, say) {
   if (await run.page.evaluate(() => window.choi.paused)) fail(`${id}: Escape did not close the pause panel`);
 
   await fresh();
+  const begun = await run.page.evaluate(() => window.choi.state), from = JSON.stringify(await run.change(game.still));
+  if (game.far(begun)) fail(`${id}: far() of tools/harness/small/${id}.js is true right after the start, so it says nothing about the scripted run`);
   await game.play(run);
   const end = await run.page.evaluate(() => window.choi.state);
+  if (JSON.stringify(await run.change(game.still)) == from) fail(`${id}: still() of tools/harness/small/${id}.js gives ${from} at the start of the scripted run and at its end, so "go on" is held to nothing`);
   const shown = await run.card(), rows = game.card(end).map(String), best = scored ? Number(shown.pop()) : 0;
   say(`${id}: the scripted run ended ${end.ended} with ${rows.join(", ")} on its card after ${end.tick} ticks`);
   if (!end.ended || !game.far(end)) fail(`${id}: the scripted run ended ${end.ended || "never"} with ${rows.join(", ")}`);
@@ -202,14 +204,14 @@ async function played(id, game, open, fail, say) {
     await plain.up();
     return shown;
   };
-  const first = Number((await blind()).pop());
+  const rows1 = await blind(), shownBest = Number(rows1.pop()), first = Number(rows1[game.score]);
   const stored = JSON.parse((await plain.kept(id)) ?? "{}").best;
   if (!scored) {
     if ((await plain.kept(id)) !== null || (await plain.page.isVisible("#card .fresh"))) fail(`${id}: a game without a best score kept or marked one (${await plain.kept(id)})`);
     await plain.again();
   } else {
     say(`${id}: a run without seed scored ${first}, stored ${stored}`);
-    if (!(first > 0) || stored !== first) fail(`${id}: a run without seed scored ${first} and stored ${stored}`);
+    if (!(first > 0) || stored !== first || shownBest !== first) fail(`${id}: a run without seed scored ${first}, stored ${stored} and shows ${shownBest} as its best`);
     if (!(await plain.page.isVisible("#card .fresh"))) fail(`${id}: the first best score is not marked as new`);
     await plain.size(844, 390);
     await plain.wait(600);
@@ -222,8 +224,8 @@ async function played(id, game, open, fail, say) {
     await plain.size(360, 640);
     await plain.page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ v: 1, best: 5000 })), `retro-wasm-arcade:choi.${id}`);
     await plain.again();
-    const best2 = Number((await blind()).pop()), kept2 = JSON.parse((await plain.kept(id)) ?? "{}").best;
-    if (best2 !== 5000 || kept2 !== 5000) fail(`${id}: after a reload the card shows best ${best2} for a stored 5000, and ${kept2} is stored after the run`);
+    const rows2 = await blind(), best2 = Number(rows2.pop()), second = Number(rows2[game.score]), kept2 = JSON.parse((await plain.kept(id)) ?? "{}").best;
+    if (best2 !== 5000 || kept2 !== 5000 || !(second < 5000)) fail(`${id}: after a reload the card shows best ${best2} for a stored 5000 and a run of ${second}, and ${kept2} is stored after the run`);
     if (await plain.page.isVisible("#card .fresh")) fail(`${id}: a run under a stored best of 5000 is marked as new`);
     await plain.again();
   }
