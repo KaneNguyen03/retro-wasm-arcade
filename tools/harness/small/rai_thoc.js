@@ -6,7 +6,7 @@ const far = (s) => s.turns >= 6 && s.ended != "late";
 const card = (s) => [s.barn[1], s.barn[0], s.eaten];
 const still = (s) => [s.plots, s.barn, s.turns];
 
-const REAL_TURNS = 3, TURN_STEPS = 200, ROUND_STEPS = 1000, TRIES = 5;
+const MY_TURNS = 12, REAL_TURNS = 3, TURN_STEPS = 200, ROUND_STEPS = 1000, TRIES = 5;
 
 const look = (g) => g.page.evaluate(() => ({
   over: !document.querySelector("#card").hidden,
@@ -83,22 +83,26 @@ const FINISH = ([most, choose, PLOTS]) => {
   });
 };
 
-async function play(g) {
+async function turns(g, most) {
   await g.page.evaluate(CLOCK);
-  for (let turn = 0; turn < REAL_TURNS; turn++) {
+  for (let turn = 0; turn < most; turn++) {
     await g.page.evaluate(WAIT_TURN, TURN_STEPS);
     const now = await look(g), move = best(now.plots);
-    if (now.over || !move) break;
+    if (now.over) return true;
     await g.page.click(`#field .plot:nth-child(${move.from + 1})`);
     await g.page.click(move.way > 0 ? "#field .right" : "#field .left");
     await g.page.waitForFunction(() => document.querySelector("#field").hidden || !document.querySelector("#field .plot[aria-disabled=false]"), null, { timeout: 20000, polling: 50 });
   }
-  return g.page.evaluate(FINISH, [ROUND_STEPS, best.toString(), PLOTS]);
+  return false;
+}
+
+async function play(g) {
+  if (!(await turns(g, MY_TURNS + 1))) throw new Error(`rai_thoc: the round did not end in ${MY_TURNS} turns of the player`);
 }
 
 async function free(g) {
   for (let round = 1; round <= TRIES; round++) {
-    await play(g);
+    if (!(await turns(g, REAL_TURNS))) await g.page.evaluate(FINISH, [ROUND_STEPS, best.toString(), PLOTS]);
     if ((await look(g)).mine > 0) return;
     await g.page.click("#again");
   }
@@ -111,6 +115,7 @@ const BUSY = (s) => {
   if (s.birds[1]) s.birds[1].at = 1;
   if (s.scare >= 0) s.scare = 8;
   s.barn = [5, 4];
+  s.eaten = s.birds[1] ? 0 : 5;
   s.steps = 2;
 };
 const LAST_TURN = (s) => {
@@ -208,13 +213,14 @@ async function pairKeepsNothing(open, fail) {
 }
 
 async function checks(g, fail, open) {
-  await g.page.click("#pause");
+  await g.page.focus("#field .plot");
+  await g.page.keyboard.press("Escape");
   await g.shown("#panel");
-  await g.wait(300);
-  if (await g.page.isVisible("#field .plot")) fail("the counts stay on the page while the round is paused");
+  await g.page.waitForSelector("#field .plot", { state: "hidden", timeout: 20000 }).catch(() => fail("the counts stay on the page while the round is paused"));
   await g.shot("10-paused-no-grain");
   await g.page.click("#go");
   await g.shown("#field .plot");
+  await g.page.waitForFunction(() => document.activeElement == document.querySelector("#field .plot"), null, { timeout: 20000, polling: 50 }).catch(() => fail("after a pause the plot that had the focus has lost it"));
   await g.freeze(true);
   await pairKeepsNothing(open, fail);
   await g.freeze(false);
