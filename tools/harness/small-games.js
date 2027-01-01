@@ -267,6 +267,84 @@ async function played(id, game, open, fail, say) {
   await plain.close();
 }
 
+async function paired(id, open, fail, say) {
+  for (const [width, height] of [[390, 844], [844, 390]]) {
+    const where = `${id}: in a round for two at ${width}x${height}`;
+    let g = null;
+    const begin = async () => {
+      await g?.close();
+      g = await open(width, height);
+      if ((await g.page.$$("#pick button")).length != 2) return false;
+      await g.page.click("#pick button:nth-child(2)");
+      await g.ticks(3);
+      return true;
+    };
+    const now = () => g.page.evaluate(() => window.choi && { tick: window.choi.state.tick, ended: window.choi.state.ended, paused: window.choi.paused }).catch(() => null);
+    const runsOn = async (from) => {
+      if (!(await g.page.waitForFunction((t) => window.choi?.state.tick > t + 5, from, { timeout: 20000 }).then(() => true, () => false))) return false;
+      const { ended, paused } = (await now()) ?? { paused: true };
+      return !ended && !paused;
+    };
+    if (!(await begin())) return g.close();
+    if (await g.page.isVisible("#top a")) fail(`${where}, the link back is on show`);
+    const reached = await g.page.evaluate(() => {
+      const link = document.querySelector("#top a");
+      link.focus();
+      return document.activeElement == link;
+    });
+    if (reached) fail(`${where}, the link back takes the focus`);
+    const spots = await g.page.$$eval("#top *", (all) => all.map((one) => {
+      const { left, top, width, height } = one.getBoundingClientRect();
+      return { name: `${one.tagName.toLowerCase()}${one.id && `#${one.id}`}${one.className && `.${one.className}`}`, x: left + width / 2, y: top + height / 2, size: width * height };
+    }).filter((one) => one.size > 1));
+    const pause = spots.find((one) => one.name == "button#pause");
+    if (!pause || !spots.some((one) => one.name == "a")) fail(`${where}, the bar lost the place of its link or its button: ${spots.map((one) => one.name).join(", ")}`);
+    for (const { name, x, y } of spots) {
+      const before = await now();
+      await g.page.touchscreen.tap(x, y);
+      await g.wait(300);
+      const after = await now();
+      if (after && !after.paused && (await runsOn(before.tick))) continue;
+      fail(`${where}, one tap on ${name} ${!after ? "left the page" : after.paused ? "paused the round" : "stopped the round"}`);
+      await begin();
+    }
+
+    const fingers = await g.page.context().newCDPSession(g.page);
+    await fingers.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pause.x, y: pause.y }] });
+    await g.page.waitForSelector("#panel", { state: "visible", timeout: 20000 }).catch(() => fail(`${where}, a finger held on the pause button did not open the panel`));
+    await fingers.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await g.wait(300);
+    if (!(await g.page.isVisible("#panel"))) {
+      fail(`${where}, the panel did not stay when the finger left the pause button`);
+      await g.page.keyboard.press("Escape");
+    }
+    if (!(await g.page.isVisible("#leave"))) fail(`${where}, the pause panel has no link back`);
+    const stood = await now();
+    await g.page.click("#go");
+    if (!(await runsOn(stood.tick))) fail(`${where}, "go on" did not go on`);
+
+    if (width < height) {
+      await g.freeze(true);
+      await g.page.mouse.move(pause.x, pause.y);
+      await g.page.mouse.down();
+      const grows = await g.page.$eval("#pause", (button) => {
+        const [fill] = button.getAnimations();
+        fill?.pause();
+        if (fill) fill.currentTime = 250;
+        return !!fill;
+      });
+      if (!grows) fail(`${where}, the pause button does not show that it is held`);
+      await g.shot("16-pause-held-by-two");
+      await g.page.mouse.move(width / 2, height / 2);
+      await g.page.mouse.up();
+      await g.freeze(false);
+      if (!(await runsOn((await now()).tick))) fail(`${where}, a finger that slid off the pause button stopped the round`);
+    }
+    say(`${where}, ${spots.length} taps on the bar and a hold on the pause button`);
+    await g.close();
+  }
+}
+
 async function main() {
   if (!site || !out || !part || !fs.existsSync(path.join(site, "choi"))) {
     console.error("usage: node tools/harness/small-games.js <built site> <folder for the pictures> [--part <n>/<parts>]");
@@ -378,6 +456,7 @@ async function main() {
       await first.start();
       const game = require(file);
       await Promise.all([game.pictures(first, open).then(() => first.close()), played(id, game, open, fail, say)]);
+      await paired(id, open, fail, say);
     } catch (e) {
       fail(`${id}: ${String(e.message || e).split("\n")[0].slice(0, 300)}`);
     }
