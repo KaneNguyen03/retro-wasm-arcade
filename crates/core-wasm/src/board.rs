@@ -3,7 +3,7 @@ use cards::Rng;
 use std::cell::RefCell;
 use std::fmt::Write;
 use street::rules::steps::{Refused, Step};
-use street::rules::Game;
+use street::rules::{Game, DUEL, STRIKE};
 
 const BOARDS_MOST: usize = 64;
 const FULL: i32 = -11;
@@ -17,10 +17,26 @@ struct Board {
 impl Board {
     fn deal(seed: u64, mask: u32) -> Option<Self> {
         let mut rng = Rng::new(seed);
-        let game = Game::seated(u8::try_from(mask).ok()?)?;
+        let game = Game::dealt(mask)?;
         let (mut order, seated) = (game.order(), game.seats().count());
         rng.shuffle(&mut order[..seated]);
         Some(Self { game: game.in_order(order)?, rng, chances: Vec::new() })
+    }
+
+    fn take(&mut self, step: Step) -> i32 {
+        let Board { game, rng, chances } = self;
+        let done = game.apply(game.turn(), step, |n| {
+            let c = rng.below(n);
+            chances.push(c);
+            c
+        });
+        match done {
+            Ok(_) if game.over() => 5,
+            Ok(_) => 1,
+            Err(Refused::Over) => -1,
+            Err(Refused::Turn) => -2,
+            Err(Refused::Invalid) => BAD_INPUT,
+        }
     }
 
     fn view(&self, since: usize) -> String {
@@ -44,9 +60,10 @@ fn with<R>(h: u32, f: impl FnOnce(&mut Board) -> R) -> Option<R> {
     BOARDS.with_borrow_mut(|s| s.get(h).map(f))
 }
 
-/// Deals a board game to the seats marked in `mask` (two or more of four) from
-/// a seed, which also draws the order of play: its handle, -10 for seats that
-/// cannot play, or -11 while the module holds 64 boards. A table that lost its
+/// Deals a board game to the seats marked in bits 0 to 3 of `mask` (two or more
+/// of four) from a seed, which also draws the order of play: its handle, -10 for
+/// seats that cannot play, or -11 while the module holds 64 boards. Bit 4 of
+/// `mask` deals a game with craft charms and duels. A table that lost its
 /// memory never frees its own, so the host then throws the module away.
 #[no_mangle]
 pub extern "C" fn bg_new(hi: u32, lo: u32, mask: u32) -> i32 {
@@ -69,35 +86,59 @@ pub extern "C" fn bg_free(h: u32) {
 }
 
 /// Carries out `step` (`street::rules::steps::Step::number`) for `seat`: 1, or
-/// 5 when it ended the game. A refusal (-1 the game is over, -2 not this seat's
-/// turn, -10 not a step that is open) changes nothing and draws nothing.
+/// 5 when it ended the game. A refusal changes nothing and draws nothing: -9 no
+/// such game, -1 the game is over, -2 not this seat's turn, -10 not a step that
+/// is open, in that order. A duel is never taken here, whatever the number:
+/// only `bg_fight` fights one, so that no seat sends both picks.
 #[no_mangle]
 pub extern "C" fn bg_apply(h: u32, seat: u32, step: f64) -> i32 {
-    let Some(step) = Step::from_number(step) else {
-        return BAD_INPUT;
-    };
     with(h, |b| {
-        let Board { game, rng, chances } = b;
-        let done = game.apply(seat as usize, step, |n| {
-            let c = rng.below(n);
-            chances.push(c);
-            c
-        });
-        match done {
-            Ok(_) if game.over() => 5,
-            Ok(_) => 1,
-            Err(Refused::Over) => -1,
-            Err(Refused::Turn) => -2,
-            Err(Refused::Invalid) => BAD_INPUT,
+        if b.game.over() {
+            return -1;
+        }
+        if seat as usize != b.game.turn() {
+            return -2;
+        }
+        match Step::from_number(step) {
+            Some(step) if !matches!(step, Step::Duel { .. }) => b.take(step),
+            _ => BAD_INPUT,
         }
     })
     .unwrap_or(NO_TABLE)
 }
 
-/// The step a bot takes for the player whose turn it is, or -1 once the game is over.
+/// Fights the duel that is open (`bg_duel`) for the player whose turn it is:
+/// `mine` is that player's pick and `theirs` the owner's, each 1 strike, 2 guard
+/// or 3 feint. Returns as `bg_apply` does. The host calls it once it holds both
+/// picks and has shown neither; the picks of a bot and of a person who does not
+/// answer are the host's to draw, from a source no player can work out.
+#[no_mangle]
+pub extern "C" fn bg_fight(h: u32, mine: u32, theirs: u32) -> i32 {
+    with(h, |b| match (u8::try_from(mine), u8::try_from(theirs)) {
+        (Ok(mine), Ok(theirs)) => b.take(Step::Duel { mine, theirs }),
+        _ if b.game.over() => -1,
+        _ => BAD_INPUT,
+    })
+    .unwrap_or(NO_TABLE)
+}
+
+/// The step a bot takes for the player whose turn it is, or -1 once the game is
+/// over. 6, which `bg_apply` never takes, says the bot calls a duel: the host
+/// draws the picks and calls `bg_fight`.
 #[no_mangle]
 pub extern "C" fn bg_bot(h: u32) -> f64 {
-    with(h, |b| b.game.bot_step().map_or(-1.0, Step::number)).unwrap_or(f64::from(NO_TABLE))
+    let step = |g: &Game| match g.bot_step([STRIKE, STRIKE]) {
+        Some(Step::Duel { .. }) => f64::from(DUEL),
+        Some(step) => step.number(),
+        None => -1.0,
+    };
+    with(h, |b| step(&b.game)).unwrap_or(f64::from(NO_TABLE))
+}
+
+/// The seat the player whose turn it is may challenge to a duel now, or -1.
+#[no_mangle]
+pub extern "C" fn bg_duel(h: u32) -> i32 {
+    with(h, |b| b.game.duel().map_or(-1, |o| o as i32)).unwrap_or(NO_TABLE)
 }
 
 /// What everyone at the table may know, as JSON: whose turn it is, whether the
@@ -113,7 +154,7 @@ pub extern "C" fn bg_view(h: u32, since: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use street::rules::{Aim, STOPS};
+    use street::rules::{Aim, CHARMED, STOPS};
 
     const TURN: i32 = -2;
 
@@ -128,16 +169,17 @@ mod tests {
     }
     fn state(p: *const i32) -> Vec<i32> {
         assert!(!p.is_null());
-        // SAFETY: `join` returns 1,024 numbers, of which this reads the first 320; they stay in place until the next game on this thread.
-        unsafe { std::slice::from_raw_parts(p, 320) }.to_vec()
+        // SAFETY: `join` returns 1,024 numbers, of which this reads the first 400; they stay in place until the next game on this thread.
+        unsafe { std::slice::from_raw_parts(p, 400) }.to_vec()
     }
 
     #[test]
     fn a_bad_deal_or_handle_is_refused() {
-        for mask in [0, 1, 8, 16, 19, 256 + 3, u32::MAX] {
+        for mask in [0, 1, 8, 16, 17, 32 + 3, 256 + 3, u32::MAX] {
             assert_eq!(bg_new(1, 2, mask), BAD_INPUT, "{mask}");
         }
         assert_eq!((bg_apply(77, 0, 0.0), bg_bot(77), bg_view(77, 0)), (NO_TABLE, f64::from(NO_TABLE), 0));
+        assert_eq!((bg_duel(77), bg_fight(77, 1, 1), bg_fight(77, 0, 300), bg_apply(77, 0, f64::NAN)), (NO_TABLE, NO_TABLE, NO_TABLE, NO_TABLE));
         bg_free(77);
         let a = bg_new(1, 2, 3) as u32;
         let b = bg_new(1, 2, 3) as u32;
@@ -164,6 +206,8 @@ mod tests {
         let (a, b) = (bg_new(5, 6, 15) as u32, bg_new(5, 6, 15) as u32);
         let turn = with(a, |x| x.game.turn() as u32).expect("a board");
         assert_eq!(bg_apply(a, (turn + 1) % 4, 0.0), TURN);
+        assert_eq!((bg_apply(a, (turn + 1) % 4, f64::NAN), bg_apply(a, 9, 6.0)), (TURN, TURN), "the seat is checked before the number");
+        assert_eq!((bg_duel(a), bg_fight(a, 1, 2), bg_fight(a, 0, 300)), (-1, BAD_INPUT, BAD_INPUT), "no duel is open");
         for bad in [-1.0, 0.5, 1.0, 5.0, 64.0, f64::NAN, 1e15, 2f64.powi(50)] {
             assert_eq!(bg_apply(a, turn, bad), BAD_INPUT, "{bad}");
         }
@@ -177,12 +221,13 @@ mod tests {
 
     #[test]
     fn the_page_plays_the_same_game_from_the_steps_and_the_view() {
-        let mut contests = 0;
+        let (mut contests, mut duels) = (0, 0);
         for game in 0..40u32 {
-            let mask: u32 = [0b11, 0b1010, 0b0111, 0b1111][game as usize % 4];
+            let seats: u32 = [0b11, 0b1010, 0b0111, 0b1111][game as usize % 4];
+            let mask = if game % 8 < 4 { seats | CHARMED } else { seats };
             let h = bg_new(game, 9, mask) as u32;
             let order = numbers(&seen(h), "order");
-            assert_eq!(order.iter().take(mask.count_ones() as usize).fold(0u32, |m, &s| m | 1 << s), mask);
+            assert_eq!(order.iter().take(seats.count_ones() as usize).fold(0u32, |m, &s| m | 1 << s), seats);
             let mut steps = Vec::new();
             loop {
                 let mut step = bg_bot(h);
@@ -202,9 +247,32 @@ mod tests {
                     step = Step::Choose { choice: 1, aim: Aim { target: Some(target), lot: None }, sell: 0 }.number();
                     assert_eq!(step, street_page::step(1, target as u32, 99, 0));
                 }
+                let owner = bg_duel(h);
+                assert!(mask & CHARMED != 0 || owner < 0, "game {game}: a duel in a game without charms");
                 let before = numbers(&seen(h), "chances").len();
-                let code = bg_apply(h, turn, step);
-                assert!(code == 1 || code == 5, "{code}");
+                if step == 6.0 {
+                    duels += 1;
+                    let (mine, theirs) = (1 + (game + duels) % 3, 1 + (game / 3 + duels) % 3);
+                    assert!(owner >= 0 && owner as u32 != turn, "game {game}: {owner}");
+                    if duels == 1 {
+                        let was = (with(h, |b| b.game.clone()), seen(h));
+                        for picks in 0..4_096u32 {
+                            assert_eq!(bg_apply(h, turn, f64::from(6 | picks << 6)), BAD_INPUT, "bg_apply takes no duel: picks {picks}");
+                        }
+                        assert_eq!(bg_apply(h, owner as u32, f64::from(6 | 1 << 6 | 1 << 12)), TURN);
+                        for (a, b) in [(0, 1), (1, 0), (4, 1), (1, 4), (257, 1), (1, u32::MAX)] {
+                            assert_eq!(bg_fight(h, a, b), BAD_INPUT, "picks {a} and {b}");
+                        }
+                        assert_eq!((with(h, |b| b.game.clone()), seen(h)), was, "the refusals changed nothing");
+                    }
+                    let code = bg_fight(h, mine, theirs);
+                    assert!(code == 1 || code == 5, "game {game}: {code}");
+                    assert_eq!(bg_duel(h), -1, "one duel a stop");
+                    step = Step::Duel { mine: mine as u8, theirs: theirs as u8 }.number();
+                } else {
+                    let code = bg_apply(h, turn, step);
+                    assert!(code == 1 || code == 5, "{code}");
+                }
                 assert!(numbers(&seen(h), "chances").len() <= before + 1);
                 steps.push(step);
             }
@@ -213,7 +281,7 @@ mod tests {
             let (won, leader) = with(h, |b| (b.game.victory(), b.game.leader())).expect("a board");
             let (winner, how) = won.expect("a winner");
             assert!(view.contains(&format!(r#""winner":{winner},"how":{},"leader":{},"#, how as i32, leader.expect("a leader"))));
-            assert_eq!(bg_apply(h, 0, 0.0), -1);
+            assert_eq!((bg_apply(h, 0, 0.0), bg_apply(h, 9, f64::NAN), bg_fight(h, 1, 1), bg_fight(h, 0, 300)), (-1, -1, -1, -1), "over comes first");
 
             let page = street_page::join(mask, order.iter().enumerate().fold(0u32, |m, (k, &s)| m | s << (2 * k)));
             let chances = numbers(&view, "chances");
@@ -233,9 +301,10 @@ mod tests {
             let there = state(page);
             with(h, |b| {
                 let g = &b.game;
-                assert_eq!((there[1], there[2], there[5]), (1, g.plies() as i32, g.victory().map_or(-1, |v| v.0 as i32)));
+                assert_eq!((there[1], there[2], there[5], there[324]), (1, g.plies() as i32, g.victory().map_or(-1, |v| v.0 as i32), -1));
                 for (s, p) in g.players().iter().enumerate() {
                     assert_eq!(there[16 + s * 12..][..2], [p.at as i32, p.cash as i32], "game {game}, seat {s}");
+                    assert_eq!(there[320 + s], p.charm.map_or(-1, i32::from), "game {game}, the charm of seat {s}");
                 }
                 for (i, p) in g.plots().iter().enumerate() {
                     assert_eq!(there[64 + i * 8..][..2], [p.owner.map_or(-1, |o| o as i32), i32::from(p.level)], "game {game}, square {i}");
@@ -244,5 +313,6 @@ mod tests {
             bg_free(h);
         }
         assert!(contests > 0, "no contest was played");
+        assert!(duels > 0, "no duel was fought");
     }
 }

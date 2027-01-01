@@ -5,7 +5,7 @@ pub mod steps;
 
 /// Goes up with any change to what a step, a chance or a square does. A table and
 /// a page play together only on the same version.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 pub const SEATS: usize = 4;
 pub const STOPS: usize = 32;
@@ -41,11 +41,37 @@ pub const OTHER: u8 = 2;
 /// Buy a ticket at the airport.
 pub const TICKET: u8 = 3;
 pub const TAKEOVER: u8 = 4;
+/// Challenge the owner of the square to a duel. Never a choice of
+/// [`Game::offer`]: it is taken only as [`steps::Step::Duel`], with both picks.
+pub const DUEL: u8 = 6;
 /// `HOST + square` hosts the Street Fair there, or builds there from Start.
 pub const HOST: u8 = 32;
 const LAST: u8 = HOST + STOPS as u8;
 
 pub const ROLLS: usize = 36 * 9 * 12;
+
+/// Bit 4 of the seats of [`Game::dealt`]: a game with craft charms and duels.
+pub const CHARMED: u32 = 1 << 4;
+
+/// The craft charms, 0 to 4: Búa, Lưới, Đèn, Trống, Quạt.
+pub const CHARMS: usize = 5;
+/// The picks of a duel. A strike breaks a feint, a feint slips past a guard, a
+/// guard stops a strike.
+pub const STRIKE: u8 = 1;
+pub const GUARD: u8 = 2;
+pub const FEINT: u8 = 3;
+
+/// Whether pick `a` wins against pick `b`.
+pub fn pick_beats(a: u8, b: u8) -> bool {
+    matches!((a, b), (STRIKE, FEINT) | (FEINT, GUARD) | (GUARD, STRIKE))
+}
+
+/// Whether charm `a` wins against charm `b` when the picks are the same: each
+/// charm beats the next two round the ring of five and loses to the two before it.
+pub fn charm_beats(a: u8, b: u8) -> bool {
+    let ahead = (usize::from(b) + CHARMS - usize::from(a) % CHARMS) % CHARMS;
+    ahead == 1 || ahead == 2
+}
 
 const BEACH_PRICE: u32 = 300_000;
 const COST: [u32; 6] = [0, 1, 2, 3, 4, 5];
@@ -160,6 +186,8 @@ pub struct Player {
     /// Holds a ticket: the next turn may begin with a flight instead of a roll.
     pub flight: bool,
     pub guard: bool,
+    /// The craft charm held, of [`CHARMS`]; everyone sees it.
+    pub charm: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +205,8 @@ pub enum Action {
     Host,
     Flight,
     Card,
+    /// A duel with the owner of the square; `amount` is what the loser paid.
+    Duel(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,6 +245,28 @@ pub struct Drawn {
     pub sold: u32,
 }
 
+/// What settled a duel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settled {
+    /// The picks were different.
+    Pick,
+    /// The same pick, different charms.
+    Charm,
+    /// The same pick and the same charm: one draw.
+    Draw,
+}
+
+/// A duel that was fought, with the owner in [`Action::Duel`]. The first of each
+/// pair is the challenger's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Duel {
+    pub picks: [u8; 2],
+    pub charms: [u8; 2],
+    /// Whether the challenger won.
+    pub won: bool,
+    pub by: Settled,
+}
+
 /// A person's own aim for a card; the bots' pick is used where it is empty.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Aim {
@@ -244,6 +296,9 @@ pub struct Receipt {
     /// Bit i marks a square sold to pay this bill.
     pub sold: u32,
     pub drawn: Option<Drawn>,
+    /// The charm drawn on the way past Start.
+    pub charm: Option<u8>,
+    pub duel: Option<Duel>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -260,6 +315,7 @@ pub struct Game {
     held: u8,
     road_works: Option<(usize, u32)>,
     victor: Option<(usize, Win)>,
+    charms: bool,
 }
 
 impl Game {
@@ -294,7 +350,16 @@ impl Game {
             held: 0,
             road_works: None,
             victor: None,
+            charms: false,
         })
+    }
+
+    /// A game for the seats in bits 0 to 3 of `mask`, as [`Game::seated`], with
+    /// craft charms and duels if bit 4 ([`CHARMED`]) is set. Nothing for any
+    /// other bit.
+    pub fn dealt(mask: u32) -> Option<Self> {
+        let game = Self::seated(u8::try_from(mask & !CHARMED).ok()?)?;
+        Some(if mask & CHARMED == 0 { game } else { game.with_charms() })
     }
 
     /// The same game with the turns in another order, as the opening rolls decide.
@@ -304,6 +369,18 @@ impl Game {
         self.order = order;
         self.turn = order[0];
         fits.then_some(self)
+    }
+
+    /// The same game with craft charms and duels: [`steps::Step::Roll`] then
+    /// draws a charm for whoever passes Start, and [`Game::duel`] may open.
+    /// Without it nothing of either exists, as in every game before them.
+    pub fn with_charms(mut self) -> Self {
+        self.charms = true;
+        self
+    }
+    /// Whether this game has craft charms and duels.
+    pub fn charmed(&self) -> bool {
+        self.charms
     }
 
     /// The seats in the order they play; those not dealt in come last.
@@ -423,6 +500,27 @@ impl Game {
         owner.is_some() && matches!(square(at), Square::City(_)) && group(at).all(|i| self.plots[i].owner == owner)
     }
 
+    /// The owner the active player may challenge to a duel now, instead of
+    /// paying the rent: both hold a charm, the square is no hotel and has a rent.
+    pub fn duel(&self) -> Option<usize> {
+        self.roll?;
+        if self.over() || !self.charms {
+            return None;
+        }
+        let seat = self.turn;
+        let at = self.players[seat].at;
+        let owner = self.plots[at].owner.filter(|&o| o != seat)?;
+        let armed = self.players[seat].charm.is_some() && self.players[owner].charm.is_some();
+        (armed && self.plots[at].level < HOTEL && self.rent(at) > 0).then_some(owner)
+    }
+
+    /// What a challenger who loses the duel at `at` pays: the rent and half of
+    /// it again. Every rent is a multiple of 10,000, so the half is exact.
+    pub fn duel_rent(&self, at: usize) -> u32 {
+        let rent = self.rent(at);
+        rent.saturating_add(rent / 2)
+    }
+
     /// What a visitor pays to buy `at` from its owner: the rent first, then what
     /// was spent on it, both to the owner, and the tax, which goes to the bank.
     pub fn takeover(&self, at: usize) -> u32 {
@@ -512,7 +610,7 @@ impl Game {
             },
             _ => return None,
         };
-        Some(Receipt { seat, from: at, at: target, action, amount, sold: 0, drawn: None })
+        Some(Receipt { seat, from: at, at: target, action, amount, sold: 0, drawn: None, charm: None, duel: None })
     }
 
     /// Rolls the dice. A ticket that was not used by now is thrown away.
@@ -538,7 +636,7 @@ impl Game {
         let at = player.at;
         self.roll = Some(roll);
         self.plies += 1;
-        Some(Receipt { seat, from, at, action: Action::Move, amount, sold: 0, drawn: None })
+        Some(Receipt { seat, from, at, action: Action::Move, amount, sold: 0, drawn: None, charm: None, duel: None })
     }
 
     fn destinations(&self, seat: usize) -> u32 {
@@ -572,7 +670,7 @@ impl Game {
         player.at = at;
         self.roll = Some(LANDED);
         self.plies += 1;
-        Some(Receipt { seat, from, at, action: Action::Fly, amount: 0, sold: 0, drawn: None })
+        Some(Receipt { seat, from, at, action: Action::Fly, amount: 0, sold: 0, drawn: None, charm: None, duel: None })
     }
 
     fn pick(&self, seat: usize, open: u32) -> Option<(usize, i64)> {
@@ -664,15 +762,20 @@ impl Game {
                 }
             }
             Action::Reward => self.earn(seat, r.amount),
-            Action::Move | Action::Fly | Action::Skip => {}
+            Action::Move | Action::Fly | Action::Skip | Action::Duel(_) => {}
         }
+        self.pass(seat)?;
+        Some(r)
+    }
+
+    fn pass(&mut self, seat: usize) -> Option<()> {
         self.roll = None;
         self.plies += 1;
         if !self.over() {
             let now = self.order.iter().position(|&s| s == seat)?;
             self.turn = (1..=SEATS).map(|k| self.order[(now + k) % SEATS]).find(|s| self.alive >> s & 1 == 1)?;
         }
-        Some(r)
+        Some(())
     }
 
     fn earn(&mut self, seat: usize, n: u32) {
@@ -707,6 +810,7 @@ impl Game {
         }
         if paid < due {
             self.alive &= !(1 << seat);
+            self.players[seat].charm = None;
             for i in 0..STOPS {
                 if self.owns(seat, i) {
                     self.vacate(i);
@@ -918,6 +1022,18 @@ impl Game {
             _ => there.outlook(seat),
         };
         go.saturating_add(TEMPO) > self.outlook(seat)
+    }
+
+    /// Whether a bot challenges the owner now: when it would otherwise pay the
+    /// rent, its charm does not lose to the owner's, and its cash covers a loss.
+    pub fn bot_duels(&self) -> bool {
+        let seat = self.turn;
+        let Player { at, cash, charm, .. } = self.players[seat];
+        let theirs = self.duel().and_then(|o| self.players[o].charm);
+        match (charm, theirs) {
+            (Some(mine), Some(theirs)) => !charm_beats(theirs, mine) && cash >= self.duel_rent(at) && self.bot() == MAIN,
+            _ => false,
+        }
     }
 
     /// The choice a bot makes now.
