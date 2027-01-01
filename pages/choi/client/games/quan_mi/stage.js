@@ -14,11 +14,11 @@ export function stage(canvas, calm, lost, best) {
   shot.cam.lookAt(...CAMERA.to);
   return {
     at: point => nearest(Object.fromEntries(Object.entries(TARGETS).map(([name, spot]) => [name, shot.onPage(spot)])), point),
-    draw(state, { gone, pressed, stared }, { ms, time, whole }) {
+    draw(state, { gone, pressed }, { ms, time, whole }) {
       if (shot.gone) return;
       shot.fit();
       const { kind, mood, look, here, bowl: held, slide } = seen(state, gone), { hot, part } = pace(state);
-      shop.apply({ open: state.open, broth: hot ? 1 : part, pressed, stared }, time, calm);
+      shop.apply({ open: state.open, broth: hot ? 1 : part, pressed, stared: look }, time, calm);
       dish.apply(held, hot || slide > 0, slide, time, calm);
       people.apply(kind, { look, mood, here }, time, calm);
       shot.render(!!state.ended, ms / 1000, whole);

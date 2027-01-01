@@ -1,5 +1,5 @@
 import { clamp } from '../../ease.js';
-import { GAP, TRAYS } from './rules.js';
+import { COMES, GAP, TRAYS } from './rules.js';
 
 export const COUNTER = 1;
 export const TRAY_AT = {
@@ -18,7 +18,7 @@ export const gaze = tray => {
   if (!tray) return { turn: 0, nod: 0, drop: 0 };
   const [x, z] = TRAY_AT[tray];
   const near = z < 1;
-  return { turn: 1.3 * Math.atan2(x, z - GUEST_AT[2]), nod: near ? .38 : .08, drop: near ? .07 : .01 };
+  return { turn: 1.3 * Math.atan2(x, z - GUEST_AT[2]), nod: near ? .42 : .2, drop: near ? .07 : .03 };
 };
 
 const LEAVING = GAP / 3;
@@ -46,6 +46,12 @@ export const lesson = (state, learned) => {
   if (spoilt(state)) return learned.bin ? '' : 'howBin';
   if (learned.right) return '';
   return pace(state).hot && ready(state) ? 'howServe' : 'how';
+};
+
+export const news = (state, event, kind) => {
+  if (event == 'guest') return COMES[state.kind] == state.guest ? state.kind : '';
+  if (state.look && ['hot', 'cold', 'full'].includes(event)) return '';
+  return kind == 'child' && ['wrong', 'left'].includes(event) ? `${event}Child` : event;
 };
 
 export const TARGETS = {
