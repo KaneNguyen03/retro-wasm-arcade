@@ -2,7 +2,7 @@ import { el, play, write } from '../../play.js';
 import { DUSK, PLOTS, TICKS, create, owner, step } from './rules.js';
 import { stage } from './stage.js';
 import { TEXT } from './text.js';
-import { PLOT, centre, fill, foresee, lesson, rightward, verdict } from './view.js';
+import { PLOT, centre, fill, finalScore, foresee, lesson, rightward, verdict } from './view.js';
 import { play as sing } from './voices.js';
 
 const HINT = 62, ARROWS = 64, HURRY = 10 * TICKS;
@@ -34,7 +34,7 @@ const game = play({
   css: CSS,
   stage,
   create: (seed, { round, two }) => create(seed, round, two),
-  score: state => state.score,
+  score: finalScore,
   result: state => verdict(t, state),
   pair: true,
   renew() {

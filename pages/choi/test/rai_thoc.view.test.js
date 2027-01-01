@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { PLOTS, SIDE, choose, create, level, near, plan, step } from '../client/games/rai_thoc/rules.js';
 import { TEXT } from '../client/games/rai_thoc/text.js';
-import { PLOT, beside, bird, camera, centre, chick, foe, foresee, grains, lesson, news, project, verdict } from '../client/games/rai_thoc/view.js';
+import { PLOT, beside, bird, camera, centre, chick, finalScore, foe, foresee, grains, lesson, news, project, verdict } from '../client/games/rai_thoc/view.js';
 import { EVENTS, play } from '../client/games/rai_thoc/voices.js';
 
 const sum = list => list.reduce((a, b) => a + b, 0);
@@ -73,6 +73,21 @@ test('the sign for the hen names the plot where the rules then put her', () => {
       signs.forEach((sign, i) => sign.fed && assert.strictEqual(sign.at, state.birds[i].at));
     });
   }
+});
+
+test('the barn can shrink during a round, so only the end of a round gives a score to keep', () => {
+  let most = 0, shrank = false;
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    most = 0;
+    const end = run(seed, 1, state => {
+      if (state.ended) return;
+      assert.strictEqual(finalScore(state), 0);
+      shrank ||= state.score < most;
+      most = Math.max(most, state.score);
+    });
+    assert.strictEqual(finalScore(end), end.barn[0]);
+  }
+  assert.ok(shrank);
 });
 
 test('the card says why the round was lost, in both languages, for one person and for two', () => {

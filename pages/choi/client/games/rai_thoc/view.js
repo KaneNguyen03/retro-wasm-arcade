@@ -132,6 +132,7 @@ export function verdict(t, state) {
     : winner < 0 ? t.even : two ? fill(t.wonTwo, { who: t.rows[winner], by }) : fill(winner ? t.lost : t.won, { by });
   return { title, lines: [[two ? t.rows[1] : t.bot, theirs], [two ? t.rows[0] : t.you, mine], [t.hen, eaten]] };
 }
+export const finalScore = state => (state.ended ? state.score : 0);
 export const news = (t, round) => t.news[Math.min(round, t.news.length) - 1];
 const NEWS = 300;
 export const lesson = (t, state, picked) => (state.tick < NEWS && picked < 0 ? news(t, state.round) : state.turn == 1 && !state.two ? t.learn[state.turns % t.learn.length] : picked >= 0 ? t.way : t.pick);
