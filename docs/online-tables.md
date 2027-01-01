@@ -434,6 +434,8 @@ still open ends its game with no winner and closes its sockets (4006,
   rules' number (caro: `row * 15 + column`), -1 gives up, on one's own turn.
   The seat is the socket's. Refusals: `not_playing`, `stale` (another `ply`),
   `not_your_turn`, `bad_input`. They change nothing.
+  A move less than 300 ms after the last one, or the deal, is `too_fast`
+  (`CLOCK.duelMove`), which is not counted as a refusal: send it again.
 - **`state.hand`:** `n`, `ply`, `first` (the seat that began), `turn`,
   `turnLeft`, `turnTotal` and `gameLeft` in milliseconds, and `moves`, every
   move so far in one text ("112,0,113"), from which a client plays the game
@@ -462,8 +464,9 @@ still open ends its game with no winner and closes its sockets (4006,
 - **Cost,** as the table counts it, for 50 moves at 6 seconds between two guests
   at two addresses: about 63 requests, 64 storage writes and 19 D1 rows, and 8,
   7 and 9 for opening and joining the room. A full board of 225 moves: 270, 272
-  and 44, charged as 4 of the day's hands (`server/test/caro.test.ts` prints
-  them). The joins' rate-limit rows come on top.
+  and 44, charged as 4 of the day's hands (`server/test/caro.test.ts` prints them). The
+  joins' rate-limit rows come on top. A deal needs room for 300 writes
+  (`duelWritesHold`).
 - **Awake time** is not metered, as at the card tables. The table runs no timer
   between moves, only its alarm, so it may hibernate there. What Cloudflare
   bills has to be read on the PoC before production is switched on.

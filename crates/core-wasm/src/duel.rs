@@ -4,7 +4,6 @@ use std::cell::RefCell;
 
 const DUELS_MOST: usize = 64;
 const FULL: i32 = -11;
-/// No game has this move.
 const NO_MOVE: i32 = i32::MIN;
 
 thread_local! {

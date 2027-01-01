@@ -6,7 +6,7 @@ import { TABLE_LIMITS } from "../src/limits/budgets";
 import { utcDayOf } from "../src/shared/time";
 import { CLOCK, CLOSED_SWITCHED_OFF, DUELS, isTableId, SEATS, shareLink } from "../src/tables/config";
 import { DuelHand, duelRules, isDuelMove } from "../src/tables/rules_duel";
-import { freeze, resumeCall } from "./connection-helpers";
+import { freeze, resumeCall, setTableWrites } from "./connection-helpers";
 import { call, NOW } from "./helpers";
 import { billNow, drained, patch, seeds, snapshot, stubOf, timers, vars } from "./seams";
 import { advance, banked, coins, deal, Player, settle, skew, until, withoutCounts } from "./tables-helpers";
@@ -15,6 +15,7 @@ const ROOMS = "/v1/tables/rooms";
 const CREATE = { game: "caro", room: "beginner" };
 const WIN = [112, 0, 113, 2, 114, 4, 115, 6, 116];
 const ROW = 0;
+const FULL = 1;
 const GIVEN_UP = 2;
 
 async function open(first = 0): Promise<[Player, Player]> {
@@ -31,6 +32,7 @@ async function game(first = 0): Promise<[Player, Player]> {
   const both = await open(first);
   await freeze(both[0].table);
   await deal(both[0], { t: "start" });
+  await skew(both[0].table, CLOCK.duelMove);
   return both;
 }
 
@@ -38,6 +40,7 @@ const act = (move: unknown, ply: unknown) => ({ t: "act", move, ply });
 
 async function play(players: Player[], moves: number[], between: () => Promise<void> = () => skew(players[0].table, 1_000)): Promise<void> {
   await players[0].latest();
+  await skew(players[0].table, CLOCK.duelMove);
   for (const move of moves) {
     const { hand } = players[0].state;
     players.find((p) => p.state.you === hand.turn)!.send(act(move, hand.ply));
@@ -46,7 +49,6 @@ async function play(players: Player[], moves: number[], between: () => Promise<v
   }
 }
 
-/** Sends a message and a ping, waits for the pong, and returns the refusal before it, or null; then moves the table's clock on by `by`. */
 async function refusal(p: Player, msg: unknown, by = { skew: 2_500 }): Promise<string | null> {
   const from = p.inbox.length;
   p.send(msg);
@@ -175,6 +177,22 @@ describe("a move in a game for two", () => {
     expect([-1, 0, 224, 2 ** 31 - 1].every(isDuelMove) && ![-2, 0.5, NaN, Infinity, 2 ** 31, "1", null].some(isDuelMove)).toBe(true);
   });
 
+  it("comes at least 300 ms after the last one, or the deal; one sooner is refused, costs no refusal and may be sent again", async () => {
+    const [a, b] = await open();
+    await freeze(a.table);
+    await deal(a, { t: "start" });
+    for (const [p, move, ply] of [[a, 112, 0], [b, 0, 1]] as const) {
+      const before = await stateOf(a.table);
+      for (let i = 0; i < 8; i++) expect(await refusal(p, act(move, ply), { skew: 0 })).toBe("too_fast");
+      expect(await refusal(p === a ? b : a, act(1, ply), { skew: CLOCK.duelMove - 1 })).toBe("not_your_turn");
+      expect(await refusal(p, act(move, ply), { skew: 1 })).toBe("too_fast");
+      expect(await stateOf(a.table)).toEqual(before);
+      expect(await refusal(p, act(move, ply), { skew: 0 })).toBeNull();
+      await until(() => a.state.hand.ply === ply + 1, "the move");
+    }
+    expect([a.closedWith, b.closedWith, a.state.hand.moves]).toEqual([null, null, "112,0"]);
+  });
+
   it("after the end changes nothing, and neither does one before the start", async () => {
     const [a, b] = await open();
     expect(await refusal(a, act(0, 0))).toBe("not_playing");
@@ -285,6 +303,40 @@ describe("leaving and coming back", () => {
       const next = await Player.make();
       expect((await next.join(TABLE_JOIN_PATH, { code: stays.state.code, game: "caro" })).data.seat).toBe(leaver);
     }
+  });
+
+  it("whoever stays keeps the seat and the room, though the other left before their first move in game after game", async () => {
+    const [a, b] = await game();
+    b.send({ t: "leave" });
+    await until(() => a.state.phase === "results", "the first game's end");
+    a.send({ t: "again" });
+    await until(() => a.state.phase === "waiting", "the waiting room");
+    const c = await Player.make();
+    expect((await c.join(TABLE_JOIN_PATH, { code: a.state.code, game: "caro" })).data.seat).toBe(1);
+    await deal(a, { t: "start" });
+    await skew(a.table, CLOCK.duelMove);
+    expect((await a.latest()).hand).toMatchObject({ n: 2, first: 1 });
+    await play([a, c], [112]);
+    c.send({ t: "leave" });
+    await until(() => a.state.phase === "results", "the second game's end");
+    a.send({ t: "again" });
+    await until(() => a.state.phase === "waiting", "the waiting room again");
+    expect(a.state).toMatchObject({ you: 0, host: true });
+    expect(await snapshot(a.table, (v) => v.state!.seats[0].idleHands)).toBe(0);
+  });
+
+  it("who lets the time run out without a move in two games gives the seat up, and the other keeps theirs", async () => {
+    const [a, b] = await game(1);
+    await advance(a.table, CLOCK.turn.caro);
+    await until(() => a.state.phase === "results", "the first time-out");
+    for (const p of [a, b]) p.send({ t: "again" });
+    await until(() => a.state.hand?.n === 2, "the second game");
+    await play([a, b], [112]);
+    await advance(a.table, CLOCK.turn.caro);
+    await until(() => a.state.phase === "results", "the second time-out");
+    for (const p of [a, b]) p.send({ t: "again" });
+    await until(() => a.state.phase === "waiting", "the waiting room");
+    expect(a.state.seats.map((x: { kind: string }) => x.kind)).toEqual(["human", "empty"]);
   });
 
   it("when both leave, one after the other, the first has lost and the room empties and closes", async () => {
@@ -412,6 +464,20 @@ describe("what a game for two awards, tells and costs", () => {
     for (const p of [a, b]) expect(p.log.join("")).not.toMatch(new RegExp(`"seed"|"keyHash"|"ipKey"|"account"|"build"|${a.id}|${b.id}`));
   });
 
+  it("needs room for its own 300 writes at the deal, more than a full board takes, and not one more", async () => {
+    expect(TABLE_LIMITS.duelWritesHold).toBe(300);
+    for (const room of [299, 300]) {
+      const [a] = await open();
+      const day = await snapshot(a.table, (v) => utcDayOf(v.now));
+      await env.DB.prepare("DELETE FROM table_holds").run();
+      await setTableWrites(day, TABLE_LIMITS.writesAllTablesDay - room);
+      a.send({ t: "start" });
+      await until(() => a.closedWith !== null || a.state.phase === "playing", "a deal or none");
+      expect([room, a.closedWith, a.state.phase === "playing"]).toEqual(room < 300 ? [room, CLOSE_TABLES_FULL, false] : [room, null, true]);
+      await setTableWrites(day, 0);
+    }
+  });
+
   async function cost(moves: number[], seconds: number) {
     const day = async () => (await env.DB.prepare("SELECT writes, d1_rows, requests FROM table_writes WHERE day = ?").bind(utcDayOf(NOW)).first<{ writes: number; d1_rows: number; requests: number }>()) ?? { writes: 0, d1_rows: 0, requests: 0 };
     const from = await day();
@@ -447,7 +513,7 @@ describe("what a game for two awards, tells and costs", () => {
     await play([a, b], moves, pass);
     await until(() => a.state.phase === "results", "the end");
     const ended = await spent();
-    return { game: { requests: ended.requests - seated.requests, writes: ended.writes - seated.writes, rows: ended.rows - seated.rows }, seated, alarms, timed, table };
+    return { result: a.state.result, game: { requests: ended.requests - seated.requests, writes: ended.writes - seated.writes, rows: ended.rows - seated.rows }, seated, alarms, timed, table };
   }
 
   const quiet = (n: number) => {
@@ -461,12 +527,13 @@ describe("what a game for two awards, tells and costs", () => {
     const full = await cost(quiet(225), 5);
     console.log(`caro, 50 moves at 6 s: ${JSON.stringify(usual)}`);
     console.log(`caro, 225 moves at 5 s: ${JSON.stringify(full)}`);
+    expect([usual.result, full.result]).toEqual([{ winner: 0, how: GIVEN_UP, aborted: null }, { winner: -1, how: FULL, aborted: null }]);
     for (const c of [usual, full]) expect(c.timed, "a timer would keep the table awake").toBe(0);
     expect(usual.game.requests).toBeLessThanOrEqual(75);
     expect(usual.game.writes).toBeLessThanOrEqual(TABLE_LIMITS.writesPerHand);
     expect(usual.game.rows).toBeLessThanOrEqual(25);
     expect(full.game.requests).toBeLessThanOrEqual(300);
-    expect(full.game.writes).toBeLessThanOrEqual(4 * TABLE_LIMITS.writesPerHand);
+    expect(full.game.writes).toBeLessThanOrEqual(TABLE_LIMITS.duelWritesHold);
     const hands = await env.DB.prepare("SELECT MAX(hands) AS n FROM table_hands").first<number>("n");
     expect(hands, "the full board is charged as the hands its writes are worth").toBe(Math.ceil(full.game.writes / TABLE_LIMITS.writesPerHand));
   });
@@ -483,6 +550,7 @@ describe("a game for two in the rules module", () => {
     expect(left).toBeLessThan(64);
     const next = new DuelHand(0, 1, "other");
     expect(coreGeneration()).toBe(before + 1);
+    expect(DuelHand.held, "those of the module thrown away are forgotten").toBe(1);
     for (const use of [() => first.now(), () => first.apply(0, 0)]) expect(use).toThrow("lost");
     first.free();
     expect(next.now()).toEqual({ turn: 1, over: false, winner: -1, how: -1 });

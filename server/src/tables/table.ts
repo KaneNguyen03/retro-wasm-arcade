@@ -359,7 +359,6 @@ function players(s: TableState): number {
   return s.seats.filter((x) => x.kind !== "empty").length;
 }
 
-/** Whether both players of a game for two sit at the table and are connected. */
 function bothHere(s: TableState): boolean {
   return s.seats.every((x) => x.kind === "human" && x.offlineSince === null && !x.left);
 }
@@ -1206,7 +1205,10 @@ export class CardTable extends DurableObject<Env> {
           if (now - s.hand.turnSince < CLOCK.boardStep) return this.reply(ws, { t: "refused", reason: "too_fast", for: kind });
           move = msg.step;
         }
-        else if (isDuel(game) && msg.t === "act" && isDuelMove(msg.move)) move = msg.move;
+        else if (isDuel(game) && msg.t === "act" && isDuelMove(msg.move)) {
+          if (this.turnNow() === seatIndex && now - s.hand.turnSince < CLOCK.duelMove) return this.reply(ws, { t: "refused", reason: "too_fast", for: kind });
+          move = msg.move;
+        }
         else return refuse("bad_input");
         const r = this.move(seatIndex, move, false);
         if (r) {
@@ -2196,13 +2198,14 @@ export class CardTable extends DurableObject<Env> {
     await this.endUnpaid(h, late ? leader : winner, late ? BOARD_TIME_UP : how);
   }
 
-  /** Ends a game for two; `winner` -1 is a draw. */
   private async endDuel(winner: number, how: number): Promise<void> {
     this.dropGame();
+    this.state!.seats.forEach((x, i) => {
+      if (winner < 0 || i === winner) x.acted = true;
+    });
     await this.endUnpaid(this.state!.hand!, winner, how);
   }
 
-  /** The end of a game that settles nothing and earns nothing: no units, coins or points. */
   private async endUnpaid(h: HandState, winner: number, how: number): Promise<void> {
     const s = this.state!;
     h.result = { n: h.n, plies: h.moves.length, units: s.seats.map(() => 0), coins: s.seats.map(() => null), finish: [winner], instant: null, aborted: null, how };
@@ -2637,7 +2640,7 @@ export class CardTable extends DurableObject<Env> {
     const budgets = tableBudgets(this.env);
     const rows = await this.db.batch<Record<string, number | string>>([
       ...bill.statements,
-      ...reserve(this.db, { day, utc, hold, keys, keyDays, requests, now, cost, mine, budgets, awakeMs: awake ? CLOCK.handMax : undefined, writes: gameOf(this.state!) === "board" ? TABLE_LIMITS.boardWritesHold : undefined, players: players.map((p) => ({ account: p.account, ip: p.guest ? p.ip : null, requests: requestsCap(budgets, p.guest) })) }),
+      ...reserve(this.db, { day, utc, hold, keys, keyDays, requests, now, cost, mine, budgets, awakeMs: awake ? CLOCK.handMax : undefined, writes: gameOf(this.state!) === "board" ? TABLE_LIMITS.boardWritesHold : isDuel(gameOf(this.state!)) ? TABLE_LIMITS.duelWritesHold : undefined, players: players.map((p) => ({ account: p.account, ip: p.guest ? p.ip : null, requests: requestsCap(budgets, p.guest) })) }),
     ]);
     const first = bill.statements.length;
     bill.done(rows.slice(0, first));

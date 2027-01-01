@@ -89,6 +89,8 @@ export const CLOCK = {
   away: 1_500,
   /** The board game: the least time from one accepted step to a person's next. It bounds the storage writes a script can cause. */
   boardStep: 1_000,
+  /** A game for two: the least time from one accepted move to the next, for the same reason. */
+  duelMove: 300,
   /** A bot's pause before its move. */
   bot: 900,
   /** Auto-finish (Tiến lên): the pause, with "Về!" on the mover's screen, before the server plays a sure finish; and auto-pass: the pause, seen by all, before it passes for a person holding fewer cards than any play that could beat the table's. */
