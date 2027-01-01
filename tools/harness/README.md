@@ -263,8 +263,8 @@ checked by eye). The stills (`-card`,
 game passes the step in `PAGE_STILLS_BY` without the scene, the check
 `the game … comes to its …` fails at once. On the phone on its side a second
 fixed game (`PAGE_FLIGHT`) has a bot fly, and the game must go on after it.
-On the desktop and the upright phone the first mode plays one duel
-(`PAGE_DUEL`): `?auto=duel` lets the bot play for the player, fast, until the
+On the desktop and the upright phone the first mode plays one duel, and every
+other mode on the upright phone, where it is played in full (`PAGE_DUEL`): `?auto=duel` lets the bot play for the player, fast, until the
 rules open a duel on the player's turn, then hands over at a quarter of the
 speed so that the result stays for its still. The check calls the duel, sees
 the focus inside the pick panel, loses the WebGL context there and has the

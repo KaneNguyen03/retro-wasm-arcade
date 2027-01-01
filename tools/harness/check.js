@@ -549,7 +549,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.close().catch(() => {});
         }
       }
-      if (n === 0 && PAGE_DUEL.views.includes(viewport.name)) {
+      if (PAGE_DUEL.views.includes(viewport.name)) {
         const tab = await context.newPage();
         watch(tab);
         try {
