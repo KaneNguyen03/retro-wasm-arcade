@@ -243,7 +243,8 @@ runs it too, and its note gives the seconds it took.
 must have one card for it (`board`) and none for a mode. The card opens the
 mode chooser (`pages/board/`), which must show every property-board page
 folder in `pages/` (`pages/choi/`, the small games, is not one; `small-games.js`
-takes their pictures in a job of its own, with one file per game in `small/`) with its name, its line and a drawn picture; the first mode is opened
+takes their pictures and plays each through a scripted run, pause, best score
+and sound switch in a job of its own, with one file per game in `small/`) with its name, its line and a drawn picture; the first mode is opened
 by its card, the others by their card's address. A new mode is checked without
 a change here. The first mode is played in full at every window size (the
 stills, the flight, the frame times and the lost context below, which are

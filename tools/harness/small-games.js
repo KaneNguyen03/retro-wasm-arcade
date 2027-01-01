@@ -40,6 +40,8 @@ const READ = async () => {
   const read = {
     state: Object.fromEntries(Object.entries(window.choi.state).map(([k, v]) => [k, flat(v)])),
     lost: window.choi.lost,
+    sized: [...document.querySelectorAll("canvas")].some((c) => c.getBoundingClientRect().width > 1 && c.getBoundingClientRect().height > 1),
+    veiled: [...document.querySelectorAll("#flash")].some((f) => Number(getComputedStyle(f).opacity) > 0.02),
     scrolls: page.scrollHeight > innerHeight || page.scrollWidth > innerWidth || scrollY != 0 || scrollX != 0,
     calls: Math.round(seen.calls / Math.max(1, seen.frames)),
     triangles: Math.round(seen.triangles / Math.max(1, seen.frames)),
@@ -48,6 +50,132 @@ const READ = async () => {
   seen.gaps = [];
   return read;
 };
+
+async function played(id, game, open, fail, say) {
+  const tick = (g) => g.page.evaluate(() => window.choi.state.tick);
+  const stands = async (g, what) => {
+    const before = await tick(g);
+    await g.wait(700);
+    if ((await tick(g)) != before || !(await g.page.evaluate(() => window.choi.paused))) fail(`${id}: ${what}, and the rules ran on`);
+  };
+  const goes = async (g, what) => {
+    const stood = await g.page.evaluate(() => window.choi.state.pos);
+    await g.page.click("#go");
+    const before = await tick(g);
+    await g.page.waitForFunction((t) => window.choi.state.tick > t + 5, before, { timeout: 20000 }).catch(() => fail(`${id}: after ${what}, "go on" did not go on`));
+    if (await g.page.evaluate(() => window.choi.paused)) fail(`${id}: after ${what}, the pause panel stayed`);
+    const moved = (await g.page.evaluate(() => window.choi.state.pos)) - stood;
+    if (moved) fail(`${id}: after ${what}, the press on "go on" moved the player by ${moved}`);
+  };
+
+  const run = await open(360, 640);
+  await run.start();
+  await run.page.click("#pause");
+  await run.shown("#panel");
+  await stands(run, "the pause button was pressed");
+  await goes(run, "the pause button");
+  await run.page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await run.shown("#panel");
+  await stands(run, "the tab was hidden and shown again");
+  await goes(run, "a hidden tab");
+  await run.page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await stands(run, "the window lost focus");
+  await run.page.keyboard.press("Escape");
+  if (await run.page.evaluate(() => window.choi.paused)) fail(`${id}: Escape did not close the pause panel`);
+
+  let held = false, noon = 1;
+  for (let turn = 0; turn < 3000; turn++) {
+    const state = await run.page.evaluate(() => window.choi.state);
+    if (state.ended) break;
+    if (state.noon != noon && held) {
+      await run.up();
+      held = false;
+    }
+    noon = state.noon;
+    const want = game.hold(state);
+    if (want != held) await (want ? run.down() : run.up());
+    held = want;
+    await run.wait(40);
+  }
+  await run.up();
+  const end = await run.page.evaluate(() => window.choi.state);
+  const [, score, best] = await run.card();
+  say(`${id}: the scripted run ended ${end.ended} in noon ${end.noon} with ${end.score} points after ${end.tick} ticks`);
+  if (!end.ended || !game.far(end)) fail(`${id}: the scripted run ended ${end.ended || "never"} in noon ${end.noon}`);
+  if (score != end.score) fail(`${id}: the results card shows ${score}, the run scored ${end.score}`);
+  if (best != 0 || (await run.kept(id)) !== null) fail(`${id}: a run opened with seed was kept as a best score (${best}, ${await run.kept(id)})`);
+  await run.close();
+
+  const wide = await open(844, 390);
+  await wide.start();
+  await game.checks?.(wide, (what) => fail(`${id}: ${what}`));
+  await wide.page.keyboard.down("Space");
+  await game.lose(wide);
+  await wide.shown("#card");
+  await wide.wait(300);
+  await wide.page.keyboard.up("Space");
+  await wide.wait(600);
+  if (!(await wide.page.isVisible("#card"))) fail(`${id}: letting go of Space after the end closed the results card`);
+  await wide.close();
+
+  const HUB = "retro-wasm-arcade:net.account", PLANTED = '{"planted":true}';
+  const plain = await open(360, 640, {}, false);
+  await plain.page.evaluate(([key, value]) => localStorage.setItem(key, value), [HUB, PLANTED]);
+  await plain.page.click("#pause");
+  await plain.shown("#panel").catch(() => fail(`${id}: the pause button did not open the panel before the first press`));
+  await plain.page.click("#go");
+  const blind = async () => {
+    await plain.start();
+    await plain.wait(300);
+    await plain.down();
+    const shown = await plain.card();
+    await plain.up();
+    return shown;
+  };
+  const [, first] = await blind();
+  const stored = JSON.parse((await plain.kept(id)) ?? "{}").best;
+  say(`${id}: a run without seed scored ${first}, stored ${stored}`);
+  if (!(first > 0) || stored !== first) fail(`${id}: a run without seed scored ${first} and stored ${stored}`);
+  if (!(await plain.page.isVisible("#card .fresh"))) fail(`${id}: the first best score is not marked as new`);
+  await plain.size(844, 390);
+  await plain.wait(600);
+  await plain.page.screenshot({ path: path.join(out, `${id}-15-new-best-844x390.png`) });
+  const cut = await plain.page.evaluate(() => {
+    const again = document.querySelector("#again").getBoundingClientRect(), mark = document.querySelector("#card .fresh").getBoundingClientRect();
+    return again.bottom > innerHeight || again.right > innerWidth || mark.top < 0;
+  });
+  if (cut) fail(`${id}: the results card with a new best does not fit a window of 844 by 390`);
+  await plain.size(360, 640);
+  await plain.page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ v: 1, best: 5000 })), `retro-wasm-arcade:choi.${id}`);
+  await plain.again();
+  const [, second, best2] = await blind();
+  if (best2 !== 5000 || second >= 5000) fail(`${id}: after a reload the card shows best ${best2} for a stored 5000 and a run of ${second}`);
+  if (await plain.page.isVisible("#card .fresh")) fail(`${id}: a run of ${second} under a stored best of 5000 is marked as new`);
+  await plain.again();
+  await plain.start();
+  await plain.wait(300);
+  await plain.page.click("#pause");
+  await plain.shown("#panel");
+  await plain.page.click("#sound");
+  const off = JSON.parse((await plain.kept("sound")) ?? "{}").on;
+  await plain.again();
+  await plain.start();
+  await plain.wait(300);
+  await plain.page.click("#pause");
+  await plain.shown("#panel");
+  const pressed = await plain.page.getAttribute("#sound", "aria-pressed");
+  if (off !== false || pressed != "false") fail(`${id}: the sound switch was not remembered (stored ${off}, shown ${pressed})`);
+  const shelf = await plain.page.evaluate(() => Object.fromEntries(Object.keys(localStorage).map((key) => [key, localStorage.getItem(key)])));
+  if (shelf[HUB] !== PLANTED) fail(`${id}: the hub's account key was changed to ${shelf[HUB]}`);
+  const strange = Object.keys(shelf).filter((key) => ![HUB, `retro-wasm-arcade:choi.${id}`, "retro-wasm-arcade:choi.sound"].includes(key));
+  if (strange.length) fail(`${id}: the game keeps ${strange.join(", ")}`);
+  await plain.close();
+}
 
 async function main() {
   if (!site || !out || !fs.existsSync(path.join(site, "choi"))) {
@@ -75,15 +203,16 @@ async function main() {
       fail(`${id}: no pictures file tools/harness/small/${id}.js`);
       continue;
     }
-    const open = async (width, height, query = {}) => {
-      const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 1000, deviceScaleFactor: 1.25, locale: "vi-VN" });
+    const open = async (width, height, query = {}, seeded = true) => {
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 1000, deviceScaleFactor: 1, locale: "vi-VN" });
       const page = await context.newPage();
       let where = `${id} ${width}x${height}`;
       page.on("pageerror", (e) => fail(`${where}: page error: ${String(e).slice(0, 300)}`));
       page.on("console", (m) => m.type() == "error" && fail(`${where}: console error: ${m.text().slice(0, 300)}`));
       await page.addInitScript(COUNT);
-      await page.goto(`${server.url}choi/${id}/?${new URLSearchParams({ seed: 7, ...query })}`);
-      await page.waitForFunction(() => window.choi && window.__seen.frames > 4, null, { timeout: WAIT_MS });
+      const ready = () => page.waitForFunction((hooked) => (!hooked || window.choi) && document.querySelector("#pause") && window.__seen.frames > 4, seeded, { timeout: WAIT_MS });
+      await page.goto(`${server.url}choi/${id}/?${new URLSearchParams(seeded ? { seed: 7, ...query } : query)}`, { timeout: WAIT_MS, waitUntil: "domcontentloaded" });
+      await ready();
       let middle = [width / 2, height * 0.7];
       const g = {
         page,
@@ -94,6 +223,16 @@ async function main() {
           await page.waitForFunction((t) => window.choi.state.tick >= t || window.choi.state.ended, to, { timeout: WAIT_MS, polling: 50 });
         },
         wait: (ms) => page.waitForTimeout(ms),
+        async again() {
+          await page.reload({ timeout: WAIT_MS, waitUntil: "domcontentloaded" });
+          await ready();
+        },
+        kept: (name) => page.evaluate((key) => localStorage.getItem(key), `retro-wasm-arcade:choi.${name}`),
+        shown: (what) => page.waitForSelector(what, { state: "visible", timeout: WAIT_MS }),
+        async card() {
+          await g.shown("#card");
+          return page.$$eval("#card dd", (all) => all.map((one) => Number(one.textContent)));
+        },
         async size(wide, tall) {
           [width, height] = [wide, tall];
           where = `${id} ${width}x${height}`;
@@ -112,11 +251,14 @@ async function main() {
           say(`${id}-${name}-${width}x${height}`, `${read.calls} draw calls, ${read.triangles} triangles, ${read.frameMs} ms a frame`, JSON.stringify(read.state));
           if (read.lost) fail(`${where}, ${name}: the lost-picture panel is up`);
           if (!read.calls || !read.triangles) fail(`${where}, ${name}: nothing was drawn`);
+          if (!read.sized) fail(`${where}, ${name}: the canvas has no size on the page`);
+          if (read.veiled) fail(`${where}, ${name}: the flash between two noons is not clear`);
           if (read.scrolls) fail(`${where}, ${name}: the page scrolls`);
         },
         async start() {
           await g.down();
           await g.up();
+          if (!seeded) return;
           const started = await page.waitForFunction(() => window.choi.started, null, { timeout: 10000 }).then(() => true, () => false);
           if (!started) fail(`${where}: the game did not start at the first tap`);
           await g.ticks(2);
@@ -129,8 +271,8 @@ async function main() {
       const first = await open(390, 844);
       await first.shot("1-before-the-first-tap");
       await first.start();
-      await require(file)(first, open);
-      await first.close();
+      const game = require(file);
+      await Promise.all([game.pictures(first, open).then(() => first.close()), played(id, game, open, fail, say)]);
     } catch (e) {
       fail(`${id}: ${String(e.message || e).split("\n")[0].slice(0, 300)}`);
     }

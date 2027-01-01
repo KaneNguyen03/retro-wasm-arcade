@@ -881,6 +881,8 @@ const PAGE_ROOM = "client/room.js";
 const PAGE_FLAG = /^(\? ?)?\. board\b/;
 const PAGE_TABLES = /^arcade(Net|NetNickname|Tables)$/;
 const SMALL_GAMES = "choi";
+const SMALL_STORE = "client/store.js";
+const KEPT = /localStorage|sessionStorage|indexedDB|cookie|net\.account/;
 const SHARED_KIT = ["client/kit.js", "client/parts.js", "client/quality.js", "client/bake.js"];
 
 function pagePackageLists(pages) {
@@ -950,6 +952,10 @@ function checkPages(root) {
       const tokens = tokenize(text);
       for (const [i, t] of tokens.entries()) {
         if (t.type === "name" && PAGE_CALLS.includes(t.value)) errors.push(`${shown}:${t.line}: ${t.value}; a page calls no server`);
+        const word = t.type === "name" || t.type === "string";
+        const small = e.name === SMALL_GAMES || (isShared && SHARED_KIT.includes(rel));
+        if (small && !(e.name === SMALL_GAMES && rel === SMALL_STORE) && word && KEPT.test(t.value)) errors.push(`${shown}:${t.line}: ${t.value}; only ${SMALL_STORE} keeps anything on the device (docs/adr/0018)`);
+        if (e.name === SMALL_GAMES && rel === SMALL_STORE && ((t.type === "string" && t.value.includes("net.")) || (t.type === "name" && t.value === "clear"))) errors.push(`${shown}:${t.line}: ${t.value}; ${SMALL_STORE} touches only the small games' own keys (docs/adr/0018)`);
         if (["name", "string"].includes(t.type) && PAGE_TABLES.test(t.value) && !(isShared && rel === PAGE_ROOM) && !(t.value === "arcadeNet" && PAGE_FLAG.test(tokens.slice(i + 1, i + 4).map((x) => (["punct", "name"].includes(x.type) ? x.value : x.type)).join(" ")))) errors.push(`${shown}:${t.line}: ${t.value}; only pages/${SHARED_PAGE}/${PAGE_ROOM} talks to the tables, through web/arcade_tables.js`);
       }
     }

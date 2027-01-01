@@ -18,7 +18,7 @@ export function stage(canvas, calm, lost, best) {
   renderer.shadowMap.type = T.PCFShadowMap;
   const sun = lit(scene, 8, { a: 0xffe6cf, ai: 1.5, c: 0xfff0d2, ci: 2.7, r: 0xffc890, ri: .4, p: SUN, rp: [-4, 3, 6] });
   const kid = child(scene);
-  let home = null, built = null, eye = 0, size = '', gone = false;
+  let home = null, built = null, eye = 0, size = '', gone = false, raised = 0;
   const spot = new T.Vector3(), heard = {};
 
   const quality = watcher(0, level => {
@@ -79,6 +79,9 @@ export function stage(canvas, calm, lost, best) {
       const { at, to } = camera(eye);
       cam.position.set(...at);
       cam.lookAt(...to);
+      raised = follow(raised, state.ended && cam.aspect < 1 ? (canvas.clientHeight < 700 ? .12 : .2) : 0, seconds / 2, calm);
+      if (raised > .001) cam.setViewOffset(canvas.clientWidth, canvas.clientHeight, 0, raised * canvas.clientHeight, canvas.clientWidth, canvas.clientHeight);
+      else if (cam.view) cam.clearViewOffset();
       renderer.render(scene, cam);
       if (!best) quality.frame(whole, true);
       for (const kind in home.heard) {

@@ -36,9 +36,19 @@ device. A small game has no points, no coins, no account and calls no server.
 
 Small games share the lobby's origin, and so its localStorage, which holds the
 player's device key and recovery code (`web/arcade_net.js`). A small game
-reads and writes only keys under `retro-wasm-arcade:choi.<id>`. The pull
-request that stores the first score adds one shared storage helper, and a
-check that refuses storage anywhere else under `pages/choi/client/`.
+reads and writes only keys under `retro-wasm-arcade:choi.<id>`, and the sound
+switch of all small games is `retro-wasm-arcade:choi.sound`. One file does it,
+`pages/choi/client/store.js`; `checkPages` refuses `localStorage`,
+`sessionStorage`, `indexedDB`, a cookie and the hub's account key anywhere
+else under `pages/choi/client/` and in the files of `pages/shared/client/`
+that a small game may import, by name and inside a string; inside `store.js`
+it refuses the text `net.` and the name `clear`. A browser that refuses
+storage gets the values kept for the visit.
+
+What every small game shares lives in `pages/choi/client/`: `frame.js` (the
+pause button and panel, the results card), `store.js` and `sound.js` (Web
+Audio made in code, no sound file). A game gives them its words, its numbers
+and its voices.
 
 Every page under `/choi/` carries `<meta name="robots" content="noindex">`:
 the site is not promoted for now. `dist/choi/404.html` answers unknown paths
@@ -63,8 +73,13 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   small games and runs `tools/harness/small-games.js`: it opens every game of
   `games.js` in headless Chromium, takes the pictures its file in
   `tools/harness/small/` asks for, and fails on a page or console error, a
-  lost picture, a page that scrolls or a game that does not start at the first
-  tap. The rest of the browser check of small games comes later.
+  lost picture, a page that scrolls, a game that does not start at the first
+  tap, a frame in which nothing was drawn, a canvas with no size on the page,
+  a flash that is not clear at the time of a picture, or an empty list of
+  games. It also plays: one seeded run by a scripted player through real presses
+  up to the results card, a pause by the button, by a hidden tab and by a lost
+  focus, a best score that is stored, shown after a reload and not stored for
+  a run opened with `seed`, and a sound switch that is remembered.
 - A small game follows the hub's test hooks: with `?seed=<n>` in its address,
   and only then, it plays that seed, opens the noon or level a second value
   names (`&noon=<n>` in Trốn Ngủ Trưa), keeps its drawing at the best level,

@@ -109,7 +109,7 @@ export function grandmother(parent, at) {
   k.F(head, ball(.28), SKIN);
   k.F(head, tor(.2, .03), BLOUSE, [0, -.24, .02], { r: [PI / 2, 0, 0] });
   const [shut, wide] = face(k, head);
-  const arm = k.grp(lying, [.24, .3 - sagAt(-.4), -.4]);
+  const arm = k.grp(lying, [.24, .4 - sagAt(-.4), -.4]);
   k.F(arm, cap(.07, .5), BLOUSE, [.28, 0, 0], { r: [0, 0, PI / 2] });
   k.F(arm, ball(.085, 10), SKIN, [.62, 0, 0]);
 
@@ -137,7 +137,7 @@ export function grandmother(parent, at) {
       swing.rotation.z = awake ? 0 : sway * (calm ? .5 : Math.sin(time * 2.4));
       lying.rotation.z = -.2 * turn;
       head.rotation.set(-.3, .7 * turn, 0);
-      arm.rotation.set(0, -1.45 * (1 - hand), -.8 * hand);
+      arm.rotation.set(0, -1.45 * (1 - hand), -.9 * hand);
       for (const one of shut) one.visible = eye <= .3;
       for (const one of wide) {
         one.visible = eye > .3;
