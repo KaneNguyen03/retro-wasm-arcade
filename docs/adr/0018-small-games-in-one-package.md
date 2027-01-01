@@ -143,8 +143,8 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   before the round it starts a round for two upright and on its side, taps once
   on the middle of everything in the bar, and is red when a tap leaves the
   page, pauses or stops the round, when the link back is on show or takes the
-  focus, when a held pause button does not open the panel, or when a finger
-  that slides off it does.
+  focus, when a held pause button or a click of a mouse on it does not open
+  the panel, or when a finger that slides off it does.
 - An automatic pause (a hidden tab, a lost focus) forgives a loose tile under
   the child and the mynah's count, so that a phone call costs nothing. It does
   so without limit, which is fine while the best score stays on the device;
@@ -226,11 +226,18 @@ panel is up:
 - The link back is hidden, out of the tab order and not pressable; the bar
   keeps its layout. It stays away until the results card is up, so also in the
   beat between the end and the card. The pause panel has the same link.
-- The pause button needs a finger (or a mouse) for 400 ms and fills while it
+- The pause button needs a finger for 400 ms and fills while it
   is held; with "reduce motion" it changes its colour at once. Letting go
   earlier, sliding off it or a cancelled touch opens nothing. Escape, P, Enter
-  or Space on the focused button, a screen reader's press, a hidden tab and a
-  lost focus pause at once.
+  or Space on the focused button, a mouse, a screen reader's press, a hidden
+  tab and a lost focus pause at once.
+- The hold is asked only of a real touch, and the click decides: one whose
+  `pointerType` is "touch" opens nothing, any other pauses at once. `detail`
+  does not tell: browsers send a screen reader's press as a click with detail
+  1, some after a mouse press, WebKit on iOS after a touch it makes up. That
+  touch counts as a press of the game and may bring the line about holding;
+  the panel opens all the same. A browser whose click has no `pointerType`
+  counts as a touch for 500 ms after a finger left the button.
 - A touch on the pause button is also a press of the game at its place, once,
   on the way down, so the far player loses nothing to it. That includes the
   first touch of a hold that opens the panel: nobody can know yet that it will

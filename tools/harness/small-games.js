@@ -323,10 +323,13 @@ async function paired(id, open, fail, say) {
     await g.page.click("#go");
     if (!(await runsOn(stood.tick))) fail(`${where}, "go on" did not go on`);
 
+    await g.page.click("#pause");
+    if (!(await g.page.isVisible("#panel"))) fail(`${where}, one click of a mouse on the pause button did not open the panel`);
+    else await g.page.click("#go");
+
     if (width < height) {
       await g.freeze(true);
-      await g.page.mouse.move(pause.x, pause.y);
-      await g.page.mouse.down();
+      await fingers.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pause.x, y: pause.y }] });
       const grows = await g.page.$eval("#pause", (button) => {
         const [fill] = button.getAnimations();
         fill?.pause();
@@ -335,8 +338,8 @@ async function paired(id, open, fail, say) {
       });
       if (!grows) fail(`${where}, the pause button does not show that it is held`);
       await g.shot("16-pause-held-by-two");
-      await g.page.mouse.move(width / 2, height / 2);
-      await g.page.mouse.up();
+      await fingers.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: pause.x, y: height / 2 }] });
+      await fingers.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await g.freeze(false);
       if (!(await runsOn((await now()).tick))) fail(`${where}, a finger that slid off the pause button stopped the round`);
     }
