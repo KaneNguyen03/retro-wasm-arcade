@@ -1,7 +1,7 @@
 import { between, draw } from '../../rng.js';
 
-export const TICKS = 60, TIME = 75 * TICKS, HANDS = 4200, LINE = 2000, EARLY = 11, LATE = 7, SHARP = 4, DEAF = 28, BREAK = 80;
-const PACE = 68, TOP = 150, QUICKEN = [7, 12], FORCE = 1400, GROW = 200, MOST = 2100, SLIDE = 90;
+export const TICKS = 60, TIME = 75 * TICKS, HANDS = 4200, LINE = 2000, EARLY = 11, LATE = 7, SHARP = 4, DEAF = 10, REACH = 1000, BREAK = 80;
+const PACE = 68, TOP = 150, QUICKEN = [7, 12], FORCE = 1400, GROW = 200, MOST = 2100, SLIDE = 130;
 const SERVE = 20, GAP = 80, GRACE = 10, CHICK = 48, CHICK_EVERY = [150, 260], WIN = 10;
 const MIDDLE = [[-800, 800]], PUDDLES = [[-2700, -1700], [-500, 500], [1700, 2700]];
 
@@ -37,7 +37,8 @@ export function due(state, wave, most = EARLY + 1) {
   for (; at * wave.way < HANDS && ticks < most; ticks++) at += wave.way * pace(state, wave, at);
   return ticks;
 }
-const near = (state, who, chick) => state.waves.filter(wave => wave.chick == chick && side(wave.way) == who && due(state, wave) <= EARLY);
+export const ringing = (state, wave) => HANDS - wave.at * wave.way <= REACH && due(state, wave) <= EARLY;
+const near = (state, who, chick) => state.waves.filter(wave => wave.chick == chick && side(wave.way) == who && ringing(state, wave));
 export const open = (state, who) => near(state, who, false).length > 0;
 
 const does = (state, who, act, deaf = 0) => {
@@ -48,7 +49,7 @@ const does = (state, who, act, deaf = 0) => {
 function heave(state, who, waves) {
   const sharp = waves.some(wave => Math.abs(due(state, wave)) <= SHARP);
   for (const wave of waves) {
-    Object.assign(wave, { at: wave.way * HANDS, way: -wave.way, over: 0, pace: Math.min(TOP, wave.pace + QUICKEN[+sharp]), force: Math.min(MOST, wave.force + GROW) });
+    Object.assign(wave, { at: wave.way * Math.min(HANDS, wave.at * wave.way), way: -wave.way, over: 0, pace: Math.min(TOP, wave.pace + QUICKEN[+sharp]), force: Math.min(MOST, wave.force + GROW) });
     plan(state, wave);
   }
   does(state, who, sharp ? 'sharp' : 'heave');
@@ -138,7 +139,7 @@ export function step(state) {
     state.chick = between(state, ...CHICK_EVERY);
   }
   run(state);
-  if (!state.two && state.waves.some(wave => wave.way < 0 && due(state, wave) <= wave.lead)) tap(state, 1);
+  if (!state.two && state.waves.some(wave => wave.way < 0 && ringing(state, wave) && due(state, wave) <= wave.lead)) tap(state, 1);
 }
 
 export function winner({ won, pos }) {

@@ -1,7 +1,7 @@
 import { PI, S2, T, ball, box, cap, cyl, kit, mat, tor } from '../../../../shared/client/parts.js';
 import { settle } from '../../settle.js';
 import { HANDS, LINE, ground } from './rules.js';
-import { kid } from './kids.js';
+import { bead, kid } from './kids.js';
 import { GRIP, KIDS, TAIL, UNIT, bend, pose, ringed, splashed } from './view.js';
 
 const EARTH = 0xe3bd86, GRASS = 0x86b94f, TUFT = 0x5f9a3c, CHALK = 0xfff8e6, MUD = 0x85593a, WET = 0xa97b50, STRAW = 0xf0c552, POLE = 0x8b5d38;
@@ -76,14 +76,14 @@ const duckling = g => {
   k.F(g, ball(.15, 12), DUCK, [0, .15, 0], { s: [.9, .85, 1.2] });
   k.F(g, ball(.115, 12), DUCK, [0, .34, -.13]);
   k.F(g, box(.09, .035, .1, .01), BILL, [0, .32, -.27]);
-  for (const s of S2) k.N(g, ball(.022, 6), 0x1f1a26, [s * .055, .37, -.23]);
+  for (const s of S2) k.N(g, bead(.022), 0x1f1a26, [s * .055, .37, -.23]);
 };
 const tassel = g => {
   k.F(g, ball(.15, 12), RED, [0, 0, 0], { s: [1.1, 1, 1.1] });
   for (let i = 0; i < 5; i++) k.F(g, cyl(.02, .04, .22, 6), i % 2 ? GOLD : RED, [Math.cos(i * 1.257) * .15, -.08, Math.sin(i * 1.257) * .15], { r: [Math.sin(i * 1.257) * .9, 0, -Math.cos(i * 1.257) * .9] });
 };
 const drops = color => g => {
-  for (let i = 0; i < 8; i++) k.F(g, ball(.06 + .02 * (i % 3), 8), color, [Math.cos(i * .785) * (.5 + .1 * (i % 2)), .25 + .18 * (i % 3), Math.sin(i * .785) * .5]);
+  for (let i = 0; i < 8; i++) k.F(g, bead(.06 + .02 * (i % 3)), color, [Math.cos(i * .785) * (.5 + .1 * (i % 2)), .25 + .18 * (i % 3), Math.sin(i * .785) * .5]);
 };
 
 function rope(scene) {

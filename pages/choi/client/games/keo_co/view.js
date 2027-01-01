@@ -2,7 +2,7 @@ import { clamp } from '../../ease.js';
 import { BREAK, HANDS, LINE, TICKS, ground, open, pace, toward } from './rules.js';
 
 export const UNIT = 1000, GRIP = .66, KIDS = 3, TAIL = 7.1, FOV = 30;
-const TILTS = [1.02, .8], WIDTH = .42, LESSON = 4 * TICKS, WORD = 42;
+const TILTS = { wide: 1.02, tall: .8, pair: 1.48 }, WIDTH = .42, LESSON = 4 * TICKS, WORD = 42;
 const HIGH = 1.55, ENDS = 8.5, BROAD = 1.5;
 
 export const upright = (w, h) => h >= w;
@@ -12,11 +12,11 @@ export const whose = (two, { x, y, key }, w, h) => {
   return upright(w, h) ? +(y < h / 2) : +(x > w / 2);
 };
 
-/** Where the camera stands so that both teams fit between `top` and `bottom` on the page, one at each short edge. */
-export function camera(w, h, top, bottom) {
+/** Where the camera stands so that both teams fit between `top` and `bottom` on the page, one at each short edge; over two people on an upright page it looks straight down, so that neither side is drawn smaller. */
+export function camera(w, h, top, bottom, two = false) {
   const tall = upright(w, h), half = Math.tan(FOV * Math.PI / 360);
   const spots = [-1, 1].flatMap(s => [0, HIGH].flatMap(y => [-1, 1].map(b => [s * ENDS, y, b * BROAD])));
-  const from = [Math.cos(TILTS[+tall]), Math.sin(TILTS[+tall])];
+  const tilt = TILTS[!tall ? 'wide' : two ? 'pair' : 'tall'], from = [Math.cos(tilt), Math.sin(tilt)];
   const at = ([along, y, across], away, aim) => {
     const [flat, side] = tall ? [along, across] : [across, -along];
     const deep = away - ((flat - aim) * from[0] + y * from[1]);
@@ -77,8 +77,8 @@ export function pose(state, who, i, time, calm) {
   if (over && (state.rest || state.ended != 'even')) return { lean: 0, tip: -1.3 * (1 - .22 * i) * (state.rest ? clamp((BREAK - state.rest) / 8) : 1), hop: 0, step: .3 };
   const rest = { lean: .34 + (calm ? 0 : .03 * Math.sin(time * 3 + i + 2 * who)), tip: 0, hop: 0, step: .25 };
   if (act == 'heave' || act == 'sharp') return { ...rest, lean: rest.lean + .5 * swing(since - 2 * i, 24), step: .25 + .5 * swing(since, 24) };
-  if (act == 'slip') return { ...rest, tip: .95 * (1 - .15 * i) * fall(since, 34), step: .7 * fall(since, 34) };
-  if (act == 'yank') return { ...rest, lean: rest.lean * (1 - fall(since, 42)), tip: -1.3 * (1 - .28 * i) * fall(since, 42) };
+  if (act == 'slip') return { ...rest, tip: .95 * (1 - .15 * i) * fall(since, 22), step: .7 * fall(since, 22) };
+  if (act == 'yank') return { ...rest, lean: rest.lean * (1 - fall(since, 26)), tip: -1.3 * (1 - .28 * i) * fall(since, 26) };
   return rest;
 }
 
@@ -95,14 +95,16 @@ export const lesson = (t, state) => {
   if (was?.bout != state.bout) begun.set(state, { bout: state.bout, tick: state.tick });
   const { tick } = begun.get(state);
   if (state.ended || state.rest || state.tick - tick > LESSON) return '';
-  return `${t.bout} ${state.bout}: ${t.lessons[Math.min(state.bout, t.lessons.length) - 1]}`;
+  return `${t.bout} ${state.bout}: ${t.lessons[state.bout > 5 ? 5 + state.bout % 2 : state.bout - 1]}`;
 };
 
 export const splashed = (state, who) => ground(state.bout).mud.some(([from, to]) => {
   const feet = toward(who) * (HANDS - 900) + state.pos;
   return feet >= from && feet <= to;
 });
-export const count = state => `${state.won.join(' : ')} · ${Math.ceil(state.left / TICKS)}s`;
+export const count = (state, who = 0) => `${state.won[who]} : ${state.won[1 - who]} · ${Math.ceil(state.left / TICKS)}s`;
+/** What the person at the far edge reads the right way up: the bout's lesson, then the result with the own bouts first. */
+export const across = (t, state, told) => (told ? `${verdict(t, state).title}\n${state.won[1]} : ${state.won[0]}` : lesson(t, state));
 export const verdict = (t, state) => ({
   title: (state.two ? t.pairEnds : t.ends)[state.ended],
   lines: [[t.bouts, state.won.join(' : ')], [t.rally, state.longest], ...(state.two ? [] : [[t.points, state.score]])],
