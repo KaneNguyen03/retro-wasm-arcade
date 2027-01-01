@@ -1,4 +1,4 @@
-import { parts, puff, tone } from '../../sound.js';
+import { parts, puff, tone, wires } from '../../sound.js';
 import { landings, rainLevel, slosh } from './hear.js';
 
 const LANDS = {
@@ -49,17 +49,12 @@ const SHOTS = {
   },
 };
 
-function build({ ctx, out, hiss }) {
+function build(audio) {
+  const { gain, band, air } = wires(audio);
   const loop = (type, f) => {
-    const air = ctx.createBufferSource(), band = ctx.createBiquadFilter(), gain = ctx.createGain();
-    air.buffer = hiss;
-    air.loop = true;
-    band.type = type;
-    band.frequency.value = f;
-    gain.gain.value = 0;
-    air.connect(band).connect(gain).connect(out);
-    air.start();
-    return gain.gain;
+    const level = gain(audio.out);
+    air(band(level, type, f));
+    return level.gain;
   };
   return { rain: loop('highpass', 1800), low: loop('lowpass', 300) };
 }
