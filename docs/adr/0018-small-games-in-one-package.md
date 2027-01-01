@@ -130,7 +130,7 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   lost picture, a page that scrolls, a game that does not start at the first
   tap, a frame in which nothing was drawn, a canvas with no size on the page,
   a flash that is not clear at the time of a picture, or an empty list of
-  games. Its five parts share the games out by their place in `games.js`; a part
+  games. Its eight parts share the games out by their place in `games.js`; a part
   without a game passes and says so. It also plays: one seeded run by a scripted player through real presses
   up to the results card, a pause by the button, by a hidden tab and by a lost
   focus, a best score that is stored, shown after a reload and not stored for
