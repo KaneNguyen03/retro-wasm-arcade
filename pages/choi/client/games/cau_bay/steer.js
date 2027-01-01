@@ -6,10 +6,12 @@ export const KEYS = ['Space', ...Object.keys(ARROWS)];
 
 export function steer() {
   const down = new Set();
-  let grip = null, want = null, kick = false;
+  let grip = null, want = null, kick = false, keyed = false;
   return {
+    get keyed() { return keyed; },
     get holding() { return !!grip || down.has('Space'); },
     press({ x, y, key }, one) {
+      keyed = !!key;
       if (key) down.add(key);
       else [grip, want] = [[x, y], [one.x, one.z]];
     },

@@ -1,4 +1,4 @@
-import { BAG, forecast, lane, reaches, shown } from './rules.js';
+import { BAG, CATCH, forecast, lane, reaches, shown } from './rules.js';
 import { FAR, NEAR, cat, pupil } from './people.js';
 import { UNIT, place, pose, ring } from './view.js';
 import { yard } from './yard.js';
@@ -9,7 +9,7 @@ export const REACH = 9;
 
 export function court(scene, calm) {
   const ground = yard(scene), kids = [pupil(scene, NEAR), pupil(scene, FAR)], puss = cat(scene);
-  const was = [null, null], swung = [99, 99], paces = [0, 0];
+  const was = [null, null], swung = [99, 99], rests = [0, 0], missed = [false, false], paces = [0, 0];
   let kicks = 0, rally = null, scared = 99;
   const facing = [Math.PI, 0];
 
@@ -24,7 +24,15 @@ export function court(scene, calm) {
     if (state.kicks > kicks) {
       kicks = state.kicks;
       swung[1 - s.side] = 0;
+      missed[1 - s.side] = false;
     }
+    people.forEach(({ rest }, i) => {
+      if (rest > CATCH && rests[i] <= CATCH) {
+        swung[i] = 0;
+        missed[i] = true;
+      }
+      rests[i] = rest;
+    });
     const fresh = last !== rally;
     rally = last;
     if (fresh && last?.why == 'cat') scared = 0;
@@ -43,7 +51,7 @@ export function court(scene, calm) {
       facing[i] += ((pace > .3 ? ahead + (i ? 1 : -1) * Math.max(-.7, Math.min(.7, (x - before[0]) * 14)) : ahead) - facing[i]) * .2;
       kid.root.position.set(x, 0, z);
       kid.root.rotation.y = facing[i];
-      kid.apply(pose({ pace, time: calm && state.ended ? 0 : time + i, since: swung[i], mood: state.ended ? ((state.ended == 'near') == (i == 0) ? 'won' : 'lost') : '' }));
+      kid.apply(pose({ pace, time: calm && state.ended ? 0 : time + i, since: swung[i], missed: missed[i], mood: state.ended ? ((state.ended == 'near') == (i == 0) ? 'won' : 'lost') : '' }));
     });
     scared += ticks;
     puss.root.visible = state.cat.on;

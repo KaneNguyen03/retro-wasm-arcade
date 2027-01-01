@@ -68,8 +68,7 @@ async function play(g) {
 }
 
 async function free(g) {
-  const score = () => g.page.textContent("#top .chip");
-  for (let tap = 0; tap < 1500 && / 0 : 0 /.test(await score()); tap++) {
+  while (!(await g.page.isVisible("#card"))) {
     await tapped(g);
     await g.wait(100);
   }

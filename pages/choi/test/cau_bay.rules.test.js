@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { rival } from '../client/games/cau_bay/rival.js';
-import { BAG, GOAL, HIGH, LOW, MOST, REACH, SIDE, TICKS, aim, create, forecast, lane, peak, step } from '../client/games/cau_bay/rules.js';
+import { GOAL, HIGH, LOW, MOST, REACH, SIDE, TICKS, aim, create, forecast, lane, peak, step } from '../client/games/cau_bay/rules.js';
 import { TEXT } from '../client/games/cau_bay/text.js';
 import { sameWords } from './words.js';
 
@@ -40,9 +40,11 @@ const finish = state => {
   return state;
 };
 
-test('a full round from a fixed seed replays to the same end from its recorded inputs', () => {
+const PINNED = [5444, [4, 5], [2, 1, 3, 4, 2], 59];
+test('a full round from a fixed seed ends as recorded here, and replays to the same end from its inputs', () => {
   const first = bots(7, 5);
-  assert.ok(first.state.ended);
+  const { tick, points, columns, kicks } = first.state;
+  assert.deepStrictEqual([tick, points, columns, kicks], PINNED);
   const again = create(7, 5);
   for (const pair of first.inputs) step(again, pair);
   assert.deepStrictEqual(again, first.state);
@@ -60,7 +62,7 @@ test('every number in the state stays whole', () => {
   }
 });
 
-test('every round ends, with one side at the goal, whoever plays', () => {
+test('every round between two equal rivals ends, with one side at the goal', () => {
   for (const seed of SEEDS) for (const round of [1, 2, 3, 4, 5, 9]) {
     const { state } = bots(seed, round);
     assert.ok(state.ended, `seed ${seed}, round ${round}`);
@@ -127,6 +129,28 @@ test('a kick before the toss does nothing, so the tap that starts the round cost
   assert.deepStrictEqual([state.shuttle.mode, state.people[0].want, state.people[0].rest], ['held', 0, 0]);
 });
 
+test('a player at the net waits until the shuttle has crossed to their side', () => {
+  for (const [side, way] of [[0, 1], [1, -1]]) {
+    const state = create(3, 1);
+    Object.assign(state.people[side], { x: 0, z: 60 * way });
+    Object.assign(state.shuttle, { mode: 'fly', side, kind: 'kick', from: [0, 90, -480 * way], to: [0, 340 * way], top: 100, age: 44, span: 80, z: -30 * way });
+    const inputs = state.people.map(({ x, z }, i) => ({ x, z, kick: i == side }));
+    step(state, inputs);
+    assert.deepStrictEqual([state.shuttle.z * way < 0, state.kicks], [true, 0]);
+    while (!state.kicks && state.shuttle.mode == 'fly') step(state, inputs);
+    assert.ok(state.kicks == 1 && state.shuttle.from[2] * way > 0);
+    finish(state);
+    assert.ok(state.last.lane >= 0);
+  }
+});
+
+test('tapping without a pause misses like one early tap', () => {
+  const state = create(3, 1), tap = { ...still(state), kick: true };
+  while (state.shuttle.mode != 'fly') step(state, [tap, IDLE]);
+  for (let i = 0; i < 17; i++) step(state, [tap, IDLE]);
+  assert.ok(state.people[0].rest > 0);
+});
+
 test('the rally speeds up with every kick', () => {
   const span = touches => flying([1, 1, 1, 1, 1], 0, 60, 0, touches).shuttle.span;
   assert.ok(span(8) < span(0));
@@ -171,7 +195,6 @@ test('a better rival wins more, and a round lasts about two minutes at most', ()
 
 test('the lanes cover the net from side to side', () => {
   assert.deepStrictEqual([-SIDE, -SIDE + 119, 0, SIDE].map(lane), [0, 0, 2, 4]);
-  assert.ok(BAG > 0);
 });
 
 test('the forecast tells the truth about the kick that follows', () => {

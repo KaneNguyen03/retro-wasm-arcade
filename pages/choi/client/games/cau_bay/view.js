@@ -1,4 +1,4 @@
-import { BAG, DEEP, SIDE, laneX } from './rules.js';
+import { BAG, DEEP, NEAR_NET, SIDE, laneX } from './rules.js';
 
 const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
 
@@ -11,13 +11,13 @@ export const bagAt = (i, n) => [laneX(i) / UNIT, n * BAG / UNIT, 0];
 
 export const drag = ([x, z], dx, dy, wide) => {
   const gain = 1000 / clamp(wide, 320, 520);
-  return [clamp(x + dx * gain, -SIDE, SIDE), clamp(z + dy * gain, 0, DEEP)];
+  return [clamp(x + dx * gain, -SIDE, SIDE), clamp(z + dy * gain, NEAR_NET, DEEP)];
 };
 
 export const KICK = 22;
 export const swing = age => (age < 0 || age >= KICK ? 0 : Math.sin(Math.PI * Math.sqrt(age / KICK)));
 
-export const pose = ({ pace = 0, time = 0, since = -1, mood = '' }) => {
+export const pose = ({ pace = 0, time = 0, since = -1, missed = false, mood = '' }) => {
   if (mood == 'won') {
     const hop = Math.abs(Math.sin(time * 6));
     return { hop: .25 * hop, arms: 2.7, legs: [.15, .15], knees: [.3 * hop, .3 * hop], head: -.15, lean: 0 };
@@ -29,8 +29,8 @@ export const pose = ({ pace = 0, time = 0, since = -1, mood = '' }) => {
     arms: .3 + .9 * up,
     legs: [.7 * stride * (1 - up), -.7 * stride * (1 - up) - 1.5 * up],
     knees: [.8 * Math.max(0, stride), .8 * Math.max(0, -stride) + .25 * up],
-    head: -.2 * up,
-    lean: .12 * pace - .14 * up,
+    head: (missed ? .4 : -.2) * up,
+    lean: .12 * pace + (missed ? .35 : -.14) * up,
   };
 };
 
