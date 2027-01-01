@@ -103,10 +103,20 @@ const PRESS = () => {
   }, 250);
 };
 
+const HOLD = () => {
+  const own = window.requestAnimationFrame;
+  const held = [];
+  window.requestAnimationFrame = (f) => held.push(f);
+  window.letGo = () => {
+    window.requestAnimationFrame = own;
+    for (const f of held) own.call(window, f);
+  };
+};
+
 const ROOM = () => {
   const e = [...document.querySelectorAll("#card, #contest")].find((x) => !x.hidden);
   const r = e?.getBoundingClientRect() ?? { top: 0, bottom: 0 };
   return { board: `${Math.round(r.top)}-${Math.round(r.bottom)}`, below: Math.round(innerHeight - r.bottom), sides: `${innerWidth}x${innerHeight}` };
 };
 
-module.exports = { CONTEXTS, DUEL_OPEN, FLEW, FOUGHT, PICKS, GAME, NAMED, PRESS, REACHED, ROOM, SMALL_TARGETS, STILLS, WENT_ON, gapsOf, summary, line };
+module.exports = { CONTEXTS, DUEL_OPEN, FLEW, FOUGHT, HOLD, PICKS, GAME, NAMED, PRESS, REACHED, ROOM, SMALL_TARGETS, STILLS, WENT_ON, gapsOf, summary, line };

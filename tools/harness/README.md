@@ -285,6 +285,19 @@ the page sent from `data-duel` on `body`. Its stills are `-duel-pick` and
 game that ends without one is noted.
 After a change of the rules or the bots, choose new seeds for both.
 
+**Turn length** (in `page-card`, upright phone, the first mode; `PAGE_TURNS`).
+`lib/clock.js` gives the page a clock of its own (timers, frames,
+`performance.now`), so a game runs at exactly 60 or 12 frames a second however
+busy the machine is, with nothing drawn. Every card is answered the moment it
+opens. Limits, in simulated time: from ROLL to the choice card, a walk of up to
+12 squares, from a purchase to the other player's dice, and the middle round of
+two. At 12 frames a second the same limits hold, give or take two frames: a slow device
+shows fewer frames, not a longer turn. A third game is a room against a stand-in
+for the server (`ROOM`, the page's own rules and a 20 s clock a step): every card
+must open with at least 15 of the 20 seconds left. A last one taps during each of
+the player's own walks, which must end at once. Before the `-contest` still the
+page's frames are held, since a contest is over in about two seconds.
+
 **Solitaire** (`solitaire`). It must be in `window.arcade.games`, its card
 must show in the lobby (photographed: `-lobby`), and its link without
 `?seed=` must open it. Then, in a test run, every pile, Undo, Hint and New deal must be
@@ -750,6 +763,7 @@ lib/table.js      online table helpers: probe, scripted move, name sheet
 lib/pace.js       frame times and motion of a round in real time
 lib/pace.test.js
 lib/press.js      from a press to the animal drawn moving, stage by stage
+lib/clock.js      a page game on a simulated clock: turn lengths, a stand-in for a room's server
 lib/webgl.js      a page game (pages/): live WebGL contexts, frame times, small targets, the stills' waits, the game's step count and cash
 lib/sockets.js    the page's sockets, watched: freeze, flap, and a gate that holds messages back
 lib/sockets.test.js

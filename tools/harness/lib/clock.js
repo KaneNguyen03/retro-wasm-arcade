@@ -1,0 +1,171 @@
+"use strict";
+
+const CLOCK = () => {
+  const channel = new MessageChannel();
+  const waiting = [];
+  channel.port1.onmessage = () => waiting.shift()();
+  const settled = () => new Promise((done) => { waiting.push(done); channel.port2.postMessage(0); });
+  const real = window.setTimeout.bind(window);
+  window.breathe = () => new Promise((done) => real(done, 15));
+  const timers = new Map();
+  const started = Date.now();
+  let frames = new Map();
+  let now = 1000;
+  let last = 0;
+  const later = (every) => (f, ms = 0, ...args) => {
+    timers.set(++last, { f, args, at: now + Math.max(0, ms), every: every && Math.max(1, ms) });
+    return last;
+  };
+  window.setTimeout = later(false);
+  window.setInterval = later(true);
+  window.clearTimeout = window.clearInterval = (id) => timers.delete(id);
+  window.requestAnimationFrame = (f) => frames.set(++last, f) && last;
+  window.cancelAnimationFrame = (id) => frames.delete(id);
+  performance.now = () => now;
+  Date.now = () => started + now;
+  const tick = async (ms) => {
+    const goal = now + ms;
+    for (let n = 0; n < 2000; n++) {
+      const [id, due] = [...timers].filter(([, x]) => x.at <= goal).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0] ?? [];
+      if (!due) break;
+      now = Math.max(now, due.at);
+      if (due.every) due.at = now + due.every;
+      else timers.delete(id);
+      due.f(...due.args);
+      await settled();
+    }
+    now = goal;
+    const due = frames;
+    frames = new Map();
+    for (const f of due.values()) f(now);
+    await settled();
+  };
+  window.simulate = async (seconds, fps, each) => {
+    for (const end = now + seconds * 1000; now < end; ) {
+      await tick(1000 / fps);
+      if (each?.(now)) return true;
+    }
+    return false;
+  };
+  const gl = WebGL2RenderingContext.prototype;
+  for (const name of ["clear", "drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) {
+    const draw = gl[name];
+    gl[name] = function (...args) {
+      return window.undrawn ? undefined : draw.apply(this, args);
+    };
+  }
+};
+
+const ROOM = ({ seed, rollAfter, chooseAfter }) => {
+  const TURN = 20000;
+  const steps = [];
+  const chances = [];
+  let hear = null;
+  let rules = null;
+  let status = 1;
+  let at = 0;
+  let alarm = 0;
+  let last = null;
+  let random = seed;
+  const bytes = () => Uint8Array.from(atob(document.querySelector("#rules").textContent.trim()), (c) => c.charCodeAt(0));
+  const slots = () => new Int32Array(rules.memory.buffer, rules.at, 16);
+  const tell = (fresh) => {
+    const turn = slots()[0];
+    const from = fresh ? [0, 0] : [steps.length - 1, chances.length];
+    hear({
+      t: "state", game: "board", rules: rules.rules_version(), mode: "pho_nghe", phase: "playing", you: 0, code: "ABCDEFGH", host: true, waiting: -1, startsIn: null, last,
+      seats: ["Lan", "Bao", ""].map((name, i) => ({ name, kind: name ? "human" : "empty", host: i === 0, connected: true })),
+      hand: { n: 1, ply: steps.length, turn, order: [0, 1, 2], seated: 3, turnLeft: at + TURN - performance.now(), turnTotal: TURN, gameLeft: 1200000 },
+      record: fresh ? { n: 1, from, steps: [...steps], chances: [...chances] } : { n: 1, from: [steps.length - 1, chances.length - last.used], steps: steps.slice(-1), chances: last.used ? chances.slice(-1) : [] },
+    });
+  };
+  const take = (step, bot) => {
+    const seat = slots()[0];
+    let used = -1;
+    random = (random * 48271) % 2147483647;
+    const chance = [random % 324, random % 9].find((n) => (used = rules.replay(step, n) - 1) >= 0);
+    if (chance === undefined) return false;
+    steps.push(step);
+    if (used) chances.push(chance);
+    last = { seat, bot, used };
+    at = performance.now();
+    window.turnEnds = at + TURN;
+    clearTimeout(alarm);
+    if (!slots()[1]) next();
+    tell(false);
+    return true;
+  };
+  const bot = () => (slots()[10] ? rules.step(rules.bot(), 99, 99, 0) : slots()[13] ? rules.step(5, 99, 99, 0) : 0);
+  const next = () => {
+    const mine = slots()[0] === 0;
+    alarm = setTimeout(() => {
+      if (mine) window.movedForMe = (window.movedForMe ?? 0) + 1;
+      take(bot(), mine);
+    }, mine ? TURN : slots()[10] ? chooseAfter : rollAfter);
+  };
+  const fake = {
+    listen: (f) => { hear = f; },
+    async join() {
+      rules = { ...(await WebAssembly.instantiate(bytes(), {})).instance.exports };
+      rules.at = rules.join(3, 0b11_10_01_00);
+      at = performance.now();
+      window.turnEnds = at + TURN;
+      status = 3;
+      next();
+      tell(true);
+    },
+    send: (m) => { if (m.t === "board" && m.ply === steps.length) setTimeout(() => take(m.step, false) || hear({ t: "refused", for: "board", reason: "bad_input" }), 60); },
+    status: () => status, error: () => "", prompt: () => 0, leave() {}, table: () => "", stored: () => null, linked: () => "ABCDEFGH",
+  };
+  for (const [name, value] of [["arcadeTables", fake], ["arcadeNet", { board: true }]]) Object.defineProperty(window, name, { get: () => value, set() {} });
+};
+
+const TURNS = async ({ fps, seconds, skip }) => {
+  const $ = (q) => document.querySelector(q);
+  const out = { cards: [], walks: [], bought: [], rounds: [], replies: [], left: [] };
+  let was = "", roll = 0, squares = 0, hid = 0, buy = 0, mine = 0, theirs = 0;
+  window.undrawn = true;
+  for (let n = 0; n < 4000 && !$("#seats .seat"); n++) {
+    await window.simulate(1 / 60, 60);
+    await window.breathe();
+  }
+  out.over = await window.simulate(seconds, fps, (now) => {
+    const card = $("#card");
+    const open = !card.hidden;
+    const buttons = open && !card.matches(".watch") ? [...card.querySelectorAll(".rows button")].filter((b) => b.getAttribute("aria-disabled") !== "true") : [];
+    const own = $("#seats .seat")?.matches(".on");
+    const dice = open && !card.matches(".order") && card.querySelector("canvas");
+    const state = card.matches(".order") ? "order" : !open ? "none" : buttons.length ? (dice ? "my roll" : "my card") : dice ? (own ? "my dice" : "their dice") : card.matches(".watch") ? "their card" : "scene";
+    if (state !== was) {
+      if (window.turnEnds && buttons.length) out.left.push((window.turnEnds - now) / 1000);
+      if (was === "my dice" && state === "none") hid = now;
+      if (was === "their card") theirs = now;
+      if (state === "their dice" && buy) { out.bought.push(now - buy); buy = 0; }
+      if (state === "my card" && roll) {
+        out.cards.push({ squares, ms: now - roll });
+        out.walks.push({ squares, ms: now - hid });
+        roll = 0;
+      }
+      if (state === "my roll") {
+        if (theirs) out.replies.push(now - theirs);
+        if (mine) out.rounds.push(now - mine);
+        mine = now;
+      }
+      was = state;
+    }
+    if (state === "my dice") squares = Number(/= (\d+)/.exec(card.querySelector(".result")?.textContent)?.[1] ?? squares);
+    if (skip && state === "none" && own && roll && now - hid > 300) $("#c").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    if (buttons.length) {
+      const main = buttons.find((b) => b.matches(".main")) ?? buttons[0];
+      if (state === "my roll") roll = now;
+      if (state === "my card") buy = /^Buy/.test(main.textContent) ? now : 0;
+      main.click();
+    }
+    return !$("#end").hidden;
+  });
+  window.undrawn = false;
+  out.movedForMe = window.movedForMe ?? 0;
+  return out;
+};
+
+module.exports = { CLOCK, ROOM, TURNS };

@@ -16,6 +16,7 @@ const EDGE = ((SIDE - 1) * (W + GAP) - GAP) / 2 + GAP + D / 2;
 const SWING = 1.05;
 const PIECE = .77;
 const CLOSE = 1.32;
+const STRIDE = 3.2, GAIT = 1.7, SLICE = .02;
 const RIM = EDGE + D / 2 + .18;
 const SHELF = [{ y: -2.10, out: .74, size: .49 }, { y: -.45, out: .92, size: .58 }, { y: .30, out: .74, size: .58 }, { y: -.45, out: .92, size: .58 }];
 const mix = (a, b, u) => a + (b - a) * u;
@@ -593,7 +594,7 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
     m.at.lerpVectors(a, b, (r.d - r.sums[i]) / (r.sums[i + 1] - r.sums[i]));
     r.face = Math.atan2(b.x - a.x, b.z - a.z);
     const before = Math.floor(m.ph * 2);
-    m.ph += r.v * dt / (m.stride * m.g.scale.x);
+    m.ph += r.v * dt / (m.stride * m.g.scale.x * GAIT);
     if (Math.floor(m.ph * 2) != before) api.cue('step');
     const nearest = i + (r.d - r.sums[i] > (r.sums[i + 1] - r.sums[i]) / 2 ? 1 : 0);
     if (nearest != r.passed) api.passed((r.from + (r.passed = nearest)) % COUNT);
@@ -603,7 +604,7 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
   };
   const tick = dt => {
     let live = fx.tick(dt), drew = false;
-    if (step(dt)) live = true;
+    for (let left = dt * (st.run ? STRIDE : 1); left > 0; left -= SLICE) if (step(Math.min(left, SLICE))) live = true;
     const m = men[st.turn], r = st.run;
     if (live) m.pose(m.ph, m.w, m.fx ?? undefined);
     for (const o of men) {
@@ -652,12 +653,12 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       live = true;
     }
     const goal = lean();
-    [st.yaw, st.vy] = spring(st.yaw, st.vy, goal, 4.2, dt);
-    [st.zoom, st.vz] = spring(st.zoom, st.vz, st.focus, 5.0, dt);
+    [st.yaw, st.vy] = spring(st.yaw, st.vy, goal, 7, dt);
+    [st.zoom, st.vz] = spring(st.zoom, st.vz, st.focus, 8, dt);
     if (motion.calm) Object.assign(st, { yaw: goal, vy: 0, zoom: st.focus, vz: 0 });
     if (Math.abs(st.yaw - goal) > .0006 || Math.abs(st.vy) > .002 || Math.abs(st.zoom - st.focus) > .001 || Math.abs(st.vz) > .002) live = true;
     for (const o of men) if (settle(o, 1 - Math.exp(-dt * 9))) live = true;
-    if (st.focus || st.zoom > .01) st.f.lerp(subject(), 1 - Math.exp(-dt * 7));
+    if (st.focus || st.zoom > .01) st.f.lerp(subject(), 1 - Math.exp(-dt * 12));
     if (live || dirty) {
       view();
       renderer.render(scene, camera);
@@ -688,6 +689,12 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
     },
     turnTo(t) { st.turn = t; dirty = true; },
     out() { st.focus = 0; st.look = -1; },
+    skip() {
+      fx.tick(9);
+      for (let n = 0; st.run && n < 500; n++) step(SLICE);
+      fx.shaking.size = 0;
+      dirty = true;
+    },
     still: () => !st.run && !fx.busy() && Math.abs(st.yaw - lean()) < .09 && Math.abs(st.zoom - st.focus) < .07,
 
     walk: (n, wait = .35) => new Promise(done => {
@@ -726,7 +733,7 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
         fx.dust(at, 10, 1.1);
         if (mine) fx.debris(at.clone().setY(top), [seatColor[seat], 0xffc83c, 0xfff4dc], 9, .6);
         else { say('!', '#e8342a', 2.6); fx.shake(.12); }
-        await fx.run(.62, u => stretch(i, 1 + .34 * Math.sin(u * PI * 3) * (1 - u), 1 - .15 * Math.sin(u * PI * 3) * (1 - u)));
+        await fx.run(.42, u => stretch(i, 1 + .34 * Math.sin(u * PI * 3) * (1 - u), 1 - .15 * Math.sin(u * PI * 3) * (1 - u)));
         stretch(i, 1);
         return;
       }
@@ -739,16 +746,16 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       else if (special == 'Start') { api.cue('coinIn'); fx.debris(middle, [0xffc83c, 0xffe08a], 14, .9); fx.ring(middle, 0xffc83c, 4); }
       else if (kind == 'beach') { api.cue('home'); fx.debris(middle, [0x3d9bd0, 0x7fcbe8, 0xffffff], 12, .7); fx.ring(middle, 0x6fd0f0, 3.6); }
       else { fx.ring(middle, 0xfff4dc, 3.2); fx.dust(here, 6, .8); }
-      await fx.run(.5);
+      await fx.run(.3);
     },
-    async contest(p, guest, win, words, scored) {
+    async contest(p, guest, win, words, scored, pace = 1) {
       const m = men[p];
       st.solo = m;
       look(m.i);
-      await fx.run(.36);
+      await fx.run(.36 * pace);
       const sq = SQUARES[m.i], door = plot(m.i, SPECIAL[m.i] ? 1.6 : topOf(m.i) * .7);
       const axis = sq.wide ? Math.sign(sq.x) * PI / 2 : 0;
-      await fx.contest(m, men[guest], { door, axis, win, words, cue: api.cue, scored });
+      await fx.contest(m, men[guest], { door, axis, win, words, cue: api.cue, scored, pace });
       st.solo = null;
       dirty = true;
     },
@@ -756,12 +763,12 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       const t = info[i], old = t.seat === seat && t.level > 0 ? topOf(i) : 0, color = seatColor[seat];
       look(i);
       st.aside = i;
-      await fx.run(.34);
+      await fx.run(.10);
       rebuild(i, [seat, level]);
       const top = topOf(i), at = plot(i);
       if (level == 0) {
         const c = cells[i];
-        await fx.run(.36, u => { c.house.position.y = c.y + 7 * (1 - u * u); });
+        await fx.run(.30, u => { c.house.position.y = c.y + 7 * (1 - u * u); });
         api.cue('plant');
         fx.shake(.12);
       } else {
@@ -777,21 +784,22 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
           fx.dust(at, 7, 1.1);
           fx.debris(at.clone().setY(levels[n]), [color, 0xffc83c, 0xe9dcc0], 6, .7);
           fx.burst(at.clone().add(V(.4, levels[n] + .5, .8)), '', 1.5, { d: .28 });
-          fx.run(.26, u => stretch(i, mix(from, goal, fx.ease.back(u)), 1 + .22 * Math.sin(u * PI)));
-        });
-        await fx.run(.16);
+          fx.run(.14, u => stretch(i, mix(from, goal, fx.ease.back(u)), 1 + .22 * Math.sin(u * PI)));
+        }, 1, .5);
+        await fx.run(.06);
       }
       api.cue(level == HOTEL ? 'hotel' : 'built');
       fx.ring(at, color, 3.6);
       fx.dust(at, 12, 1.2);
-      await fx.run(.45, u => stretch(i, 1 + .16 * Math.sin(u * PI * 3) * (1 - u), 1 - .10 * Math.sin(u * PI * 3) * (1 - u)));
-      stretch(i, 1);
-      st.aside = -1;
+      fx.run(.40, u => stretch(i, 1 + .16 * Math.sin(u * PI * 3) * (1 - u), 1 - .10 * Math.sin(u * PI * 3) * (1 - u))).then(() => {
+        stretch(i, 1);
+        if (st.aside == i) st.aside = -1;
+      });
     },
     async remake(i, seat, level) {
       look(i);
       st.aside = i;
-      await fx.run(.30);
+      await fx.run(.16);
       const at = plot(i), top = topOf(i), colors = [seatColor[info[i].seat] ?? 0xe9dcc0, cityOf(i).body, 0x8d97a4];
       await fx.hammer(at, [top], () => {
         api.cue('remake');
@@ -801,8 +809,8 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
         fx.dust(at, 16, 1.6);
         rebuild(i, [seat, level]);
         stretch(i, .1, 1.3);
-      }, 1.35);
-      await fx.run(.40, u => stretch(i, fx.ease.back(u), mix(1.3, 1, fx.ease.out(u))));
+      }, 1.35, .7);
+      await fx.run(.30, u => stretch(i, fx.ease.back(u), mix(1.3, 1, fx.ease.out(u))));
       stretch(i, 1);
       fx.ring(at, seatColor[seat], 3.6);
       st.aside = -1;
@@ -812,15 +820,15 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       if (near) {
         look(i);
         st.aside = i;
-        await fx.run(.34);
+        await fx.run(.16);
       }
       api.cue('stamp');
       fx.burst(at.clone().add(V(0, top * .55 + .4, 1)), word, near ? 3.2 : 2.4, { d: .85, fill: '#1c8f55', rim: '#ffd23a' });
       fx.shake(.12);
       await fx.run(.20, u => stretch(i, 1 - .38 * fx.ease.out(u), 1 + .20 * fx.ease.out(u)));
-      await fx.run(.26);
+      await fx.run(.12);
       const c = cells[i], turn = c.house.rotation.y;
-      await fx.run(.55, u => {
+      await fx.run(.40, u => {
         const e = u * u;
         stretch(i, mix(.62, 1.1, Math.min(1, u * 3)) * (1 - e) + .01, mix(1.2, .9, Math.min(1, u * 3)) * (1 - e) + .01);
         c.house.position.y = c.y + 3.4 * fx.ease.out(u);
@@ -832,7 +840,7 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       api.cue('coinIn');
       rebuild(i);
       if (near) st.aside = -1;
-      await fx.run(near ? .35 : .1);
+      await fx.run(near ? .15 : .1);
     },
     own(i, seat, level, quiet) {
       if (info[i].seat == seat && info[i].level == level) return;

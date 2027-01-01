@@ -33,6 +33,7 @@ const { writeReport } = require("./lib/report");
 const { hubCovers } = require("./lib/cover");
 const { emulate, sample, pace, line } = require("./lib/pace");
 const { presses, plant, pressLine } = require("./lib/press");
+const clock = require("./lib/clock");
 const webgl = require("./lib/webgl");
 
 const REPO = path.resolve(__dirname, "../..");
@@ -51,6 +52,7 @@ const PAGE_STILLS = { "phone-portrait": ["card", "contest", "list"], "tablet-por
 const PAGE_STILLS_GAME = "n=2&seed=1450";
 const PAGE_FLIGHT = { game: "n=2&seed=1177", step: 9 };
 const PAGE_DUEL = { views: ["desktop", "phone-portrait"], games: ["n=2&seed=7", "n=2&seed=23", "n=2&seed=41"] };
+const PAGE_TURNS = { seed: 1450, room: 11, seconds: 45, card: 3500, walk: 2000, bought: 1200, round: 10000, left: 15 };
 const PAGE_STILLS_BY = { card: 1, contest: 3, list: 5 };
 const XI_DACH_NATURAL = 4;
 const XI_DACH_FIVE = 100;
@@ -654,14 +656,55 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             check(`${card}: the game ${PAGE_STILLS_GAME} comes to its ${still} by step ${last}`, met === "seen", `${met}; after a change of the rules or the bots, choose a new seed`);
             if (met !== "seen") break;
             if (still === stills[0]) await clockwise(tab);
-            await tab.waitForTimeout(1200);
+            if (still === "contest") await tab.evaluate(webgl.HOLD);
+            else await tab.waitForTimeout(1200);
             const { board, below, sides } = await tab.evaluate(webgl.ROOM);
             check(`${card}, ${still}: it is at the bottom, inside the window`, below >= 0 && below <= 24, `${below} px below it`);
             if (still !== "contest") await fits(tab, `${card}, ${still} open`);
             note(`${card}, ${still}: window ${sides}, card or contest at ${board}`);
             await shot(`${card}-${still}`, `${card}, ${still}`, tab);
-            await tab.evaluate((seen) => { window.pressed.add(seen); }, still);
+            await tab.evaluate((seen) => { window.letGo?.(); window.pressed.add(seen); }, still);
           }
+        } finally {
+          await tab.close().catch(() => {});
+        }
+      }
+      if (viewport.name === PAGE_FULL && n === 0) {
+        const limit = PAGE_TURNS;
+        const seconds = (list) => list.map((ms) => (ms / 1000).toFixed(2)).join(", ");
+        for (const [fps, room] of [[60, false], [12, false], [12, true]]) {
+          const tab = await context.newPage();
+          watch(tab);
+          try {
+            await tab.addInitScript(clock.CLOCK);
+            if (room) await tab.addInitScript(clock.ROOM, { seed: limit.room, rollAfter: 1500, chooseAfter: 3000 });
+            await tab.goto(`${baseUrl}${card}/?lang=en&${room ? "room=ABCDEFGH" : `go=1&n=2&seed=${limit.seed}`}`);
+            const seen = await tab.evaluate(clock.TURNS, { fps, seconds: limit.seconds });
+            const what = `${card}, ${room ? "a room" : "against a bot"} at ${fps} frames a second`;
+            const frame = 1000 / fps;
+            const cards = seen.cards.map((c) => c.ms);
+            const walks = seen.walks.filter((w) => w.squares <= 12).map((w) => w.ms);
+            check(`${what}: from the tap on ROLL to the choice card at most ${limit.card} ms`, cards.length >= 4 && Math.max(...cards) <= limit.card + 2 * frame, seconds(cards));
+            check(`${what}: up to 12 squares are walked in at most ${limit.walk} ms`, walks.length >= 4 && Math.max(...walks) <= limit.walk + 2 * frame, seconds(walks));
+            if (room) {
+              check(`${what}: every card opens with at least ${limit.left} of the 20 seconds left, and the server never moves for the player`, seen.left.length >= 8 && Math.min(...seen.left) >= limit.left && seen.movedForMe === 0, `${seen.left.map((s) => s.toFixed(1)).join(", ")}; moved ${seen.movedForMe}`);
+            } else {
+              const middle = [...seen.rounds].sort((a, b) => a - b)[seen.rounds.length >> 1];
+              check(`${what}: from a purchase to the other player's dice at most ${limit.bought} ms`, seen.bought.length >= 1 && Math.max(...seen.bought) <= limit.bought + 2 * frame, seconds(seen.bought));
+              check(`${what}: the middle round of two takes at most ${limit.round} ms with no thinking`, middle <= limit.round, seconds(seen.rounds));
+            }
+          } finally {
+            await tab.close().catch(() => {});
+          }
+        }
+        const tab = await context.newPage();
+        watch(tab);
+        try {
+          await tab.addInitScript(clock.CLOCK);
+          await tab.goto(`${baseUrl}${card}/?lang=en&go=1&n=2&seed=${limit.seed}`);
+          const seen = await tab.evaluate(clock.TURNS, { fps: 60, seconds: 20, skip: true });
+          const walks = seen.walks.map((w) => w.ms);
+          check(`${card}: a tap during the player's own walk ends it at once`, walks.length >= 2 && Math.max(...walks) <= 500, seconds(walks));
         } finally {
           await tab.close().catch(() => {});
         }
