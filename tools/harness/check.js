@@ -657,7 +657,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             check(`${card}: the game ${PAGE_STILLS_GAME} comes to its ${still} by step ${last}`, met === "seen", `${met}; after a change of the rules or the bots, choose a new seed`);
             if (met !== "seen") break;
             if (still === stills[0]) await clockwise(tab);
-            if (still !== "contest") await tab.waitForTimeout(1200);
+            await tab.waitForTimeout(1200);
             const { board, below, sides } = await tab.evaluate(webgl.ROOM);
             check(`${card}, ${still}: it is at the bottom, inside the window`, below >= 0 && below <= 24, `${below} px below it`);
             if (still !== "contest") await fits(tab, `${card}, ${still} open`);
