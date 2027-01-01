@@ -6,23 +6,32 @@ export const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1],
 
 export function torch() {
   const beam = { on: false, x: WIDTH / 2, y: HEIGHT / 2 }, down = new Set();
-  let long = 0;
+  let long = 0, touched = false;
   return {
     beam,
-    point: ({ x, y }) => Object.assign(beam, { on: true, x, y }),
-    off: () => { beam.on = false; },
+    point({ x, y }) {
+      touched = true;
+      Object.assign(beam, { on: true, x, y });
+    },
+    off() {
+      touched = false;
+      beam.on = false;
+    },
     key(code) {
       if (code == 'Space') beam.on = !beam.on;
       else {
+        if (!down.size) long = 0;
         down.add(code);
-        long = 0;
         beam.on = true;
       }
     },
     lift: code => down.delete(code),
-    letGo: () => down.clear(),
+    letGo() {
+      if (touched) this.off();
+      down.clear();
+    },
     drop() {
-      beam.on = false;
+      this.off();
       down.clear();
     },
     next() {

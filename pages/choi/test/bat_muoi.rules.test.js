@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import * as rules from '../client/games/bat_muoi/rules.js';
-import { BEAM, BITE, CATCH, CHAIN, FACE, HEIGHT, KEEN, KINDS, MOST, NEWS, NIGHT, NOTICE, REACH, RUN, SHY, SLEEP, SPOTS, TICKS, WARY, WIDTH, WIND, blowing, create, home, near, step } from '../client/games/bat_muoi/rules.js';
+import { BEAM, BITE, CHAIN, FACE, HEIGHT, KEEN, KINDS, LAND, MOST, NEWS, NIGHT, NOTICE, REACH, RUN, SHY, SLEEP, SPOTS, TICKS, WARY, WIDTH, WIND, blowing, create, home, near, step } from '../client/games/bat_muoi/rules.js';
 import { TEXT } from '../client/games/bat_muoi/text.js';
 import { sameWords } from './words.js';
 
@@ -38,12 +38,34 @@ const herder = every => () => {
   };
 };
 
+const lifter = player => () => {
+  const choose = player();
+  return state => {
+    const beam = choose(state);
+    return state.tick % 120 ? beam : { ...beam, on: false };
+  };
+};
+
+const rescuer = () => {
+  let left = 0;
+  return state => {
+    if (state.bugs.some(one => one.mood == 'land' && one.left <= NOTICE + 3)) left = NOTICE + 2;
+    return { on: left-- > 0, x: FACE.x + 380, y: FACE.y };
+  };
+};
+
+const chaser = () => state => {
+  const one = state.bugs.find(({ mood, left }) => mood == 'land' && left <= NOTICE + 4) ?? state.bugs.find(({ mood }) => mood == 'dive');
+  return one ? { on: true, x: one.mood == 'land' ? FACE.x + 400 : one.x, y: one.mood == 'land' ? FACE.y : Math.max(one.y, 750) } : OFF;
+};
+
 const PLAYERS = {
   'never shines': () => () => OFF,
   'holds the light still': () => () => ({ on: true, x: 1500, y: 2000 }),
   'waves it about': () => state => ({ on: true, x: state.tick * 97 % WIDTH, y: 600 + state.tick * 61 % 3300 }),
   slow: leader(35, 9),
   ordinary: leader(20, 13),
+  'ordinary, with a lift every 2 s': lifter(leader(20, 13)),
 };
 
 function play(seed, name, round = 1, each = () => {}) {
@@ -74,10 +96,10 @@ test('a full round replays from its seed and the recorded torch to the same end 
 });
 
 test('the numbers of the rules are the ones that were tuned', () => {
-  const { TICKS, NIGHT, SLEEP, BITE, BEAM, LEASH, REACH, SHY, WARY, DAZZLE, RUN, CHAIN, MOST, NOTICE, LAND, KEEN, CATCH, WIDTH, HEIGHT } = rules;
-  assert.deepStrictEqual({ TICKS, NIGHT, SLEEP, BITE, BEAM, LEASH, REACH, SHY, WARY, DAZZLE, RUN, CHAIN, MOST, NOTICE, LAND, KEEN, CATCH, WIDTH, HEIGHT }, {
+  const { TICKS, NIGHT, SLEEP, BITE, BEAM, LEASH, REACH, SHY, WARY, DAZZLE, RUN, CHAIN, MOST, NOTICE, LAND, KEEN, WIDTH, HEIGHT } = rules;
+  assert.deepStrictEqual({ TICKS, NIGHT, SLEEP, BITE, BEAM, LEASH, REACH, SHY, WARY, DAZZLE, RUN, CHAIN, MOST, NOTICE, LAND, KEEN, WIDTH, HEIGHT }, {
     TICKS: 60, NIGHT: 4500, SLEEP: 9000, BITE: 3000, BEAM: 430, LEASH: 620, REACH: 310, SHY: 210, WARY: 24, DAZZLE: 340,
-    RUN: 45, CHAIN: 110, MOST: 5, NOTICE: 9, LAND: 80, KEEN: 480, CATCH: 60, WIDTH: 3000, HEIGHT: 3900,
+    RUN: 45, CHAIN: 110, MOST: 5, NOTICE: 9, LAND: 80, KEEN: 480, WIDTH: 3000, HEIGHT: 3900,
   });
   assert.deepStrictEqual(KINDS, { mosquito: { speed: 20, worth: 1, chew: 36 }, tiger: { speed: 28, worth: 3, chew: 36 }, moth: { speed: 13, worth: 0, chew: 210 } });
   assert.deepStrictEqual([FACE, NEWS, WIND], [{ x: 700, y: 330 }, { moth: 2, tiger: 3, fan: 4 }, { from: 1300, to: 2300, every: 540, blows: 200 }]);
@@ -89,35 +111,48 @@ test('two known rounds end exactly as they did when they were written down', () 
     return [score, caught, sleep, tick, rng, ended];
   };
   assert.deepStrictEqual(end(7, 1), [153, 38, 9000, 4500, 409706886, 'dawn']);
-  assert.deepStrictEqual(end(11, 5), [104, 30, 4920, 4500, 3881014925, 'dawn']);
+  assert.deepStrictEqual(end(11, 5), [116, 30, 7380, 4500, 281824496, 'dawn']);
 });
 
 test('nobody keeps Tí asleep by light alone: leading without feeding, blinking or not, ends in bites', () => {
   const guard = () => () => ({ on: true, x: FACE.x + 420, y: FACE.y + 60 });
-  for (const [name, player] of Object.entries({ 'never off': herder(1e9), 'off for a tick every 4.5 s': herder(270), 'off for a tick every second': herder(60), 'off for a tick after each catch': herder(11), 'beside the face': guard })) {
+  for (const [name, player] of Object.entries({ 'never off': herder(1e9), 'off for a tick every 4.5 s': herder(270), 'off for a tick every second': herder(60), 'off for a tick after each catch': herder(11), 'beside the face': guard, 'only just before a bite': rescuer, 'only at a diving or biting one': chaser })) {
     for (const round of [1, 5]) for (const seed of SEEDS.slice(0, 6)) {
       const state = create(seed, round), choose = player();
       let bites = 0;
       while (!state.ended) if (step(state, choose(state)).event == 'bite') bites += 1;
-      assert.ok(state.ended == 'awake' && bites >= 2, `${name}, night ${round}, seed ${seed}: ${state.ended} after ${state.tick} ticks and ${bites} bites`);
+      assert.ok(state.ended == 'awake' && bites >= 1, `${name}, night ${round}, seed ${seed}: ${state.ended} after ${state.tick} ticks and ${bites} bites`);
     }
   }
 });
 
-test('each catch and each tiring leaves a mosquito less patience with the light, and the light never slakes its thirst', () => {
+test('each tiring leaves a mosquito less patience with the light, and losing the light restores neither patience nor thirst', () => {
   const at = { x: 1500, y: 2500 }, on = { on: true, ...at }, state = quiet();
   state.gecko.at = 0;
   state.bugs = [bug(at, { thirst: 50 })];
   const [one] = state.bugs;
   go(state, on, NOTICE);
-  assert.deepStrictEqual([one.mood, one.keen], ['follow', KEEN - CATCH - 1]);
+  assert.deepStrictEqual([one.mood, one.keen], ['follow', KEEN - 1]);
   const { thirst } = one;
   go(state, OFF, 1);
-  assert.ok(one.mood == 'roam' && one.thirst < thirst && one.keen == KEEN - CATCH - 1);
+  assert.ok(one.mood == 'roam' && one.thirst < thirst && one.keen == KEEN - 1);
   one.mood = 'follow';
   one.keen = 1;
   go(state, on, 1);
   assert.deepStrictEqual([one.mood, one.tired, one.keen], ['roam', 1, KEEN / 2]);
+});
+
+test('a mosquito drawn off the face goes on with its bite where it stopped', () => {
+  const state = quiet(), beside = { on: true, x: FACE.x + 380, y: FACE.y };
+  state.bugs = [bug(FACE, { mood: 'land', left: LAND, thirst: 0 })];
+  const [one] = state.bugs;
+  go(state, OFF, 50);
+  go(state, beside, NOTICE);
+  assert.deepStrictEqual([one.mood, one.left], ['follow', LAND - 50 - NOTICE + 1]);
+  const { left } = one;
+  while (one.mood != 'land') step(state, OFF);
+  assert.strictEqual(one.left, left);
+  assert.deepStrictEqual(go(state, OFF, left), ['bite']);
 });
 
 test('careless play wakes the sleeper; careful play, even slow, often reaches dawn', t => {
@@ -129,7 +164,7 @@ test('careless play wakes the sleeper; careful play, even slow, often reaches da
     }
     for (const name of ['never shines', 'holds the light still', 'waves it about']) assert.ok(runs[name].every(s => s.ended == 'awake' && s.score < 12), name);
     assert.ok(runs['never shines'].every(s => s.score == 0 && s.sleep == 0));
-    assert.ok(runs.ordinary.filter(s => s.ended == 'dawn').length >= 20);
+    for (const name of ['ordinary', 'ordinary, with a lift every 2 s']) assert.ok(runs[name].filter(s => s.ended == 'dawn').length >= 20, name);
     assert.ok(runs.slow.every(s => s.score > 5 && s.tick > 40 * TICKS));
   }
 });

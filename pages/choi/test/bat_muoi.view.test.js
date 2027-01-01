@@ -3,10 +3,10 @@ import test from 'node:test';
 import { breeze, whine } from '../client/games/bat_muoi/hear.js';
 import { BEAM, BITE, FACE, HEIGHT, KEEN, KINDS, NEWS, NIGHT, RUN, SLEEP, SPOTS, WIDTH, WIND, create, step } from '../client/games/bat_muoi/rules.js';
 import { ARROWS, torch } from '../client/games/bat_muoi/torch.js';
-import { FAN, bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue } from '../client/games/bat_muoi/view.js';
+import { FAN, bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue, zeal } from '../client/games/bat_muoi/view.js';
 
 const SCREENS = [[390, 844], [360, 640], [844, 390], [1280, 800], [820, 1180]];
-const bug = (x, y, more) => ({ id: 1, kind: 'mosquito', mood: 'roam', x, y, left: 0, ...more });
+const bug = (x, y, more) => ({ id: 1, kind: 'mosquito', mood: 'roam', x, y, left: 0, keen: KEEN, tired: 0, bored: 0, seen: 0, ...more });
 
 test('a finger points at what is drawn under it on every screen', () => {
   for (const [width, height] of SCREENS) for (const point of [FACE, ...SPOTS, { x: 0, y: 0 }, { x: WIDTH, y: HEIGHT }]) {
@@ -91,14 +91,54 @@ test('a held arrow sheds a moth and a mosquito, a tapped one leads the mosquito'
     const light = torch(), state = Object.assign(create(1), { due: 1e9 });
     light.point({ x: 300, y: 3000 });
     state.gecko.at = 6;
-    state.bugs = [bug(300, 3000, { kind, tx: 300, ty: 3000, mood: 'follow', thirst: 1e6, seen: 0, keen: KEEN, tired: 0, bored: 0 })];
+    state.bugs = [bug(300, 3000, { kind, tx: 300, ty: 3000, mood: 'follow', thirst: 1e6 })];
     for (let i = 0; i < 100 && state.beam.x < WIDTH - 100; i++) {
-      if (i % tap == 0) light.key('ArrowRight');
+      if (i % tap == 0) {
+        light.lift('ArrowRight');
+        light.key('ArrowRight');
+      }
       step(state, light.next());
     }
     return state.bugs[0].mood;
   };
+  const light = torch();
+  light.point({ x: 300, y: 3000 });
+  light.key('ArrowRight');
+  for (let i = 0; i < 45; i++) light.next();
+  light.key('ArrowDown');
+  const { y } = light.next();
+  assert.ok(y < 3000 - 30, 'a second arrow keeps the speed');
   assert.deepStrictEqual([led('moth', 1e9), led('mosquito', 1e9), led('mosquito', 30)], ['roam', 'roam', 'follow']);
+});
+
+test('a pause with the finger down switches the torch off, since nothing holds it afterwards', () => {
+  const light = torch();
+  light.point({ x: 900, y: 1200 });
+  light.letGo();
+  assert.deepStrictEqual(light.next(), { on: false, x: 900, y: 1200 });
+});
+
+test('a mosquito that tires of the light shows it and sounds it, and recovers', () => {
+  const state = Object.assign(create(1), { due: 1e9 }), at = { x: 1500, y: 2500 }, one = bug(at.x, at.y, { mood: 'follow', thirst: 1e6, tx: 1500, ty: 2500 });
+  state.gecko.at = 0;
+  state.bugs = [one];
+  const cue = () => {
+    const still = { ...one, ...at };
+    return [ripple(still, 0, true).shown, whine(state, { ...still, mood: 'follow' }).f, zeal(one)];
+  };
+  const fresh = cue();
+  let before = fresh, fell = 0;
+  while (!one.bored) {
+    step(state, { on: true, ...at });
+    const now = cue();
+    assert.ok(now.every((value, i) => value <= before[i]));
+    if (now[0] < before[0] && now[1] < before[1]) fell += 1;
+    before = now;
+  }
+  assert.ok(fell > 200 && before[2] == 0 && before[0] <= .5 * fresh[0] && before[1] < .75 * fresh[1]);
+  while (one.bored) step(state, { on: false, ...at });
+  assert.deepStrictEqual(cue(), fresh);
+  assert.strictEqual(ripple({ ...one, mood: 'land', bored: 9 }, 0, true).shown, ripple({ ...one, mood: 'land' }, 0, true).shown);
 });
 
 test('a pause lets go of the keys and leaves the torch as it was', () => {

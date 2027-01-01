@@ -1,5 +1,5 @@
 import { clamp } from '../../ease.js';
-import { BEAM, FACE, HEIGHT, LAND, NIGHT, RUN, SLEEP, SPOTS, WIDTH } from './rules.js';
+import { BEAM, FACE, HEIGHT, KEEN, LAND, NIGHT, RUN, SLEEP, SPOTS, WIDTH } from './rules.js';
 
 const smooth = x => x * x * (3 - 2 * x);
 const UNIT = 600, WIDE = 2.75, TALL = 4.1, MIDDLE = 3.5, UP = 1.8, BACK = 14;
@@ -41,9 +41,12 @@ export function onPage(point, width, height) {
 export const daylight = tick => smooth(clamp((tick / NIGHT - .88) / .12));
 export const closeness = bug => 1 - clamp(Math.hypot(bug.x - FACE.x, bug.y - FACE.y) / HEIGHT);
 
+export const zeal = bug => (bug.bored ? 0 : clamp(2 * bug.keen / KEEN));
+
 export function ripple(bug, time, calm) {
   const close = closeness(bug), beat = calm ? .45 : (time * (.7 + 1.5 * close * close) + bug.id * .37) % 1;
-  return { spread: beat, shown: (.3 + .65 * close * close) * (calm ? 1 : Math.sin(Math.PI * Math.min(1, .15 + .85 * beat))) };
+  const faint = ['dive', 'land'].includes(bug.mood) ? 1 : .5 + .5 * zeal(bug);
+  return { spread: beat, shown: faint * (.3 + .65 * close * close) * (calm ? 1 : Math.sin(Math.PI * Math.min(1, .15 + .85 * beat))) };
 }
 
 export const itch = bug => (bug.mood == 'land' ? 1 - bug.left / LAND : 0);

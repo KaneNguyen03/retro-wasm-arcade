@@ -19,7 +19,6 @@ export const MOST = 5;
 export const NOTICE = 9;
 export const LAND = 80;
 export const KEEN = 480;
-export const CATCH = 60;
 export const NEWS = { moth: 2, tiger: 3, fan: 4 };
 export const WIND = { from: 1300, to: 2300, every: 540, blows: 200 };
 export const KINDS = {
@@ -89,7 +88,7 @@ function fly(state, bug) {
   const { beam, tick } = state, { speed } = KINDS[bug.kind], slow = Math.round(speed * .6), dart = Math.round(speed * .8);
   if (bug.bored) bug.bored -= 1;
   else if (beam.on && near(beam, bug, bug.mood == 'follow' ? LEASH : BEAM)) {
-    if (bug.mood != 'follow' && ++bug.seen >= NOTICE) Object.assign(bug, { mood: 'follow', keen: bug.keen - CATCH, seen: 0 });
+    if (bug.mood != 'follow' && ++bug.seen >= NOTICE) Object.assign(bug, { mood: 'follow', seen: 0 });
   } else {
     bug.seen = 0;
     if (bug.mood == 'follow') aimless(state, bug).mood = 'roam';
@@ -106,7 +105,7 @@ function fly(state, bug) {
     if (go(bug, { x: bug.tx, y: bug.ty }, slow)) aimless(state, bug);
     if (bug.kind != 'moth' && --bug.thirst <= 0) bug.mood = 'dive';
   } else if (bug.mood == 'dive') {
-    if (go(bug, FACE, dart)) Object.assign(bug, { mood: 'land', left: LAND });
+    if (go(bug, FACE, dart)) Object.assign(bug, { mood: 'land', left: bug.left || LAND });
   } else if (--bug.left <= 0) {
     bug.mood = 'full';
     state.sleep = Math.max(0, state.sleep - BITE);
