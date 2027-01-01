@@ -11,6 +11,15 @@
    "sha256": "31d1fce10e66287db32d809b6bd2933914ae11ef9610bbafe4bde398ecaea614"
   },
   {
+   "file": "thu_len_dieu.webp",
+   "game": "thu_len_dieu",
+   "commit": "0f3c6fd",
+   "from": "the cover pose of tools/harness/small/thu_len_dieu.js in the pictures job, run 53174462894",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 37718,
+   "sha256": "837966afcec2f3ad080d9c235fdf8081255fb4f482b188ce5eb195a53e0882ac"
+  },
+  {
    "file": "tron_ngu_trua.webp",
    "game": "tron_ngu_trua",
    "commit": "d54f8ad",

@@ -5,8 +5,11 @@ const { pathToFileURL } = require("url");
 const { chromium } = require("playwright");
 const { serve } = require("./lib/server");
 const { cover } = require("./lib/cover");
+const { ONE, readPart, share } = require("./lib/parts");
 
-const [site, out] = process.argv.slice(2).map((p) => path.resolve(p || ""));
+const [site, out] = process.argv.slice(2, 4).map((p) => path.resolve(p || ""));
+const [flag, which, ...more] = process.argv.slice(4);
+const part = flag === undefined ? ONE : flag === "--part" && !more.length ? readPart(which) : null;
 const ARGS = (process.env.HARNESS_CHROMIUM_ARGS ?? "--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader").split(/\s+/).filter(Boolean);
 const WAIT_MS = 120000;
 const problems = [];
@@ -154,12 +157,27 @@ async function played(id, game, open, fail, say) {
   await fresh();
   const begun = await run.page.evaluate(() => window.choi.state), from = JSON.stringify(await run.change(game.still));
   if (game.far(begun)) fail(`${id}: far() of tools/harness/small/${id}.js is true right after the start, so it says nothing about the scripted run`);
+  const paused = (want) => run.page.waitForFunction((v) => window.choi.paused == v, want, { timeout: 20000 }).then(() => true, () => false);
+  const onward = async (what) => {
+    const before = await tick(run);
+    await run.page.waitForFunction((t) => window.choi.state.tick > t + 5, before, { timeout: 20000 }).catch(() => fail(`${id}: in the scripted run, after ${what}, the rules did not go on`));
+  };
+  await run.page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  if (!(await paused(true))) fail(`${id}: in the scripted run, a lost focus did not pause`);
+  await run.page.keyboard.press("Escape");
+  if (!(await paused(false))) fail(`${id}: in the scripted run, Escape did not close the pause panel`);
+  await onward("a lost focus and Escape");
+  await run.page.click("#pause");
+  if (!(await paused(true))) fail(`${id}: in the scripted run, the pause button did not pause`);
+  await run.page.click("#go");
+  if (!(await paused(false))) fail(`${id}: in the scripted run, "go on" did not close the pause panel`);
+  await onward('the pause button and "go on"');
   await game.play(run);
   const end = await run.page.evaluate(() => window.choi.state);
   if (JSON.stringify(await run.change(game.still)) == from) fail(`${id}: still() of tools/harness/small/${id}.js gives ${from} at the start of the scripted run and at its end, so "go on" is held to nothing`);
   const shown = await run.card(), rows = game.card(end).map(String), best = scored ? Number(shown.pop()) : 0;
   say(`${id}: the scripted run ended ${end.ended} with ${rows.join(", ")} on its card after ${end.tick} ticks`);
-  if (!end.ended || !game.far(end)) fail(`${id}: the scripted run ended ${end.ended || "never"} with ${rows.join(", ")}`);
+  if (!end.ended || !game.far(end)) fail(`${id}: the scripted run, played on after a lost focus and a pause, ended ${end.ended || "never"} with ${rows.join(", ")}: it did not get as far as a played round`);
   if (String(shown) != String(rows)) fail(`${id}: the results card shows ${shown.join(", ")}, the run ended with ${rows.join(", ")}`);
   if (best != 0 || (await run.kept(id)) !== null) fail(`${id}: a run opened with seed was kept as a best score (${best}, ${await run.kept(id)})`);
   await run.close();
@@ -250,8 +268,8 @@ async function played(id, game, open, fail, say) {
 }
 
 async function main() {
-  if (!site || !out || !fs.existsSync(path.join(site, "choi"))) {
-    console.error("usage: node tools/harness/small-games.js <built site> <folder for the pictures>");
+  if (!site || !out || !part || !fs.existsSync(path.join(site, "choi"))) {
+    console.error("usage: node tools/harness/small-games.js <built site> <folder for the pictures> [--part <n>/<parts>]");
     process.exit(2);
   }
   fs.mkdirSync(out, { recursive: true });
@@ -260,6 +278,9 @@ async function main() {
     console.error("small games: pages/choi/client/games.js lists no game");
     process.exit(1);
   }
+  const { games, home } = share(GAMES, part);
+  console.log(`small games, part ${part.part}/${part.parts}: ${[...games.map((g) => g.id), ...(home ? ["the home page"] : [])].join(", ") || "no game in this part, nothing to check"}`);
+  if (!games.length && !home) process.exit(0);
   const server = await serve(site);
   const browser = await chromium.launch({ args: ARGS });
   const began = Date.now();
@@ -269,7 +290,7 @@ async function main() {
     say("PROBLEM", what);
   };
 
-  for (const { id } of GAMES) {
+  for (const { id } of games) {
     const file = path.join(__dirname, "small", `${id}.js`);
     if (!fs.existsSync(file)) {
       fail(`${id}: no pictures file tools/harness/small/${id}.js`);
@@ -361,7 +382,7 @@ async function main() {
       fail(`${id}: ${String(e.message || e).split("\n")[0].slice(0, 300)}`);
     }
   }
-  await homePage(browser, server.url, out, fail, say).catch((e) => fail(`the home page: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
+  if (home) await homePage(browser, server.url, out, fail, say).catch((e) => fail(`the home page: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   await browser.close();
   await server.close();
   fs.writeFileSync(path.join(out, "problems.txt"), problems.join("\n") + (problems.length ? "\n" : ""));
