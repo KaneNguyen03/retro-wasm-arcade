@@ -1,5 +1,5 @@
 import { PI, S2, ball, box, cap, cyl, dome, kit, lathe, tor } from '../../../../shared/client/parts.js';
-import { bake } from '../../../../shared/client/bake.js';
+import { settle } from '../../settle.js';
 import { GUEST_AT, gaze } from './view.js';
 
 const SKIN = 0xf6cfa4, EYE = 0x2b2431, WHITE = 0xffffff, BLUSH = 0xf2938c, LIP = 0xb9473f, HAIR = 0x2b2431, GREY = 0x9aa0ae;
@@ -35,41 +35,35 @@ const WEARS = {
   },
 };
 
-const fixed = (k, parent, fill) => {
-  const loose = k.grp(parent);
-  fill(loose);
-  parent.remove(loose);
-  parent.add(...bake(loose).children);
-};
-
 function guest(parent, kind) {
   const { top, sleeve, size } = LOOKS[kind], k = kit(3), root = k.grp(parent, GUEST_AT, [0, 0, 0], size);
-  fixed(k, root, g => {
-    k.A(g, lathe(`qm-body`, [[.3, 1.72], [.44, 1.55], [.5, 1.1], [.52, .5], [0, .5]], 24), top);
-    for (const s of S2) {
-      k.F(g, cap(.13, .42), sleeve, [s * .5, 1.3, .1], { r: [-.5, 0, s * .22] });
-      k.F(g, ball(.13, 12), SKIN, [s * .54, 1.1, .36]);
-    }
-    k.F(g, cyl(.14, .16, .2, 12), SKIN, [0, 1.76, 0]);
-    if (kind == 'teacher') for (const x of [.17, .22]) k.N(g, cyl(.015, .015, .16, 6), PEN, [x, 1.42, .45]);
-  });
+  k.A(root, lathe('qm-body', [[.3, 1.72], [.44, 1.55], [.5, 1.1], [.52, .5], [0, .5]], 24), top);
+  for (const s of S2) {
+    k.F(root, cap(.13, .42), sleeve, [s * .5, 1.3, .1], { r: [-.5, 0, s * .22] });
+    k.F(root, ball(.13, 12), SKIN, [s * .54, 1.1, .36]);
+  }
+  k.F(root, cyl(.14, .16, .2, 12), SKIN, [0, 1.76, 0]);
+  if (kind == 'teacher') for (const x of [.17, .22]) k.N(root, cyl(.015, .015, .16, 6), PEN, [x, 1.42, .45]);
+
   const head = k.grp(root, [0, 2.16, .02]), pupils = k.grp(head);
-  fixed(k, head, g => {
-    k.A(g, ball(.45), SKIN);
-    for (const s of S2) {
-      k.N(g, ball(.12, 14), WHITE, [s * .17, .02, .36], { s: [1, 1.1, .7] });
-      k.N(g, ball(.08, 10), BLUSH, [s * .3, -.14, .31], { s: [1, .6, .5] });
-      k.F(g, ball(.08, 10), SKIN, [s * .45, -.02, 0]);
-    }
-    WEARS[kind](k, g);
+  k.A(head, ball(.45), SKIN);
+  for (const s of S2) {
+    k.N(head, ball(.12, 14), WHITE, [s * .17, .02, .36], { s: [1, 1.1, .7] });
+    k.N(head, ball(.08, 10), BLUSH, [s * .3, -.14, .31], { s: [1, .6, .5] });
+    k.F(head, ball(.08, 10), SKIN, [s * .45, -.02, 0]);
+    k.N(pupils, ball(.062, 10), EYE, [s * .17, .02, .43], { s: [1, 1, .5] });
+  }
+  WEARS[kind](k, head);
+  const mouths = Object.fromEntries(['calm', 'glad', 'cross'].map(name => [name, k.grp(head)]));
+  k.N(mouths.calm, box(.13, .025, .03, .01), LIP, [0, -.19, .41]);
+  k.N(mouths.glad, tor(.085, .018, PI), LIP, [0, -.15, .41], { r: [.2, 0, PI] });
+  k.N(mouths.cross, tor(.07, .018, PI), LIP, [0, -.23, .39], { r: [.2, 0, 0] });
+  const brows = S2.map(s => {
+    const brow = k.grp(head, [s * .17, .18, .42]);
+    k.N(brow, box(.15, .03, .03, .01), HAIR);
+    return brow;
   });
-  for (const s of S2) k.N(pupils, ball(.062, 10), EYE, [s * .17, .02, .43], { s: [1, 1, .5] });
-  const mouths = {
-    calm: k.N(head, box(.13, .025, .03, .01), LIP, [0, -.19, .41]),
-    glad: k.N(head, tor(.085, .018, PI), LIP, [0, -.15, .41], { r: [.2, 0, PI] }),
-    cross: k.N(head, tor(.07, .018, PI), LIP, [0, -.23, .39], { r: [.2, 0, 0] }),
-  };
-  const brows = S2.map(s => k.N(head, box(.15, .03, .03, .01), HAIR, [s * .17, .18, .42]));
+  settle(root);
   return {
     root,
     apply({ look, mood, here }, time, calm) {

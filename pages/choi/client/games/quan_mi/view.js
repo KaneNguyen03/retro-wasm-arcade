@@ -1,3 +1,5 @@
+import { GAP, TRAYS } from './rules.js';
+
 const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
 
 export const COUNTER = 1;
@@ -20,10 +22,41 @@ export const gaze = tray => {
   return { turn: 1.3 * Math.atan2(x, z - GUEST_AT[2]), nod: near ? .38 : .08, drop: near ? .07 : .01 };
 };
 
-export const mood = (state, event) => {
-  if (event == 'right') return 'glad';
-  if (event == 'wrong' || event == 'left') return 'cross';
-  return !state.gap && state.age > state.hot + (state.patience - state.hot) * 2 / 3 ? 'cross' : 'calm';
+const LEAVING = GAP / 3;
+const mood = state => (state.ended == 'angry' || (!state.gap && state.age > state.hot + (state.patience - state.hot) * 2 / 3) ? 'cross' : 'calm');
+
+export const seen = (state, gone) => {
+  const left = state.gap - (GAP - LEAVING);
+  if (gone && left > 0) {
+    const away = 1 - left / LEAVING, took = gone.event != 'left';
+    return { kind: gone.kind, mood: gone.event == 'right' ? 'glad' : 'cross', look: '', here: 1 - away, bowl: gone.bowl, slide: took ? away : 0 };
+  }
+  return { kind: state.kind, mood: mood(state), look: state.look, here: 1 - clamp(state.gap / (GAP - LEAVING)), bowl: state.bowl, slide: 0 };
 };
 
-export const broth = state => clamp(state.age / state.hot);
+export const pace = state => {
+  const hot = !state.gap && state.age >= state.hot;
+  return { hot, part: clamp(hot ? 1 - (state.age - state.hot) / (state.patience - state.hot) : state.age / state.hot) };
+};
+
+export const spoilt = ({ bowl, want }) => TRAYS.some(tray => bowl[tray] > want[tray]);
+export const ready = ({ bowl, want }) => TRAYS.every(tray => bowl[tray] == want[tray]);
+
+export const lesson = (state, learned) => {
+  if (state.gap || state.ended) return '';
+  if (spoilt(state)) return learned.bin ? '' : 'howBin';
+  if (learned.right) return '';
+  return pace(state).hot && ready(state) ? 'howServe' : 'how';
+};
+
+export const TARGETS = {
+  ...Object.fromEntries(TRAYS.map(tray => [tray, [TRAY_AT[tray][0], COUNTER + .1, TRAY_AT[tray][1]]])),
+  bowl: [BOWL_AT[0], COUNTER + .25, BOWL_AT[1]],
+  bin: [BIN_AT[0], COUNTER + .3, BIN_AT[1]],
+};
+
+export const nearest = (points, { x, y }) => {
+  const reach = .75 * Math.abs(points.egg[0] - points.onion[0]);
+  const [[far, name]] = Object.entries(points).map(([one, [px, py]]) => [Math.hypot(px - x, py - y), one]).sort((a, b) => a[0] - b[0]);
+  return far <= reach ? name : '';
+};

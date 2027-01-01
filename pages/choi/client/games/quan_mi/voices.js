@@ -40,9 +40,6 @@ const SHOTS = {
   angry() {
     for (const [i, f] of [294, 277, 220].entries()) tone({ at: i * .2, f, g: f * .94, d: .34, v: .16, type: 'sawtooth', cut: 900 });
   },
-  best() {
-    for (const [i, f] of [523, 659, 784].entries()) tone({ at: i * .13, f, d: .3, v: .14, type: 'sine' });
-  },
 };
 
 export function play(name, kind) {

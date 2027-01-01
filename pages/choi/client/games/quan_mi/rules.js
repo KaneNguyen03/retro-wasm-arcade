@@ -1,3 +1,5 @@
+import { between, draw } from '../../rng.js';
+
 export const TICKS = 60;
 export const ROUND = 90 * TICKS;
 export const STRIKES = 3;
@@ -19,14 +21,6 @@ export const level = guest => ({
   glance: Math.max(66 - 3 * guest, 36),
 });
 
-const draw = (state, n) => {
-  state.rng = (state.rng + 0x6d2b79f5) >>> 0;
-  let x = state.rng;
-  x = Math.imul(x ^ (x >>> 15), x | 1);
-  x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
-  return ((x ^ (x >>> 14)) >>> 0) % n;
-};
-const between = (state, low, high) => low + draw(state, high - low + 1);
 const pick = (state, list) => list[draw(state, list.length)];
 
 const empty = () => Object.fromEntries(TRAYS.map(tray => [tray, 0]));
@@ -73,8 +67,8 @@ function welcome(state) {
   state.gap = GAP;
 }
 
-export function create(seed) {
-  const state = { seed: seed >>> 0, tick: 0, timeLeft: ROUND, guest: 1, score: 0, strikes: 0, events: [], ended: '' };
+export function create(seed, guest = 1) {
+  const state = { seed: seed >>> 0, tick: 0, timeLeft: ROUND, guest, score: 0, strikes: 0, events: [], ended: '' };
   welcome(state);
   return state;
 }

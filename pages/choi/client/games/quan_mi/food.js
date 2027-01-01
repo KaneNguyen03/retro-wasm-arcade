@@ -85,7 +85,8 @@ export function bowl(parent) {
   const warm = steam(g, [0, .5, 0]);
   return {
     root: g,
-    apply(held, hot, time, calm) {
+    apply(held, hot, slide, time, calm) {
+      g.position.z = BOWL_AT[1] - .35 * slide;
       for (const tray of TRAYS) parts[tray].forEach((one, i) => { one.visible = held[tray] > i; });
       warm.apply(hot ? 1 : 0, time, calm);
     },
