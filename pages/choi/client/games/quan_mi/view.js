@@ -1,6 +1,5 @@
+import { clamp } from '../../ease.js';
 import { GAP, TRAYS } from './rules.js';
-
-const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
 
 export const COUNTER = 1;
 export const TRAY_AT = {

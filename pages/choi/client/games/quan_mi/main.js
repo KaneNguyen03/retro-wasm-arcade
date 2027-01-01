@@ -11,6 +11,7 @@ const SHOWN_GUESTS = 2;
 const CSS = `
 body { --wall: #35436e; background: #35436e }
 #gone p { color: #fff7df }
+#words #says { background: #ffd76a; font-size: 18px }
 #slip { position: absolute; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; pointer-events: none; text-align: center; font-size: 13px; line-height: 1.2 }
 #slip[hidden] { display: none }
 #slip p { grid-column: 1 / -1; justify-self: center; margin: 0; color: #07060c; font-size: 13px }
@@ -60,8 +61,7 @@ const game = play({
       if (event == 'put') pressed = TRAYS.find(tray => state.bowl[tray] > bowl[tray]);
       if (event in learned) learned[event] = true;
       if (['right', 'wrong', 'left'].includes(event)) gone = { event, kind, bowl };
-      if (event == 'change') game.note(t[state.said]);
-      else if (event == 'guest' && COMES[state.kind] == state.guest) game.note(t[state.kind]);
+      if (event == 'guest' && COMES[state.kind] == state.guest) game.note(t[state.kind]);
       else if (t[event] && event != 'guest') game.note(t[event]);
     }
     if (state.ended) sing(state.ended);
@@ -74,6 +74,7 @@ const game = play({
     patience.fill.style.cssText = `width: ${100 * part}%; background: ${hot ? '#4fa35a' : '#e07b2e'}`;
     write(patience.name, hot ? t.patience : t.broth);
     write(strikes, lost);
+    write(says, state.said && !state.ended ? t[state.said] : '');
     for (const tray of TRAYS) {
       const { cell, amount } = cells[tray], want = state.want[tray], have = state.bowl[tray];
       const shut = state.gap > 0 || (tray != 'noodle' && !state.open.includes(tray));
@@ -90,6 +91,10 @@ const game = play({
 
 const { t } = game;
 const time = game.meter(t.time), patience = game.meter(t.broth);
+const says = el('p', game.lines, '', 'says');
+says.className = 'chip';
+says.setAttribute('role', 'status');
+game.lines.prepend(says);
 const slip = el('div', document.querySelector('main'), '', 'slip');
 const strikes = el('p', slip);
 strikes.className = 'chip';

@@ -118,7 +118,7 @@ function listen(state) {
   state.talk.shift();
   state.look = '';
   state.want[now.tray] = now.to;
-  state.said = now.keep ? 'keep' : `${now.tray}${now.to}`;
+  if (!now.keep) state.said = `${now.tray}${now.to}`;
   state.events.push(now.keep ? 'keep' : 'change');
 }
 

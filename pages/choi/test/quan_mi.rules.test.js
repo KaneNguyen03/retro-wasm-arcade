@@ -106,7 +106,7 @@ test('the guest looks at the tray before the change of mind, and a false look ch
     run(state, 29);
     assert.deepStrictEqual([state.look, state.want.egg], ['egg', 0]);
     assert.ok(run(state, 1).includes(keep ? 'keep' : 'change'));
-    assert.deepStrictEqual([state.look, state.want.egg, state.said], ['', keep ? 0 : 1, keep ? 'keep' : 'egg1']);
+    assert.deepStrictEqual([state.look, state.want.egg, state.said], ['', keep ? 0 : 1, keep ? '' : 'egg1']);
   }
 });
 
@@ -256,4 +256,16 @@ test('every word a guest can say, every event and every tray has its text in bot
   assert.ok(['noodle1', 'noodle3', 'sprout0', 'keep', 'left', 'right'].every(key => said.has(key)));
   for (const lang of ['vi', 'en']) for (const key of said) assert.ok(TEXT[lang][key], `${lang}: ${key}`);
   assert.deepStrictEqual(Object.keys(TEXT.vi), Object.keys(TEXT.en));
+});
+
+test('the last change stays said through a false look and everything the cook does, until the bowl is done', () => {
+  const talk = [{ at: 20, from: 10, tray: 'egg', to: 1, keep: false }, { at: 40, from: 30, tray: 'onion', to: 1, keep: true }];
+  const state = plain({ talk, want: { noodle: 1, onion: 1, egg: 0, chilli: 0, beef: 0, sprout: 0 } });
+  run(state, 20);
+  for (const tap of ['beef', 'bin', 'noodle', 'onion', 'egg']) {
+    run(state, BIN, tap);
+    assert.strictEqual(state.said, 'egg1', tap);
+  }
+  assert.ok(step(state, 'bowl').events.includes('right'));
+  assert.strictEqual(state.said, '');
 });
