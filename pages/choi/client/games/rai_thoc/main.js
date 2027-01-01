@@ -7,6 +7,7 @@ import { play as sing } from './voices.js';
 
 const HINT = 62, ARROWS = 64, HURRY = 10 * TICKS;
 const CSS = `
+:root { --wall: #cfe6a8 }
 body { background: #9acb6a }
 #field { position: fixed; inset: 0; pointer-events: none }
 #field[hidden], #field [hidden] { display: none }

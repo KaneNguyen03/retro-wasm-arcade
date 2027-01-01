@@ -1,12 +1,15 @@
 import { T, mat } from '../../../../shared/client/kit.js';
 import { PI, ball, box, cap, cyl, dome, kit, rng, tor } from '../../../../shared/client/parts.js';
+import { child } from '../../child.js';
+import { follow } from '../../ease.js';
 import { settle } from '../../settle.js';
 import { HEN, ROOSTER, fowl, nestling, scarecrow } from './birds.js';
 import { PLOTS, owner } from './rules.js';
-import { BARNS, PLOT, bird, centre, chick, grains } from './view.js';
+import { LAYOUT, PLOT, bird, centre, chick, foe, grains } from './view.js';
 
 const GRASS = 0x9acb6a, TUFT = 0x6fae5a, BUND = 0xb98a55, SOIL = [0x7a5334, 0x6a5560], LIP = [0xf2b632, 0x6fb3b8];
 const STRAW = 0xe9c46a, STRAW_DARK = 0xcf9f45, POLE = 0x8a5a3a, WEAVE = 0xc9a066, RIM = 0x9a6a3e, RICE = 0xffd35c;
+const TEAL = [0x3f8fa0, 0xf6efe0, 0x3f8fa0, 0xf6efe0, 0x3f8fa0];
 export const MOST = 64;
 
 function field(k, still) {
@@ -45,7 +48,7 @@ function tufts(k, still) {
   for (let i = 0; i < 46; i++) {
     const x = (next() - .5) * 13, z = (next() - .5) * 11;
     if (Math.abs(x) < 3.1 && Math.abs(z) < 2.1) continue;
-    if ([...BARNS.tall, ...BARNS.wide].some(([bx, , bz]) => Math.hypot(x - bx, z - bz) < 1)) continue;
+    if (Object.values(LAYOUT).flatMap(({ barns, foe: at }) => [...barns, at]).some(([bx, , bz]) => Math.hypot(x - bx, z - bz) < 1)) continue;
     k.N(still, ball(.1, 8), TUFT, [x, -.03, z], { s: [1, .7 + next() * .7, 1] });
   }
 }
@@ -84,8 +87,14 @@ export function yard(parent) {
   settle(still);
   const baskets = [0, 1].map(seat => basket(k, g, seat));
   const birds = [fowl(g, HEN), fowl(g, ROOSTER)], small = nestling(g), straw = scarecrow(g), lay = rice(g);
+  const kid = child(g, { stripes: TEAL, shorts: 0x6b4430 }), held = foe({ turn: 0 });
   return {
-    apply(state, barns, time, calm) {
+    apply(state, { barns, foe: at, turn }, time, calm, seconds) {
+      const want = foe(state);
+      for (const key in held) held[key] = follow(held[key], want[key], seconds, calm);
+      kid.root.position.set(...at);
+      kid.root.rotation.y = turn;
+      kid.apply(held);
       baskets.forEach((one, seat) => one.position.set(...barns[seat]));
       birds.forEach((one, i) => {
         one.root.visible = i < state.birds.length;

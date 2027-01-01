@@ -1,6 +1,7 @@
 export const TEXT = {
   en: {
     title: 'Sow the Rice',
+    how: 'Sow rice, harvest the most and mind the hungry hen.',
     alone: 'Against the computer',
     pair: 'Two players',
     pick: 'Tap one of your plots.',
@@ -42,6 +43,7 @@ export const TEXT = {
   },
   vi: {
     title: 'Rải Thóc',
+    how: 'Rải thóc, gặt nhiều hơn đối thủ, coi chừng gà mái.',
     alone: 'Chơi với máy',
     pair: 'Hai người',
     pick: 'Chạm một ruộng của bạn.',

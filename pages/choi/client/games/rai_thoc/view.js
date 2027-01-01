@@ -1,13 +1,16 @@
+import { clamp } from '../../ease.js';
 import { PLOTS, SIDE, near, owner, plan } from './rules.js';
 
-const clamp = x => Math.min(1, Math.max(0, x));
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const smooth = t => t * t * (3 - 2 * t);
 const GOLDEN = 2.399963;
 
 export const PLOT = { wide: 1.04, deep: 1.6 };
 export const HOVER = 1.15;
-export const BARNS = { tall: [[1.9, 0, 2.75], [1.9, 0, -2.75]], wide: [[3.7, 0, .8], [3.7, 0, -.8]] };
+export const LAYOUT = {
+  tall: { barns: [[1.9, 0, 2.75], [1.9, 0, -2.75]], foe: [-.6, 0, -2.6], turn: Math.PI },
+  wide: { barns: [[3.7, 0, .8], [3.7, 0, -.8]], foe: [-3.6, 0, -.6], turn: -2.2 },
+};
 
 export const centre = plot => (owner(plot) ? [(PLOTS - 1 - plot - 2) * PLOT.wide, 0, -PLOT.deep / 2] : [(plot - 2) * PLOT.wide, 0, PLOT.deep / 2]);
 
@@ -32,7 +35,7 @@ const held = (from, to, t, k) => {
   return [x + r * Math.cos(a), HOVER + .05 * (k % 3), z + r * Math.sin(a)];
 };
 
-export function grains(state, barns = BARNS.tall, now = part(state)) {
+export function grains(state, barns = LAYOUT.tall.barns, now = part(state)) {
   const { kind, at, past, bird, n } = state.ended ? { kind: '' } : state.beat, out = [];
   const put = (place, size = 1) => out.push({ place, size, turn: out.length * 1.7 });
   state.plots.forEach((count, plot) => {
@@ -69,11 +72,11 @@ export function project([x, y, z], { at, h, w }) {
   return [w / 2 + x * scale, h / 2 - (up * Math.cos(PITCH) - back * Math.sin(PITCH)) * scale];
 }
 export function camera(w, h, top, bottom) {
-  const barns = w > h ? BARNS.wide : BARNS.tall, [wide, deep] = BOARD;
-  const points = [[-wide, 0, deep], [wide, 0, deep], [-wide, 1.1, -deep + .4], [wide, 1.1, -deep + .4], ...barns.flatMap(([x, , z]) => [[x + .68, .35, z - .68], [x + .68, 0, z + .68]])];
+  const layout = w > h ? LAYOUT.wide : LAYOUT.tall, [wide, deep] = BOARD, [x, , z] = layout.foe;
+  const points = [[-wide, 0, deep], [wide, 0, deep], [-wide, 1.1, -deep + .4], [wide, 1.1, -deep + .4], [x - .45, 0, z], [x + .45, 1.3, z], ...layout.barns.flatMap(([x, , z]) => [[x + .68, .35, z - .68], [x + .68, 0, z + .68]])];
   const look = (far, z) => {
     const at = [0, far * Math.sin(PITCH), z + far * Math.cos(PITCH)], seen = points.map(point => project(point, { at, w, h })), ys = seen.map(p => p[1]);
-    return { at, to: [0, 0, z], barns, high: Math.min(...ys), low: Math.max(...ys), right: Math.max(...seen.map(p => Math.abs(p[0] - w / 2))) };
+    return { at, to: [0, 0, z], layout, high: Math.min(...ys), low: Math.max(...ys), right: Math.max(...seen.map(p => Math.abs(p[0] - w / 2))) };
   };
   for (let far = 6; ; far += .25) {
     let [less, more] = [-far, far];
@@ -101,6 +104,13 @@ export function chick(state, now = part(state)) {
   if (state.ended || state.beat.kind != 'peck') return { place: home, turn, hop, dip: 0 };
   const there = centre(state.beat.at), go = Math.sin(Math.PI * now);
   return { place: mix(home, [there[0], 0, there[2] + .3], go), turn: facing(home, there) + (now > .5 ? Math.PI : 0), hop: Math.abs(Math.sin(6 * Math.PI * now)), dip: clamp(4 * go - 3) };
+}
+
+export function foe(state) {
+  const pose = { arms: .16, lift: 0, stride: 0, tiptoe: 0, droop: 0 };
+  if (state.ended) return state.winner == 1 ? { ...pose, arms: 2.5, tiptoe: 1 } : state.winner == 0 ? { ...pose, droop: 1 } : pose;
+  if (state.turn == 0) return pose;
+  return state.beat.kind == 'think' ? { ...pose, arms: .3, droop: .7 } : { ...pose, arms: 1, droop: .3 };
 }
 
 export function foresee(state, move) {

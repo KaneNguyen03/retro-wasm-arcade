@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { PLOTS, SIDE, choose, create, level, near, plan, step } from '../client/games/rai_thoc/rules.js';
 import { TEXT } from '../client/games/rai_thoc/text.js';
-import { PLOT, beside, bird, camera, centre, chick, foresee, grains, lesson, news, project, verdict } from '../client/games/rai_thoc/view.js';
+import { PLOT, beside, bird, camera, centre, chick, foe, foresee, grains, lesson, news, project, verdict } from '../client/games/rai_thoc/view.js';
 import { EVENTS, play } from '../client/games/rai_thoc/voices.js';
 
 const sum = list => list.reduce((a, b) => a + b, 0);
@@ -105,6 +105,18 @@ test('every event of the rules has a voice, and a voice is silent without sound'
   for (const event of EVENTS) assert.doesNotThrow(() => play(event, state));
 });
 
+test('the child across the board thinks, sows, cheers and droops with five whole poses', () => {
+  const state = create(2), poses = [
+    foe(state),
+    foe({ ...state, turn: 1 }),
+    foe({ ...state, turn: 1, beat: { kind: 'drop' } }),
+    foe({ ...state, ended: 'dusk', winner: 1 }),
+    foe({ ...state, ended: 'dusk', winner: 0 }),
+  ];
+  assert.strictEqual(new Set(poses.map(pose => JSON.stringify(pose))).size, 5);
+  for (const pose of poses) assert.deepStrictEqual(Object.keys(pose), ['arms', 'lift', 'stride', 'tiptoe', 'droop']);
+});
+
 test('on every screen the board and both baskets lie between the top bar and the arrows, and a plot is at least 44 px each way', () => {
   for (const [w, h, top] of [[390, 844, 165], [360, 640, 165], [390, 664, 165], [844, 390, 120], [667, 375, 120], [1280, 800, 120], [768, 1024, 165]]) {
     const shot = camera(w, h, top, h - 64), on = point => project(point, { at: shot.at, w, h });
@@ -113,6 +125,8 @@ test('on every screen the board and both baskets lie between the top bar and the
       assert.ok(left >= 0 && right <= w && high >= top && low <= h - 64, `plot ${plot} on ${w}x${h}: ${[left, right, high, low]}`);
       assert.ok(right - left >= 44 && low - high >= 44, `plot ${plot} on ${w}x${h} is ${right - left} by ${low - high}`);
     }
-    for (const [x, , z] of shot.barns) assert.ok(on([x + .62, 0, z])[0] <= w && on([x, 0, z + .62])[1] <= h - 64 && on([x, .34, z - .62])[1] >= top);
+    for (const [x, , z] of shot.layout.barns) assert.ok(on([x + .62, 0, z])[0] <= w && on([x, 0, z + .62])[1] <= h - 64 && on([x, .34, z - .62])[1] >= top);
+    const [x, , z] = shot.layout.foe;
+    assert.ok(on([x, 1.28, z])[1] >= top && on([x - .4, 0, z])[0] >= 0, `the child on ${w}x${h}`);
   }
 });

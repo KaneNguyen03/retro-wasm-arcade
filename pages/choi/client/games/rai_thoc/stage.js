@@ -17,7 +17,7 @@ export function stage(canvas, calm, lost, best) {
         shown.cam.lookAt(...shot.to);
       }
       shown.fit();
-      ground.apply(state, shot.barns, time, calm);
+      ground.apply(state, shot.layout, time, calm, seconds);
       shown.render(state.ended, seconds, whole);
       return true;
     },
