@@ -3,15 +3,26 @@ import { lit } from './parts.js';
 
 export const idle = () => new Promise(go => window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : setTimeout(go, 30));
 
-export const compiled = (renderer, scene, camera) => Promise.race([renderer.compileAsync(scene, camera), new Promise(go => setTimeout(go, 4000))]);
+export const compiled = (renderer, scene, camera) => Promise.race([
+  renderer.compileAsync(scene, camera),
+  new Promise(go => { renderer.domElement.addEventListener('webglcontextlost', go, { once: true }); setTimeout(go, 4000); }),
+]);
+
+const WAIT_MS = 5000;
+const lost = renderer => renderer.getContext().isContextLost();
+const free = async ({ renderer, moving }) => {
+  const from = performance.now();
+  do await idle(); while (!lost(renderer) && (document.hidden || moving?.() && performance.now() - from < WAIT_MS));
+  return !lost(renderer);
+};
 
 export const createPhoto = ({ build, model }) => {
   const taken = new Map(), waiting = [];
   let busy = false;
 
-  const take = async ({ renderer, what, w, h, after }) => {
-    await idle();
-    if (renderer.getContext().isContextLost()) return null;
+  const take = async job => {
+    const { renderer, what, w, h, after } = job;
+    if (lost(renderer) || !await free(job)) return null;
     const room = new T.Scene(), light = lit(room, 5), person = typeof what == 'string', figure = person ? build(what, 3.4) : model(what);
     light.castShadow = false;
     const { size = 1 } = figure.userData.joints ?? {}, at = person ? 3.0 * size : 0, lens = new T.PerspectiveCamera(person ? 9.2 : 11, w / h, 1, 40);
@@ -20,26 +31,28 @@ export const createPhoto = ({ build, model }) => {
     room.add(figure);
     lens.position.set(0, at + (person ? .3 : 1.6), 18);
     lens.lookAt(0, at + (person ? .1 : 0), 0);
-    await idle();
+    if (!await free(job)) return null;
     await compiled(renderer, room, lens);
-    await idle();
-    if (renderer.getContext().isContextLost()) return null;
+    if (lost(renderer) || !await free(job)) return null;
     const from = renderer.domElement, a = w * 2, b = h * 2, full = renderer.getSize(new T.Vector2()), ratio = renderer.getPixelRatio(), res = RES.value.clone();
     const small = from.width < a || from.height < b;
-    if (small) { renderer.setPixelRatio(1); renderer.setSize(a, b, false); }
-    const part = [0, 0, a / renderer.getPixelRatio(), b / renderer.getPixelRatio()];
-    renderer.setViewport(...part);
-    renderer.setScissor(...part);
-    renderer.setScissorTest(true);
-    RES.value.set(a, b);
-    renderer.render(room, lens);
-    const shot = createImageBitmap(from, 0, from.height - b, a, b);
-    RES.value.copy(res);
-    renderer.setScissorTest(false);
-    if (small) renderer.setPixelRatio(ratio);
-    if (small) renderer.setSize(full.x, full.y, false);
-    renderer.setViewport(0, 0, full.x, full.y);
-    after();
+    let shot;
+    try {
+      if (small) { renderer.setPixelRatio(1); renderer.setSize(a, b, false); }
+      const part = [0, 0, a / renderer.getPixelRatio(), b / renderer.getPixelRatio()];
+      renderer.setViewport(...part);
+      renderer.setScissor(...part);
+      renderer.setScissorTest(true);
+      RES.value.set(a, b);
+      renderer.render(room, lens);
+      shot = createImageBitmap(from, 0, from.height - b, a, b);
+    } finally {
+      RES.value.copy(res);
+      renderer.setScissorTest(false);
+      if (small) { renderer.setPixelRatio(ratio); renderer.setSize(full.x, full.y, false); }
+      renderer.setViewport(0, 0, full.x, full.y);
+      after();
+    }
     const canvas = document.createElement('canvas'), picture = await shot;
     canvas.width = a;
     canvas.height = b;
@@ -59,10 +72,10 @@ export const createPhoto = ({ build, model }) => {
     busy = false;
   };
 
-  return (renderer, what, w, h, done, after) => {
+  return (renderer, what, w, h, done, after, moving) => {
     const key = [what, w, h].join();
     if (taken.has(key)) return done(taken.get(key));
-    waiting.push({ renderer, what, w, h, key, done, after });
+    waiting.push({ renderer, what, w, h, key, done, after, moving });
     work();
   };
 };

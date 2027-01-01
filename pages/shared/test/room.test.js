@@ -64,25 +64,26 @@ test('the code sheet refuses a code that is too short with its length, keeps wha
   const account = { 'retro-wasm-arcade:net.account': JSON.stringify({ id: 'a', key: 'k' }), 'retro-wasm-arcade:profile.nickname': 'Lan' };
   const { window, calls } = await open(LOCAL, '?api=' + LOCAL, account), asked = [], net = window.arcadeTables;
   window.arcadeSheet = { ask: async (title, value, opts) => { asked.push([value, opts.body, opts.check(typed)]); return opts.check(typed) ? null : typed; } };
+  const ONLY = 'A code has only A to Z and 2 to 9, without I, L and O.';
   net.listen(() => {}, 'Lan');
   let typed;
-  for (typed of ['abc', 'ABCDEFG0', 'abcd efgh', `${LOCAL}/pho_nghe/?room=bcdefghj`]) {
+  for (typed of ['abc', 'ABCDEFG0', 'ABCDEFGĐ', 'abcd efgh', `${LOCAL}/pho_nghe/?room=bcdefghj`]) {
     net.enterCode(0);
     await new Promise(go => setTimeout(go, 20));
   }
-  assert.deepStrictEqual(asked.map(([value, , why]) => [value, why]), [['', 'A code has 8 characters, this has 3.'], ['abc', 'A code never has 0, O, 1, I or L.'], ['ABCDEFG0', ''], ['abcd efgh', '']]);
+  assert.deepStrictEqual(asked.map(([value, , why]) => [value, why]), [['', 'A code has 8 characters, this has 3.'], ['abc', ONLY], ['ABCDEFG0', ONLY], ['ABCDEFGĐ', ''], ['abcd efgh', '']]);
   assert.match(asked[0][1], /8 letters and digits/);
   assert.deepStrictEqual(calls.map(([, body]) => body.code), ['ABCDEFGH', 'BCDEFGHJ']);
 });
 
 test('a name typed on the page is not asked for again; with none the sheet asks, and says nothing of a profile', async () => {
   for (const [name, sheets] of [['Lan', 0], ['', 1]]) {
-    const { window, list } = await open(LOCAL, '?api=' + LOCAL, { 'retro-wasm-arcade:net.account': JSON.stringify({ id: 'a', key: 'k' }) }, [200, '{}']), asked = [];
+    const { window, list, calls } = await open(LOCAL, '?api=' + LOCAL, { 'retro-wasm-arcade:net.account': JSON.stringify({ id: 'a', key: 'k' }) }, [200, '{}']), asked = [];
     window.arcadeSheet = { ask: async (title, value, opts) => { asked.push(opts.body); return null; } };
     window.arcadeTables.listen(() => {}, name);
     window.arcadeTables.join(2, 'board:pho_nghe');
     await new Promise(go => setTimeout(go, 20));
-    assert.deepStrictEqual([asked.length, list.get('retro-wasm-arcade:profile.nickname')], [sheets, name || undefined]);
+    assert.deepStrictEqual([asked.length, list.get('retro-wasm-arcade:profile.nickname'), calls.length > 0], [sheets, name || undefined, !!name]);
     assert.ok(!asked.some(body => /Profile|Hồ sơ/.test(body)));
   }
 });

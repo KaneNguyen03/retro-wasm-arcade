@@ -967,7 +967,7 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       dirty = true;
     },
     pace: (ms, drew) => quality.frame(ms, drew),
-    photo: (what, a, b, done) => photo(renderer, what, a, b, done, () => { dirty = true; }),
+    photo: (what, a, b, done) => photo(renderer, what, a, b, done, () => { dirty = true; }, () => st.run || fx.busy()),
     end() {
       ended = true;
       renderer.dispose();

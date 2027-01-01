@@ -7,11 +7,11 @@ import { compiled } from './photo.js';
 
 export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { build, photo }) => {
   const quality = watcher(level, n => { seen = ''; graded(n); });
-  const re = new T.WebGLRenderer({ canvas, antialias: smooth && (devicePixelRatio || 1) < 2, alpha: true }), scene = new T.Scene(), stand = new T.Group(), cam = new T.PerspectiveCamera(20, 1, 1, 160), ready = new Map(), SPIN_MS = 6000;
+  const re = new T.WebGLRenderer({ canvas, antialias: smooth && (devicePixelRatio || 1) < 2, alpha: true }), scene = new T.Scene(), stand = new T.Group(), cam = new T.PerspectiveCamera(20, 1, 1, 160), ready = new Map(), SPIN_MS = 6000, FROM = .25;
   re.setClearColor(0, 0);
   lit(scene, 5).castShadow = false;
   scene.add(stand);
-  let now = null, turn = .25, last = 0, gone = false, seen = '', held = false, from = 0, before = 0, drew = false, since = 0, posed = false, fit = false;
+  let now = null, turn = FROM, gone = false, seen = '', held = false, from = 0, before = 0, drew = false, since = 0, posed = false, fit = false;
   const figure = id => {
     if (ready.has(id)) return ready.get(id);
     const g = build(id, 4), { size, tall } = g.userData.joints, q = new T.Group(), one = bake(g);
@@ -29,10 +29,9 @@ export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { bu
     quality.frame(time - before, drew && !document.hidden);
     before = time;
     drew = false;
-    if (!w || document.hidden) { last = time; return; }
+    if (!w || document.hidden) return;
     if (!fit) return;
-    if (!held && !motion.calm && time - since < SPIN_MS) turn += Math.min(60, time - last) * .00042;
-    last = time;
+    if (!held && !motion.calm) turn = FROM + (Math.PI - FROM) * (1 - (1 - Math.max(0, Math.min(1, (time - since) / SPIN_MS))) ** 2);
     const key = `${w}x${h}/${turn.toFixed(3)}`;
     if (key == seen) return;
     seen = key;
@@ -73,7 +72,7 @@ export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { bu
       fit = false;
       compiled(re, scene, cam).then(() => { if (shown == now) { fit = true; since = performance.now(); } });
       held = false;
-      turn = .25;
+      turn = FROM;
       seen = '';
     },
     photo: (what, w, h, done) => photo(re, what, w, h, done, () => { seen = ''; posed = true; }),

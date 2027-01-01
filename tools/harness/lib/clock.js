@@ -133,7 +133,7 @@ const ROOM = ({ seed, rollAfter, chooseAfter }) => {
 
 const TURNS = async ({ fps, seconds, skip, steps }) => {
   const $ = (q) => document.querySelector(q);
-  const out = { cards: [], walks: [], bought: [], rounds: [], replies: [], left: [], answers: [], pieces: [], games: [] };
+  const out = { cards: [], walks: [], bought: [], rounds: [], replies: [], left: [], answers: [], dimmed: [], pieces: [], games: [] };
   let was = "", roll = 0, squares = 0, hid = 0, buy = 0, mine = 0, theirs = 0, opened = 0, skipped = false;
   window.undrawn = true;
   for (let n = 0; n < 4000 && !$("#seats .seat"); n++) {
@@ -155,7 +155,10 @@ const TURNS = async ({ fps, seconds, skip, steps }) => {
       if (was === "my dice" && state === "none") hid = now;
       if (was === "my card" && skipped) out.answers.push(now - opened);
       if (was === "my card") skipped = false;
-      if (state === "my card") opened = now;
+      if (state === "my card") {
+        opened = now;
+        if (skipped) out.dimmed.push(card.matches(".early"));
+      }
       if (was === "their card") theirs = now;
       if (state === "their dice" && buy) { out.bought.push(now - buy); buy = 0; }
       if (state === "my card" && roll) {

@@ -20,11 +20,12 @@ module.exports = async function runBoard(browser, site, api, opts) {
   const check = (name, ok, detail = "") => rec.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
   const players = [];
 
-  const open = async (view, query) => {
+  const open = async (view, query, prepare = () => {}) => {
     const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr, hasTouch: view.touch, isMobile: view.touch });
     const page = await context.newPage();
     const p = { context, page, view, sent: [], refused: [] };
     players.push(p);
+    prepare(p);
     page.on("pageerror", (e) => rec.issues.push({ kind: "page error", text: `${view.name}: ${e}` }));
     page.on("websocket", (ws) => {
       ws.on("framesent", (f) => {
@@ -113,7 +114,13 @@ module.exports = async function runBoard(browser, site, api, opts) {
     check("the invite link opens the room's mode with its code", link.pathname === `/${MODE}/` && link.searchParams.get("room") === code, link.href);
     check("alone, START is off", await a.page.isDisabled('#room [data-k="start"]'));
 
-    const b = await open(PHONE, { lang: "en", room: code.toLowerCase() });
+    const b = await open(PHONE, { lang: "en", room: code.toLowerCase(), name: "Planted" }, (p) => {
+      p.asked = [];
+      p.page.on("request", (r) => { if (r.url().startsWith(api.url) && r.method() === "POST") p.asked.push(new URL(r.url()).pathname); });
+    });
+    await b.page.waitForSelector("#arcade-sheet input", { timeout: WAIT });
+    const before = await b.page.evaluate(() => [localStorage.getItem("retro-wasm-arcade:profile.nickname"), document.querySelector("#arcade-sheet input").value]);
+    check("a name in an invite link is not taken: the sheet asks, and nothing is saved or sent before OK", before[0] === null && before[1] !== "Planted" && b.asked.length === 0, `${before.join(" / ")}; ${b.asked.join(", ") || "no request"}`);
     await named(b, "Bảo");
     await shows(b, "wait");
     await a.page.waitForSelector('#room [data-k="start"]:not(:disabled)', { timeout: WAIT });

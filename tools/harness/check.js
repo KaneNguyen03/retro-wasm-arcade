@@ -698,6 +698,20 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const [bots, friends] = boxes;
           check(`${card}, ${first.fold.width}x${first.fold.height}: the two start buttons are equal, side by side and in view`, bots.w === friends.w && bots.h === friends.h && bots.y === friends.y && friends.x > bots.x && friends.foot <= first.fold.height, JSON.stringify(boxes));
         });
+        await aside(async (tab) => {
+          await tab.goto(`${baseUrl}${card}/?lang=en`);
+          await tab.waitForSelector(".leg img[src]", { timeout: 120000 });
+          const left = await tab.evaluate(() => {
+            const waiting = [...document.querySelectorAll(".leg img")].filter((i) => !i.src).length;
+            document.querySelector("#go").click();
+            return waiting;
+          });
+          await tab.waitForFunction(() => document.querySelector("#load").hidden && document.querySelector("#seats .seat"), null, { timeout: 180000 });
+          const shown = Date.now();
+          await tab.waitForFunction(() => [...document.querySelectorAll("#seats .seat img")].every((i) => i.src), null, { timeout: 60000 });
+          const took = Date.now() - shown;
+          check(`${card}: a game started with portraits still to draw shows every seat's face within 3.5 s of its board`, left > 0 && took <= 3500, `${left} portraits left, ${took} ms`);
+        });
         for (const [state, search, what] of [["start", "", "the start page"], ["roll", `&go=1&${PAGE_STILLS_GAME}`, "the dice waiting for a tap"], ["squares", `&go=1&${PAGE_STILLS_GAME}`, "squares lit for a choice"]]) {
           await aside(async (tab) => {
             await tab.addInitScript(clock.CLOCK);
@@ -730,7 +744,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             await tab.evaluate(() => { document.querySelector("#friends").hidden = false; });
             await stills(tab, "first-chooser", "the chooser");
             await tab.click("#friends");
-            await tab.waitForURL(`**/${PAGE_MODES.at(-1)}/**friends=1**`, { timeout: 60000 });
+            await tab.waitForURL(`**/${chooser.modes[0].id}/**friends=1**`, { timeout: 60000 });
           });
           await aside(async (tab) => {
             await tab.goto(`${baseUrl}${card}/?lang=${lang}`);
@@ -749,6 +763,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             await tab.addInitScript(clock.CLOCK);
             await tab.goto(`${baseUrl}${card}/?lang=${lang}&go=1&auto=1&speed=4&motion=less&${first.end}`);
             check(`${card}, ${lang}: the game ${first.end} comes to its end`, await tab.evaluate(clock.FINISHED), "no end in 600 simulated seconds");
+            check(`${card}, ${lang}: the winner's portrait is there when the end panel opens`, await tab.evaluate(() => Boolean(document.querySelector("#ef").getAttribute("src"))), "an empty box");
             await stills(tab, "first-end", "the end panel", () => tab.evaluate(() => window.simulate(0.5, 10)));
           });
         }
@@ -787,7 +802,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const seen = await tab.evaluate(clock.TURNS, { fps: 60, seconds: 30, skip: true });
           const walks = seen.walks.map((w) => w.ms);
           check(`${card}: a tap during the player's own walk ends it at once`, walks.length >= 2 && Math.max(...walks) <= 500, seconds(walks));
-          check(`${card}: after a skip a card takes no press for ${limit.thumb} ms`, seen.answers.length >= 2 && Math.min(...seen.answers) > limit.thumb - 17, seconds(seen.answers));
+          check(`${card}: after a skip a card takes no press for ${limit.thumb} ms, and is dimmed for that time`, seen.dimmed.every(Boolean) && seen.answers.length >= 2 && Math.min(...seen.answers) > limit.thumb - 17, seconds(seen.answers));
           check(`${card}: after a skip the next purchase plays its scene in full, at least ${limit.scene} ms`, seen.bought.length >= 1 && Math.min(...seen.bought) >= limit.scene, seconds(seen.bought));
           check(`${card}: after a skip every piece stands on the square the rules give it`, seen.pieces.length >= 4 && seen.pieces.every((p) => p.split(",").every((q) => new Set(q.split(":")).size === 1)), seen.pieces.join(" / "));
         } finally {

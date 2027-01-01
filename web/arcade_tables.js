@@ -480,9 +480,7 @@
       window.clearTimeout(retryTimer);
       retryTimer = 0;
       status = 3;
-      if (arena) {
-        typed = "";
-      }
+      typed = "";
       window.clearTimeout(stable);
       stable = window.setTimeout(function () {
         retries = 0;
@@ -624,7 +622,6 @@
     });
   }
 
-  // A code as typed, or the one in a pasted link; "" for neither.
   function codeIn(raw) {
     var m = new RegExp("[?&]room=(" + CODE + ")", "i").exec(raw);
     var code = (m ? m[1] : raw).toUpperCase().replace(/[^0-9A-Z]/g, "");
@@ -638,9 +635,9 @@
     var opts = listener && {
       body: say(lang, "A code has " + length + " letters and digits. A link works too.", "Mã có " + length + " chữ và số. Dán cả liên kết cũng được."),
       check: function (raw) {
-        var n = raw.replace(/[^0-9A-Za-z]/g, "").length;
+        var n = Array.from(raw.normalize("NFC").replace(/[^\p{L}\p{N}]/gu, "")).length;
         typed = raw;
-        return codeIn(raw) ? "" : n === length ? say(lang, "A code never has 0, O, 1, I or L.", "Mã không bao giờ có 0, O, 1, I hay L.") : say(lang, "A code has " + length + " characters, this has " + n + ".", "Mã có " + length + " ký tự, ở đây có " + n + ".");
+        return codeIn(raw) ? "" : n === length ? say(lang, "A code has only A to Z and 2 to 9, without I, L and O.", "Mã chỉ có A đến Z và 2 đến 9, không có I, L, O.") : say(lang, "A code has " + length + " characters, this has " + n + ".", "Mã có " + length + " ký tự, ở đây có " + n + ".");
       },
     };
     var asked = window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), listener || flags & 8 ? typed : "", opts);

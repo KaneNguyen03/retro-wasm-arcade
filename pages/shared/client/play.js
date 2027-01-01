@@ -27,7 +27,7 @@ const el = (tag, name, text) => {
   if (text != null) e.textContent = text;
   return e;
 };
-const TILE = 96;
+const TILE = 96, WON = [150, 96];
 const css = n => '#' + n.toString(16).padStart(6, '0');
 const Q = new URLSearchParams(location.search);
 const keep = (key, value) => {
@@ -42,7 +42,7 @@ let chosen = [Q.get('speed'), keep('speed')].map(Number).find(x => [1, 2, 4].inc
 let auto = ['1', 'duel'].includes(Q.get('auto'));
 let loud = keep('sound') != 'off';
 let count = 4, map = fallbackMap, seats = 4, me = 0, mine = isPerson(keep('person')) ? keep('person') : defaultPerson;
-let nick = tidy(Q.get('name') ?? keep('name'));
+let nick = tidy(Q.get('name') ?? keep('name')), ours = !Q.has('name');
 let stage = null, waking = false, flat = false;
 let board = null, run = 0, team = [], colors = [], asking = null, log = [], shown = {}, near = '', playing = 0;
 let W = 0, H = 0, wide = false;
@@ -88,27 +88,33 @@ const held = () => document.hidden || !online && !$('#menu').hidden;
 let waiting = [];
 const resume = () => { if (!held()) for (const go of waiting.splice(0)) go(); };
 const TO_CHOOSE = 16, THUMB_MS = 500, naps = new Set();
-let rushing = false, away = false, sceneAt = Infinity, rushedAt = -THUMB_MS, landed = null;
+let rushing = null, thumb = false, away = false, sceneAt = Infinity, rushedAt = -THUMB_MS, landed = null;
 const nap = ms => new Promise(go => {
   const end = () => { clearTimeout(timer); naps.delete(end); go(); }, timer = setTimeout(end, ms);
   naps.add(end);
 });
 const calmly = (at = performance.now()) => {
-  if (rushing) rushedAt = performance.now();
-  rushing = false;
+  if (rushing && thumb) rushedAt = performance.now();
+  rushing = null;
   sceneAt = at;
 };
 const early = () => performance.now() - rushedAt < THUMB_MS;
-const rush = async () => {
+const dimmed = c => {
+  if (!early()) return;
+  c.classList.add('early');
+  setTimeout(() => c.classList.remove('early'), THUMB_MS);
+};
+const rush = async tapped => {
   if (rushing || !board) return;
-  rushing = true;
-  for (const id = run; rushing && id == run && !held();) {
+  const mine = rushing = {};
+  thumb = !!tapped;
+  for (const id = run; rushing == mine && id == run && !held();) {
     for (const end of [...naps]) end();
     board.skip();
     tickTrays(9);
     await new Promise(r => setTimeout(r));
   }
-  rushing = false;
+  if (rushing == mine) rushing = null;
 };
 const pause = async (ms, id) => {
   if (!rushing) await nap(ms / speed);
@@ -450,6 +456,7 @@ const ask = spec => new Promise((done, stop) => {
     for (const e of c.querySelectorAll('[data-i]')) e.setAttribute('aria-pressed', 'false');
   }
   const opened = performance.now();
+  dimmed(c);
   asking = { done: pick, auto: () => end(stop)(new Auto()), tiles: spec.tiles || [], keys: spec.keys };
   for (const e of c.querySelectorAll('button')) e.onclick = press => {
     if (!asking || early() || press.detail > 1 && performance.now() - opened < 400) return;
@@ -611,6 +618,7 @@ const selling = ({ seat: p, bill, short, pick }) => new Promise((done, stop) => 
   for (const e of c.querySelectorAll('[data-i]')) e.onclick = () => toggle(+e.dataset.i);
   c.querySelector('[data-v="auto"]').onclick = () => { chosen.clear(); for (const i of bits(pick)) chosen.add(i); cue('tap'); draw(); };
   main.onclick = () => early() || end(done, [...chosen].reduce((m, i) => m | 1 << i, 0));
+  dimmed(c);
   draw();
   c.querySelector('[data-i]').focus({ preventScroll: true });
 });
@@ -1090,7 +1098,7 @@ const finish = (id, again, { winner: w, how } = cur()) => {
   const worth = s.P.filter((P, p) => P.alive && !absent(p)).map(P => P.worth), more = apart(worth), same = how > 3 && worth.filter(n => n == s.P[w].worth).length > 1;
   $('#ew').textContent = TEXT[lang].how[how] + (same ? '. ' + t('samesum') : '');
   e.style.setProperty('--own', color(w));
-  picture($('#ef'), team[w], 150, 96);
+  picture($('#ef'), team[w], ...WON);
   $('#el').replaceChildren(...s.P.map((P, p) => ({ P, p })).filter(x => !absent(x.p))
     .sort((a, b) => (b.p == w) - (a.p == w) || b.P.alive - a.P.alive || b.P.worth - a.P.worth)
     .map(({ P, p }, i) => {
@@ -1232,6 +1240,7 @@ async function mount(id, again) {
     e.hidden = absent(p);
     return e;
   }));
+  for (const [p, who] of team.entries()) if (!absent(p)) board.photo(who, ...WON, () => {});
   source = moving({ rules, page, random });
   hud();
   layout();
@@ -1280,10 +1289,14 @@ const peek = i => {
 };
 const mineNow = () => !asking && !rushing && !away && playing == me && performance.now() - sceneAt > 250;
 const skips = e => mineNow() && !e.target.closest('button, a, input, label, #start, #room, #load, #menu, #end');
-addEventListener('keydown', e => { if ([' ', 'Enter'].includes(e.key) && !e.repeat && board && skips(e)) rush(); });
+addEventListener('keydown', e => {
+  if (![' ', 'Enter'].includes(e.key)) return;
+  if (e.repeat) { if (e.target.closest('#card')) e.preventDefault(); }
+  else if (board && skips(e)) rush(true);
+});
 document.addEventListener('click', e => {
   if (!board) return;
-  if (e.detail < 2 && skips(e)) return rush();
+  if (e.detail < 2 && skips(e)) return rush(true);
   if (e.target.id != 'c') return;
   const i = board.pick(e.clientX / W, e.clientY / H), choice = asking?.tiles.find(q => q.i == i);
   if (!choice) peek(i);
@@ -1427,6 +1440,7 @@ addEventListener('keydown', e => { if (e.key == 'Escape' && !$('#menu').hidden) 
 const typed = e => {
   const field = e.target, text = field.value.normalize('NFC'), at = field.selectionStart;
   nick = tidy(text);
+  ours = true;
   keep('name', nick);
   if (e.isComposing || cut(text) == field.value) return;
   field.value = cut(text);
@@ -1469,7 +1483,7 @@ document.addEventListener('visibilitychange', () => {
 });
 const spread = text => [...text].reduce((n, c) => n * 31 + c.charCodeAt(0) >>> 0, 7);
 const meet = friends({
-  $, el, mode: theme.mode, t, cue, lang: () => lang, nick: () => nick, version: () => X.rules_version(), front,
+  $, el, mode: theme.mode, t, cue, lang: () => lang, nick: () => ours ? nick : '', version: () => X.rules_version(), front,
   interrupt: page.interrupt,
   time(p, left, sent) {
     away = sent;

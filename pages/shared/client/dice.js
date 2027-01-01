@@ -155,6 +155,7 @@ const make = () => {
         cue('rattle');
         if (t >= SHAKE) { mode = 'throw'; t -= SHAKE; }
       } else if (mode == 'throw') {
+        let landed = '';
         dice.forEach((d, i) => {
           const u = Math.min(1, Math.max(0, (t - i * LAG) / THROW)), e = 1 - (1 - u) ** 2;
           d.q.setFromAxisAngle(d.axis, d.spin * (1 - u) ** 1.9).multiply(d.goal);
@@ -162,8 +163,9 @@ const make = () => {
           d.at.y = .05 + reach(d.q) + height(u);
           const was = d.beat;
           while (d.beat < LANDINGS.length && u >= LANDINGS[d.beat]) d.beat++;
-          if (d.beat > was && was < 3) cue(was ? 'rattle' : 'dice');
+          if (d.beat > was && was < 3 && landed != 'dice') landed = was ? 'rattle' : 'dice';
         });
+        if (landed) cue(landed);
         if (t >= THROW + LAG) finish(t - THROW - LAG);
       } else {
         if (!done) return;
