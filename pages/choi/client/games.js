@@ -3,7 +3,7 @@ export const GAMES = [
     id: 'bat_muoi',
     vi: 'Thạch Sùng Ơi',
     en: 'Psst, Gecko!',
-    listed: false,
+    listed: true,
     players: 1,
     minutes: 1,
     how: { vi: 'Soi đèn pin dụ muỗi đến cho thạch sùng ăn, đừng làm Tí thức', en: 'Lead mosquitoes by torchlight to the gecko while Tí sleeps' },
