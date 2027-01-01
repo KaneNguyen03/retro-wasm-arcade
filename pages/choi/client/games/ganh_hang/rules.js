@@ -3,7 +3,7 @@ import { draw } from '../../rng.js';
 export const TICKS = 60;
 export const ROUND = 75 * TICKS;
 export const WALK = 36;
-export const LIMIT = 5;
+export const LIMIT = 4;
 export const GRACE = 110;
 export const SPILLS = 3;
 export const ROOM = 6;
@@ -17,7 +17,7 @@ export const NEW = { slope: 2, pineapple: 2, cat: 3, pair: 4, hurry: 5 };
 
 const CAT_STAYS = 4;
 const STEP_UP = 25 * TICKS;
-const TOP_BONUS = 5;
+const TOP_BONUS = 10;
 
 export const level = ({ round, tick }) => round + (tick - tick % STEP_UP) / STEP_UP;
 export const patience = (now, hurry) => Math.max(300 - 30 * now, 150) - (hurry ? 60 : 0);
@@ -26,6 +26,7 @@ export const load = (state, side) => weigh(state.baskets[side]) + (state.cat.sta
 export const lean = state => load(state, 1) - load(state, 0) + state.slope;
 export const has = (state, side, { good, count }) => state.baskets[side].filter(one => one == good).length >= count;
 export const fits = (state, side, { count }) => state.baskets[side].length + count <= ROOM;
+export const bonus = ({ streak }) => Math.min(2 * streak, TOP_BONUS);
 export const able = (state, side, guest = state.queue[0]) => (guest.gives ? fits : has)(state, side, guest);
 
 const pick = (state, list) => list[draw(state, list.length)];
@@ -96,10 +97,11 @@ function serve(state, side) {
     return onward(state, 'take', side);
   }
   for (let i = 0; i < count; i++) basket.splice(basket.lastIndexOf(good), 1);
-  state.streak = Math.abs(lean(state)) <= 1 ? state.streak + 1 : 0;
-  state.score += PRICE[good] * count * (hurry ? 2 : 1) + Math.min(state.streak, TOP_BONUS);
+  const off = Math.abs(lean(state));
+  state.streak = off <= 1 ? state.streak + 1 : 0;
+  if (off <= LIMIT) state.score += PRICE[good] * count * (hurry ? 2 : 1) + bonus(state);
   state.sold += count;
-  return onward(state, state.streak ? 'level' : 'sell', side);
+  return onward(state, state.streak ? 'level' : off > LIMIT ? 'unpaid' : 'sell', side);
 }
 
 function tip(state) {

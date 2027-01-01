@@ -12,7 +12,7 @@ test('a finger picks the half of the page it is on, and the arrows and A and D d
 
 test('the heavy side hangs lower, and the colour warns before the pole tips', () => {
   assert.ok(tilt(leaning(4)) < tilt(leaning(1)) && tilt(leaning(1)) < 0 && tilt(leaning(-3)) > 0);
-  assert.deepStrictEqual([0, 3, 4, LIMIT, LIMIT + 1].map(by => calmness(leaning(by))), ['good', 'good', 'near', 'near', 'bad']);
+  assert.deepStrictEqual([0, 2, 3, LIMIT, LIMIT + 1].map(by => calmness(leaning(by))), ['good', 'good', 'near', 'near', 'bad']);
 });
 
 test('the street moves on without a jump, and the guest in front stands before the seller', () => {

@@ -25,7 +25,7 @@ export function spotOf(id, far) {
 
 export const calmness = state => {
   const off = Math.abs(lean(state));
-  return off > LIMIT ? 'bad' : off > 3 ? 'near' : 'good';
+  return off > LIMIT ? 'bad' : off > LIMIT - 2 ? 'near' : 'good';
 };
 
 export const pace = state => (state.walk ? 1 : clamp(state.wait / patience(level(state), state.queue[0].hurry)));

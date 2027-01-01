@@ -42,6 +42,6 @@ const SHOTS = {
     run([294, 277, 220], .2, { d: .34, v: .15, type: 'sawtooth', cut: 900 });
   },
 };
-const SAME = { full: 'lacks', none: 'left', packed: 'left' };
+const SAME = { full: 'lacks', unpaid: 'lacks', none: 'left', packed: 'left' };
 
 export const sing = (event, good, streak) => SHOTS[SAME[event] ?? event]?.(LOW[good] ?? 1, streak);

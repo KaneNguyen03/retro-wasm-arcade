@@ -1,5 +1,5 @@
 import { el, play, write } from '../../play.js';
-import { SPILLS, ROUND, TICKS, WEIGHT, able, create, lean, step } from './rules.js';
+import { SPILLS, ROUND, TICKS, WEIGHT, able, bonus, create, lean, step } from './rules.js';
 import { stage } from './stage.js';
 import { TEXT } from './text.js';
 import { calmness, lesson, pace, scales, sideOf } from './view.js';
@@ -22,10 +22,7 @@ body { background: #ffd9a0 }
 #slip b { display: block; font-size: 18px; font-weight: inherit }
 @media (min-aspect-ratio: 1/1) {
   #slip { left: 50%; right: auto; width: min(96vw, 560px); transform: translateX(-50%) }
-}
-@media (min-aspect-ratio: 1/1) and (max-height: 600px) {
   #words { justify-items: start; max-width: 270px; text-align: left }
-  #words p { font-size: 14px }
 }
 `;
 
@@ -56,9 +53,9 @@ const game = play({
     step(state, side);
     for (const event of state.events) {
       sing(event, state.moved?.good, state.streak);
-      if (event == 'sell' || event == 'level') done.sell += 1;
+      if (['sell', 'level', 'unpaid'].includes(event)) done.sell += 1;
       if (event == 'take') done.take += 1;
-      if (t.notes[event]) game.note(event == 'level' ? `${t.notes.level} +${Math.min(state.streak, 5)}` : t.notes[event]);
+      if (t.notes[event]) game.note(event == 'level' ? `${t.notes.level} +${bonus(state)}` : t.notes[event]);
     }
     if (state.ended) sing(state.ended);
   },
@@ -70,7 +67,7 @@ const game = play({
     write(time.name, `${t.time} ${Math.ceil(state.timeLeft / TICKS)}`);
     wait.fill.style.cssText = `width: ${100 * part}%; background: ${part > .35 ? '#4fa35a' : '#e07b2e'}`;
     asks.dataset.gives = guest.gives;
-    write(asks, `${guest.gives ? t.takes : t.sells}: ${guest.count > 1 ? `${guest.count} ` : ''}${t[guest.good]}, ${guest.count * WEIGHT[guest.good]} kg${guest.hurry ? ` (${t.hurry})` : ''}`);
+    write(asks, `${guest.gives ? t.takes : t.sells}: ${guest.count > 1 ? `${guest.count} ` : ''}${t[guest.good]}, ${guest.count * WEIGHT[guest.good]} kg${guest.hurry ? `, ${t.hurry}` : ''}`);
     for (const side of [0, 1]) {
       const cell = cells[side], count = state.baskets[side].filter(good => good == guest.good).length;
       cell.box.dataset.is = able(state, side) ? 'yes' : 'no';

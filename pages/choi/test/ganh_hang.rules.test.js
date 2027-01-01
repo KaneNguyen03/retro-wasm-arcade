@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { TEXT } from '../client/games/ganh_hang/text.js';
-import { AHEAD, CAT, GOODS, GRACE, LIMIT, NEW, ROOM, ROUND, SLOPE, SPILLS, WALK, WEIGHT, able, create, lean, level, patience, step } from '../client/games/ganh_hang/rules.js';
+import { AHEAD, CAT, GOODS, GRACE, LIMIT, NEW, ROOM, ROUND, SLOPE, SPILLS, WALK, WEIGHT, able, bonus, create, lean, level, patience, step } from '../client/games/ganh_hang/rules.js';
 import { sameWords } from './words.js';
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => i + 1);
@@ -61,9 +61,28 @@ test('a sale takes the good from the tapped basket, and only a level pole earns 
   const even = step(facing(), 1);
   assert.deepStrictEqual([even.baskets, even.score, even.sold, even.streak], [[['melon', 'mango'], ['mango', 'herb']], 3, 1, 0]);
   const level = step(facing(), 0);
-  assert.deepStrictEqual([level.baskets[0], level.score, level.streak, level.events.includes('level')], [['melon'], 4, 1, true]);
+  assert.deepStrictEqual([level.baskets[0], level.score, level.streak, level.events.includes('level')], [['melon'], 5, 1, true]);
   assert.strictEqual(level.walk, WALK);
   assert.strictEqual(level.queue.length, AHEAD);
+});
+
+test('a sale that leaves the pole tipped earns nothing, and the bonus grows with the streak up to its top', () => {
+  const tipped = step(facing({ baskets: [['melon', 'melon'], ['mango']] }), 1);
+  assert.deepStrictEqual([tipped.events.includes('unpaid'), tipped.score, tipped.sold], [true, 0, 1]);
+  assert.deepStrictEqual([0, 1, 4, 5, 9].map(streak => bonus({ streak })), [0, 2, 8, 10, 10]);
+});
+
+test('hammering both sides earns less than thinking before each tap', () => {
+  const middle = all => all.map(({ score }) => score).sort((a, b) => a - b)[all.length >> 1];
+  const thinks = middle(SEEDS.map(seed => play(seed, PLAYERS.level).state));
+  for (const every of [8, 21, 35]) {
+    const hammered = SEEDS.map(seed => {
+      const state = create(seed);
+      for (let n = 0; !state.ended;) step(state, state.tick % every ? null : n++ % 2);
+      return state;
+    });
+    assert.ok(middle(hammered) < thinks, `a tap every ${every} ticks`);
+  }
 });
 
 test('a basket without the good, or a full one, keeps the guest waiting', () => {
