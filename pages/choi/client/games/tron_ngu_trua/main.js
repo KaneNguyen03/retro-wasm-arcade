@@ -32,7 +32,9 @@ const bars = ['cover', 'stir', 'time'].map(key => {
 el('p', main, t.draft, 'margin-top: 14px; font-size: 13px');
 
 let state = create(Date.now());
-let holding = false;
+let started = false;
+let holder = null;
+let endedAt = 0;
 let shown = 0;
 let note = '';
 let noteLeft = 0;
@@ -62,15 +64,16 @@ function draw() {
     fill.style.width = `${width}%`;
     fill.style.background = color;
   }
-  const end = state.ended ? `${state.ended == 'caught' ? t.caught : t.timeUp} ${t.again}` : note;
+  const end = state.ended ? `${state.ended == 'caught' ? t.caught : t.timeUp} ${t.again}` : started ? note : t.start;
   status.textContent = `${t.noon} ${state.noon} · ${t.score} ${state.score}${state.bird * 2 > PATIENCE ? ` · ${t.bird}…` : ''}\n${end}`;
 }
 
 function frame(now) {
-  owed = Math.min(owed + (now - last) * TICKS / 1000, 6);
+  owed = started ? Math.min(owed + (now - last) * TICKS / 1000, 6) : 0;
   last = now;
+  if (state.ended && !endedAt) endedAt = now;
   for (; owed >= 1; owed -= 1) {
-    step(state, holding);
+    step(state, holder !== null);
     if (state.event == 'creak' || state.event == 'call') [note, noteLeft] = [t[state.event], TICKS];
     else if (noteLeft > 0 && --noteLeft == 0) note = '';
   }
@@ -79,12 +82,21 @@ function frame(now) {
 }
 
 function press(event) {
-  if (event.target.closest('a') || (event.type == 'keydown' && event.code != 'Space')) return;
+  const key = event.type == 'keydown';
+  if (event.target.closest?.('a') || (key && event.code != 'Space')) return;
   event.preventDefault();
-  if (state.ended && !event.repeat) state = create(Date.now());
-  else holding = true;
+  if (event.repeat || holder !== null) return;
+  if (!started) started = true;
+  else if (!state.ended) holder = key ? 'Space' : event.pointerId;
+  else if (endedAt && performance.now() - endedAt >= 500) {
+    state = create(Date.now());
+    [note, noteLeft, endedAt] = ['', 0, 0];
+  }
 }
-const release = () => { holding = false; };
+
+function release(event) {
+  if (event.type == 'blur' || holder === (event.type == 'keyup' ? event.code : event.pointerId)) holder = null;
+}
 
 addEventListener('pointerdown', press);
 addEventListener('keydown', press);

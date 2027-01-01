@@ -91,14 +91,14 @@ test('always holding is caught in noon 1, and never moving loses noon 1 on time'
   }
 });
 
-test('a scripted player who sees the house 15 ticks late passes noon 8 on each of 200 seeds', (t) => {
+test('a scripted player who sees the house 15 ticks late, and knows how long the fan and the motorbike last, passes noon 5 on each of 200 seeds', (t) => {
   const runs = SEEDS.map(seed => play(seed, scripted));
-  for (const [i, { state }] of runs.entries()) assert.ok(state.noon > 8, `seed ${SEEDS[i]}: ${state.ended} in noon ${state.noon}`);
+  for (const [i, { state }] of runs.entries()) assert.ok(state.noon > 5, `seed ${SEEDS[i]}: ${state.ended} in noon ${state.noon}`);
   const sorted = pick => runs.map(pick).sort((a, b) => a - b);
   const line = (name, list, unit = 1) => `${name} ${list[0] / unit} / ${list[list.length >> 1] / unit} / ${list.at(-1) / unit}`;
   const seconds = ticks => (ticks - ticks % 6) / 6;
   t.diagnostic(`lowest / middle / highest of 200 runs: ${line('last noon', sorted(r => r.state.noon))}; ${line('seconds', sorted(r => seconds(r.state.tick)), 10)}; ${line('score', sorted(r => r.state.score))}`);
-  for (let noon = 1; noon <= 8; noon++) {
+  for (let noon = 1; noon <= 5; noon++) {
     t.diagnostic(`noon ${noon}, limit ${level(noon).time / TICKS} s: ${line('seconds', sorted(r => seconds(r.gates[noon - 1] - (r.gates[noon - 2] ?? 0))), 10)}`);
   }
 });
@@ -120,7 +120,7 @@ test('a noon has its new thing from the noon the design names, and specials neve
       assert.strictEqual(state.tiles.length, level(noon).tiles);
       for (const [kind, from] of [['creak', 2], ['bird', 3], ['cat', 5]]) assert.strictEqual(state.tiles.includes(kind), noon >= from, `seed ${seed}, noon ${noon}, ${kind}`);
       assert.strictEqual(state.covers.some(c => c.kind == 'bike'), noon >= 4);
-      assert.ok(state.covers.every(c => c.left == 0 && c.off >= 100));
+      assert.ok(state.covers.every(c => c.left == 0 && c.off >= 80));
       assert.deepStrictEqual([state.tiles[0], state.tiles.at(-1)], ['plain', 'plain']);
       assert.ok(!/creak,(creak|cat)|cat,creak|bird,(creak|cat)|(creak|cat),bird|bird,bird,bird/.test(state.tiles.join()), state.tiles.join());
       state.pos = state.tiles.length * TILE - STEP;
@@ -148,7 +148,7 @@ test('cover, a creaky tile, the mynah and the cat each cost what the design says
   const across = house(0, 500);
   assert.deepStrictEqual([go(across, 'h'.repeat(70) + '.'), across.stir, across.score], [[], 0, 2]);
   const stopped = house(1, 500);
-  assert.deepStrictEqual([go(stopped, 'h..h.'), stopped.stir], [['creak', 'creak'], 500 - 1]);
+  assert.deepStrictEqual([go(stopped, 'h..h.'), stopped.stir], [['creak', 'creak'], 700 - 1]);
 
   const waiting = house(2, 500);
   assert.deepStrictEqual([go(waiting, '.'.repeat(PATIENCE - 1)), waiting.stir], [[], 0]);
@@ -168,4 +168,61 @@ test('cover, a creaky tile, the mynah and the cat each cost what the design says
   assert.deepStrictEqual(warned.slice(0, 3), [[WARN + 1, 0], [WARN, WARN], [WARN - 1, WARN - 1]]);
   assert.deepStrictEqual(warned.slice(-3), [[1, 1], [0, 0], [0, 0]]);
   assert.ok(fading.covers[0].off > 0);
+});
+
+test('a gate gives a point for its tile and one for each whole second left, and a full meter on the same tick wins', () => {
+  const atGate = (timeLeft, stir) => {
+    const state = create(5);
+    state.pos = state.tiles.length * TILE - STEP;
+    state.timeLeft = timeLeft;
+    state.stir = stir;
+    step(state, true);
+    return [state.noon, state.score, state.event, state.ended];
+  };
+  assert.deepStrictEqual(atGate(61, 0), [2, 2, 'gate', '']);
+  assert.deepStrictEqual(atGate(1, 0), [2, 1, 'gate', '']);
+  assert.deepStrictEqual(atGate(61, FULL - 1), [1, 1, '', 'caught']);
+
+  const late = create(5);
+  late.timeLeft = 1;
+  step(late, false);
+  assert.deepStrictEqual([late.ended, late.timeLeft, late.score], ['time', 0, 0]);
+
+  const over = create(1);
+  over.tiles[0] = 'creak';
+  over.stir = FULL - 350;
+  step(over, true);
+  step(over, false);
+  assert.deepStrictEqual([over.ended, over.event, over.stir], ['caught', 'creak', FULL]);
+  const kept = structuredClone(over);
+  assert.deepStrictEqual([step(over, true).event, step(over, false).event], ['', '']);
+  assert.deepStrictEqual(over, { ...kept, event: '' });
+});
+
+test('with the clock held back, the scripted player crosses noons 1 to 8 on each of 200 seeds: no house is impossible', () => {
+  for (const seed of SEEDS) {
+    const { state } = play(seed, scripted, now => {
+      if (now.noon <= 8) now.timeLeft = level(1).time;
+    });
+    assert.ok(state.noon > 8, `seed ${seed}: ${state.ended} in noon ${state.noon}`);
+  }
+});
+
+test('the same seed gives the same tiles and the same first noise in noons 1 to 5, however long the player takes', () => {
+  const houses = (seed, wait) => {
+    const state = create(seed);
+    return Array.from({ length: 5 }, () => {
+      const house = JSON.stringify([state.tiles, state.covers]);
+      for (let i = 0; i < wait; i++) step(state, false);
+      state.stir = 0;
+      state.pos = state.tiles.length * TILE - STEP;
+      step(state, true);
+      return house;
+    });
+  };
+  for (const seed of SEEDS) {
+    assert.deepStrictEqual(houses(seed, 400), houses(seed, 0), `seed ${seed}`);
+    assert.strictEqual(new Set(houses(seed, 0)).size, 5);
+  }
+  assert.notDeepStrictEqual(houses(1, 0), houses(2, 0));
 });

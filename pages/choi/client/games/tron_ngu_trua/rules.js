@@ -5,14 +5,14 @@ export const WARN = 30;
 export const FULL = 1000;
 export const PATIENCE = 90;
 
-const CREAK = 250;
+const CREAK = 350;
 const CALL = 300;
 const CAT = 40;
 
 export const level = noon => ({
   tiles: Math.min(12 + noon, 20),
-  time: Math.max(1830 - 30 * noon - 150 * Math.max(noon - 8, 0), 0),
-  creep: Math.min(8 + 2 * noon, 30),
+  time: Math.max(1830 - 30 * noon - 150 * Math.max(noon - 5, 0), 0),
+  creep: Math.min(7 + 2 * noon, 30),
   creaks: noon < 2 ? 0 : Math.min(noon, 6),
   bird: noon >= 3,
   bike: noon >= 4,
@@ -32,13 +32,14 @@ const between = (state, low, high) => low + draw(state, high - low + 1);
 const SPANS = {
   fan: (state, on) => level(state.noon).fan[on ? 0 : 1],
   cicadas: (state, on) => (on ? between(state, 50, 110) : between(state, 80, 200)),
-  bike: (state, on) => (on ? 240 : between(state, 480, 780)),
+  bike: (state, on) => (on ? 180 : between(state, 480, 780)),
 };
 
 const cover = (kind, off) => ({ kind, left: 0, off, warn: 0 });
 
 function startNoon(state) {
   const { tiles, creaks, bird, bike, cat } = level(state.noon);
+  state.rng = (state.seed + Math.imul(state.noon, 0x9e3779b1)) >>> 0;
   const kinds = Array(tiles).fill('plain');
   const place = (kind, width) => {
     for (let tries = 0; tries < 20; tries++) {
@@ -50,7 +51,7 @@ function startNoon(state) {
   if (cat) place('cat', 1);
   for (let i = 0; i < creaks; i++) place('creak', 1);
   state.tiles = kinds;
-  state.covers = [cover('fan', between(state, 100, 150)), cover('cicadas', between(state, 100, 180))];
+  state.covers = [cover('fan', between(state, 80, 150)), cover('cicadas', between(state, 100, 180))];
   if (bike) state.covers.push(cover('bike', between(state, 120, 480)));
   state.pos = 0;
   state.stir = 0;
@@ -68,7 +69,10 @@ export function create(seed) {
 const tileAt = (state, pos) => state.tiles[(pos - pos % TILE) / TILE] ?? 'plain';
 
 export function step(state, holding) {
-  if (state.ended) return state;
+  if (state.ended) {
+    state.event = '';
+    return state;
+  }
   const covered = state.covers.some(c => c.left > 0);
   state.tick += 1;
   state.event = '';
