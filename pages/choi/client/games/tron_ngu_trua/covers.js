@@ -45,7 +45,7 @@ export function curtain(parent, at) {
   settle(g);
   return {
     apply({ power }, time, calm) {
-      const puffed = 1 + power * (2.4 + wave(time, 6, calm));
+      const puffed = 1 + power * (1.5 + .6 * wave(time, 6, calm));
       sheet.scale.x = puffed;
       sheet.position.x = .025 * puffed;
       cloth.rotation.z = .1 * power;

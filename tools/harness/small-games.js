@@ -76,15 +76,15 @@ async function main() {
       continue;
     }
     const open = async (width, height, query = {}) => {
-      const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 1000, deviceScaleFactor: 1.5, locale: "vi-VN" });
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 1000, deviceScaleFactor: 1.25, locale: "vi-VN" });
       const page = await context.newPage();
-      const where = `${id} ${width}x${height}`;
+      let where = `${id} ${width}x${height}`;
       page.on("pageerror", (e) => fail(`${where}: page error: ${String(e).slice(0, 300)}`));
       page.on("console", (m) => m.type() == "error" && fail(`${where}: console error: ${m.text().slice(0, 300)}`));
       await page.addInitScript(COUNT);
       await page.goto(`${server.url}choi/${id}/?${new URLSearchParams({ seed: 7, ...query })}`);
       await page.waitForFunction(() => window.choi && window.__seen.frames > 4, null, { timeout: WAIT_MS });
-      const middle = [width / 2, height * 0.7];
+      let middle = [width / 2, height * 0.7];
       const g = {
         page,
         change: (fn) => page.evaluate(`(${fn})(window.choi.state)`),
@@ -94,6 +94,12 @@ async function main() {
           await page.waitForFunction((t) => window.choi.state.tick >= t || window.choi.state.ended, to, { timeout: WAIT_MS, polling: 50 });
         },
         wait: (ms) => page.waitForTimeout(ms),
+        async size(wide, tall) {
+          [width, height] = [wide, tall];
+          where = `${id} ${width}x${height}`;
+          middle = [width / 2, height * 0.7];
+          await page.setViewportSize({ width, height });
+        },
         freeze: (still) => page.evaluate((v) => { window.choi.frozen = v; }, still),
         down: async () => {
           await page.mouse.move(...middle);
