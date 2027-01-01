@@ -1,6 +1,8 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { DUSK, PLOTS, SIDE, THINK, choose, create, level, moves, near, owner, plan, step, weigh } from '../client/games/rai_thoc/rules.js';
+import { TEXT } from '../client/games/rai_thoc/text.js';
+import { sameWords } from './words.js';
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => i + 1);
 const ROUNDS = [1, 2, 3, 4, 5, 9];
@@ -193,3 +195,5 @@ test('the state holds whole numbers in the safe range', () => {
   for (const seed of [0, 1, -1, 4294967295]) play(seed, { round: 5, each: state => whole(state, 'state') });
   assert.strictEqual(near(0, -1), PLOTS - 1);
 });
+
+test('Vietnamese and English say the same things', () => sameWords(TEXT, 'rai_thoc'));

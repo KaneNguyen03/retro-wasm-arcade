@@ -1,10 +1,11 @@
+import { between, draw } from '../../rng.js';
+
 export const TICKS = 60;
 export const SIDE = 5;
 export const PLOTS = 2 * SIDE;
 export const THINK = 30 * TICKS;
 export const DUSK = 24;
 
-const PRIME = 2147483647;
 const MULL = 50;
 const AHEAD_STEPS = 2;
 const LAST = { lift: 14, reap: 30, walk: 13, eat: 34, peck: 20, rest: 12, refill: 40 };
@@ -19,12 +20,6 @@ export const level = round => ({
   slips: [0, 50, 25, 0][round] ?? 30,
   ahead: round >= 4,
 });
-
-const draw = (state, n) => {
-  state.rng = state.rng * 48271 % PRIME;
-  return state.rng % n;
-};
-const between = (state, low, high) => low + draw(state, high - low + 1);
 
 export const near = (plot, way) => (plot + way + PLOTS) % PLOTS;
 export const owner = plot => (plot < SIDE ? 0 : 1);
@@ -156,7 +151,7 @@ function startTurn(state) {
 export function create(seed, round = 1, two = false) {
   const { grains, chick, scare, rooster } = level(round), turn = (round + 1) % 2;
   const state = {
-    seed: seed >>> 0, rng: ((seed >>> 0) % 1000003 * 1009 + round * 7919) % (PRIME - 1) + 1, tick: 0, round, two, turn, turns: 0,
+    seed: seed >>> 0, rng: (seed + Math.imul(round, 0x9e3779b1)) >>> 0, tick: 0, round, two, turn, turns: 0,
     plots: Array(PLOTS).fill(grains), barn: [0, 0], eaten: 0, hand: 0, birds: [], steps: 2, chick, scare: -1,
     beats: [], beat: null, left: 0, span: 0, event: '', score: 0, winner: -1, ended: '',
   };

@@ -32,13 +32,10 @@ const SHOTS = {
     puff({ f: 2600, g: 1500, d: .35, v: .14, q: .7 });
   },
   won() {
-    for (const [i, f] of [523, 659, 784, 1047].entries()) tone({ at: i * .12, f, d: .3, v: .14, type: 'sine' });
+    for (const [i, f] of [659, 880].entries()) tone({ at: i * .14, f, d: .3, v: .14, type: 'sine' });
   },
   lost() {
     for (const [i, f] of [392, 330, 262].entries()) tone({ at: i * .16, f, d: .3, v: .14, type: 'triangle' });
-  },
-  best() {
-    for (const [i, f] of [784, 988, 1175].entries()) tone({ at: .5 + i * .1, f, d: .28, v: .12, type: 'sine' });
   },
 };
 

@@ -7,7 +7,7 @@ const GOLDEN = 2.399963;
 
 export const PLOT = { wide: 1.04, deep: 1.6 };
 export const HOVER = 1.15;
-export const BARNS = [[1.9, 0, 2.75], [1.9, 0, -2.75]];
+export const BARNS = { tall: [[1.9, 0, 2.75], [1.9, 0, -2.75]], wide: [[3.7, 0, .8], [3.7, 0, -.8]] };
 
 export const centre = plot => (owner(plot) ? [(PLOTS - 1 - plot - 2) * PLOT.wide, 0, -PLOT.deep / 2] : [(plot - 2) * PLOT.wide, 0, PLOT.deep / 2]);
 
@@ -16,8 +16,8 @@ export const spot = (plot, k) => {
   const [x, , z] = centre(plot), at = k % LAYER, r = .2 * Math.sqrt(at + .35), a = at * GOLDEN + plot;
   return [x + r * .5 * Math.cos(a), .1 + .1 * Math.floor(k / LAYER), z + .12 + r * .68 * Math.sin(a)];
 };
-export const heap = (seat, k) => {
-  const [x, , z] = BARNS[seat], at = k % LAYER, high = Math.floor(k / LAYER), r = (.128 - .02 * high) * Math.sqrt(at + .2), a = at * GOLDEN + high;
+const heap = ([x, , z], k) => {
+  const at = k % LAYER, high = Math.floor(k / LAYER), r = (.128 - .02 * high) * Math.sqrt(at + .2), a = at * GOLDEN + high;
   return [x + r * Math.cos(a), .34 + .11 * high, z + r * Math.sin(a)];
 };
 
@@ -32,14 +32,14 @@ const held = (from, to, t, k) => {
   return [x + r * Math.cos(a), HOVER + .05 * (k % 3), z + r * Math.sin(a)];
 };
 
-export function grains(state, now = part(state)) {
+export function grains(state, barns = BARNS.tall, now = part(state)) {
   const { kind, at, past, bird, n } = state.ended ? { kind: '' } : state.beat, out = [];
   const put = (place, size = 1) => out.push({ place, size, turn: out.length * 1.7 });
   state.plots.forEach((count, plot) => {
     for (let k = 0; k < count; k++) {
       const home = spot(plot, k), here = plot == at;
       if (here && kind == 'lift') put(mix(home, held(plot, plot, 0, k), smooth(now)));
-      else if (here && kind == 'reap') put(arc(home, heap(state.turn, state.barn[state.turn] + k), clamp(now * 1.5 - .5 * k / count), 1.4));
+      else if (here && kind == 'reap') put(arc(home, heap(barns[state.turn], state.barn[state.turn] + k), clamp(now * 1.5 - .5 * k / count), 1.4));
       else if (here && kind == 'eat') put(home, clamp(n * (1 - now) - k));
       else if (here && kind == 'peck' && k == count - 1) put(home, now < .5 ? 1 : 0);
       else put(home);
@@ -55,10 +55,36 @@ export function grains(state, now = part(state)) {
     const leaving = kind == 'refill' && seat == state.turn ? SIDE : 0;
     for (let k = 0; k < count; k++) {
       const out = k - (count - leaving);
-      put(out < 0 ? heap(seat, k) : arc(heap(seat, k), spot(at + out, 0), now, 1.4));
+      put(out < 0 ? heap(barns[seat], k) : arc(heap(barns[seat], k), spot(at + out, 0), now, 1.4));
     }
   });
   return out;
+}
+
+const PITCH = 1, SIDES = 6;
+export const FOV = 34;
+const BOARD = [2.5 * PLOT.wide + .17, PLOT.deep + .17];
+export function project([x, y, z], { at, h, w }) {
+  const up = y - at[1], back = z - at[2], depth = -(up * Math.sin(PITCH) + back * Math.cos(PITCH)), scale = h / 2 / Math.tan(FOV * Math.PI / 360) / depth;
+  return [w / 2 + x * scale, h / 2 - (up * Math.cos(PITCH) - back * Math.sin(PITCH)) * scale];
+}
+export function camera(w, h, top, bottom) {
+  const barns = w > h ? BARNS.wide : BARNS.tall, [wide, deep] = BOARD;
+  const points = [[-wide, 0, deep], [wide, 0, deep], [-wide, 1.1, -deep + .4], [wide, 1.1, -deep + .4], ...barns.flatMap(([x, , z]) => [[x + .68, .35, z - .68], [x + .68, 0, z + .68]])];
+  const look = (far, z) => {
+    const at = [0, far * Math.sin(PITCH), z + far * Math.cos(PITCH)], seen = points.map(point => project(point, { at, w, h })), ys = seen.map(p => p[1]);
+    return { at, to: [0, 0, z], barns, high: Math.min(...ys), low: Math.max(...ys), right: Math.max(...seen.map(p => Math.abs(p[0] - w / 2))) };
+  };
+  for (let far = 6; ; far += .25) {
+    let [less, more] = [-far, far];
+    for (let i = 0; i < 20; i++) {
+      const z = (less + more) / 2, { high, low } = look(far, z);
+      if (high + low > top + bottom) less = z;
+      else more = z;
+    }
+    const shot = look(far, less);
+    if (far >= 60 || (shot.low - shot.high <= bottom - top && shot.right <= w / 2 - SIDES)) return shot;
+  }
 }
 
 const facing = (from, to) => Math.atan2(to[0] - from[0], to[2] - from[2]);
@@ -88,7 +114,7 @@ export function foresee(state, move) {
 export const rightward = plot => (owner(plot) ? -1 : 1);
 export const beside = (plot, side) => near(plot, side * rightward(plot));
 
-const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, name) => values[name]);
+export const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, name) => values[name]);
 export function verdict(t, state) {
   const [mine, theirs] = state.barn, by = Math.abs(mine - theirs), { winner, two, ended, eaten } = state;
   const title = ended == 'late'
@@ -97,4 +123,5 @@ export function verdict(t, state) {
   return { title, lines: [[two ? t.rows[1] : t.bot, theirs], [two ? t.rows[0] : t.you, mine], [t.hen, eaten]] };
 }
 export const news = (t, round) => t.news[Math.min(round, t.news.length) - 1];
-export const lesson = (t, state, picked) => (state.turn == 1 && !state.two ? t.learn[state.turns % t.learn.length] : picked ? t.way : t.pick);
+const NEWS = 300;
+export const lesson = (t, state, picked) => (state.tick < NEWS && picked < 0 ? news(t, state.round) : state.turn == 1 && !state.two ? t.learn[state.turns % t.learn.length] : picked >= 0 ? t.way : t.pick);

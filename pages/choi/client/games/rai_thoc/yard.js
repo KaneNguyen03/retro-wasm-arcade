@@ -1,6 +1,6 @@
 import { T, mat } from '../../../../shared/client/kit.js';
 import { PI, ball, box, cap, cyl, dome, kit, rng, tor } from '../../../../shared/client/parts.js';
-import { settle } from '../tron_ngu_trua/settle.js';
+import { settle } from '../../settle.js';
 import { HEN, ROOSTER, fowl, nestling, scarecrow } from './birds.js';
 import { PLOTS, owner } from './rules.js';
 import { BARNS, PLOT, bird, centre, chick, grains } from './view.js';
@@ -19,10 +19,12 @@ function field(k, still) {
   }
 }
 
-function basket(k, still, [x, , z], seat) {
-  k.A(still, cyl(.62, .46, .34, 24), WEAVE, [x, .17, z]);
-  k.F(still, tor(.62, .05), LIP[seat], [x, .34, z], { r: [PI / 2, 0, 0] });
-  k.N(still, cyl(.56, .56, .02, 24), RIM, [x, .345, z]);
+function basket(k, parent, seat) {
+  const g = k.grp(parent);
+  k.A(g, cyl(.62, .46, .34, 24), WEAVE, [0, .17, 0]);
+  k.F(g, tor(.62, .05), LIP[seat], [0, .34, 0], { r: [PI / 2, 0, 0] });
+  k.N(g, cyl(.56, .56, .02, 24), RIM, [0, .345, 0]);
+  return settle(g);
 }
 
 function stack(k, still, [x, z], size) {
@@ -43,7 +45,7 @@ function tufts(k, still) {
   for (let i = 0; i < 46; i++) {
     const x = (next() - .5) * 13, z = (next() - .5) * 11;
     if (Math.abs(x) < 3.1 && Math.abs(z) < 2.1) continue;
-    if (BARNS.some(([bx, , bz]) => Math.hypot(x - bx, z - bz) < 1)) continue;
+    if ([...BARNS.tall, ...BARNS.wide].some(([bx, , bz]) => Math.hypot(x - bx, z - bz) < 1)) continue;
     k.N(still, ball(.1, 8), TUFT, [x, -.03, z], { s: [1, .7 + next() * .7, 1] });
   }
 }
@@ -75,16 +77,16 @@ function rice(parent) {
 export function yard(parent) {
   const k = kit(2.6), g = k.grp(parent), still = k.grp(g);
   field(k, still);
-  BARNS.forEach((at, seat) => basket(k, still, at, seat));
   stack(k, still, [-3.5, -3.9], 1);
   stack(k, still, [4.1, -4.4], .8);
   fence(k, still, -5.2);
   tufts(k, still);
   settle(still);
+  const baskets = [0, 1].map(seat => basket(k, g, seat));
   const birds = [fowl(g, HEN), fowl(g, ROOSTER)], small = nestling(g), straw = scarecrow(g), lay = rice(g);
   return {
-    group: g,
-    apply(state, time, calm) {
+    apply(state, barns, time, calm) {
+      baskets.forEach((one, seat) => one.position.set(...barns[seat]));
       birds.forEach((one, i) => {
         one.root.visible = i < state.birds.length;
         if (one.root.visible) one.apply(bird(state, i), time + i, calm);
@@ -94,7 +96,7 @@ export function yard(parent) {
       straw.root.visible = state.scare >= 0;
       if (state.scare >= 0) straw.put(centre(state.scare));
       straw.apply(time, calm);
-      lay(grains(state));
+      lay(grains(state, barns));
     },
   };
 }

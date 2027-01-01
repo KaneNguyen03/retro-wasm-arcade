@@ -1,5 +1,5 @@
 import { PI, S2, ball, cap, cyl, ext, kit, tor } from '../../../../shared/client/parts.js';
-import { settle } from '../tron_ngu_trua/settle.js';
+import { settle } from '../../settle.js';
 
 const EYE = 0x2b2431, BEAK = 0xf2b632, COMB = 0xd8503f, LEG = 0xe8923a;
 export const HEN = { body: 0xc8743a, breast: 0xe9a860, wing: 0x9a5230, tail: [0x6b3a28, 0x8a4a2c, 0x6b3a28], plume: .34, comb: .05 };

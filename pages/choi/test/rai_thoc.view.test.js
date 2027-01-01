@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { PLOTS, SIDE, choose, create, level, near, plan, step } from '../client/games/rai_thoc/rules.js';
 import { TEXT } from '../client/games/rai_thoc/text.js';
-import { PLOT, beside, bird, centre, chick, foresee, grains, lesson, news, verdict } from '../client/games/rai_thoc/view.js';
+import { PLOT, beside, bird, camera, centre, chick, foresee, grains, lesson, news, project, verdict } from '../client/games/rai_thoc/view.js';
 import { EVENTS, play } from '../client/games/rai_thoc/voices.js';
 
 const sum = list => list.reduce((a, b) => a + b, 0);
@@ -86,15 +86,13 @@ test('the card says why the round was lost, in both languages, for one person an
   assert.strictEqual(verdict(en, end({ winner: -1 })).title, en.even);
 });
 
-test('both languages have the same words, a line for each new thing, and a lesson in every turn', () => {
-  const { vi, en } = TEXT;
-  assert.deepStrictEqual(Object.keys(en), Object.keys(vi));
-  for (const t of [vi, en]) {
-    for (const key in t) assert.ok(Array.isArray(t[key]) ? t[key].length == en[key].length && t[key].every(Boolean) : t[key], key);
+test('both languages have a line for each new thing, shown first, and then a lesson in every turn', () => {
+  for (const t of Object.values(TEXT)) {
     assert.strictEqual(new Set([1, 2, 3, 4, 5].map(round => news(t, round))).size, 5);
     assert.strictEqual(news(t, 12), news(t, 5));
-    const state = create(1);
-    assert.deepStrictEqual([lesson(t, state, false), lesson(t, state, true), lesson(t, { ...state, turn: 1, turns: 1 }, false)], [t.pick, t.way, t.learn[1]]);
+    const state = create(1), later = { ...state, tick: 900 };
+    assert.deepStrictEqual([lesson(t, state, -1), lesson(t, state, 0)], [t.news[0], t.way]);
+    assert.deepStrictEqual([lesson(t, later, -1), lesson(t, later, 0), lesson(t, { ...later, turn: 1, turns: 1 }, -1)], [t.pick, t.way, t.learn[1]]);
   }
   assert.strictEqual(level(1).steps[0], 2);
 });
@@ -105,4 +103,16 @@ test('every event of the rules has a voice, and a voice is silent without sound'
   for (const event of heard) assert.ok(event == 'rest' || EVENTS.includes(event), event);
   const state = create(1);
   for (const event of EVENTS) assert.doesNotThrow(() => play(event, state));
+});
+
+test('on every screen the board and both baskets lie between the top bar and the arrows, and a plot is at least 44 px each way', () => {
+  for (const [w, h, top] of [[390, 844, 165], [360, 640, 165], [390, 664, 165], [844, 390, 120], [667, 375, 120], [1280, 800, 120], [768, 1024, 165]]) {
+    const shot = camera(w, h, top, h - 64), on = point => project(point, { at: shot.at, w, h });
+    for (let plot = 0; plot < PLOTS; plot++) {
+      const [x, , z] = centre(plot), [left] = on([x - PLOT.wide / 2, 0, z]), [right] = on([x + PLOT.wide / 2, 0, z]), [, high] = on([x, 0, z - PLOT.deep / 2]), [, low] = on([x, 0, z + PLOT.deep / 2]);
+      assert.ok(left >= 0 && right <= w && high >= top && low <= h - 64, `plot ${plot} on ${w}x${h}: ${[left, right, high, low]}`);
+      assert.ok(right - left >= 44 && low - high >= 44, `plot ${plot} on ${w}x${h} is ${right - left} by ${low - high}`);
+    }
+    for (const [x, , z] of shot.barns) assert.ok(on([x + .62, 0, z])[0] <= w && on([x, 0, z + .62])[1] <= h - 64 && on([x, .34, z - .62])[1] >= top);
+  }
 });
