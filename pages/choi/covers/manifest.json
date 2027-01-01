@@ -2,6 +2,15 @@
  "note": "Covers of the small games' home page: screenshots of our own games, made by the checks themselves (docs/adr/0018). No picture from elsewhere.",
  "covers": [
   {
+   "file": "rai_thoc.webp",
+   "game": "rai_thoc",
+   "commit": "d767e77",
+   "from": "the cover pose of tools/harness/small/rai_thoc.js in the pictures job, run 53175782079",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 28594,
+   "sha256": "de7950c45d6a5670e7a258890f2f0b294d14f1e8357d30706c83a9135df17633"
+  },
+  {
    "file": "tron_ngu_trua.webp",
    "game": "tron_ngu_trua",
    "commit": "d54f8ad",

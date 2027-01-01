@@ -3,7 +3,7 @@ export const GAMES = [
     id: 'rai_thoc',
     vi: 'Rải Thóc',
     en: 'Sow the Rice',
-    listed: false,
+    listed: true,
     players: 1,
     minutes: 3,
     how: { vi: 'Gặt nhiều thóc hơn, coi chừng gà mái', en: 'Harvest more rice, mind the hen' },
