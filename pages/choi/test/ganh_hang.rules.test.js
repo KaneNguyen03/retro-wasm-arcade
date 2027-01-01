@@ -1,0 +1,136 @@
+import assert from 'node:assert';
+import test from 'node:test';
+import { TEXT } from '../client/games/ganh_hang/text.js';
+import { AHEAD, CAT, GOODS, GRACE, LIMIT, NEW, ROOM, ROUND, SLOPE, SPILLS, WALK, WEIGHT, able, create, lean, level, patience, step } from '../client/games/ganh_hang/rules.js';
+import { sameWords } from './words.js';
+
+const SEEDS = Array.from({ length: 40 }, (_, i) => i + 1);
+const THINKS = 45;
+const after = (state, side) => {
+  const [guest] = state.queue;
+  return Math.abs(lean(state) + (guest.gives ? 1 : -1) * (side ? 1 : -1) * WEIGHT[guest.good] * guest.count);
+};
+const open = state => [0, 1].filter(side => able(state, side));
+const PLAYERS = {
+  level: state => open(state).sort((a, b) => after(state, a) - after(state, b))[0] ?? null,
+  blind: state => (able(state, state.invited % 2) ? state.invited % 2 : 1 - state.invited % 2),
+  idle: () => null,
+};
+
+function play(seed, choose, round = 1, each = () => {}) {
+  const state = create(seed, round), taps = [], count = {};
+  let ready = 0;
+  while (!state.ended) {
+    if (state.walk) ready = state.tick + THINKS;
+    const side = !state.walk && state.tick >= ready ? choose(state) : null;
+    if (side !== null) taps.push([state.tick, side]);
+    step(state, side);
+    for (const event of state.events) count[event] = (count[event] ?? 0) + 1;
+    each(state);
+  }
+  return { state, taps, count };
+}
+
+const guest = (over = {}) => ({ id: 0, gives: false, good: 'mango', count: 1, hurry: false, ground: 0, cat: -1, ...over });
+const facing = (over = {}, first = {}) => {
+  const state = create(1);
+  state.queue[0] = guest(first);
+  return Object.assign(state, { walk: 0, wait: 200, baskets: [['melon', 'mango'], ['mango', 'mango', 'herb']] }, over);
+};
+
+test('a round from a fixed seed replays from its recorded taps to the same end', () => {
+  for (const seed of SEEDS.slice(0, 12)) {
+    const first = play(seed, PLAYERS.level), taps = new Map(first.taps), again = create(seed);
+    while (!again.ended) step(again, taps.get(again.tick) ?? null);
+    assert.deepStrictEqual(again, first.state);
+    assert.ok(first.state.score > 0 && first.state.tick <= ROUND);
+  }
+  assert.notDeepStrictEqual(create(1).queue, create(2).queue);
+});
+
+test('choosing the basket well beats tapping blindly, and doing nothing earns nothing', () => {
+  const runs = name => SEEDS.map(seed => play(seed, PLAYERS[name]).state), mean = all => all.reduce((sum, { score }) => sum + score, 0) / all.length;
+  const good = runs('level'), blind = runs('blind'), idle = runs('idle');
+  assert.ok(good.filter(({ ended }) => ended == 'closed').length >= 38);
+  assert.ok(blind.filter(({ ended }) => ended == 'spilt').length >= 30);
+  assert.ok(mean(good) > 1.7 * mean(blind));
+  assert.ok(idle.every(({ score, ended }) => score == 0 && ended == 'closed'));
+});
+
+test('a sale takes the good from the tapped basket, and only a level pole earns the bonus', () => {
+  const even = step(facing(), 1);
+  assert.deepStrictEqual([even.baskets, even.score, even.sold, even.streak], [[['melon', 'mango'], ['mango', 'herb']], 3, 1, 0]);
+  const level = step(facing(), 0);
+  assert.deepStrictEqual([level.baskets[0], level.score, level.streak, level.events.includes('level')], [['melon'], 4, 1, true]);
+  assert.strictEqual(level.walk, WALK);
+  assert.strictEqual(level.queue.length, AHEAD);
+});
+
+test('a basket without the good, or a full one, keeps the guest waiting', () => {
+  const lacks = step(facing({}, { good: 'melon' }), 1);
+  assert.deepStrictEqual([lacks.events, lacks.walk, lacks.score], [['lacks'], 0, 0]);
+  const full = Array(ROOM).fill('herb'), packed = step(facing({ baskets: [full, ['mango']] }, { gives: true }), 0);
+  assert.deepStrictEqual([packed.events, packed.walk], [['full'], 0]);
+  const taken = step(facing({ baskets: [full, ['mango']] }, { gives: true }), 1);
+  assert.deepStrictEqual(taken.baskets[1], ['mango', 'mango']);
+});
+
+test('a guest nobody can serve walks on at once, and one who waits too long ends the streak', () => {
+  const none = step(facing({ streak: 3 }, { good: 'pineapple' }));
+  assert.deepStrictEqual([none.events, none.streak], [['none'], 3]);
+  const left = step(facing({ streak: 3, wait: 1 }));
+  assert.deepStrictEqual([left.events, left.streak], [['left'], 0]);
+});
+
+test('two of a kind come from one basket, and a guest in a hurry pays double', () => {
+  const two = { count: 2 };
+  assert.deepStrictEqual(step(facing({}, two), 0).events, ['lacks']);
+  assert.deepStrictEqual(step(facing({}, two), 1).baskets[1], ['herb']);
+  assert.strictEqual(step(facing({}, { hurry: true }), 1).score, 6);
+  assert.ok(patience(5, true) < patience(5, false) && patience(40, true) >= 90);
+});
+
+test('a pole tipped for too long loses the heaviest good of the low side; levelled in time it loses nothing', () => {
+  const tipped = facing({ baskets: [['melon', 'mango', 'herb'], []], wait: 9000 });
+  for (let i = 1; i < GRACE; i++) step(tipped);
+  assert.strictEqual(tipped.spills, 0);
+  step(tipped);
+  assert.deepStrictEqual([tipped.spills, tipped.baskets[0], tipped.moved.good], [1, ['mango', 'herb'], 'melon']);
+
+  const saved = facing({ baskets: [['melon', 'mango'], []], wait: 9000 });
+  for (let i = 1; i < GRACE; i++) step(saved);
+  step(saved, 0);
+  assert.deepStrictEqual([saved.tipping, saved.spills, Math.abs(lean(saved)) <= LIMIT], [0, 0, true]);
+});
+
+test('the third spill ends the round', () => {
+  const state = facing({ spills: SPILLS - 1, tipping: GRACE - 1, baskets: [['melon', 'melon'], []] });
+  assert.strictEqual(step(state).ended, 'spilt');
+  const { tick } = state;
+  assert.strictEqual(step(state, 0).tick, tick);
+});
+
+test('sloping ground and a cat weigh on the pole, but never tip an empty one', () => {
+  const state = facing({ baskets: [[], []], walk: 1 }, { ground: SLOPE, cat: 1 });
+  step(state);
+  assert.strictEqual(lean(state), SLOPE + CAT);
+  assert.ok(SLOPE + CAT <= LIMIT && state.events.includes('cat'));
+});
+
+test('each of the first five rounds brings its own news, and the numbers stay whole and within bounds', () => {
+  const met = Array.from({ length: 6 }, () => new Set());
+  for (const round of [1, 2, 3, 4, 5]) {
+    for (const seed of SEEDS.slice(0, 15)) {
+      play(seed, PLAYERS.level, round, state => {
+        if (!state.events.length) return;
+        const guest = state.queue.at(-1), now = level(state);
+        if (now <= 5) for (const [name, here] of Object.entries({ slope: guest.ground, pineapple: guest.good == 'pineapple', cat: guest.cat >= 0, pair: guest.count > 1, hurry: guest.hurry })) if (here) met[now].add(name);
+        assert.ok(state.baskets.every(basket => basket.length <= ROOM && basket.every(good => GOODS.includes(good))));
+        assert.ok(Number.isInteger(state.score) && Number.isInteger(state.wait) && state.queue.length == AHEAD);
+      });
+    }
+  }
+  for (const [name, from] of Object.entries(NEW)) for (let now = 1; now <= 5; now++) assert.strictEqual(met[now].has(name), now >= from, `${name} at level ${now}`);
+});
+
+test('Vietnamese and English say the same things', () => sameWords(TEXT, 'ganh_hang'));
