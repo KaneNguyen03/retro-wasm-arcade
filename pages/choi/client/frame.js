@@ -20,7 +20,7 @@ const CSS = `
 }
 `;
 
-const el = (tag, parent, text = '', id = '') => {
+export const el = (tag, parent, text = '', id = '') => {
   const node = parent.appendChild(document.createElement(tag));
   node.textContent = text;
   if (id) node.id = id;

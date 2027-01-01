@@ -5,9 +5,10 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GAMES } from '../client/games.js';
-import { TEXT as tron_ngu_trua } from '../client/games/tron_ngu_trua/text.js';
 import { TEXT } from '../client/text.js';
+import { WORDS } from '../client/words.js';
 import { buildSite } from '../site.mjs';
+import { sameWords } from './words.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const untested = (games, dir) => games.map(game => game.id).filter(id => !existsSync(join(dir, `${id}.rules.test.js`)));
@@ -15,7 +16,6 @@ const bundler = dir => async ({ entryPoints: [file], bundle, format, nodePaths }
   assert.deepStrictEqual([bundle, format, nodePaths], [true, 'esm', [join(dir, 'node_modules')]]);
   return { outputFiles: [{ text: readFileSync(file, 'utf8') }] };
 };
-const GAME_TEXT = { tron_ngu_trua };
 const DEMO = { id: 'demo', vi: 'Thử <máy>', en: 'Demo', listed: false };
 
 const fixture = (run) => async () => {
@@ -51,11 +51,16 @@ test('every small game has its rules test, test/<id>.rules.test.js', fixture((di
 }));
 
 test('Vietnamese and English say the same things, on the home page and in every game', () => {
-  assert.deepStrictEqual(Object.keys(GAME_TEXT), GAMES.map(game => game.id));
-  for (const [name, { en, vi }] of Object.entries({ 'the home page': TEXT, ...GAME_TEXT })) {
-    assert.deepStrictEqual(Object.keys(en), Object.keys(vi), name);
-    for (const key in en) assert.ok(en[key] && vi[key], `${name}: ${key}`);
+  sameWords(TEXT, 'the home page');
+  sameWords(WORDS, 'the shell');
+  for (const { id } of GAMES) {
+    const rules = readFileSync(join(here, `${id}.rules.test.js`), 'utf8');
+    assert.ok(rules.includes(`import { TEXT } from '../client/games/${id}/text.js';`), `${id}: its rules test reads its own words`);
+    assert.ok(rules.includes(`sameWords(TEXT, '${id}')`), `${id}: its rules test compares its words`);
   }
+  assert.throws(() => sameWords({ en: { a: 'x', b: ['y', 'z'] }, vi: { a: 'x', b: ['y'] } }, 'demo'), /demo: b/);
+  assert.throws(() => sameWords({ en: { a: 'x' }, vi: { a: '' } }, 'demo'), /demo: a/);
+  assert.throws(() => sameWords({ en: { a: 'x' }, vi: { c: 'x' } }, 'demo'), /demo/);
 });
 
 test('the build writes the home page, the 404 page, one page per game and the licence, none of them indexed', fixture(async (dir, out) => {

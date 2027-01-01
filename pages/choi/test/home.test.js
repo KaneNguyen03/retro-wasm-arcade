@@ -9,7 +9,7 @@ import { GAMES } from '../client/games.js';
 import { HUB } from '../client/hub.js';
 import { TEXT } from '../client/text.js';
 import { TILES, link, words } from '../client/tiles.js';
-import { buildSite } from '../site.mjs';
+import { buildSite, cards } from '../site.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const covers = fileURLToPath(new URL('../covers/', import.meta.url));
@@ -92,4 +92,12 @@ test('the home page reads Vietnamese without a script: one link a tile, fixed pi
     rmSync(built, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('only the first tile carries the mark "Mới", and only when it is a small game', () => {
+  const small = id => ({ id, vi: id, en: id, href: `${id}/`, lang: true, small: true, players: 1, minutes: 2, how: { vi: 'x', en: 'x' } });
+  const two = cards([small('one'), small('two'), ...TILES.filter(tile => !tile.small)]).split('</li>');
+  assert.deepStrictEqual(two.map(item => item.split('class="fresh"').length - 1).filter(Boolean), [1]);
+  assert.ok(two[0].includes('id="one"') && two[0].includes(`<i class="fresh" data-t="fresh">${TEXT.vi.fresh}</i>`));
+  assert.ok(!cards(TILES.filter(tile => !tile.small)).includes('class="fresh"'));
 });
