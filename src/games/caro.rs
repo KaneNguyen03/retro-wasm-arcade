@@ -784,7 +784,7 @@ impl Caro {
 
     fn tick_down(&mut self) {
         let secs = if self.my_turn() { self.seconds() as f32 } else { 6.0 };
-        if secs <= 5.0 && secs >= 1.0 && secs < self.warned {
+        if (1.0..=5.0).contains(&secs) && secs < self.warned {
             sound::play(if secs <= 1.0 { Sfx::TimerLast } else { Sfx::TimerTick });
         }
         self.warned = secs;

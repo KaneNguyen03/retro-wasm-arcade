@@ -247,7 +247,9 @@ check then reads the marked row and the words on both pages, plays again, lets
 30 seconds run out, gives up with two taps and leaves. With `window.arcade.rest`
 set, a page where nothing happens must draw about once a second. The stills are
 the hub's row, the entry, the waiting room, both players' views, the loupe, the
-aim, the win and the time-out; the phone's also at 360x640 and on its side.
+aim, the win and the time-out; the phone's also at 360x640 and on its side (the
+loupe at 360x640 only). Whoever begins, the phone's second move is the loupe's
+and its third the aim's.
 `--table-only` runs it too. The local server runs with `TABLE_DUEL:on`.
 
 **A page game** (`page-card`: the property board game in `pages/`). The lobby

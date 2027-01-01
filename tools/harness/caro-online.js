@@ -125,32 +125,41 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
     const [first, second] = va.myTurn ? [a, b] : [b, a];
     const win = [112, 113, 114, 115, 116];
     const side = [22, 24, 26, 28];
-    await play(first, win[0]);
-    await play(second, side[0]);
-    await play(first, win[1]);
-    const near = side[1];
-    if (first === a) {
+    const loupe = async (mv) => {
+      const home = b.view;
+      await turnTo(b, SMALL);
+      await until(b, `its turn for ${mv}`, (v) => v.myTurn);
       const from = b.acts.length;
-      await b.d.pressAt(...(await spot(b, near, 0.1, 0.9)), 1);
+      await b.d.pressAt(...(await spot(b, mv, 0.1, 0.9)), 1);
       const aimed = await until(b, "an aim", (v) => v.aim >= 0);
-      check("a tap in the corner of a square aims at that square and plays nothing", aimed.aim === near && b.acts.length === from, `aim ${aimed.aim}, want ${near}`);
-      const [x, y] = await spot(b, near);
+      check("a tap in the corner of a square aims at that square and plays nothing", aimed.aim === mv && b.acts.length === from, `aim ${aimed.aim}, want ${mv}`);
+      const [x, y] = await spot(b, mv);
       await b.d.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 0 }] });
       await until(b, "the loupe", (v) => v.loupe);
       await still(b, "loupe");
       await b.d.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await until(b, "the loupe to go", (v) => !v.loupe && v.aim === near);
+      await until(b, "the loupe to go", (v) => !v.loupe && v.aim === mv);
+      await b.d.press("place", 1);
+      await until(b, "the move", (v) => v.sent === -1 && !v.myTurn);
+      await turnTo(b, home);
+    };
+    const aiming = async (mv) => {
+      await until(b, `its turn for ${mv}`, (v) => v.myTurn);
+      await b.d.pressAt(...(await spot(b, mv)), 1);
+      await until(b, `the aim at ${mv}`, (v) => v.aim === mv);
       await everywhere(b, "aiming");
       await b.d.press("place", 1);
       await until(b, "the move", (v) => v.sent === -1 && !v.myTurn);
-    } else await play(second, near);
-    await still(a, "playing");
-    await still(b, "playing");
-    await play(first, win[2]);
-    await play(second, side[2]);
-    await play(first, win[3]);
-    await play(second, side[3]);
-    await play(first, win[4]);
+    };
+    for (let i = 0; i < win.length; i++) {
+      for (const [p, mv] of [[first, win[i]], [second, side[i]]]) {
+        if (mv === undefined) continue;
+        if (p === b && i === 1) await loupe(mv);
+        else if (p === b && i === 2) await aiming(mv);
+        else await play(p, mv);
+      }
+      if (i === 2) for (const p of [a, b]) await still(p, "playing");
+    }
     const ends = [await until(a, "the end", (v) => v.screen === "results"), await until(b, "the end", (v) => v.screen === "results")];
     check("both pages mark the same row", ends.every((v) => [...v.won].sort((x, y) => x - y).join() === win.join()), ends.map((v) => v.won.join()).join(" / "));
     check("one page says that it won, the other that it lost, and both why", ends[0].words === a.says.row[first === a ? 0 : 1] && ends[1].words === b.says.row[first === b ? 0 : 1], ends.map((v) => v.words).join(" / "));
@@ -194,8 +203,10 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
     await a.d.press("again", 1);
     const alone = await until(a, "the waiting room", (v) => v.screen === "waiting");
     check("after the friend left the room waits again under its code", alone.code === room.code && alone.words.startsWith(a.says.wait), alone.words);
-    await turnTo(b, LYING);
-    await still(b, "entry");
+    await everywhere(b, "entry");
+    await b.d.press("create", 1);
+    await until(b, "a room of its own", (v) => v.screen === "waiting" && v.code.length === 8);
+    await everywhere(b, "waiting");
 
     check("the table refused no message of either page", players.every((p) => p.refused.length === 0), players.map((p) => p.refused.join("+") || "none").join(", "));
   } catch (e) {

@@ -362,9 +362,6 @@ pub fn write_line(stats: &[Stat], out: &mut String) {
     }
 }
 
-/// The card games: the hub gives them a section of their own.
-pub const CARD_GAMES: [&str; 2] = ["tien_len", "poker"];
-
 /// The games the hub opens rooms of: the card games, then the games for two.
 pub const ROOM_GAMES: [&str; 3] = ["tien_len", "poker", "caro"];
 

@@ -1004,7 +1004,7 @@ mod tests {
         let mut games = games::all();
         assert_eq!(games.iter().skip(games::listed(&games)).map(|g| g.id()).collect::<Vec<_>>(), ["caro"], "listed only where the server has rooms for two; one that is not must come last, where the lobby's slice leaves it out");
         games.truncate(games.len() - 1);
-        assert!(["bomb_factory", "solitaire", "xi_dach"].iter().all(|id| !games::CARD_GAMES.contains(id)), "the card hub holds the games with online rooms");
+        assert!(["bomb_factory", "solitaire", "xi_dach"].iter().all(|id| !games::ROOM_GAMES.contains(id)), "the card hub holds the games with online rooms");
         let mut ledger = Counting::default();
         for game in &mut games {
             let (id, is_listed) = (game.id(), game.listed());
