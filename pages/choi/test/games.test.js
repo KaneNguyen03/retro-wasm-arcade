@@ -12,22 +12,23 @@ import { sameWords } from './words.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const untested = (games, dir) => games.map(game => game.id).filter(id => !existsSync(join(dir, `${id}.rules.test.js`)));
-const USED = ['client/play.js', 'node_modules/three/build/three.core.js', '../shared/client/kit.js'];
-const bundler = (dir, files = ['shared-AAAA1111.js']) => async ({ entryPoints, bundle, format, nodePaths, outdir, metafile, splitting, ignoreAnnotations, plugins }) => {
+const USED = ['../shared/client/kit.js', 'client/play.js', 'node_modules/three/build/three.core.js'];
+const bundler = (dir, files = ['shared-AAAA1111.js'], alone = files) => async ({ entryPoints, bundle, format, nodePaths, outdir, metafile, splitting, ignoreAnnotations, plugins }) => {
   assert.strictEqual(bundle, true);
   if (!outdir) return { outputFiles: [{ text: readFileSync(entryPoints[0], 'utf8') }] };
   assert.deepStrictEqual([format, nodePaths, ignoreAnnotations], ['esm', [join(dir, 'node_modules')], true]);
-  if (metafile) return { metafile: { inputs: Object.fromEntries([...entryPoints.map(file => file.slice(2)), ...USED].map(file => [file, {}])) } };
+  if (metafile) return { metafile: { inputs: Object.fromEntries([...entryPoints.map(file => file.slice(2)), ...USED.toReversed()].map(file => [file, {}])) } };
   assert.ok(splitting);
   let load = null;
   plugins[0].setup({ onResolve() {}, onLoad: (_, run) => { load = run; } });
-  const common = USED.map(file => `import ${JSON.stringify(join(dir, file))};`).join('\n');
-  assert.strictEqual(load({ path: 'shared' }).contents, common);
-  const games = Object.keys(entryPoints).filter(name => name != 'shared');
+  const lines = own => USED.map(file => `${file.includes('node_modules') ? 'import' : own} ${JSON.stringify(join(dir, file))};`).join('\n'), common = lines('import');
+  assert.strictEqual(load({ path: 'shared' }).contents, lines('export * from'));
+  const games = Object.keys(entryPoints).filter(name => !['shared', 'no-game/index'].includes(name));
+  if (!games.length) assert.strictEqual(load({ path: 'no-game' }).contents, common);
   for (const name of games) assert.strictEqual(load({ path: dirname(name) }).contents, `${common}\nimport "./client/games/${dirname(name)}/main.js";`);
   return { outputFiles: [
     { path: join(outdir, 'shared.js'), text: '' },
-    ...files.map(name => ({ path: join(outdir, name), text: `the shared part ${name}` })),
+    ...(games.length ? files : alone).map(name => ({ path: join(outdir, name), text: `the shared part ${name}` })),
     ...games.map(name => ({ path: join(outdir, `${name}.js`), text: readFileSync(join(dir, 'client/games', dirname(name), 'main.js'), 'utf8') })),
   ] };
 };
@@ -105,6 +106,10 @@ test('the games share exactly one file, and a new build takes the old one away',
   for (const files of [[], ['shared-AAAA1111.js', 'shared-BBBB2222.js']]) {
     await assert.rejects(buildSite({ dir, out, games: [DEMO], build: bundler(dir, files) }), new RegExp(`share one file, the build made ${files.length}`));
   }
+}));
+
+test('the build stops when a game alone changes the name of the shared file', fixture(async (dir, out) => {
+  await assert.rejects(buildSite({ dir, out, games: [DEMO], build: bundler(dir, ['shared-BBBB2222.js'], ['shared-AAAA1111.js']) }), /a game alone changes the shared file \(shared-AAAA1111\.js without the games, shared-BBBB2222\.js with them\)/);
 }));
 
 test('the build stops when an entry has no folder, or a folder has no entry', fixture(async (dir, out) => {

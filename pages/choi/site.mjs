@@ -72,19 +72,28 @@ async function bundleGames({ dir, out, ids, build }) {
   const main = id => `./client/games/${id}/main.js`;
   const options = { bundle: true, format: 'esm', target: 'es2022', minify: true, write: false, ignoreAnnotations: true, absWorkingDir: resolve(dir), outdir: resolve(out), nodePaths: [join(dir, 'node_modules')] };
   const { metafile } = await build({ ...options, metafile: true, entryPoints: ids.map(main) });
-  const common = Object.keys(metafile.inputs).filter(file => !file.startsWith('client/games/')).map(file => resolve(dir, file));
+  const common = Object.keys(metafile.inputs).filter(file => !file.startsWith('client/games/')).sort().map(file => resolve(dir, file));
   const entries = {
     name: 'entries',
     setup({ onResolve, onLoad }) {
       onResolve({ filter: /^entry:/ }, ({ path }) => ({ path: path.slice('entry:'.length), namespace: 'entry' }));
-      onLoad({ filter: /./, namespace: 'entry' }, ({ path }) => ({ resolveDir: resolve(dir), contents: [...common, ...(path == 'shared' ? [] : [main(path)])].map(file => `import ${JSON.stringify(file)};`).join('\n') }));
+      onLoad({ filter: /./, namespace: 'entry' }, ({ path }) => {
+        const files = ids.includes(path) ? [...common, main(path)] : common;
+        const keep = file => (path == 'shared' && !/[\\/]node_modules[\\/]/.test(file) ? 'export * from' : 'import');
+        return { resolveDir: resolve(dir), contents: files.map(file => `${keep(file)} ${JSON.stringify(file)};`).join('\n') };
+      });
     },
   };
-  const { outputFiles } = await build({ ...options, splitting: true, chunkNames: 'shared-[hash]', plugins: [entries], entryPoints: { shared: 'entry:shared', ...Object.fromEntries(ids.map(id => [`${id}/index`, `entry:${id}`])) } });
-  const built = new Map(outputFiles.map(file => [relative(resolve(out), file.path), file.text]));
-  const shared = [...built.keys()].filter(name => SHARED.test(name));
-  if (shared.length != 1) throw new Error(`pages/choi: the games share one file, the build made ${shared.length}: ${shared.join(', ')}`);
-  return { name: shared[0], text: built.get(shared[0]), own: id => built.get(`${id}/index.js`) };
+  const split = async names => {
+    const { outputFiles } = await build({ ...options, splitting: true, chunkNames: 'shared-[hash]', plugins: [entries], entryPoints: { shared: 'entry:shared', ...Object.fromEntries(names.map(name => [`${name}/index`, `entry:${name}`])) } });
+    const built = new Map(outputFiles.map(file => [relative(resolve(out), file.path), file.text]));
+    const shared = [...built.keys()].filter(name => SHARED.test(name));
+    if (shared.length != 1) throw new Error(`pages/choi: the games share one file, the build made ${shared.length}: ${shared.join(', ')}`);
+    return { name: shared[0], text: built.get(shared[0]), own: id => built.get(`${id}/index.js`) };
+  };
+  const games = await split(ids), alone = await split(['no-game']);
+  if (games.name != alone.name) throw new Error(`pages/choi: a game alone changes the shared file (${alone.name} without the games, ${games.name} with them), so every player would download it again; let a file in client/ export what the game imports from a package`);
+  return games;
 }
 
 export async function buildSite({ dir, out, games, build }) {

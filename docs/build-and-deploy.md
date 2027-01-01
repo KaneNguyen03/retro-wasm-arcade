@@ -179,8 +179,10 @@ deploys to a different project, and `--skip-build` uploads the existing
 one `Cache-Control`: `/choi/shared-<hash>.js`, the file the small games share
 (three.js, their shell, the shape kit), may be kept for a year and is
 `immutable`, because a new content gets a new name. A page from before a deploy
-that asks for an old name gets the 404 page, which Pages sends with `no-store`,
-and then shows its own panel with "Tải lại"
+that asks for an old name may still get the old file for up to a week, because
+Pages keeps old files in each data centre. Only when it is gone does the page
+get the 404 page, which Pages sends with `no-store`, and then it shows its own
+panel with "Tải lại"
 ([ADR 0018](adr/0018-small-games-in-one-package.md)). Every other file has no
 `Cache-Control` rule: Pages' default (`max-age=0, must-revalidate` with
 ETags) keeps the page and the wasm in step after a deploy. The custom domain's

@@ -219,27 +219,37 @@ holds its own part inline and imports that file, so the second game a player
 opens downloads only its own part. Nobody lists what is shared: the build asks
 esbuild which files outside `client/games/` the games use and makes every game
 and one empty entry import all of them, so code splitting puts them into one
-file. A new game changes nothing there, and the build stops if it ever makes
-more or fewer than one.
+file. The build stops if it ever makes more or fewer than one.
+
+A new game alone does not give the file a new name, so returning players keep
+the one they have. For that the empty entry exports everything of our own
+common files, used or not, and the files are imported in the order of their
+names. The build makes the shared file a second time without the games and
+stops when the two names differ: a game that needs something more from a
+package gets it through a file in `client/`. The name changes with an edit to
+the shell, the kit, three.js or esbuild, or when a game is the first to use a
+common file; the games of today use them all.
 
 Measured with gzip -9 on seven games: plain code splitting gave three shared
 files, because a helper that only some games use gets a file of its own, and
 none at all with one game. One shared entry gives one file, 0.8 KB larger than
-the largest of those three. Three.js is whole in it either way, because the
-shape kit hands it on as a namespace. A first game is 217,603 bytes in two
-files where it was 216,056 in one; seven games are 278,333 bytes where they
+the largest of those three, and 1.7 KB more with every export kept. Three.js is whole in it either way, because the
+shape kit hands it on as a namespace. A first game is 220,941 bytes in two
+files where it was 216,056 in one; seven games are 282,585 bytes where they
 were 1,494,072.
 
 - The first picture needs two round trips one after the other: the page, then
   the shared file, which the page names first thing in its body
   (`modulepreload`).
 - `cloudflare/_headers` lets a browser keep the shared file for a year
-  (`immutable`). Nothing else has a hash in its name or gets such a header.
+  (`immutable`). Nothing else under `/choi/` has a hash in its name, and no
+  other file of the site gets such a header.
 - When the shared file does not load, the page shows one line, "Tải lại" and
   the way back, in its language. `client/guard.js` does it, inline in every
   game's page and without an import at run time: when the page has loaded and
-  the shell has made no canvas, the game did not start. A network that neither
-  answers nor fails shows nothing until the browser gives up.
+  the shell has made no canvas, the game did not start. On a network that
+  neither answers nor fails the same panel comes after 15 seconds, and goes
+  away when the game starts after all.
 - `/choi/` and its 404 page do not use the shared file.
 - Limits, compressed (`scripts/pages-check.sh`): the shared file 230,000 bytes,
   a game's own part 40,000, both together `PAGE_GZIP_BUDGET_BYTES`.
