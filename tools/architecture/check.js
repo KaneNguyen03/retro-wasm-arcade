@@ -877,7 +877,7 @@ function pageHtml(dir) {
 
 const SHARED_PAGE = "shared";
 const SMALL_GAMES = "choi";
-const SHARED_KIT = ["client/kit.js", "client/parts.js", "client/quality.js"];
+const SHARED_KIT = ["client/kit.js", "client/parts.js", "client/quality.js", "client/bake.js"];
 
 function pagePackageLists(pages) {
   const manifests = fs.readdirSync(pages, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== SHARED_PAGE).map((e) => path.join(pages, e.name, "package.json"));

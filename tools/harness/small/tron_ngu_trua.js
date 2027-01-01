@@ -41,14 +41,19 @@ module.exports = async function pictures(first, open) {
   await fifth.change(MIDDLE);
   await fifth.ticks(12);
   await fifth.shot("7-noon-5-middle-every-noise");
+  await fifth.change((s) => { s.stir = 0; });
   await fifth.down();
   await fifth.ticks(20);
   await fifth.shot("7b-noon-5-creeping-under-every-noise");
   await fifth.up();
-  await fifth.change(NEAR_GATE);
-  await fifth.ticks(6);
-  await fifth.shot("8-noon-5-near-the-gate-noise-ending");
   await fifth.close();
+
+  const gate = await open(390, 844, { noon: 5 });
+  await gate.start();
+  await gate.change(NEAR_GATE);
+  await gate.ticks(6);
+  await gate.shot("8-noon-5-near-the-gate-noise-ending");
+  await gate.close();
 
   for (const [width, height] of [[844, 390], [360, 640], [1280, 800]]) {
     const third = await open(width, height, { noon: 3 });

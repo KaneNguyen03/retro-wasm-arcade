@@ -20,6 +20,7 @@ canvas, #flash { position: fixed; inset: 0; width: 100%; height: 100%; display: 
 #top a { margin: 0; padding: 0 12px; min-height: 44px; font-size: 13px }
 .chip { padding: 5px 10px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff7df; font-size: 14px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #meters { grid-column: 1 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+#heard b { position: fixed; left: 0; top: 0; margin: -12px 0 0 -40px; width: 80px; text-align: center; font-size: 15px; white-space: nowrap; color: #07060c; text-shadow: 0 0 3px #fff7df, 0 0 3px #fff7df, 0 0 6px #fff7df; pointer-events: none; will-change: transform, opacity }
 .meter { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; font-size: 13px }
 .bar { height: 12px; border: 2.5px solid #07060c; border-radius: 7px; background: #fff7df; overflow: hidden }
 .bar i { display: block; height: 100%; width: 0 }
@@ -52,7 +53,7 @@ const el = (tag, parent, text = '', id = '') => {
 const write = (node, text) => { if (node.textContent != text) node.textContent = text; };
 const bar = (parent, label) => {
   const row = el('div', parent);
-  row.className = 'meter';
+  row.className = 'meter chip';
   const name = el('span', row, label), fill = el('i', Object.assign(el('div', row), { className: 'bar' }));
   return { row, name, fill };
 };
@@ -71,12 +72,12 @@ const count = el('div', top);
 count.className = 'chip';
 const meters = el('div', top, '', 'meters');
 const stir = bar(meters, t.stir), time = bar(meters, t.time);
-const words = el('div', top, '', 'words');
-const said = el('p', words);
+const lines = el('div', top, '', 'words');
+const said = el('p', lines);
 said.className = 'chip';
 said.setAttribute('role', 'status');
 said.setAttribute('aria-live', 'polite');
-const hint = el('p', words, t.start);
+const hint = el('p', lines, t.start);
 hint.className = 'chip';
 const strip = el('div', main, '', 'strip');
 const cells = Object.fromEntries(KINDS.map(kind => {
@@ -84,6 +85,10 @@ const cells = Object.fromEntries(KINDS.map(kind => {
   el('span', cell, t[kind]);
   return [kind, { cell, fill: el('i', Object.assign(el('div', cell), { className: 'bar' })) }];
 }));
+const sounds = document.body.insertBefore(document.createElement('div'), main);
+sounds.id = 'heard';
+sounds.setAttribute('aria-hidden', 'true');
+const words = Object.fromEntries(KINDS.map(kind => [kind, el('b', sounds, t[`${kind}Sound`])]));
 const gone = el('div', main, '', 'gone');
 gone.hidden = true;
 el('p', gone, t.lost);
@@ -93,7 +98,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lost = () => { gone.hidden = false; };
 let view = null;
 try {
-  view = stage(canvas, calm, lost);
+  view = stage(canvas, calm, lost, seed !== null);
 } catch {
   lost();
 }
@@ -160,7 +165,12 @@ function frame(now) {
   for (; owed >= 1 && !state.ended; owed -= 1) tick();
   if (state.ended) owed = 0;
   hud(now);
-  view?.draw(state, known, holder !== null, owed, ms, now / 1000);
+  const heard = view?.draw(state, known, holder !== null, owed, ms, now / 1000);
+  for (const kind of KINDS) {
+    const cover = state.covers.find(c => c.kind == kind), power = cover && heard?.[kind] ? covering(cover, known[kind] || 0).power : 0;
+    const shake = calm ? 0 : 2 * Math.sin(now / 45 + kind.length);
+    words[kind].style.cssText = power ? `opacity: ${Math.min(1, power * 1.5)}; transform: translate(${heard[kind][0]}px, ${heard[kind][1] + shake}px) scale(${.5 + .5 * power})` : 'opacity: 0';
+  }
 }
 
 function press(event) {

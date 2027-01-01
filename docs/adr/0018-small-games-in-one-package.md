@@ -26,8 +26,8 @@ read it. A game is the folder `client/games/<id>/` with a `main.js`. The build
 (`build.mjs`, over `site.mjs`) bundles each into `dist/choi/<id>/index.html`
 and writes `dist/choi/index.html` and `dist/choi/404.html`; it stops when the
 list and the folders disagree. A small game may use the drawing kit of
-`pages/shared/`: `client/kit.js`, `client/parts.js` and `client/quality.js`,
-and no other file of it.
+`pages/shared/`: `client/kit.js`, `client/parts.js`, `client/quality.js` and
+`client/bake.js`, and no other file of it.
 
 A small game's rules are plain JavaScript that advance in fixed ticks, on
 whole numbers, from a seed, so a test can replay a run and get the same
@@ -52,8 +52,8 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   one cover, with no new package and no change in `src/`, `crates/` or
   `server/`.
 - The checks: `checkPages` covers the package as any page, lets it import only
-  `client/kit.js`, `client/parts.js` and `client/quality.js` of
-  `pages/shared/`, and lets no page's `client/` import a
+  `client/kit.js`, `client/parts.js`, `client/quality.js` and
+  `client/bake.js` of `pages/shared/`, and lets no page's `client/` import a
   file outside a `client/` folder; `scripts/check.sh`
   syntax-checks page scripts at any depth and holds every
   `dist/choi/<id>/index.html` and the 404 page to `PAGE_GZIP_BUDGET_BYTES`
