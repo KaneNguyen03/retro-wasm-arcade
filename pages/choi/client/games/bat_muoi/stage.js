@@ -7,8 +7,8 @@ import { DAWN, NIGHT, fan, room, torchlight } from './room.js';
 import { BEAM, DAZZLE, FACE, NEWS, WARY, WIND, blowing, near } from './rules.js';
 import { ANGLE, SPREAD, WALL, behind, bites, crawl, daylight, eye, fov, hand, itch, middle, place, pointed, ripple, tongue } from './view.js';
 
-const LIGHT = { a: 0x8ea2e8, ai: .62, c: 0xa9bcff, ci: .55, p: [-5, 9, 8], r: 0xffc890, ri: .12, rp: [5, 2, 4] };
-const BRIGHT = { a: 1.5, sun: 2.3 };
+const LIGHT = { a: 0x8ea2e8, ai: .4, c: 0xa9bcff, ci: .42, p: [-5, 9, 8], r: 0xffc890, ri: .12, rp: [5, 2, 4] };
+const BRIGHT = { a: 1.5, sun: 2.3, warm: new T.Color(0xffe3c2) };
 const SWARM = 4, GUSTS = 14, LAMP = 4.2;
 const SOUND = 0xbfe3ff, ALARM = 0xff5a4a, MOTHS = 0xe8c48a;
 
@@ -17,7 +17,7 @@ export function stage(canvas, calm, lost, best) {
   const { scene, cam, sun } = shown, ambient = scene.children.find(light => light.isAmbientLight);
   sun.position.y += 3;
   sun.target.position.y = 3;
-  const dark = new T.Color(NIGHT), day = new T.Color(DAWN), spot = new T.SpotLight(0xffe2a0, LAMP, 0, ANGLE, .22, 0);
+  const cold = ambient.color.clone(), pale = sun.color.clone(), dark = new T.Color(NIGHT), day = new T.Color(DAWN), spot = new T.SpotLight(0xffe2a0, LAMP, 0, ANGLE, .22, 0);
   scene.add(spot, spot.target);
   const sky = room(scene), blower = fan(scene), lamp = torchlight(scene), kid = sleeper(scene), lizard = gecko(scene), flutter = moth(scene);
   const swarm = Array.from({ length: SWARM }, () => mosquito(scene)), sounds = Array.from({ length: SWARM + 1 }, () => rings(scene));
@@ -50,7 +50,7 @@ export function stage(canvas, calm, lost, best) {
     const prey = behind(g, aspect), toward = Math.atan2(x - prey[0], prey[1] - y);
     lizard.root.rotation.z = g.run ? now.turn : g.chew ? toward : .35 * Math.sin(g.at * 2.4);
     lizard.apply({ running: g.run > 0, chewing: g.chew > 0 && !out, wary: g.wary / WARY }, time, calm);
-    lizard.lick.visible = out > 0;
+    lizard.lick.visible = out > 0 && !state.ended;
     if (!out) return;
     lizard.lick.position.set(x, y, WALL + .22);
     lizard.lick.rotation.z = toward;
@@ -59,16 +59,16 @@ export function stage(canvas, calm, lost, best) {
 
   function insects(state, beam, late, time) {
     const moths = state.bugs.filter(bug => bug.kind == 'moth'), others = state.bugs.filter(bug => bug.kind != 'moth');
-    const seen = bug => late > .6 || bug.mood == 'land' || (beam.on && near(beam, bug, BEAM));
+    const seen = bug => state.ended != 'awake' && (late > .6 || bug.mood == 'land' || (beam.on && near(beam, bug, BEAM)));
     const lean = bug => (calm ? 0 : .35 * Math.sin(time * 5 + bug.id));
     swarm.forEach((fly, i) => {
       const bug = others[i];
       fly.root.visible = !!bug && seen(bug);
       if (!fly.root.visible) return;
       const [x, y] = place(bug), feeding = itch(bug);
-      fly.root.position.set(x, y + (feeding ? .32 : calm ? 0 : .05 * Math.sin(time * 9 + bug.id)), feeding ? .42 : 0);
+      fly.root.position.set(x, y + (feeding ? .62 : calm ? 0 : .05 * Math.sin(time * 9 + bug.id)), feeding ? .42 : 0);
       fly.root.rotation.z = feeding ? Math.PI : lean(bug);
-      fly.root.scale.setScalar(1.25);
+      fly.root.scale.setScalar(feeding ? .95 : 1.25);
       fly.apply({ striped: bug.kind == 'tiger', feeding }, time, calm);
     });
     flutter.root.visible = moths.length > 0 && seen(moths[0]);
@@ -112,6 +112,8 @@ export function stage(canvas, calm, lost, best) {
       scene.background.lerpColors(dark, day, late);
       ambient.intensity = LIGHT.ai + (BRIGHT.a - LIGHT.ai) * up;
       sun.intensity = LIGHT.ci + (BRIGHT.sun - LIGHT.ci) * up;
+      ambient.color.lerpColors(cold, BRIGHT.warm, late);
+      sun.color.lerpColors(pale, BRIGHT.warm, late);
       sky(late);
       shine(beam, aspect);
       crawler(state, aspect, time);
