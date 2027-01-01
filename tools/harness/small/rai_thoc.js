@@ -105,14 +105,16 @@ const BUSY = (s) => {
   s.birds[0].at = 6;
   if (s.birds[1]) s.birds[1].at = 1;
   if (s.scare >= 0) s.scare = 8;
-  s.barn = [9, 7];
+  s.barn = [5, 4];
   s.steps = 2;
 };
 const LAST_TURN = (s) => {
   s.beats = [];
   s.turns = 23;
   s.turn = 0;
+  s.plots = [2, 0, 1, 0, 1, 1, 0, 1, 0, 1];
   s.barn = [15, 9];
+  s.eaten = 14;
   s.beat = { kind: "rest", at: 0 };
   s.left = s.span = 2;
 };
