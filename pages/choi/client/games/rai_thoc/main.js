@@ -2,7 +2,7 @@ import { el, play, write } from '../../play.js';
 import { DUSK, PLOTS, TICKS, create, owner, step } from './rules.js';
 import { stage } from './stage.js';
 import { TEXT } from './text.js';
-import { PLOT, centre, fill, finalScore, foresee, lesson, rightward, verdict } from './view.js';
+import { PLOT, centre, fill, finalScore, foresee, lesson, plotLabel, rightward, verdict, wayLabel } from './view.js';
 import { play as sing } from './voices.js';
 
 const HINT = 62, ARROWS = 64, HURRY = 10 * TICKS;
@@ -67,9 +67,10 @@ const game = play({
     };
   },
   draw(state, { ms, time, whole }) {
-    const top = game.lines.getBoundingClientRect().top + HINT;
-    const drawn = game.view?.draw(state, top, innerHeight - ARROWS, ms / 1000, time, whole);
-    field.hidden = !drawn || !game.started || !!state.ended;
+    const lines = game.lines.getBoundingClientRect(), top = game.started ? lines.top + HINT : Math.max(lines.bottom, lines.top + HINT);
+    const paused = game.started && !state.ended && ms == 0;
+    const drawn = game.view?.draw(state, top, innerHeight - ARROWS, ms / 1000, time, whole, paused);
+    field.hidden = !drawn || !game.started || !!state.ended || paused;
     if (!field.hidden) lay(state, game.view.onPage);
   },
 });
@@ -102,14 +103,14 @@ const ways = SIDES.map(([side, name, arrow]) => {
     wish = { from: picked, way: side * rightward(picked) };
     if (!event.detail) plots[picked].box.focus();
   });
-  one.setAttribute('aria-label', t[name]);
   return one;
 });
-const label = className => Object.assign(el('b', field), { className, hidden: true });
-const signs = SIDES.map(([, name]) => t.birds.map(() => label(`sign ${name}`)));
-const steps = t.birds.map(() => label('steps'));
+const tag = className => Object.assign(el('b', field), { className, hidden: true });
+const signs = SIDES.map(([, name]) => t.birds.map(() => tag(`sign ${name}`)));
+const steps = t.birds.map(() => tag('steps'));
 for (const one of [...signs.flat(), ...steps]) one.setAttribute('aria-hidden', 'true');
 
+const label = (node, text) => { if (node.getAttribute('aria-label') != text) node.setAttribute('aria-label', text); };
 const put = (node, css) => { if (node.style.cssText != css) node.style.cssText = css; };
 const pin = (node, [x, y]) => put(node, `transform: translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -50%);`);
 
@@ -120,8 +121,7 @@ function lay(state, onPage) {
     const [x, , z] = centre(plot), left = onPage([x - PLOT.wide / 2, 0, z])[0], right = onPage([x + PLOT.wide / 2, 0, z])[0], high = onPage([x, 0, z - PLOT.deep / 2])[1], low = onPage([x, 0, z + PLOT.deep / 2])[1];
     put(box, `transform: translate(${Math.round(left)}px, ${Math.round(high)}px); width: ${Math.round(right - left)}px; height: ${Math.round(low - high)}px;`);
     write(count, state.plots[plot] || '');
-    const name = `${t.plot} ${plot + 1}, ${state.plots[plot]} ${t.grains}`;
-    if (box.getAttribute('aria-label') != name) box.setAttribute('aria-label', name);
+    label(box, plotLabel(t, state, plot));
     box.setAttribute('aria-disabled', String(!mayPick(plot)));
     box.setAttribute('aria-pressed', String(picked == plot));
   });
@@ -136,10 +136,12 @@ function lay(state, onPage) {
   });
   for (const sign of signs.flat()) sign.hidden = true;
   if (picked < 0) return;
-  const [x, , z] = centre(picked), [mid, low] = onPage([x, 0, z + PLOT.deep / 2]), safe = Math.min(innerWidth - 70, Math.max(70, mid));
-  SIDES.forEach(([side, , arrow], s) => {
-    pin(ways[s], [safe + side * 33, low + 32]);
-    foresee(state, { from: picked, way: side * rightward(picked) }).forEach(({ at, fed }, i) => {
+  const [x, , z] = centre(picked), far = owner(picked) == 1, [mid, edge] = onPage([x, 0, z + (far ? -1 : 1) * PLOT.deep / 2]), safe = Math.min(innerWidth - 70, Math.max(70, mid));
+  SIDES.forEach(([side, name, arrow], s) => {
+    const move = { from: picked, way: side * rightward(picked) };
+    pin(ways[s], [safe + side * 33, edge + (far ? -32 : 32)]);
+    label(ways[s], wayLabel(t, state, move, t[name]));
+    foresee(state, move).forEach(({ at, fed }, i) => {
       const sign = signs[s][i], [px, , pz] = centre(at), rows = state.birds.some(one => one.at == at) ? [.25, .65] : [-.5, 0];
       sign.hidden = false;
       write(sign, `${arrow} ${fed ? t.full : t.birds[i]}`);
