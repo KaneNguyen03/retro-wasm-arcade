@@ -430,10 +430,26 @@ test('two people: 400 ms on the pause button open the panel, its first touch has
   byId('go').onclick();
   run(20);
   assert.ok(!panel());
+});
+
+test('two people: the hold is counted in frames of at most 100 ms, so a tap in a picture that stutters is still a tap', () => {
+  const { said, panel } = match();
+  const slow = ms => {
+    pass(ms - 50);
+    run();
+  };
   thumb('pointerdown', 1);
-  pass(400);
+  slow(1700);
+  pass(900);
   thumb('pointerup', 1);
-  assert.ok(panel(), 'a hold let go before the next frame counts as well');
+  click(1, 'touch');
+  assert.ok(!panel());
+  assert.strictEqual(said(), 'Giữ nút để tạm dừng');
+  thumb('pointerdown', 1);
+  for (let i = 0; i < 3; i++) slow(100);
+  assert.ok(!panel());
+  slow(100);
+  assert.ok(panel());
 });
 
 test('two people: a finger that slides off the pause button, a cancelled touch and another finger open nothing', () => {

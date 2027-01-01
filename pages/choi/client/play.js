@@ -238,7 +238,7 @@ export function play(game) {
     requestAnimationFrame(frame);
     const whole = Math.max(0, now - last), ms = Math.min(whole, 100);
     last = now;
-    if (hold && !frozen && now - hold.at >= HOLD_MS) pause();
+    if (hold && !frozen && (hold.ms += ms) >= HOLD_MS) pause();
     const running = started && !frozen && !ui.paused && gone.hidden && !document.hidden;
     if (running || !started) clock += ms;
     if (running && !state.ended) owed = Math.min(owed + ms * TICKS / 1000, 6);
@@ -271,7 +271,7 @@ export function play(game) {
       return;
     }
     if (pick && !started) return;
-    if (onPause && !hold) holding({ id: event.pointerId, at: event.timeStamp });
+    if (onPause && !hold) holding({ id: event.pointerId, ms: 0 });
     if (key ? keys.includes(id) && !held.has(id) : !follows || !held.size) {
       if (started || game.move || !game.release) held.add(id);
       if (started || game.move) game.press?.(state, at(event));
@@ -284,9 +284,8 @@ export function play(game) {
     const key = event.type == 'keyup';
     if (event.type == 'pointerup' && event.pointerType == 'touch' && event.target.closest?.('#pause')) liftedAt = event.timeStamp;
     if (hold && event.pointerId === hold.id) {
-      const long = event.timeStamp - hold.at >= HOLD_MS;
       holding(null);
-      if (event.type == 'pointerup') long ? pause() : shell.note(w.holdPause);
+      if (event.type == 'pointerup') shell.note(w.holdPause);
     }
     if (!(key ? down.delete(event.code) : fingers.delete(event.pointerId))) return;
     if (event.type == 'pointercancel') game.drop?.(state, false);

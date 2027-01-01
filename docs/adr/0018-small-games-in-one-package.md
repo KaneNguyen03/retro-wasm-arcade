@@ -230,7 +230,9 @@ panel is up:
   is held; with "reduce motion" it changes its colour at once. Letting go
   earlier, sliding off it or a cancelled touch opens nothing. Escape, P, Enter
   or Space on the focused button, a mouse, a screen reader's press, a hidden
-  tab and a lost focus pause at once.
+  tab and a lost focus pause at once. The time is the sum of the
+  frames' time, at most 100 ms a frame, so a tap in a picture that stutters
+  never becomes a hold.
 - The hold is asked only of a real touch, and the click decides: one whose
   `pointerType` is "touch" opens nothing, any other pauses at once. `detail`
   does not tell: browsers send a screen reader's press as a click with detail
