@@ -6,7 +6,7 @@ const mix = (a, b, u) => a + (b - a) * u;
 const INK = '#07060c', RED = '#d8262a', GOLD = '#ffd23a';
 const TURN = { 1: [0, 0, 0], 6: [PI, 0, 0], 2: [PI / 2, 0, 0], 5: [-PI / 2, 0, 0], 3: [0, 0, -PI / 2], 4: [0, 0, PI / 2] };
 const SPOTS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
-const SIZE = 1.45, THROW = .72, LAG = .05, SHAKE = .12, SETTLE = .16, DEEP = 3.5, PITCH = 56 * PI / 180, UP = Math.cos(PITCH), IN = Math.sin(PITCH);
+const SIZE = 1.45, THROW = .72, LAG = .05, SHAKE = .12, SETTLE = .16, HOVER = 2, DEEP = 3.5, PITCH = 56 * PI / 180, UP = Math.cos(PITCH), IN = Math.sin(PITCH);
 const LANDINGS = [.40, .66, .83, .94];
 const FACES = [1, 2, 3, 4, 5, 6].map(n => {
   const q = new T.Quaternion().setFromEuler(new T.Euler(...TURN[n]));
@@ -145,7 +145,7 @@ const make = () => {
       if (!canvas.isConnected) return;
       t += dt;
       if (mode == 'wait') {
-        if (motion.calm) return;
+        if (motion.calm || t > HOVER) return;
         wait();
       } else if (mode == 'shake') {
         dice.forEach((d, i) => {

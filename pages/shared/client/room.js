@@ -117,7 +117,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
       big.setAttribute('aria-label', t('roomcode', [...room].join(' ')));
       list.append(...seats());
       return [
-        el('h1', '', t('yourroom')), big, el('p', '', t('sharew')),
+        el('h1', '', t('yourroom')), big, el('p', 'sharew', t('sharew')),
         button('share', t('share'), () => net.share(vi())),
         list,
         busyRoom ? el('p', 'hint', t('inplay')) : here < 2 ? el('p', 'hint', t('needtwo')) : host ? '' : el('p', 'hint', t('hoststarts')),
@@ -180,13 +180,12 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
       asking = false;
       if ((asked & 3) == 1) busy('joining');
       else clearInterval(timer);
-      if ((asked & 3) == 2) say('enocode', code);
       return;
     }
     const status = net.status();
     if (status == 5) {
       const why = net.error(), table = why == 'unreachable' && state && net.table(), silent = quiet;
-      if (!silent && why != 'no_name') say(whyKey(why), table ? () => { busy('joining'); net.join(4, table); on(); } : null);
+      if (!silent && why != 'no_name') say(whyKey(why), table ? () => { busy('joining'); net.join(4, table); on(); } : whyKey(why) == 'enocode' ? code : null);
       off();
       if (!silent && why == 'no_name') menu();
       return;
@@ -206,6 +205,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
   };
 
   const api = {
+    known: () => window.arcadeDevice?.nickname() ?? '',
     front() {
       $('#friends').hidden = !allowed;
       $('#friends').textContent = t('friends');

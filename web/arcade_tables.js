@@ -324,15 +324,17 @@
       });
     };
     var opts = {
-      body: t("Others at the table see it. You can change it later in Profile.", "Người cùng bàn sẽ thấy tên này. Bạn có thể đổi sau trong Hồ sơ."),
+      body: listener ? t("Others in the room see it.", "Người cùng phòng sẽ thấy tên này.") : t("Others at the table see it. You can change it later in Profile.", "Người cùng bàn sẽ thấy tên này. Bạn có thể đổi sau trong Hồ sơ."),
       max: ARCADE_PROTO.NICKNAME_MAX,
       extra: [t("Another name", "Tên khác"), function () {
         return suggestion(vi);
       }],
       check: check,
     };
-    return window.arcadeSheet.ask(t("Your name at the tables", "Tên của bạn ở bàn chơi"), called || suggestion(vi), opts).then(function (name) {
-      return name !== null;
+    return Promise.resolve(called ? check(called) : " ").then(function (why) {
+      return !why || window.arcadeSheet.ask(t("Your name at the tables", "Tên của bạn ở bàn chơi"), called || suggestion(vi), opts).then(function (name) {
+        return name !== null;
+      });
     });
   }
 
@@ -622,10 +624,26 @@
     });
   }
 
+  // A code as typed, or the one in a pasted link; "" for neither.
+  function codeIn(raw) {
+    var m = new RegExp("[?&]room=(" + CODE + ")", "i").exec(raw);
+    var code = (m ? m[1] : raw).toUpperCase().replace(/[^0-9A-Z]/g, "");
+    return CODE_RE.test(code) ? code : "";
+  }
+
   function enterCode(flags) {
     var lang = flags & 1;
     var requested = listener ? "board" : flags & 8 ? "bomb_factory" : flags & 2 ? "poker" : "tien_len";
-    var asked = window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), flags & 8 ? typed : "");
+    var length = ARCADE_PROTO.ROOM_CODE_LENGTH;
+    var opts = listener && {
+      body: say(lang, "A code has " + length + " letters and digits. A link works too.", "Mã có " + length + " chữ và số. Dán cả liên kết cũng được."),
+      check: function (raw) {
+        var n = raw.replace(/[^0-9A-Za-z]/g, "").length;
+        typed = raw;
+        return codeIn(raw) ? "" : n === length ? say(lang, "A code never has 0, O, 1, I or L.", "Mã không bao giờ có 0, O, 1, I hay L.") : say(lang, "A code has " + length + " characters, this has " + n + ".", "Mã có " + length + " ký tự, ở đây có " + n + ".");
+      },
+    };
+    var asked = window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), listener || flags & 8 ? typed : "", opts);
     prompted |= 3;
     asked.then(function (raw) {
       var closed = ((prompted >> 2) + 1) * 4;
@@ -636,14 +654,8 @@
       if (raw === null) {
         return;
       }
-      var code = raw.toUpperCase().replace(/[^0-9A-Z]/g, "");
-      // Also accept a pasted link.
-      var m = new RegExp("[?&]room=(" + CODE + ")", "i").exec(raw);
-      if (m) m[1] = m[1].toUpperCase();
-      if (m) {
-        code = m[1];
-      }
-      if (!CODE_RE.test(code)) {
+      var code = codeIn(raw);
+      if (!code) {
         prompted = closed + 2;
         return;
       }

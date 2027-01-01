@@ -53,6 +53,7 @@ const PAGE_STILLS_GAME = "n=2&seed=1450";
 const PAGE_FLIGHT = { game: "n=2&seed=1177", step: 9 };
 const PAGE_DUEL = { views: ["desktop", "phone-portrait"], games: ["n=2&seed=7", "n=2&seed=23", "n=2&seed=41"] };
 const PAGE_TURNS = { seed: 1450, room: 11, seconds: 45, card: 3500, walk: 2000, bought: 1200, scene: 400, thumb: 500, round: 10000, longest: 15000, left: 15, step: 14, games: { 7: "14,1850000,1250000", 23: "14,1000000,1110000" } };
+const PAGE_FIRST = { ready: 1000, slice: 200, slowdown: 4, fold: { width: 360, height: 640 }, views: { upright: { width: 390, height: 844 }, sideways: { width: 844, height: 390 }, desktop: { width: 1280, height: 800 } }, end: "n=2&seed=1177" };
 const PAGE_STILLS_BY = { card: 1, contest: 3, list: 5 };
 const XI_DACH_NATURAL = 4;
 const XI_DACH_FIVE = 100;
@@ -670,6 +671,87 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         }
       }
       if (viewport.name === PAGE_FULL && n === 0) {
+        const first = PAGE_FIRST;
+        const aside = async (work) => {
+          const tab = await context.newPage();
+          watch(tab);
+          try {
+            await work(tab);
+          } finally {
+            await tab.close().catch(() => {});
+          }
+        };
+        await aside(async (tab) => {
+          await tab.setViewportSize(first.fold);
+          await tab.addInitScript(clock.STARTED);
+          const cdp = await context.newCDPSession(tab);
+          await cdp.send("Emulation.setCPUThrottlingRate", { rate: first.slowdown });
+          await tab.goto(`${baseUrl}${card}/?lang=vi`);
+          await tab.waitForFunction(() => [...document.querySelectorAll(".leg img")].length > 3 && [...document.querySelectorAll(".leg img")].every((i) => i.src), null, { timeout: 180000 });
+          const { ready, slices } = await tab.evaluate(() => window.first);
+          check(`${card}, a processor slowed ${first.slowdown} times: the start buttons are there and the page answers within ${first.ready} ms of its script starting`, ready > 0 && ready <= first.ready, `${ready.toFixed(0)} ms`);
+          check(`${card}, a processor slowed ${first.slowdown} times: no piece of work on the portraits blocks for more than ${first.slice} ms`, slices.length > 0 && Math.max(...slices) <= first.slice, `${slices.length} pieces, longest ${Math.max(...slices).toFixed(0)} ms`);
+          const boxes = await tab.evaluate(() => {
+            document.querySelector("#friends").hidden = false;
+            return ["#go", "#friends"].map((q) => document.querySelector(q).getBoundingClientRect()).map((r) => ({ x: r.left, y: r.top, w: Math.round(r.width), h: Math.round(r.height), foot: r.bottom }));
+          });
+          const [bots, friends] = boxes;
+          check(`${card}, ${first.fold.width}x${first.fold.height}: the two start buttons are equal, side by side and in view`, bots.w === friends.w && bots.h === friends.h && bots.y === friends.y && friends.x > bots.x && friends.foot <= first.fold.height, JSON.stringify(boxes));
+        });
+        for (const [state, search, what] of [["start", "", "the start page"], ["roll", `&go=1&${PAGE_STILLS_GAME}`, "the dice waiting for a tap"], ["squares", `&go=1&${PAGE_STILLS_GAME}`, "squares lit for a choice"]]) {
+          await aside(async (tab) => {
+            await tab.addInitScript(clock.CLOCK);
+            await tab.goto(`${baseUrl}${card}/?lang=en${search}`);
+            const idle = await tab.evaluate(clock.IDLE, { state, press: String(clock.PRESSED) });
+            check(`${card}, ${what}: nothing is drawn again in 3 idle seconds`, idle.found && idle.drawn === 0 && idle.wiped === 0, JSON.stringify(idle));
+          });
+        }
+        await aside(async (tab) => {
+          await tab.addInitScript(clock.CLOCK);
+          await tab.goto(`${baseUrl}${card}/?lang=en`);
+          await tab.evaluate((key) => localStorage.removeItem(key), "retro-wasm-arcade:pho_nghe.quality");
+          await tab.goto(`${baseUrl}${card}/?lang=en&go=1&${PAGE_STILLS_GAME}`);
+          const steps = await tab.evaluate(clock.SLOWER, { key: "retro-wasm-arcade:pho_nghe.quality", press: String(clock.PRESSED) });
+          check(`${card}: a slow device steps down to the lowest quality without building a shader again`, steps.length > 0 && steps.at(-1).includes("to 2") && steps.every((s) => s.endsWith(": 0")), steps.join(", "));
+          await tab.evaluate((key) => localStorage.removeItem(key), "retro-wasm-arcade:pho_nghe.quality");
+        });
+        for (const lang of ["vi", "en"]) {
+          const stills = async (tab, name, what, before = async () => {}) => {
+            for (const [view, size] of Object.entries(first.views)) {
+              await tab.setViewportSize(size);
+              await before();
+              await fits(tab, `${what}, ${lang}, ${view}`);
+              await shot(`${name}-${lang}-${view}`, `${what}, ${lang}, ${view}`, tab);
+            }
+          };
+          await aside(async (tab) => {
+            await tab.goto(`${baseUrl}${PAGE_CHOOSER}/?lang=${lang}`);
+            await tab.waitForSelector("#modes .mode canvas", { timeout: 60000 });
+            await tab.evaluate(() => { document.querySelector("#friends").hidden = false; });
+            await stills(tab, "first-chooser", "the chooser");
+            await tab.click("#friends");
+            await tab.waitForURL(`**/${PAGE_MODES.at(-1)}/**friends=1**`, { timeout: 60000 });
+          });
+          await aside(async (tab) => {
+            await tab.goto(`${baseUrl}${card}/?lang=${lang}`);
+            await tab.waitForSelector(".leg img[src]", { timeout: 120000 });
+            await tab.evaluate(() => { document.querySelector("#friends").hidden = false; });
+            await stills(tab, "first-start", "the start page");
+            await tab.click("#friends");
+            await tab.click('#room [data-k="code"]');
+            await tab.fill("#arcade-sheet input", "ABC");
+            await tab.click("#arcade-sheet-ok");
+            const told = await tab.textContent("#arcade-sheet [role=alert]");
+            check(`${card}, ${lang}: a code of three characters is refused in the sheet, which keeps it and says how many a code has`, /8/.test(told) && /3/.test(told) && (await tab.inputValue("#arcade-sheet input")) === "ABC", told);
+            await stills(tab, "first-code", "the code sheet");
+          });
+          await aside(async (tab) => {
+            await tab.addInitScript(clock.CLOCK);
+            await tab.goto(`${baseUrl}${card}/?lang=${lang}&go=1&auto=1&speed=4&motion=less&${first.end}`);
+            check(`${card}, ${lang}: the game ${first.end} comes to its end`, await tab.evaluate(clock.FINISHED), "no end in 600 simulated seconds");
+            await stills(tab, "first-end", "the end panel", () => tab.evaluate(() => window.simulate(0.5, 10)));
+          });
+        }
         const limit = PAGE_TURNS;
         const seconds = (list) => list.map((ms) => (ms / 1000).toFixed(2)).join(", ");
         for (const [fps, room] of [[60, false], [12, false], [12, true]]) {

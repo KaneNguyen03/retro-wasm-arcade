@@ -2,7 +2,7 @@ import { motion, setCalm } from './motion.js';
 import { start } from './board.js';
 import { forget } from './kit.js';
 import { cut, tidy } from './nick.js';
-import { createPhoto } from './photo.js';
+import { createPhoto, idle } from './photo.js';
 import { showcase } from './showcase.js';
 import * as sound from './sound.js';
 import { trays, tickTrays } from './dice.js';
@@ -43,13 +43,21 @@ let auto = ['1', 'duel'].includes(Q.get('auto'));
 let loud = keep('sound') != 'off';
 let count = 4, map = fallbackMap, seats = 4, me = 0, mine = isPerson(keep('person')) ? keep('person') : defaultPerson;
 let nick = tidy(Q.get('name') ?? keep('name'));
-let board = null, run = 0, team = [], colors = [], faces = [], asking = null, log = [], shown = {}, near = '', playing = 0;
+let stage = null, waking = false, flat = false;
+let board = null, run = 0, team = [], colors = [], asking = null, log = [], shown = {}, near = '', playing = 0;
 let W = 0, H = 0, wide = false;
 let online = null, source = null, moving = null, ground = fallbackMap, order = null, owed = [], here = 0, tapped = -1;
 
 const t = (key, ...a) => { const v = TEXT[lang][key]; return typeof v == 'function' ? v(...a) : v; };
 const line = (key, ...a) => TEXT[lang].l[key](...a);
-const money = n => n >= 1e6 ? +(n / 1e6).toFixed(2) + 'M' : Math.round(n / 1e3) + 'K';
+const picture = (img, what, w = TILE, h = TILE) => {
+  const of = img.dataset.of = [what, w, h].join();
+  img.removeAttribute('src');
+  (board ?? stage)?.photo(what, w, h, url => { if (img.dataset.of == of) img.src = url; });
+};
+const face52 = (img, p) => picture(img, team[p], 88, 52);
+const money = (n, more = 0) => n >= 1e6 ? +(n / 1e6).toFixed(2 + more) + 'M' : +(n / 1e3).toFixed(more) + 'K';
+const apart = list => [0, 1, 2, 3, 4].find(more => new Set(list.map(n => money(n, more))).size == new Set(list).size) ?? 4;
 const color = p => css(colors[p]);
 const ink = p => { const c = colors[p]; return (c >> 16) * .3 + (c >> 8 & 255) * .6 + (c & 255) * .1 > 150 ? '#07060c' : '#fff'; };
 const called = p => online ? online.names[p] : p == me && nick;
@@ -328,7 +336,7 @@ const banner = (text, p, ms = 2600) => {
   if (!log[0]?.[0].endsWith(text)) jot(text, p);
   e.style.setProperty('--own', color(p));
   e.style.setProperty('--on', ink(p));
-  $('#fi').src = faces[p];
+  face52($('#fi'), p);
   $('#ft').textContent = text;
   e.hidden = false;
   e.classList.remove('in');
@@ -363,15 +371,15 @@ const show = ({ p, verb, title, sub, note, warn, art, ladder: rungs, dice, resul
   c.style.setProperty('--own', color(p));
   c.style.setProperty('--on', ink(p));
   const face = el('img');
-  face.src = faces[p];
+  face52(face, p);
   face.alt = '';
   text.append(el('b', '', label(p)), el('span', '', verb));
   head.append(face, text);
   if (art != null) {
-    const picture = el('img', 'art');
-    picture.src = board.photo(art, TILE, TILE);
-    picture.alt = '';
-    b.append(picture);
+    const drawn = el('img', 'art');
+    picture(drawn, art);
+    drawn.alt = '';
+    b.append(drawn);
   }
   const words = el('div', 'words');
   if (title) words.append(el('h3', '', title));
@@ -628,7 +636,7 @@ async function contest(p, o, win, prize, id, picks) {
     const e = el('div', 'side'), face = el('img'), bar = el('i');
     e.style.setProperty('--own', color(q));
     e.style.setProperty('--on', ink(q));
-    face.src = faces[q];
+    face52(face, q);
     face.alt = '';
     bar.append(el('u'));
     e.append(face, el('b', '', name(q)), bar);
@@ -963,7 +971,7 @@ async function opening(id) {
   const cells = everyone.map(p => {
     const e = el('div', 'roller'), face = el('img');
     e.style.setProperty('--own', color(p));
-    face.src = board.photo(team[p], TILE, TILE);
+    picture(face, team[p]);
     face.alt = '';
     e.append(face, el('b', '', label(p)), dice[p].dress(trayFor(p, cell, tall, 5)).canvas, el('span', 'sum', '?'));
     return e;
@@ -1079,15 +1087,16 @@ const finish = (id, again, { winner: w, how } = cur()) => {
   board.offer(s.T.map((q, i) => i).filter(i => s.T[i].win));
   if (!again) cue('win');
   $('#eh').textContent = isMe(w) ? t('youwin') : t('win', name(w));
-  $('#ew').textContent = TEXT[lang].how[how];
+  const worth = s.P.filter((P, p) => P.alive && !absent(p)).map(P => P.worth), more = apart(worth), same = how > 3 && worth.filter(n => n == s.P[w].worth).length > 1;
+  $('#ew').textContent = TEXT[lang].how[how] + (same ? '. ' + t('samesum') : '');
   e.style.setProperty('--own', color(w));
-  $('#ef').src = board.photo(team[w], 150, 96);
+  picture($('#ef'), team[w], 150, 96);
   $('#el').replaceChildren(...s.P.map((P, p) => ({ P, p })).filter(x => !absent(x.p))
     .sort((a, b) => (b.p == w) - (a.p == w) || b.P.alive - a.P.alive || b.P.worth - a.P.worth)
     .map(({ P, p }, i) => {
       const r = el('div', 'row');
       r.style.setProperty('--own', color(p));
-      r.append(el('b', '', `${i + 1}. ${label(p)}`), el('span', '', P.alive ? money(P.worth) : t('out')));
+      r.append(el('b', '', `${i + 1}. ${label(p)}`), el('span', '', P.alive ? money(P.worth, more) : t('out')));
       return r;
     }));
   $('#again').textContent = t('again');
@@ -1211,12 +1220,11 @@ async function mount(id, again) {
   board.back = revive;
   board.boom = t('boom');
   board.passed = stand;
-  faces = team.map(who => board.photo(who, 88, 52));
   $('#seats').style.setProperty('--n', team.filter((_, p) => !absent(p)).length);
   $('#seats').replaceChildren(...team.map((_, p) => {
     const e = el('div', 'seat'), face = el('img'), aim = el('div', 'aim');
     e.style.setProperty('--own', color(p));
-    face.src = faces[p];
+    face52(face, p);
     face.alt = '';
     aim.innerHTML = AIMS.map(x => `<span><svg viewBox="0 0 16 16">${x}</svg><i></i></span>`).join('');
     aim.setAttribute('role', 'img');
@@ -1290,19 +1298,13 @@ const chips = (box, list, get, set) => {
     return b;
   }));
 };
-const rulesInto = box => box.replaceChildren(...TEXT[lang].ruleList.map(x => el('li', '', x)));
+const rulesInto = (box, rooms) => box.replaceChildren(...TEXT[lang].ruleList.concat(rooms ? [] : TEXT[lang].charmRule).map(x => el('li', '', x)));
 const motionInto = box => chips(box, [[false, t('allmoves')], [true, t('fewmoves')]], () => motion.calm, v => { setCalm(v); keep('motion', v ? 'less' : 'full'); });
-let stage = null;
-const portraits = new Map();
-const portrait = (img, id) => {
-  if (portraits.has(id)) img.src = portraits.get(id);
-  else stage?.photo(id, TILE, url => { portraits.set(id, url); img.src = url; });
-};
 const tileOf = (id, face, text, on, act) => {
   const b = el('button', 'leg'), i = el('img');
   b.style.setProperty('--own', css(craftColors(face)[0]));
   i.alt = '';
-  portrait(i, face);
+  picture(i, face);
   b.append(i, el('b', '', text));
   b.dataset.k = id;
   b.setAttribute('aria-pressed', on);
@@ -1314,17 +1316,28 @@ const setStage = () => {
   c.id = 'show';
   $('#show').replaceWith(c);
   try { stage = showcase(c, openAt(keep('quality')), { lost: () => { stage = null; }, back: () => { if (!stage && !$('#start').hidden) people(); }, graded: n => keep('quality', n) }, { build, photo }); } catch (e) { console.warn(e); }
-  $('#who').classList.toggle('flat', !stage);
+  flat = !stage;
+  $('#who').classList.toggle('flat', flat);
+};
+const wake = async () => {
+  if (waking || flat) return;
+  waking = true;
+  await new Promise(requestAnimationFrame);
+  await idle();
+  waking = false;
+  if (stage || $('#start').hidden) return;
+  setStage();
+  people();
 };
 const people = () => {
   const craft = craftOf(mine), pick = id => { mine = id; keep('person', id); people(); };
   const focus = document.activeElement?.closest('#legs, #folk')?.id;
-  if (!stage) setStage();
+  if (!stage) wake();
   $('#legs').replaceChildren(...crafts.map(c => tileOf(c, peopleOf(c)[0], craftName(c, lang), c == craft, () => { if (c != craft) pick(peopleOf(c)[0]); })));
   $('#folk').replaceChildren(...peopleOf(craft).map(id => tileOf(id, id, personName(id), id == mine, () => pick(id))));
   $('#wn').textContent = personName(mine);
   $('#wt').textContent = personLine(mine, lang);
-  $('#wl').textContent = stage ? craftName(craft, lang) : t('nostage');
+  $('#wl').textContent = flat ? t('nostage') : craftName(craft, lang);
   $('#who').style.setProperty('--own', css(craftColors(mine)[0]));
   if (focus) $(`#${focus} [aria-pressed=true]`)?.focus({ preventScroll: true });
   stage?.show(mine);
@@ -1340,6 +1353,7 @@ const front = () => {
   for (const q of ['#end', '#menu', '#load', '#card', '#flash', '#alarm', '#peek', '#contest']) $(q).hidden = true;
   resume();
   $('#start').hidden = false;
+  flat = false;
   behind(false);
   $('#gear').setAttribute('aria-label', t('menu'));
   setSound(loud, false);
@@ -1353,6 +1367,9 @@ const front = () => {
   motionInto($('#mot0'));
   meet.front();
   people();
+  const known = tidy(meet.known());
+  if (known && !Q.has('name')) nick = known;
+  $('#nick').hidden = $('#s6').parentElement.hidden = !!known;
   $('#nick').value = nick;
   $('#nick').placeholder = t('nickhint');
   maps();
@@ -1391,7 +1408,7 @@ const menu = () => {
   chips($('#spd'), [[1, '×1'], [2, '×2'], [4, '×4']], () => chosen, v => { chosen = speed = v; keep('speed', v); });
   chips($('#snd'), [[true, t('on')], [false, t('off')]], () => loud, setSound);
   motionInto($('#mot'));
-  rulesInto($('#rl1'));
+  rulesInto($('#rl1'), online);
   $('#auto').checked = auto;
   $('#auto').parentElement.hidden = !!online;
   $('#hist').replaceChildren(...log.map(entry));

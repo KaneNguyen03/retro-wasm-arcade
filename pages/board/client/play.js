@@ -53,18 +53,12 @@ document.documentElement.lang = lang;
 document.title = t.title;
 for (const [id, key] of [['home', 'home'], ['title', 'title'], ['lead', 'lead'], ['pick', 'pick']]) document.getElementById(id).textContent = t[key];
 const api = new URLSearchParams(location.search).get('api');
-const button = document.getElementById('friends'), note = document.getElementById('with');
-const point = friends => {
-  const query = new URLSearchParams({ lang, ...(api ? { api } : {}), ...(friends ? { friends: 1 } : {}) });
-  for (const { id } of MODES) document.getElementById(id).href = `../${id}/?${query}`;
-  button.setAttribute('aria-pressed', friends);
-  note.hidden = !friends;
-};
-button.textContent = t.friends;
-note.textContent = t.with;
-button.hidden = !window.arcadeNet?.board;
-button.onclick = () => point(button.getAttribute('aria-pressed') != 'true');
-point(false);
+const friends = document.getElementById('friends');
+const to = (id, more) => `../${id}/?${new URLSearchParams({ lang, ...(api ? { api } : {}), ...more })}`;
+for (const { id } of MODES) document.getElementById(id).href = to(id);
+friends.textContent = t.friends;
+friends.href = to(MODES[0].id, { friends: 1 });
+friends.hidden = !window.arcadeNet?.board;
 for (const mode of MODES) {
   const card = document.getElementById(mode.id);
   card.prepend(picture(mode));

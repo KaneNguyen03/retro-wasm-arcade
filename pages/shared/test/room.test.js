@@ -60,6 +60,33 @@ test('a board room is asked for by its mode and its code, and its seat is kept a
   assert.strictEqual(list.get('retro-wasm-arcade:net.table'), card);
 });
 
+test('the code sheet refuses a code that is too short with its length, keeps what was typed, and joins with a whole one', async () => {
+  const account = { 'retro-wasm-arcade:net.account': JSON.stringify({ id: 'a', key: 'k' }), 'retro-wasm-arcade:profile.nickname': 'Lan' };
+  const { window, calls } = await open(LOCAL, '?api=' + LOCAL, account), asked = [], net = window.arcadeTables;
+  window.arcadeSheet = { ask: async (title, value, opts) => { asked.push([value, opts.body, opts.check(typed)]); return opts.check(typed) ? null : typed; } };
+  net.listen(() => {}, 'Lan');
+  let typed;
+  for (typed of ['abc', 'ABCDEFG0', 'abcd efgh', `${LOCAL}/pho_nghe/?room=bcdefghj`]) {
+    net.enterCode(0);
+    await new Promise(go => setTimeout(go, 20));
+  }
+  assert.deepStrictEqual(asked.map(([value, , why]) => [value, why]), [['', 'A code has 8 characters, this has 3.'], ['abc', 'A code never has 0, O, 1, I or L.'], ['ABCDEFG0', ''], ['abcd efgh', '']]);
+  assert.match(asked[0][1], /8 letters and digits/);
+  assert.deepStrictEqual(calls.map(([, body]) => body.code), ['ABCDEFGH', 'BCDEFGHJ']);
+});
+
+test('a name typed on the page is not asked for again; with none the sheet asks, and says nothing of a profile', async () => {
+  for (const [name, sheets] of [['Lan', 0], ['', 1]]) {
+    const { window, list } = await open(LOCAL, '?api=' + LOCAL, { 'retro-wasm-arcade:net.account': JSON.stringify({ id: 'a', key: 'k' }) }, [200, '{}']), asked = [];
+    window.arcadeSheet = { ask: async (title, value, opts) => { asked.push(opts.body); return null; } };
+    window.arcadeTables.listen(() => {}, name);
+    window.arcadeTables.join(2, 'board:pho_nghe');
+    await new Promise(go => setTimeout(go, 20));
+    assert.deepStrictEqual([asked.length, list.get('retro-wasm-arcade:profile.nickname')], [sheets, name || undefined]);
+    assert.ok(!asked.some(body => /Profile|Hồ sơ/.test(body)));
+  }
+});
+
 test('the client goes into a page whole, and cannot end its own script tag', async () => {
   const html = await withHub('<script>__NET__</script>', text => `${text}//</script>`);
   assert.strictEqual(html.match(/<\/script/g).length, 1);

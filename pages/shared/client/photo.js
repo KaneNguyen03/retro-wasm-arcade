@@ -1,12 +1,17 @@
 import { T, RES } from './kit.js';
 import { lit } from './parts.js';
 
-export const createPhoto = ({ build, model }) => {
-  const taken = new Map();
+export const idle = () => new Promise(go => window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : setTimeout(go, 30));
 
-  return (renderer, what, w, h) => {
-    const key = [what, w, h].join();
-    if (taken.has(key)) return taken.get(key);
+export const compiled = (renderer, scene, camera) => Promise.race([renderer.compileAsync(scene, camera), new Promise(go => setTimeout(go, 4000))]);
+
+export const createPhoto = ({ build, model }) => {
+  const taken = new Map(), waiting = [];
+  let busy = false;
+
+  const take = async ({ renderer, what, w, h, after }) => {
+    await idle();
+    if (renderer.getContext().isContextLost()) return null;
     const room = new T.Scene(), light = lit(room, 5), person = typeof what == 'string', figure = person ? build(what, 3.4) : model(what);
     light.castShadow = false;
     const { size = 1 } = figure.userData.joints ?? {}, at = person ? 3.0 * size : 0, lens = new T.PerspectiveCamera(person ? 9.2 : 11, w / h, 1, 40);
@@ -15,20 +20,49 @@ export const createPhoto = ({ build, model }) => {
     room.add(figure);
     lens.position.set(0, at + (person ? .3 : 1.6), 18);
     lens.lookAt(0, at + (person ? .1 : 0), 0);
-    const size0 = renderer.getSize(new T.Vector2()), ratio = renderer.getPixelRatio(), res = RES.value.clone();
-    renderer.setPixelRatio(1);
-    renderer.setSize(w * 2, h * 2, false);
-    RES.value.set(w * 2, h * 2);
+    await idle();
+    await compiled(renderer, room, lens);
+    await idle();
+    if (renderer.getContext().isContextLost()) return null;
+    const from = renderer.domElement, a = w * 2, b = h * 2, full = renderer.getSize(new T.Vector2()), ratio = renderer.getPixelRatio(), res = RES.value.clone();
+    const small = from.width < a || from.height < b;
+    if (small) { renderer.setPixelRatio(1); renderer.setSize(a, b, false); }
+    const part = [0, 0, a / renderer.getPixelRatio(), b / renderer.getPixelRatio()];
+    renderer.setViewport(...part);
+    renderer.setScissor(...part);
+    renderer.setScissorTest(true);
+    RES.value.set(a, b);
     renderer.render(room, lens);
-    const canvas = document.createElement('canvas');
-    canvas.width = w * 2;
-    canvas.height = h * 2;
-    canvas.getContext('2d').drawImage(renderer.domElement, 0, 0);
+    const shot = createImageBitmap(from, 0, from.height - b, a, b);
     RES.value.copy(res);
-    renderer.setPixelRatio(ratio);
-    renderer.setSize(size0.x, size0.y, false);
-    const url = canvas.toDataURL();
-    taken.set(key, url);
-    return url;
+    renderer.setScissorTest(false);
+    if (small) renderer.setPixelRatio(ratio);
+    if (small) renderer.setSize(full.x, full.y, false);
+    renderer.setViewport(0, 0, full.x, full.y);
+    after();
+    const canvas = document.createElement('canvas'), picture = await shot;
+    canvas.width = a;
+    canvas.height = b;
+    canvas.getContext('2d').drawImage(picture, 0, 0);
+    picture.close();
+    return new Promise(go => canvas.toBlob(blob => go(blob && URL.createObjectURL(blob))));
+  };
+  const work = async () => {
+    if (busy) return;
+    busy = true;
+    for (let job; (job = waiting.shift());) {
+      try {
+        const url = taken.get(job.key) ?? await take(job);
+        if (url) { taken.set(job.key, url); job.done(url); }
+      } catch (e) { console.warn(e); }
+    }
+    busy = false;
+  };
+
+  return (renderer, what, w, h, done, after) => {
+    const key = [what, w, h].join();
+    if (taken.has(key)) return done(taken.get(key));
+    waiting.push({ renderer, what, w, h, key, done, after });
+    work();
   };
 };

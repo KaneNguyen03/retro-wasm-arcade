@@ -157,8 +157,9 @@ module.exports = async function runBoard(browser, site, api, opts) {
     check("no step went out faster than the server takes them", players.every((p) => !p.refused.includes("too_fast")), players.map((p) => p.refused.join("+") || "none").join(", "));
     await a.page.click("#eleave", { timeout: WAIT });
     await a.page.waitForURL("**/board/**", { timeout: WAIT });
-    await a.page.click("#friends");
-    check("leaving goes back to the chooser, which leads to rooms too", (await a.page.getAttribute(`#${MODE}`, "href")).includes("friends=1"));
+    await a.page.click("#friends", { timeout: WAIT });
+    await shows(a, "menu");
+    check("leaving goes back to the chooser, whose friends button opens the room menu", new URL(a.page.url()).pathname.endsWith(`/${MODE}/`), new URL(a.page.url()).pathname);
   } catch (e) {
     rec.issues.push({ kind: "harness", text: `${e.stack || e}\nviews: ${players.map((p) => `${p.view.name} ${p.state?.phase} ply ${ply(p)}`).join(", ")}` });
   } finally {
