@@ -149,7 +149,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
       return;
     }
     if (msg.t != 'state' || msg.game != 'board') return;
-    if (msg.rules != version()) { if (launched) stop(); gone(); say('eoldpage'); return; }
+    if (msg.rules != version()) { if (launched) stop(); off(); say('eoldpage'); return; }
     if (msg.mode != mode) {
       clearInterval(timer);
       if (ARCADE_PROTO.BOARD_MODES.includes(msg.mode)) location.replace(`../${msg.mode}/${query({ friends: 1 })}`);
@@ -223,7 +223,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
       setTimeout(() => location.assign(chooser()), 150);
     },
     open(asked) {
-      if (!net) return;
+      if (!net || asked.get('go') == '1') return;
       net.listen(heard, nick());
       const linked = net.linked(), kept = net.stored();
       if (linked && !allowed) say('eoff');

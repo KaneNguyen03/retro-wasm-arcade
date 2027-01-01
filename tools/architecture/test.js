@@ -581,6 +581,7 @@ try {
   run("fail", "a page talks to the tables beside the room module", ({ write }) => write(PAGE, 'export const f = () => window.arcadeTables.join(2, "board:x");\n'), false, null, "only pages/shared/client/room.js");
   run("fail", "pages/shared calls the account client", ({ write }) => write("pages/shared/client/extra.js", 'export const f = () => window["arcadeNet"].authorised("POST", "/v1/me", "");\n'), false, null, "only pages/shared/client/room.js");
   run("pass", "a page asks whether there are board rooms", ({ write }) => write(PAGE, "export const f = () => window.arcadeNet.board || window.arcadeNet?.board;\n"));
+  run("fail", "a string that only looks like the flag", ({ write }) => write(PAGE, 'export const f = [window.arcadeNet\n". board"];\n'), false, null, "only pages/shared/client/room.js");
   run("fail", "a page reads more of the account client than that", ({ write }) => write(PAGE, "export const f = () => window.arcadeNet?.base;\n"), false, null, "only pages/shared/client/room.js");
   const HTML = "pages/shared/play.template.html";
   const TAG = "nothing else that runs code or loads a page";

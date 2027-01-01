@@ -49,18 +49,27 @@ const table = (r, sent, answers = [], turn = 0) => {
   };
   return [online({ game: r, send: msg => sent.push(msg), sending() {} })({ rules: { X, dues: () => null }, page }), { turn, card: -1 }];
 };
-const soon = ms => new Promise(go => setTimeout(go, ms));
+const settled = () => new Promise(go => setImmediate(go));
 
-test('a choice is sent once the pace allows, again after too_fast, and played when the record has it', async () => {
-  const r = record(), sent = [];
+test('a choice is sent once the pace allows, again after too_fast, and played when the record has it', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  const r = record(() => now), sent = [];
+  const pass = async ms => { now += ms; t.mock.timers.tick(ms); await settled(); };
   r.take(state(1, [0], [7], { hand: { n: 1, turn: 0, turnLeft: 19_000, turnTotal: 20_000 } }));
   const [source, s] = table(r, sent, [[1, 4, 99]]);
   source.roll();
   const choice = source.choice(s, [], 1);
-  await soon(20);
+  await settled();
+  await pass(PACE - 1_001);
   assert.strictEqual(sent.length, 0, 'within the pace nothing goes out');
-  await soon(80);
-  assert.deepStrictEqual(sent, [{ t: 'board', hand: 1, ply: 1, step: 1 + 5 * 64 }]);
+  await pass(1);
+  const step = { t: 'board', hand: 1, ply: 1, step: 1 + 5 * 64 };
+  assert.deepStrictEqual(sent, [step]);
+  r.refused('too_fast');
+  await settled();
+  await pass(1_500);
+  assert.deepStrictEqual(sent, [step, step]);
   r.take(state(1, [0, 1 + 5 * 64], [7]));
   assert.deepStrictEqual(await choice, [1, 4, 99, 0]);
   assert.strictEqual(r.behind(), 1);
@@ -74,7 +83,7 @@ test('a step the server took first is played in place of the answer, and said', 
   const [source, s] = table(r, sent, told);
   source.roll();
   const choice = source.toss(s, 1, () => new Promise((_, stop) => { table.stop = stop; }));
-  await soon(5);
+  await settled();
   r.take(state(1, [0, 0], [7, 30], { last: { seat: 0, bot: true } }));
   table.stop(new Error('asked no more'));
   assert.strictEqual(await choice, 30);

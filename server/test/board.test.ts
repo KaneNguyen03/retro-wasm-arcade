@@ -310,6 +310,8 @@ describe("the end of a board game", () => {
     for (const [base, mode, link] of [
       ["https://a.test/?room=", "dac_nhiem", "https://a.test/dac_nhiem/?room=C0DE"],
       ["https://a.test/", "pho_nghe", "https://a.test/pho_nghe/?room=C0DE"],
+      ["https://a.test", "pho_nghe", "https://a.test/pho_nghe/?room=C0DE"],
+      ["not an address", "pho_nghe", "not an address/pho_nghe/?room=C0DE"],
       ["https://a.test/?room=", undefined, `https://a.test/${BOARD_MODES[0]}/?room=C0DE`],
     ] as const) expect(shareLink(base, "C0DE", "board", mode)).toBe(link);
     expect(shareLink("https://a.test/?room=", "C0DE", "poker")).toBe("https://a.test/?room=C0DE&g=poker");
@@ -445,19 +447,17 @@ describe("a player who keeps missing steps", () => {
       await settle();
       await patch(a.table, (s) => void (s.seats[0].offlineSince! += 10 * CLOCK.seatHold));
       await advance(a.table, CLOCK.away + 1);
-      if (missed + missedOffline + 1 < 80) {
-        await mine();
-        expect((await seat())[0]).toBe("playing");
-        await advance(a.table, CLOCK.away + 1);
-      }
+      await mine();
+      expect((await seat())[0], "79").toBe("playing");
+      await advance(a.table, CLOCK.away + 1);
       await until(async () => (await seat())[0] === "waiting", `${missed} and ${missedOffline}: the game is given up`);
       expect(await snapshot(a.table, (v) => v.state!.hand!.result!.aborted)).toBe("abandoned");
     }
     const [b] = await open(2);
-    await patch(b.table, (s) => void Object.assign(s.seats[0], { missed: 19, missedOffline: 60 }));
+    await patch(b.table, (s) => void Object.assign(s.seats[1], { missed: 19, missedOffline: 60 }));
     b.send({ t: "start" });
     await until(() => b.state.phase === "playing", "a game");
-    expect(await snapshot(b.table, (v) => [v.state!.seats[0].missed, v.state!.seats[0].missedOffline])).toEqual([undefined, undefined]);
+    expect(await snapshot(b.table, (v) => [v.state!.seats[1].missed, v.state!.seats[1].missedOffline])).toEqual([undefined, undefined]);
   });
 });
 

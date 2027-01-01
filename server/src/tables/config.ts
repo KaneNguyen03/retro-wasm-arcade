@@ -211,7 +211,7 @@ export function gameOfId(x: string): GameId | null {
 
 /** Where a shared private room opens: the share base, code and non-default game. */
 export function shareLink(base: string, code: string, game: GameId, mode?: string): string {
-  if (game === "board") return new URL(`${mode ?? BOARD_MODES[0]}/?room=${code}`, base).href;
+  if (game === "board") return `${base.split("?")[0].replace(/\/*$/, "/")}${mode ?? BOARD_MODES[0]}/?room=${code}`;
   return base + code + (game === "tien_len" ? "" : "&g=" + game);
 }
 

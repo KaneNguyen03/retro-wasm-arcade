@@ -82,10 +82,14 @@ module.exports = async function runBoard(browser, site, api, opts) {
   const ends = new Map();
   const ended = async (p) => {
     if (ends.has(p)) return;
-    const end = await p.page.evaluate(() => (document.querySelector("#end").hidden ? null : { game: document.body.dataset.game, words: document.querySelector("#ew").textContent }));
+    const end = await p.page.evaluate(() => (document.querySelector("#end").hidden ? null : { game: document.body.dataset.game, words: document.querySelector("#ew").textContent, next: document.querySelector("#enext").checkVisibility() ? document.querySelector("#enext").textContent : "" }));
     if (!end) return;
     ends.set(p, end);
-    if (p === players[0]) await p.page.click("#eleave", { timeout: WAIT });
+    for (const view of p === players[0] ? [DESKTOP] : [PHONE, LYING]) {
+      await turnTo(p, view);
+      await fits(p, "end");
+      await shot(p, "end");
+    }
   };
   const play = async (done) => {
     for (const end = Date.now() + 120000; Date.now() < end; ) {
@@ -147,12 +151,11 @@ module.exports = async function runBoard(browser, site, api, opts) {
     check("both pages end with the same steps and the same money", games[0] && games[0] === games[1], games.join(" / "));
     const words = players.map((p) => ends.get(p)?.words);
     check("the end says why, each in its own language", words[0]?.includes(HOW.vi) && words[1]?.includes(HOW.en), words.join(" / "));
-    await shot(b, "end");
-    await fits(b, "end");
-    await turnTo(b, LYING);
-    await shot(b, "end");
+    const next = players.map((p) => ends.get(p)?.next);
+    check("the end says that the next game starts by itself, and when", /^Ván sau tự bắt đầu sau [01]:\d\d/.test(next[0]) && /^The next game starts by itself in [01]:\d\d/.test(next[1]), next.join(" / "));
     check("both pages sent steps of their own", players.every((p) => p.sent.length > 0), players.map((p) => p.sent.length).join(", "));
     check("no step went out faster than the server takes them", players.every((p) => !p.refused.includes("too_fast")), players.map((p) => p.refused.join("+") || "none").join(", "));
+    await a.page.click("#eleave", { timeout: WAIT });
     await a.page.waitForURL("**/board/**", { timeout: WAIT });
     await a.page.click("#friends");
     check("leaving goes back to the chooser, which leads to rooms too", (await a.page.getAttribute(`#${MODE}`, "href")).includes("friends=1"));

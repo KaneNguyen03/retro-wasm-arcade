@@ -56,9 +56,9 @@ export interface Seat {
   offlineSince: number | null;
   /** Turns in a row a bot played for this human because they did not move. */
   timeouts: number;
-  /** The same across hands, while connected: only the seat's own socket sets it back, by a move, PLAY AGAIN or a host's command (a private room's host at AWAY_AFTER hands the room on). */
+  /** The same across hands, while connected: only the seat's own socket sets it back, by a move, PLAY AGAIN or a host's command, and a board game's deal (a private room's host at AWAY_AFTER hands the room on). */
   missed?: number;
-  /** The board game: steps missed while offline since the last one they took. */
+  /** The board game: steps missed while offline since the last one they took or the deal. */
   missedOffline?: number;
   /** The human left during the hand: a bot plays it out, then the seat is freed. */
   left: boolean;

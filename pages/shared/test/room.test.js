@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { hubClient, withHub } from '../build.mjs';
-import { abortKey, whyKey } from '../client/room.js';
+import { abortKey, friends, whyKey } from '../client/room.js';
 import { TEXT } from '../client/text.js';
 
 const config = readFileSync(new URL('../../../server/src/tables/table.ts', import.meta.url), 'utf8');
@@ -19,7 +19,7 @@ test('every way a room or a game ends has its own words in both languages', () =
 });
 
 const LIVE = 'https://arcade.tropicalphim.com', LOCAL = 'http://127.0.0.1:1';
-const open = async (site, search = '', storage = {}) => {
+const open = async (site, search = '', storage = {}, answer = [403, '{"error":"x"}']) => {
   const calls = [], read = [], list = new Map(Object.entries(storage));
   const element = () => ({ style: {}, appendChild() {}, addEventListener() {} });
   const window = {
@@ -28,7 +28,7 @@ const open = async (site, search = '', storage = {}) => {
     addEventListener() {}, setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame() {}, getComputedStyle: () => ({}), performance,
   };
   const context = { window, document: { readyState: 'complete', body: element(), documentElement: { lang: 'vi' }, createElement: element, addEventListener() {} }, navigator: {}, URLSearchParams, AbortController, TextEncoder, performance, setTimeout, clearTimeout,
-    fetch: async (url, { body }) => { calls.push([url, JSON.parse(body)]); return { status: 403, text: async () => '{"error":"x"}' }; } };
+    fetch: async (url, { body }) => { calls.push([url, JSON.parse(body)]); return { status: answer[0], text: async () => answer[1] }; } };
   vm.runInNewContext(await hubClient(), context);
   window.ARCADE_PROTO = context.ARCADE_PROTO;
   return { window, calls, list, read };
@@ -74,4 +74,58 @@ test('the room is painted over every other panel: after them in the page, with n
     assert.ok(html.indexOf('<div id="room"') > html.indexOf(`<div id="${id}"`), id);
   }
   assert.ok(layer('net') > layer('room'));
+});
+
+test('a return the server refuses for good forgets the seat; one it may take later does not', async () => {
+  const seat = 'retro-wasm-arcade:net.board';
+  const kept = { 'retro-wasm-arcade:net.account': JSON.stringify({ id: 'a', key: 'k' }), [seat]: JSON.stringify({ table: 'r-ABCDEFGH', game: 'board', mode: 'pho_nghe', at: Date.now() }) };
+  for (const [status, body, stays] of [[403, '{"error":"forbidden"}', false], [429, '{"error":"daily_hands"}', false], [404, '{"error":"not_seated"}', false], [429, '{"error":"rate_limited"}', true], [429, 'busy', true]]) {
+    const { window, list } = await open(LOCAL, '?api=' + LOCAL, kept, [status, body]);
+    window.arcadeTables.listen(() => {}, 'Lan');
+    window.arcadeTables.join(4, 'r-ABCDEFGH');
+    await new Promise(go => setTimeout(go, 20));
+    assert.deepStrictEqual([window.arcadeTables.status(), list.has(seat)], [5, stays], body);
+  }
+});
+
+const opened = (search, act, { allowed = true, linked = null } = {}) => {
+  const calls = [], made = [], parts = new Map();
+  const element = (tag, name, text) => { const e = { tag, text, dataset: {}, append() {}, replaceChildren() {}, setAttribute() {}, querySelector: () => ({ focus() {} }), focus() {} }; made.push(e); return e; };
+  const note = name => (...a) => { calls.push([name, ...a]); };
+  let heard;
+  const net = { listen: f => { heard = f; }, linked: () => linked, stored: () => ({ table: 'r-ABCDEFGH', mode: 'pho_nghe' }), join: note('join'), leave: note('leave'), send: note('send'), status: () => 3, prompt: () => 0 };
+  const fakes = { window: { arcadeTables: net, arcadeNet: { board: allowed } }, document: { body: element(), activeElement: null }, location: { pathname: '/', search: '' }, history: { replaceState() {} }, addEventListener() {}, setInterval: () => 0 };
+  const was = Object.keys(fakes).map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  for (const k in fakes) Object.defineProperty(globalThis, k, { value: fakes[k], configurable: true, writable: true });
+  try {
+    const room = friends({ $: q => parts.get(q) ?? parts.set(q, element()).get(q), el: element, mode: 'pho_nghe', t: key => TEXT.en[key], cue() {}, lang: () => 'en', nick: () => '', version: () => 2, front() {}, interrupt() {}, time() {}, play: note('play'), stop() {} });
+    room.open(new URLSearchParams(search));
+    act?.(room, heard);
+  } finally { for (const [k, old] of was) if (old) Object.defineProperty(globalThis, k, old); else delete globalThis[k]; }
+  return { calls: calls.map(([name, ...a]) => name == 'play' ? [name] : [name, ...a]), said: made.filter(e => e.tag == 'h1').map(e => e.text), buttons: made.filter(e => e.dataset.k).map(e => e.dataset.k) };
+};
+const JOIN = ['join', 4, 'r-ABCDEFGH'];
+
+test('a page opened to play bots at once leaves a held seat alone; otherwise it returns to it, and a player who starts a game against bots gives it up', () => {
+  assert.deepStrictEqual(opened('go=1', room => room.solo()).calls, []);
+  assert.deepStrictEqual(opened('', room => room.solo()).calls, [JOIN, ['leave']]);
+});
+
+test('a page with older rules than the server says so and keeps the seat for when it has loaded again', () => {
+  const { calls, said } = opened('', (_, heard) => heard({ t: 'state', game: 'board', rules: 3, mode: 'pho_nghe' }));
+  assert.deepStrictEqual([calls, said], [[JOIN], [TEXT.en.eoldpage[0]]]);
+});
+
+test('a player whose seat is gone is told whether the game goes on without them', () => {
+  const human = { kind: 'human' }, empty = { kind: 'empty' };
+  const state = { t: 'state', game: 'board', rules: 2, mode: 'pho_nghe', phase: 'playing', you: 0, waiting: -1, seats: [human, human, empty], result: null, last: null, hand: { n: 1, seated: 3, order: [0, 1, 2], turn: 0, turnLeft: 9, turnTotal: 9, gameLeft: 9 }, record: { n: 1, from: [0, 0], steps: [], chances: [] } };
+  for (const [seats, key] of [[[empty, human, empty], 'eputout'], [[empty, empty, empty], 'eabandoned']]) {
+    const { calls, said } = opened('', (_, heard) => { heard(state); heard({ ...state, you: -1, seats, hand: null, record: undefined }); });
+    assert.deepStrictEqual([calls, said], [[JOIN, ['play'], ['leave']], [TEXT.en[key][0]]]);
+  }
+});
+
+test('with the rooms switched off the only way on is back to the modes', () => {
+  const { said, buttons } = opened('', null, { allowed: false, linked: 'ABCDEFGH' });
+  assert.deepStrictEqual([said, buttons], [[TEXT.en.eoff[0]], ['boards']]);
 });

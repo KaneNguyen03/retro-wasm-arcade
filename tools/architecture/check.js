@@ -941,7 +941,7 @@ function checkPages(root) {
       const tokens = tokenize(text);
       for (const [i, t] of tokens.entries()) {
         if (t.type === "name" && PAGE_CALLS.includes(t.value)) errors.push(`${shown}:${t.line}: ${t.value}; a page calls no server`);
-        if (["name", "string"].includes(t.type) && PAGE_TABLES.test(t.value) && !(isShared && rel === PAGE_ROOM) && !(t.value === "arcadeNet" && PAGE_FLAG.test(tokens.slice(i + 1, i + 4).map((x) => x.value).join(" ")))) errors.push(`${shown}:${t.line}: ${t.value}; only pages/${SHARED_PAGE}/${PAGE_ROOM} talks to the tables, through web/arcade_tables.js`);
+        if (["name", "string"].includes(t.type) && PAGE_TABLES.test(t.value) && !(isShared && rel === PAGE_ROOM) && !(t.value === "arcadeNet" && PAGE_FLAG.test(tokens.slice(i + 1, i + 4).map((x) => (["punct", "name"].includes(x.type) ? x.value : x.type)).join(" ")))) errors.push(`${shown}:${t.line}: ${t.value}; only pages/${SHARED_PAGE}/${PAGE_ROOM} talks to the tables, through web/arcade_tables.js`);
       }
     }
   }

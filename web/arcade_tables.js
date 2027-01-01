@@ -424,6 +424,10 @@
           } else if (kind === 4 && r.status >= 500) {
             retry();
           } else {
+            if (kind === 4 && listener && r.data && r.data.error && code !== "rate_limited") {
+              store(null);
+              table = null;
+            }
             fail(code);
           }
           return;
