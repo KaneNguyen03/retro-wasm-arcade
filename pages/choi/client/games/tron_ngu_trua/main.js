@@ -182,7 +182,7 @@ function again() {
 function tell() {
   told = true;
   const reason = state.ended == 'caught' ? t.caught : t.timeUp, before = best(ID), topped = seed === null && keepBest(ID, state.score);
-  write(said, reason);
+  write(said, '');
   ui.result({ title: reason, best: topped, lines: [[t.noon, state.noon], [t.scoreName, state.score], [t.best, topped ? state.score : before]] });
   if (topped) heardBy.play('best');
 }
