@@ -5,8 +5,11 @@ const { pathToFileURL } = require("url");
 const { chromium } = require("playwright");
 const { serve } = require("./lib/server");
 const { cover } = require("./lib/cover");
+const { ONE, readPart, share } = require("./lib/parts");
 
-const [site, out] = process.argv.slice(2).map((p) => path.resolve(p || ""));
+const [site, out] = process.argv.slice(2, 4).map((p) => path.resolve(p || ""));
+const [flag, which, ...more] = process.argv.slice(4);
+const part = flag === undefined ? ONE : flag === "--part" && !more.length ? readPart(which) : null;
 const ARGS = (process.env.HARNESS_CHROMIUM_ARGS ?? "--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader").split(/\s+/).filter(Boolean);
 const WAIT_MS = 120000;
 const problems = [];
@@ -250,8 +253,8 @@ async function played(id, game, open, fail, say) {
 }
 
 async function main() {
-  if (!site || !out || !fs.existsSync(path.join(site, "choi"))) {
-    console.error("usage: node tools/harness/small-games.js <built site> <folder for the pictures>");
+  if (!site || !out || !part || !fs.existsSync(path.join(site, "choi"))) {
+    console.error("usage: node tools/harness/small-games.js <built site> <folder for the pictures> [--part <n>/<parts>]");
     process.exit(2);
   }
   fs.mkdirSync(out, { recursive: true });
@@ -260,6 +263,9 @@ async function main() {
     console.error("small games: pages/choi/client/games.js lists no game");
     process.exit(1);
   }
+  const { games, home } = share(GAMES, part);
+  console.log(`small games, part ${part.part}/${part.parts}: ${[...games.map((g) => g.id), ...(home ? ["the home page"] : [])].join(", ") || "no game in this part, nothing to check"}`);
+  if (!games.length && !home) process.exit(0);
   const server = await serve(site);
   const browser = await chromium.launch({ args: ARGS });
   const began = Date.now();
@@ -269,7 +275,7 @@ async function main() {
     say("PROBLEM", what);
   };
 
-  for (const { id } of GAMES) {
+  for (const { id } of games) {
     const file = path.join(__dirname, "small", `${id}.js`);
     if (!fs.existsSync(file)) {
       fail(`${id}: no pictures file tools/harness/small/${id}.js`);
@@ -361,7 +367,7 @@ async function main() {
       fail(`${id}: ${String(e.message || e).split("\n")[0].slice(0, 300)}`);
     }
   }
-  await homePage(browser, server.url, out, fail, say).catch((e) => fail(`the home page: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
+  if (home) await homePage(browser, server.url, out, fail, say).catch((e) => fail(`the home page: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   await browser.close();
   await server.close();
   fs.writeFileSync(path.join(out, "problems.txt"), problems.join("\n") + (problems.length ? "\n" : ""));
