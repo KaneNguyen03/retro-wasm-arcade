@@ -118,4 +118,4 @@ use: its drawing kit (`client/kit.js`). The small games in `pages/choi/`
 ([ADR 0017](0017-small-games-in-one-package.md)) may import it; they declare
 the same packages, so the rule that `pages/shared/` uses only packages every
 page declares still holds. The board, the rules wrapper and the bots stay the
-property board's.
+property board's: `checkPages` refuses any other import from `pages/choi/`.

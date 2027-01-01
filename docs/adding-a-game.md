@@ -1,5 +1,8 @@
 # Adding a game
 
+A small game at `/choi/` is not added this way: see
+[ADR 0017](adr/0017-small-games-in-one-package.md).
+
 A game is one Rust file that implements `ArcadeGame`. The hub (`src/main.rs`)
 owns the window, the lobby, the HUD bar, the pause sheet and results card, input, touch
 controls and best scores; a game only keeps its rules and draws its field.
@@ -44,7 +47,7 @@ Then the check passes, and you replace the placeholder with your design.
 
 Doing it by hand is the same three things: the game file, a `pub mod` line
 and a `Box::new(...)` entry in `all()` in `src/games/mod.rs`. `all()` is the
-only list. The menu, the best-score store, the test hooks and the browser
+only list of the hub's games. The menu, the best-score store, the test hooks and the browser
 check all read it, and the order in it is the menu order.
 
 The lobby lays the cards out for any number of games (`lobby::grid`). Two

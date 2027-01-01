@@ -10,7 +10,10 @@ import { buildSite } from '../site.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const untested = (games, dir) => games.map(game => game.id).filter(id => !existsSync(join(dir, `${id}.rules.test.js`)));
-const build = async ({ entryPoints: [file] }) => ({ outputFiles: [{ text: readFileSync(file, 'utf8') }] });
+const bundler = dir => async ({ entryPoints: [file], bundle, format, nodePaths }) => {
+  assert.deepStrictEqual([bundle, format, nodePaths], [true, 'esm', [join(dir, 'node_modules')]]);
+  return { outputFiles: [{ text: readFileSync(file, 'utf8') }] };
+};
 const DEMO = { id: 'demo', vi: 'Thử <máy>', en: 'Demo', listed: false };
 
 const fixture = (run) => async () => {
@@ -50,7 +53,7 @@ test('Vietnamese and English say the same things', () => {
 });
 
 test('the build writes the home page, the 404 page, one page per game and the licence, none of them indexed', fixture(async (dir, out) => {
-  await buildSite({ dir, out, games: [DEMO], build });
+  await buildSite({ dir, out, games: [DEMO], build: bundler(dir) });
   const pages = ['index.html', '404.html', 'demo/index.html'].map(file => readFileSync(join(out, file), 'utf8'));
   for (const page of pages) {
     assert.ok(page.includes('<meta name="robots" content="noindex">'));
@@ -59,13 +62,14 @@ test('the build writes the home page, the 404 page, one page per game and the li
   }
   const [home, lost, game] = pages;
   assert.ok(home.includes(`>${TEXT.vi.lead}</p>`) && home.includes('href="../"'));
+  assert.ok(lost.includes(`<title>${TEXT.vi.lost}</title>`) && lost.includes(`<h1 data-t="lost">${TEXT.vi.lost}</h1>`));
   assert.deepStrictEqual(lost.match(/(?:href|url)[=(][^ >)]+/g), ['url(/fonts/BeVietnamPro-SemiBold.ttf', 'href="/choi/"', 'href="/"']);
   assert.ok(game.includes('<title>Thử &#60;máy></title>') && game.includes('document.body.append("demo <\\/script>");'));
   assert.strictEqual(readFileSync(join(out, 'licences.txt'), 'utf8'), 'three.js\n\nthe fixture licence\n');
 }));
 
 test('the build stops when an entry has no folder, or a folder has no entry', fixture(async (dir, out) => {
-  await assert.rejects(buildSite({ dir, out, games: [DEMO, { id: 'ghost' }], build }), /lists "ghost", but there is no folder client\/games\/ghost\//);
-  await assert.rejects(buildSite({ dir, out, games: [], build }), /client\/games\/demo\/ has no entry in client\/games\.js/);
+  await assert.rejects(buildSite({ dir, out, games: [DEMO, { id: 'ghost' }], build: bundler(dir) }), /lists "ghost", but there is no folder client\/games\/ghost\//);
+  await assert.rejects(buildSite({ dir, out, games: [], build: bundler(dir) }), /client\/games\/demo\/ has no entry in client\/games\.js/);
   assert.ok(!existsSync(out));
 }));

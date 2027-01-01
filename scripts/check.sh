@@ -155,9 +155,10 @@ step_lint() {
     bash -n "$file" || { fail "$file: shell syntax"; bad=1; }
   done
   if command -v node >/dev/null 2>&1; then
-    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js $(scripts/pages-check.sh files); do
+    for file in web/*.js tools/harness/*.js tools/harness/lib/*.js tools/harness/plays/*.js tools/architecture/*.js; do
       node --check "$file" || { fail "$file: JavaScript syntax"; bad=1; }
     done
+    scripts/pages-check.sh syntax || { fail "a page script: JavaScript syntax (above)"; bad=1; }
     node tools/architecture/check.js || { fail "architecture check (above)"; bad=1; }
     node tools/architecture/test.js || { fail "architecture self-test (above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/table.test.js || { fail "the online check's own-play rule (tools/harness/lib/table.test.js, above)"; bad=1; }

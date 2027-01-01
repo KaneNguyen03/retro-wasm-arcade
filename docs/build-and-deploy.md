@@ -194,7 +194,12 @@ every other unknown path, so there is none. Pages looks for the closest
 (https://developers.cloudflare.com/pages/configuration/serving-pages/), so the
 one the small games have, `dist/choi/404.html`, answers unknown paths under
 `/choi/` only; its links are absolute paths because it is served at any depth.
-Do not add a top-level one.
+Do not add a top-level one. Tested on a Pages preview on 2027-01-01: unknown
+paths under `/choi/` at any depth answered 404 with this page and
+`Cache-Control: no-store`; `/khong-co`, `/choix` and `/board/none` still
+answered 200 with the lobby page; `/choi` redirected to `/choi/`. `/choi/`
+expects the site at the root of its host, because its font and its 404 links
+are absolute.
 
 The custom domain is a Pages custom domain on the project plus one proxied
 DNS record in the `tropicalphim.com` zone, `arcade CNAME
@@ -423,7 +428,8 @@ scripts/test-deploy-api.sh  tests deploy-api.sh and deploy-api-poc.sh against a 
 scripts/deploy-arena.sh  deploy the bomb arena's game service, its PoC twin only (--poc; docs/online-tables.md, "The PoC environment")
 scripts/test-deploy-arena.sh  tests deploy-arena.sh against a fake wrangler and rules build
 scripts/build-pages.sh   builds the games that are pages of their own (pages/) into dist/; a Trunk post_build hook
-scripts/pages-check.sh   lists the pages' scripts at any depth (files) and holds every built page to its size ceiling (sizes); check.sh calls it
+scripts/pages-check.sh   syntax-checks the pages' scripts at any depth (syntax) and holds every built page to its size ceiling (sizes); check.sh calls it
+scripts/test-pages-check.sh  tests pages-check.sh on throwaway trees
 scripts/check-live.sh    is the deployed site serving the wasm, and can no browser keep stale scripts?
 scripts/test-check-live.sh  tests check-live.sh's header and page reading
 scripts/new-game.sh      scaffold a new game
@@ -460,6 +466,7 @@ pages/board/             the property board game's mode chooser: lists the game 
 pages/pho_nghe/          the property game in 3D, Phố Nghề: a page in three.js (docs/adr/0015)
 pages/dac_nhiem/         the same game with special-team figures (working title)
 pages/shared/            board, rules wrapper, bots, scenery and page template of both
+pages/choi/              the small games at /choi/: one package, its list in client/games.js (docs/adr/0017)
 crates/street/           its rules and bots, for the page and the server
 crates/street-page/      their interface for the pages, built to wasm
 src/page_card.rs         the lobby's card for a game that is a page of its own

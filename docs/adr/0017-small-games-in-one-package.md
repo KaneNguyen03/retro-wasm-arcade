@@ -33,6 +33,12 @@ whole numbers, from a seed, so a test can replay a run and get the same
 result. Each game has `test/<id>.rules.test.js`. Best scores stay on the
 device. A small game has no points, no coins, no account and calls no server.
 
+Small games share the lobby's origin, and so its localStorage, which holds the
+player's device key and recovery code (`web/arcade_net.js`). A small game
+reads and writes only keys under `retro-wasm-arcade:choi.<id>`. The pull
+request that stores the first score adds one shared storage helper, and a
+check that refuses storage anywhere else under `pages/choi/client/`.
+
 Every page under `/choi/` carries `<meta name="robots" content="noindex">`:
 the site is not promoted for now. `dist/choi/404.html` answers unknown paths
 under `/choi/` only, because Cloudflare Pages serves the closest `404.html` up
@@ -44,11 +50,15 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
 - A new small game is one folder, one entry in `games.js`, one rules test and
   one cover, with no new package and no change in `src/`, `crates/` or
   `server/`.
-- The checks: `checkPages` covers the package as any page; `scripts/check.sh`
+- The checks: `checkPages` covers the package as any page, lets it import only
+  `client/kit.js` of `pages/shared/`, and lets no page's `client/` import a
+  file outside a `client/` folder; `scripts/check.sh`
   syntax-checks page scripts at any depth and holds every
   `dist/choi/<id>/index.html` and the 404 page to `PAGE_GZIP_BUDGET_BYTES`
   (`scripts/pages-check.sh`, with its self-test); a test in `pages/choi/test/`
   fails when a listed game has no rules test.
+- No browser check opens `/choi/` yet; that comes with the first playable
+  games.
 - Every small game's page carries its own copy of what it bundles, three.js
   included, until one shared file is built.
 - The server cannot judge a small game's score: its rules are not in Rust. A

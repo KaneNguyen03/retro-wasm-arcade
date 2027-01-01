@@ -15,7 +15,11 @@ put() {
 expect() {
   local want="$1" what="$2" text="$3" budget="$4" out status=pass
   cases=$((cases + 1))
-  out="$(cd "$TMP" && PAGE_GZIP_BUDGET_BYTES="$budget" "$CHECK" sizes 2>&1)" || status=fail
+  if [[ "$budget" == syntax ]]; then
+    out="$(cd "$TMP" && "$CHECK" syntax 2>&1)" || status=fail
+  else
+    out="$(cd "$TMP" && PAGE_GZIP_BUDGET_BYTES="$budget" "$CHECK" sizes 2>&1)" || status=fail
+  fi
   if [[ "$status" != "$want" || "$out" != *"$text"* ]]; then
     echo "  x pages-check self-test: $what: expected $want naming \"$text\", got $status:"
     printf '%s\n' "$out" | sed 's/^/      /'
@@ -23,23 +27,30 @@ expect() {
   fi
 }
 
+BROKEN='const = ;'
+expect fail "a tree with no pages/" "no page script under pages/" syntax
+mkdir -p "$TMP/pages/choi"
+put pages/choi/page.template.html
+expect fail "pages/ with no script in it" "no page script under pages/" syntax
 put pages/board/client/play.js
 put pages/choi/build.mjs
 put pages/choi/client/games.js
-put pages/choi/client/games/demo/main.js
-put pages/choi/client/games/demo/parts/deep/wall.js
+put "pages/choi/client/games/demo/main.js"
+put "pages/choi/client/games/demo/two words.js"
 put pages/choi/test/demo.rules.test.js
-put pages/choi/node_modules/three/build/three.js
-put pages/choi/client/games/demo/node_modules/dep/index.js
-put pages/choi/page.template.html
 put pages/shared/client/town/bay.js
-cases=$((cases + 1))
-got="$(cd "$TMP" && "$CHECK" files | tr '\n' ' ')"
-want="pages/board/client/play.js pages/choi/build.mjs pages/choi/client/games.js pages/choi/client/games/demo/main.js pages/choi/client/games/demo/parts/deep/wall.js pages/choi/test/demo.rules.test.js pages/shared/client/town/bay.js "
-if [[ "$got" != "$want" ]]; then
-  echo "  x pages-check self-test: files lists every page script at any depth and nothing in node_modules: got $got"
-  failures=$((failures + 1))
-fi
+put pages/choi/node_modules/three/build/three.js "$BROKEN"
+put pages/choi/client/games/demo/node_modules/dep/index.js "$BROKEN"
+expect pass "good scripts, and nothing read in node_modules" "" syntax
+put "pages/choi/client/games/demo/[m]ain.js" "$BROKEN"
+expect fail "a broken [m]ain.js beside a good main.js" "[m]ain.js" syntax
+rm "$TMP/pages/choi/client/games/demo/[m]ain.js"
+put pages/choi/client/games/demo/parts/deep/wall.js "$BROKEN"
+expect fail "a broken script several folders deep" "parts/deep/wall.js" syntax
+put pages/choi/client/games/demo/parts/deep/wall.js
+put pages/choi/site.mjs "$BROKEN"
+expect fail "a broken .mjs at a page's root" "pages/choi/site.mjs" syntax
+rm "$TMP/pages/choi/site.mjs"
 
 put dist/board/index.html page
 put dist/choi/index.html page

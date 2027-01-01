@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+scripts() { find pages -name node_modules -prune -o -type f \( -name '*.js' -o -name '*.mjs' \) "$@"; }
+
 case "${1:-}" in
-  files)
-    find pages -name node_modules -prune -o -type f \( -name '*.js' -o -name '*.mjs' \) -print | LC_ALL=C sort
+  syntax)
+    [[ -n "$(scripts -print -quit)" ]] || { echo "  x no page script under pages/ to check"; exit 1; }
+    scripts -print0 | xargs -0 -n 1 node --check
     ;;
   sizes)
     : "${PAGE_GZIP_BUDGET_BYTES:?}"
@@ -24,7 +27,7 @@ case "${1:-}" in
     done
     ;;
   *)
-    echo "usage: scripts/pages-check.sh files|sizes (from the root of the tree; sizes reads PAGE_GZIP_BUDGET_BYTES)" >&2
+    echo "usage: scripts/pages-check.sh syntax|sizes (from the root of the tree; sizes reads PAGE_GZIP_BUDGET_BYTES)" >&2
     exit 2
     ;;
 esac
