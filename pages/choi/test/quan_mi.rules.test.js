@@ -2,6 +2,7 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { TEXT } from '../client/games/quan_mi/text.js';
 import { BIN, COMES, FULL_BOWL, GAP, PUT, ROUND, STRIKES, TOPPINGS, TRAYS, create, level, step } from '../client/games/quan_mi/rules.js';
+import { sameWords } from './words.js';
 
 const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
 const LAG = 18;
@@ -255,7 +256,7 @@ test('every word a guest can say, every event and every tray has its text in bot
   }
   assert.ok(['noodle1', 'noodle3', 'sprout0', 'keep', 'left', 'right'].every(key => said.has(key)));
   for (const lang of ['vi', 'en']) for (const key of said) assert.ok(TEXT[lang][key], `${lang}: ${key}`);
-  assert.deepStrictEqual(Object.keys(TEXT.vi), Object.keys(TEXT.en));
+  sameWords(TEXT, 'quan_mi');
 });
 
 test('the last change stays said through a false look and everything the cook does, until the bowl is done', () => {

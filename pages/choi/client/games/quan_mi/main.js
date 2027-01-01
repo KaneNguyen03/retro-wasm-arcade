@@ -9,8 +9,8 @@ const KEYS = { Space: 'bowl', Backspace: 'bin', ...Object.fromEntries(TRAYS.map(
 const AMOUNTS = ['', 'less', 'usual', 'more'];
 const SHOWN_GUESTS = 2;
 const CSS = `
-body { --wall: #35436e; background: #35436e }
-#gone p { color: #fff7df }
+:root { --wall: #c9d2ee }
+body { background: #35436e }
 #words #says { background: #ffd76a; font-size: 18px }
 #slip { position: absolute; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; pointer-events: none; text-align: center; font-size: 13px; line-height: 1.2 }
 #slip[hidden] { display: none }
@@ -23,6 +23,9 @@ body { --wall: #35436e; background: #35436e }
 #slip span { display: block }
 @media (min-aspect-ratio: 1/1) {
   #slip { left: auto; right: calc(8px + env(safe-area-inset-right, 0px)); width: 200px; grid-template-columns: 1fr 1fr }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 600px) {
+  #words { justify-items: start; max-width: 300px; text-align: left }
 }
 `;
 
@@ -95,7 +98,8 @@ const says = el('p', game.lines, '', 'says');
 says.className = 'chip';
 says.setAttribute('role', 'status');
 game.lines.prepend(says);
-const slip = el('div', document.querySelector('main'), '', 'slip');
+const main = document.querySelector('main');
+const slip = main.insertBefore(el('div', main, '', 'slip'), document.querySelector('#gone'));
 const strikes = el('p', slip);
 strikes.className = 'chip';
 const cells = Object.fromEntries(TRAYS.map(tray => {
