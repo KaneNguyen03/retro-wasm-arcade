@@ -49,6 +49,7 @@ const PAGE_SAMPLE_MS = 12000;
 const PAGE_STILLS = { "phone-portrait": ["card", "contest", "list"], "tablet-portrait": ["card", "contest", "list"] };
 const PAGE_STILLS_GAME = "n=2&seed=1450";
 const PAGE_FLIGHT = { game: "n=2&seed=1177", step: 9 };
+const PAGE_DUEL = { views: ["desktop", "phone-portrait"], games: ["n=2&seed=7", "n=2&seed=23", "n=2&seed=41"] };
 const PAGE_STILLS_BY = { card: 1, contest: 3, list: 5 };
 const XI_DACH_NATURAL = 4;
 const XI_DACH_FIVE = 100;
@@ -544,6 +545,56 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const flight = await within(tab.waitForFunction(webgl.FLEW, PAGE_FLIGHT.step, { timeout: 180000 }), "stands still after 180 s");
           check(`${card}: in the game ${PAGE_FLIGHT.game} a bot flies at step ${PAGE_FLIGHT.step} and the game goes on`, flight === "flew", `${flight}, at ${await tab.evaluate(webgl.GAME, "game")}; after a change of the rules or the bots, choose a new seed`);
           await clockwise(tab);
+        } finally {
+          await tab.close().catch(() => {});
+        }
+      }
+      if (PAGE_DUEL.views.includes(viewport.name)) {
+        const tab = await context.newPage();
+        watch(tab);
+        try {
+          let open = "";
+          for (const game of PAGE_DUEL.games) {
+            await tab.goto(`${baseUrl}${card}/?lang=en&go=1&auto=duel&speed=4&motion=less&${game}`);
+            open = await within(tab.waitForFunction(webgl.DUEL_OPEN, null, { timeout: 240000 }), "no duel in 240 s");
+            if (open === "open") break;
+            note(`${card}: the game ${game} gave the player no duel (${open})`);
+          }
+          check(`${card}: one of the games ${PAGE_DUEL.games.join(", ")} lets the player call a duel`, open === "open", `${open}; after a change of the rules or the bots, choose new seeds`);
+          if (open === "open") {
+            const duel = '#card button[data-v="6"]';
+            await tab.click(duel);
+            await tab.waitForSelector("#card.duel:not([hidden])", { timeout: 30000 });
+            const panel = await tab.evaluate(webgl.PICKS);
+            check(`${card}: the pick panel takes the focus and offers three moves and a way back`, panel.inside && panel.moves === "1,2,3" && panel.back, JSON.stringify(panel));
+            await fits(tab, `${card}, the moves of a duel`);
+            await shot(`${card}-duel-pick`, `${card}, the moves of a duel`, tab);
+            await tab.evaluate(() => document.querySelector("#c").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
+            await tab.waitForSelector("#redraw", { state: "visible", timeout: 60000 });
+            await tab.click("#redraw");
+            await tab.waitForSelector(`#card:not(.duel):not(.watch):not([hidden]) ${duel.slice(6)}`, { timeout: 120000 });
+            await tab.keyboard.press("1");
+            await tab.waitForTimeout(1500);
+            const kept = await tab.evaluate(webgl.DUEL_OPEN);
+            check(`${card}: after the board is drawn again over an open pick panel, the key 1 on the rent card does nothing`, kept === "open", `${kept}, at ${await tab.evaluate(webgl.GAME, "game")}`);
+            if (kept !== "open") throw new Error("the duel scenario cannot go on: the rent card is gone");
+            await tab.click(duel);
+            await tab.waitForSelector("#card.duel:not([hidden])", { timeout: 30000 });
+            await tab.click('#card button[data-v="0"]');
+            await tab.waitForSelector(`#card:not(.duel):not([hidden]) ${duel.slice(6)}`, { timeout: 30000 });
+            const back = await tab.evaluate(() => document.activeElement && document.activeElement.dataset.v);
+            check(`${card}: back from the pick panel the focus is on the duel button again`, back === "6", `${back}`);
+            await tab.keyboard.press("Enter");
+            await tab.waitForSelector("#card.duel:not([hidden])", { timeout: 30000 });
+            await tab.keyboard.press("2");
+            await tab.waitForSelector("#contest.over:not([hidden]) .pick", { timeout: 120000 });
+            await shot(`${card}-duel-result`, `${card}, the result of a duel`, tab);
+            const step = Number(await tab.evaluate(() => document.body.dataset.duel));
+            const sent = [step & 63, (step >> 6) & 63, step >> 18];
+            check(`${card}: the key 2 sends the duel as one step, choice 6 with the player's move 2 and a move of the bot`, sent.join() === "6,2,0" && [1, 2, 3].includes((step >> 12) & 63), `${step}`);
+            const told = await within(tab.waitForFunction(webgl.FOUGHT, null, { timeout: 120000 }), "not in the history after 120 s");
+            check(`${card}: the history tells the duel and the game goes on`, told === true, `${told}, at ${await tab.evaluate(webgl.GAME, "game")}`);
+          }
         } finally {
           await tab.close().catch(() => {});
         }

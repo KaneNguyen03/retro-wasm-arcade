@@ -45,6 +45,41 @@ describe("the property board game in the rules module", () => {
     }
   });
 
+  it("takes no duel through bg_apply, and refuses in the order no game, over, turn, step", () => {
+    const duel = 6 + (1 << 6) + (1 << 12);
+    expect([core().bg_apply(4_000, 0, duel), core().bg_fight(4_000, 1, 1), core().bg_duel(4_000)]).toEqual([-9, -9, -9]);
+    let fought = 0;
+    for (let g = 0; g < 12 && !fought; g++) {
+      const [a, twin] = [core().bg_new(g + 1, 77, 15 | 16), core().bg_new(g + 1, 77, 15 | 16)];
+      for (let n = 0; n < 3_000 && !view(a).over; n++) {
+        const before = view(a);
+        const step = core().bg_bot(a);
+        if (step !== 6) {
+          expect(core().bg_duel(a) < 0 || step !== 0).toBe(true);
+          expect(core().bg_apply(a, before.turn, step)).toBeGreaterThan(0);
+          expect(core().bg_apply(twin, before.turn, step)).toBeGreaterThan(0);
+          continue;
+        }
+        const owner = core().bg_duel(a);
+        expect(owner).toBeGreaterThanOrEqual(0);
+        expect([core().bg_apply(a, owner, duel), core().bg_apply(a, owner, NaN)]).toEqual([-2, -2]);
+        for (const n6 of [6, duel, 6 + (3 << 6) + (2 << 12), 6 + (4 << 6) + (1 << 12)]) expect(core().bg_apply(a, before.turn, n6)).toBe(-10);
+        for (const [mine, theirs] of [[0, 1], [1, 0], [4, 1], [1, 4], [300, 1]]) expect(core().bg_fight(a, mine, theirs)).toBe(-10);
+        expect([view(a), core().bg_bot(a), core().bg_duel(a)]).toEqual([before, 6, owner]);
+        expect(core().bg_fight(a, 1, 2)).toBeGreaterThan(0);
+        expect(core().bg_fight(twin, 1, 2)).toBeGreaterThan(0);
+        expect(core().bg_duel(a)).toBe(-1);
+        fought++;
+      }
+      expect(view(a)).toEqual(view(twin));
+      expect(view(a).over).toBe(true);
+      expect([core().bg_apply(a, view(a).turn, duel), core().bg_apply(a, 9, NaN), core().bg_fight(a, 1, 1)]).toEqual([-1, -1, -1]);
+      core().bg_free(a);
+      core().bg_free(twin);
+    }
+    expect(fought).toBeGreaterThan(0);
+  });
+
   it("refuses wrong seats and numbers that are no open step, without using a chance", () => {
     const r = mulberry32(31);
     const a = core().bg_new(7, 7, 15);

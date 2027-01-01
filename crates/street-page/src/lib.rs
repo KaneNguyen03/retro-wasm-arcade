@@ -96,6 +96,7 @@ fn write(t: &mut Table) {
         t.buf[CHARM + s] = p.charm.map_or(-1, i32::from);
     }
     t.buf[DUEL_WITH] = index(g.duel());
+    t.buf[DUEL_WITH + 1] = g.duel().map_or(0, |_| g.duel_rent(g.players()[turn].at) as i32);
     for (i, p) in g.plots().iter().enumerate() {
         t.buf[PLOT + i * 8..][..8].copy_from_slice(&[
             index(p.owner),
@@ -200,22 +201,25 @@ pub extern "C" fn rules_version() -> u32 {
 /// A decision as the number a table takes: `choice`, `target`, `lot` and `sell`
 /// as for `decide`. A roll is choice 0 and a flight is choice 5 with its square as
 /// `target`; both leave the rest at 99 and 0. Returns -1, which no table takes, for
-/// a choice above 63, or a target or lot that is neither a square nor 99.
+/// a choice above 63, a target or lot that is neither a square nor 99, or choice
+/// 6: a duel is fought by `fight`, with both picks.
 #[no_mangle]
 pub extern "C" fn step(choice: u32, target: u32, lot: u32, sell: u32) -> f64 {
     let spot = |x: u32| if x == 99 { Some(None) } else { on(x).map(Some) };
-    let (Some(target), Some(lot), true) = (spot(target), spot(lot), choice < 64) else {
+    let (Some(target), Some(lot), true) = (spot(target), spot(lot), choice < 64 && choice != u32::from(DUEL)) else {
         return -1.0;
     };
     Step::Choose { choice: choice as u8, aim: Aim { target, lot }, sell }.number()
 }
 
-/// Rolls for the active player. Returns 0 if it is not time to roll.
+/// Rolls for the active player. Returns 0 if it is not time to roll. In a game
+/// with charms a player who passes Start gets the charm `n` modulo 5.
 #[no_mangle]
 pub extern "C" fn roll(n: u32) -> u32 {
     TABLE.with_borrow_mut(|t| {
         let done = t.as_mut().and_then(|t| {
-            let r = t.game.start(Roll::new(n as usize)?)?;
+            let charm = (n as usize % CHARMS) as u8;
+            let r = t.game.start_with(Roll::new(n as usize)?, charm)?;
             receipt(t, &r);
             Some(())
         });
@@ -269,10 +273,29 @@ pub extern "C" fn dues(choice: u32, target: u32, lot: u32) -> u32 {
     })
 }
 
-/// The choice a bot makes now.
+/// The choice a bot makes now; 6 when it calls a duel, which `fight` fights.
 #[no_mangle]
 pub extern "C" fn bot() -> u32 {
-    TABLE.with_borrow(|t| t.as_ref().map_or(0, |t| t.game.bot().into()))
+    TABLE.with_borrow(|t| t.as_ref().map_or(0, |t| u32::from(if t.game.bot_duels() { DUEL } else { t.game.bot() })))
+}
+
+/// Fights the duel that is open (slot 324 names the owner) for the active
+/// player: `mine` is that player's pick and `theirs` the owner's, each 1
+/// strike, 2 guard or 3 feint. `chance` (0 or 1) settles it when the picks and
+/// the charms are the same. Returns the step a table records for it
+/// (`6 | mine << 6 | theirs << 12`), or -1 with nothing changed if no duel is
+/// open or a pick or the chance is none.
+#[no_mangle]
+pub extern "C" fn fight(mine: u32, theirs: u32, chance: u32) -> f64 {
+    TABLE.with_borrow_mut(|t| {
+        let done = t.as_mut().and_then(|t| {
+            let step = Step::Duel { mine: u8::try_from(mine).ok()?, theirs: u8::try_from(theirs).ok()? };
+            let r = t.game.apply(t.game.turn(), step, |_| chance as usize).ok()?;
+            receipt(t, &r);
+            Some(step.number())
+        });
+        done.unwrap_or(-1.0)
+    })
 }
 
 /// Lists the open choices: choice, action, amount, square, and for the choices
@@ -363,6 +386,7 @@ mod tests {
     fn the_page_writes_a_step_only_for_what_means_something() {
         assert_eq!([step(0, 99, 99, 0), step(5, 99, 99, 0), step(5, 1, 99, 0), step(1, 99, 99, 0)], [0.0, 5.0, 133.0, 1.0]);
         assert_eq!([step(64, 99, 99, 0), step(65, 99, 99, 0), step(5, 40, 99, 0), step(1, 99, 32, 0)], [-1.0; 4]);
+        assert_eq!([step(6, 99, 99, 0), step(6, 0, 1, 0), step(6, 2, 2, 0)], [-1.0; 3], "a duel is no plain step");
         assert_eq!(Step::from_number(-1.0), None);
     }
 
@@ -397,6 +421,52 @@ mod tests {
         assert_eq!([read(RECEIPT + 3), read(RECEIPT + 4), read(RECEIPT + 6)], [16, 180_000, 0]);
         assert_eq!((0..6).map(|k| read(FOUGHT + k)).collect::<Vec<_>>(), [2, 2, 3, 3, 0, 2]);
         assert_eq!([read(CHARM), read(CHARM + 1), read(DUEL_WITH), read(0)], [-1, -1, -1, 0]);
+    }
+
+    #[test]
+    fn the_page_rolls_a_charm_and_fights_a_duel_with_two_picks() {
+        assert!(!join(0b11 | CHARMED, 0b11_10_01_00).is_null());
+        for (n, at) in [(dice(6, 6, 0), 12), (dice(6, 6, 0), 24)] {
+            for seat in 0..2 {
+                assert_eq!((roll(n), read(SEAT + seat * 12), read(RECEIPT + 7), decide(1, 99, 99, 0)), (1, at, -1, 1));
+            }
+        }
+        let lap = dice(4, 5, 0);
+        assert_eq!((roll(lap), read(SEAT), read(RECEIPT + 7), read(CHARM), decide(1, 99, 99, 0)), (1, 1, 2, 2, 1));
+        assert_eq!((roll(lap + 180), read(SEAT + 12), read(CHARM + 1), read(DUEL_WITH), read(DUEL_WITH + 1)), (1, 1, 2, 0, 180_000));
+        let before = TABLE.with_borrow(|t| t.as_ref().map(|t| t.game.clone()));
+        assert_eq!([fight(0, 1, 0), fight(1, 4, 0), fight(300, 1, 0), fight(2, 2, 2), step(6, 1, 1, 0)], [-1.0; 5]);
+        assert!(TABLE.with_borrow(|t| t.as_ref().map(|t| t.game.clone())) == before, "a refused duel changes nothing");
+        assert_eq!(fight(2, 2, 1), f64::from(6 | 2 << 6 | 2 << 12));
+        assert_eq!([read(RECEIPT + 3), read(RECEIPT + 4), read(RECEIPT + 6)], [16, 180_000, 0]);
+        assert_eq!((0..6).map(|k| read(FOUGHT + k)).collect::<Vec<_>>(), [2, 2, 2, 2, 0, 2]);
+        assert_eq!([read(CHARM), read(CHARM + 1), read(DUEL_WITH), read(DUEL_WITH + 1), read(0)], [-1, -1, -1, 0, 0]);
+        assert_eq!(fight(1, 1, 0), -1.0, "no duel is open");
+    }
+
+    #[test]
+    fn a_bot_at_the_page_calls_duels_and_the_page_fights_them() {
+        let mut duels = 0;
+        for game in 0..12 {
+            assert!(!join([0b11, 0b111, 0b1111][game as usize % 3] | CHARMED, 0b11_10_01_00).is_null());
+            for n in 0..400 {
+                if read(1) == 1 {
+                    break;
+                }
+                if depart(99) == 0 {
+                    roll((game * 1_000 + n) * 7919 % ROLLS as u32);
+                }
+                while read(10) == 1 && read(1) == 0 {
+                    if bot() == 6 {
+                        assert!(read(DUEL_WITH) >= 0 && fight(1 + n % 3, 1 + (n + game) % 3, n % 2) > 0.0, "game {game}");
+                        duels += 1;
+                    } else {
+                        assert_eq!(decide(bot(), 99, 99, 0), 1);
+                    }
+                }
+            }
+        }
+        assert!(duels > 0, "no bot called a duel");
     }
 
     #[test]
