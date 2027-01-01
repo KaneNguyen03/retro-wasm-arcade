@@ -76,6 +76,10 @@ export const TABLE_LIMITS = {
   /** The board game: the writes a deal needs room for, a write a step and
    *  its alarms. Bots took 131 steps with two and 211 with three (medians). */
   boardWritesHold: 240,
+  /** A game for two: the writes a deal needs room for. A full board is 225
+   *  moves, each a write, its alarms at most 40 in the 20 minutes a game may
+   *  take; the rest is for the deal, the end and comebacks. */
+  duelWritesHold: 300,
   /** The board game: a game that has made about this many writes (looked at
    *  between steps) ends for whoever is worth most: ten times `writesPerHand`,
    *  past the longest game measured (539 steps with three). Each step is a

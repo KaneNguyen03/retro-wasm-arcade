@@ -51,6 +51,10 @@ describe("server/wrangler.toml: production and the PoC share one account's daily
     expect(["vars", "env.poc.vars"].map((v) => one(v).TABLE_BOARD)).toEqual(["off", "on"]);
   });
 
+  it("the games for two are on for the PoC only", () => {
+    expect(["vars", "env.poc.vars"].map((v) => one(v).TABLE_DUEL)).toEqual(["off", "on"]);
+  });
+
   it("the PoC keeps its small budgets", () => {
     const poc = one("env.poc.vars");
     expect(Object.fromEntries(BUDGETS.map((k) => [k, poc[k]]))).toEqual({

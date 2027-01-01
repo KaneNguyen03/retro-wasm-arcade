@@ -30,6 +30,16 @@ pub enum Game {
     Caro = 0,
 }
 
+impl Game {
+    /// The game that `n` names, or none.
+    pub fn from_number(n: u32) -> Option<Game> {
+        match n {
+            0 => Some(Game::Caro),
+            _ => None,
+        }
+    }
+}
+
 /// Why a move was refused. Nothing changed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Refused {

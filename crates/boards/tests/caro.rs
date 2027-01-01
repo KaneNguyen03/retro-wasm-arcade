@@ -74,7 +74,8 @@ fn with_last(mut stones: Vec<Square>, last: usize) -> Vec<Square> {
 
 #[test]
 fn a_game_has_two_seats_and_either_may_begin() {
-    assert_eq!(Game::Caro as u8, 0);
+    assert_eq!((Game::Caro as u32, Game::from_number(0)), (0, Some(Game::Caro)));
+    assert!((1..300).chain([u32::MAX]).all(|n| Game::from_number(n).is_none()));
     assert_eq!((SIDE, SQUARES), (15, 225));
     for first in [0, 1] {
         let duel = Duel::new(Game::Caro, first).expect("a seat");
