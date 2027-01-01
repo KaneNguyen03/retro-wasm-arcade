@@ -44,11 +44,11 @@ function bucket(k, still) {
 
 function awning(k, still) {
   const wide = 4.6, n = 10;
-  for (const s of S2) k.F(still, cyl(.06, .06, 3.5, 10), EDGE, [s * 2.05, 1.75, -1.2]);
+  for (const s of S2) k.F(still, cyl(.06, .06, 3.3, 10), EDGE, [s * 2.05, 1.65, -1.2]);
   for (let i = 0; i < n; i++) {
     const x = -wide / 2 + (i + .5) * wide / n, c = i % 2 ? CREAM : RED;
-    k.F(still, box(wide / n, .05, 1.3, .01), c, [x, 3.55, -1.75], { r: [.28, 0, 0] });
-    k.F(still, ext('qm-flap', [[-.23, 0], [.23, 0], [.23, -.16], [.1, -.27], [-.1, -.27], [-.23, -.16]], .03, .005), c, [x, 3.37, -1.1]);
+    k.F(still, box(wide / n, .05, 1.3, .01), c, [x, 3.55, -1.75], { r: [.28, 0, 0] }).castShadow = false;
+    k.F(still, ext('qm-flap', [[-.23, 0], [.23, 0], [.23, -.16], [.1, -.27], [-.1, -.27], [-.23, -.16]], .03, .005), c, [x, 3.37, -1.1]).castShadow = false;
   }
   k.N(still, cyl(.012, .012, .5, 6), CORD, [1.45, 3.05, -1.25]);
   k.F(still, ball(.13, 14), LAMP, [1.45, 2.74, -1.25], { e: 1 });

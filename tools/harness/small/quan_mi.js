@@ -91,35 +91,34 @@ async function lose(g) {
   await g.until((s) => s.ended == "angry");
 }
 
-async function chipsOverEyes(g) {
+async function chipsOverEyes(g, other) {
   const [left, top] = await onPage(g, [-EYES.x, EYES.top, EYES.z]), [right, bottom] = await onPage(g, [EYES.x, EYES.bottom, EYES.z]);
-  return g.page.$$eval("#words p:not(:empty)", (chips, [left, top, right, bottom]) => {
-    const boxes = chips.map((chip) => [chip.textContent, chip.getBoundingClientRect()]);
-    return {
-      shown: boxes.length,
-      over: boxes.filter(([, b]) => b.left < right && b.right > left && b.top < bottom && b.bottom > top).map(([text, b]) => `"${text}" down to ${Math.round(b.bottom)} px, the eyes start at ${Math.round(top)} px`),
-    };
-  }, [left, top, right, bottom]);
+  return g.page.evaluate(async ([other, left, top, right, bottom]) => {
+    const says = document.querySelector("#says"), [note, hint] = [...document.querySelectorAll("#words p:not(#says)")];
+    const wanted = other == "note" ? note : hint, until = performance.now() + 30000;
+    while (!(says.textContent && wanted.textContent)) {
+      if (performance.now() > until) return null;
+      await new Promise((done) => requestAnimationFrame(done));
+    }
+    return [says, wanted].map((chip) => [chip.textContent, chip.getBoundingClientRect()])
+      .filter(([, b]) => b.left < right && b.right > left && b.top < bottom && b.bottom > top)
+      .map(([text, b]) => `"${text}" down to ${Math.round(b.bottom)} px, the eyes start at ${Math.round(top)} px`);
+  }, [other, left, top, right, bottom]);
 }
 
 async function checks(g, fail) {
-  const clear = async (what) => {
-    const { shown, over } = await chipsOverEyes(g), { width, height } = g.page.viewportSize();
-    if (shown < 2) fail(`${what} at ${width}x${height}: only ${shown} line of text was up, nothing was compared`);
-    for (const one of over) fail(`${what} at ${width}x${height} covers the guest's eyes: ${one}`);
+  const clear = async (other) => {
+    const over = await chipsOverEyes(g, other), { width, height } = g.page.viewportSize();
+    if (!over) fail(`at ${width}x${height} a guest's words and a ${other} never stood together, nothing was compared`);
+    for (const one of over ?? []) fail(`a guest's words with a ${other} at ${width}x${height} cover the guest's eyes: ${one}`);
   };
-  const LONGEST = (s) => Object.assign(s, { guest: 5, kind: "teacher", gap: 2, talk: [], look: "", age: 0, hot: 90000, patience: 99000 });
+  const LONGEST = (s) => Object.assign(s, { guest: 5, kind: "teacher", gap: 2, talk: [], look: "", said: "beef1", age: 0, hot: 90000, patience: 99000 });
   for (const [width, height] of [[390, 844], [360, 640], [390, 664], [844, 390]]) {
     await g.size(width, height);
     await g.change(LONGEST);
-    await g.until((s) => s.gap == 0);
-    await g.change((s) => { s.said = "beef1"; });
-    await g.page.waitForFunction(() => document.querySelector("#says").textContent && document.querySelector("#words p[aria-live]").textContent);
-    await clear("a guest's words with a note");
+    await clear("note");
     await g.change(SPOILT);
-    await g.page.waitForFunction(() => !document.querySelector("#words p[aria-live]").textContent);
-    await g.wait(100);
-    await clear("a guest's words with a hint");
+    await clear("hint");
     await g.change((s) => { s.bowl.onion = 0; });
   }
 
@@ -192,6 +191,10 @@ async function pictures(first, open) {
     await around.change(CHANGED);
     await around.ticks(4);
     await around.shot(`10-words-${lang}`);
+    await around.size(844, 390);
+    await around.wait(300);
+    await around.shot(`10-words-${lang}`);
+    await around.size(390, 844);
     await around.page.click("#pause");
     await around.shown("#panel");
     await around.shot(`11-paused-${lang}`);
