@@ -2,8 +2,7 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { LEVELS, hear } from '../client/games/ngap_roi/hear.js';
 import { CELL, FULL, METRE, TOP, WARN, WAVE, band, create, depthAt } from '../client/games/ngap_roi/rules.js';
-import { TEXT } from '../client/games/ngap_roi/text.js';
-import { RISE, SHADES, along, ride, roadY, shade, waterY } from '../client/games/ngap_roi/view.js';
+import { RISE, SHADES, along, dip, ride, roadY, shade, truckAhead, waterY } from '../client/games/ngap_roi/view.js';
 
 test('the water drawn over the road is as deep as the rules say, all along the street and as the tide rises', () => {
   const state = create(3);
@@ -40,7 +39,12 @@ test('the engine sings higher with speed, coughs before a stall, gurgles before 
   assert.deepStrictEqual([ended.engine.level, ended.engine.cough, ended.wade, ended.gurgle, ended.truck], [0, 0, 0, 0, 0]);
 });
 
-test('Vietnamese and English say the same things', () => {
-  assert.deepStrictEqual(Object.keys(TEXT.en), Object.keys(TEXT.vi));
-  for (const lang of ['en', 'vi']) for (const key in TEXT[lang]) assert.ok(TEXT[lang][key], `${lang}: ${key}`);
+test('the truck comes from far ahead and is beside the rider when its wave begins', () => {
+  const at = (wave, part) => truckAhead({ wave }, part);
+  assert.ok(at(WARN + WAVE, 0) >= 55 && at(WAVE, 0) == 0 && at(WAVE - 10, 0) < 0 && at(WAVE + 9, .5) < at(WAVE + 9, 0));
+});
+
+test('the motorbike dips only while it is over a pothole', () => {
+  const state = { things: [{ kind: 'walker', at: 5 * METRE }, { kind: 'hole', at: 20 * METRE }] };
+  assert.deepStrictEqual([dip(state, 5 * METRE), dip(state, 18 * METRE), dip(state, 20 * METRE)], [0, 0, .16]);
 });

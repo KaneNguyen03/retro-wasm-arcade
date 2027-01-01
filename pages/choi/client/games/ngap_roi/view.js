@@ -1,6 +1,5 @@
-import { CELL, FULL, METRE, TOP } from './rules.js';
-
-const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
+import { clamp } from '../../ease.js';
+import { CELL, FULL, METRE, TOP, WAVE } from './rules.js';
 
 export const RISE = .0016;
 export const SHADES = 5;
@@ -12,6 +11,8 @@ export const roadY = (state, pos) => {
   return -(from + (to - from) * part) * RISE;
 };
 export const waterY = state => state.tide * RISE;
+export const dip = (state, pos) => state.things.reduce((most, { kind, at }) => (kind == 'hole' ? Math.max(most, .16 * (1 - Math.abs(at - pos) / METRE)) : most), 0);
+export const truckAhead = (state, part) => .8 * (state.wave - part - WAVE);
 export const shade = depth => clamp(Math.ceil((depth - 100) / 60), 0, SHADES - 1);
 
 export const ride = (state, depth) => {

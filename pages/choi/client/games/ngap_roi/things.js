@@ -1,4 +1,5 @@
 import { C, PI, S2, ball, box, cap, cyl, dome, ext, kit, lathe, tor } from '../../../../shared/client/parts.js';
+import { settle } from '../../settle.js';
 
 const TRUNK = 0x8a5a3a, LEAF = 0x6fae5a, LEAF_LIGHT = 0x9acb6a, BAG = 0xe2574c, RIPPLE = 0xe9fbff;
 const SKIN = 0xf6cfa4, SHIRT = 0xa68ad0, TROUSERS = 0x3a3550, STRAW = 0xf0d48a, SANDAL = 0xe2574c, EYE = 0x2b2431, BASKET = 0xc9a66b, GREENS = 0x5fae62;
@@ -13,12 +14,13 @@ export function branch(parent, at) {
     k.N(ring, tor(r, .025), RIPPLE, [0, .02, 0], { r: [PI / 2, 0, 0] });
     return ring;
   });
-  const stick = k.grp(g);
+  const stick = k.grp(g, [.8, 0, 0]);
   k.F(stick, cyl(.035, .05, 2, 8), TRUNK, [0, .6, 0], { r: [0, 0, .08] });
   for (const [x, y, lean] of [[.16, 1.05, -.8], [-.2, 1.25, .8]]) k.F(stick, cyl(.02, .03, .42, 6), TRUNK, [x, y, 0], { r: [0, 0, lean] });
   for (const [x, y, z, r, c] of [[.36, 1.24, 0, .2, LEAF], [-.38, 1.44, .04, .21, LEAF_LIGHT], [-.07, 1.66, 0, .25, LEAF], [.13, 1.5, -.1, .17, LEAF_LIGHT]]) k.F(stick, ball(r, 10), c, [x, y, z], { s: [1, .75, 1] });
   const bag = k.grp(stick, [.05, .98, .1]);
   k.F(bag, ext('nr-bag', [[0, .1], [.34, .16], [.42, -.16], [.1, -.2]], .05, .02), BAG);
+  settle(g);
   return {
     root: g,
     apply(time, calm) {
@@ -56,6 +58,7 @@ export function walker(parent, at) {
   k.A(head, ball(.24, 16), SKIN);
   for (const s of S2) k.N(head, ball(.028, 8), EYE, [s * .085, -.03, .225]);
   k.A(head, hat(), STRAW, [0, .1, 0]);
+  settle(g);
   return {
     root: g,
     apply({ cross, glad }, time, calm) {
@@ -92,6 +95,7 @@ export function truck(parent, at) {
   k.F(g, dome(.8), LEAF, [0, 1.6, -.72], { s: [1, .5, 1.4] });
   const crest = k.grp(g);
   for (const s of S2) for (let i = 0; i < 4; i++) k.F(crest, ball(.34 - .04 * i, 10), RIPPLE, [s * (.75 + .3 * i), .12, 1.9 - .8 * i], { s: [1.1, .8, 1.7] });
+  settle(g);
   return {
     root: g,
     apply(water, time, calm) {

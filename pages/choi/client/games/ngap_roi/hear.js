@@ -1,6 +1,5 @@
+import { clamp } from '../../ease.js';
 import { FULL, TOP, WARN, WAVE } from './rules.js';
-
-const clamp = x => Math.min(1, Math.max(0, x));
 
 export const LEVELS = { engine: .3, wade: .22, gurgle: .3, rain: .05, truck: .4 };
 

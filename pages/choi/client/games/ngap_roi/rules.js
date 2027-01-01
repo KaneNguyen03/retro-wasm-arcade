@@ -1,3 +1,5 @@
+import { between, draw } from '../../rng.js';
+
 export const TICKS = 60;
 export const METRE = 6000;
 export const CELL = 8 * METRE;
@@ -22,14 +24,6 @@ const SLOTS = [20, 36, 52, 68];
 
 const part = (a, b) => (a - a % b) / b;
 
-const draw = (state, n) => {
-  state.rng = (state.rng + 0x6d2b79f5) >>> 0;
-  let x = state.rng;
-  x = Math.imul(x ^ (x >>> 15), x | 1);
-  x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
-  return ((x ^ (x >>> 14)) >>> 0) % n;
-};
-const between = (state, low, high) => low + draw(state, high - low + 1);
 const shuffled = (state, list) => {
   const left = [...list];
   return list.map(() => left.splice(draw(state, left.length), 1)[0]);
@@ -50,7 +44,7 @@ const kindsIn = (state, street, order) => {
 export function create(seed) {
   const state = {
     seed: seed >>> 0, rng: seed >>> 0, tick: 0, street: 1, score: 0, thanks: 0, pos: 0, speed: 0,
-    stall: 0, soak: 0, tide: 0, swell: 0, wave: 0, cells: [], things: [], event: '', ended: '',
+    stall: 0, soak: 0, tide: 0, swell: 0, wave: 0, cells: [], things: [], next: 0, event: '', ended: '',
   };
   const order = shuffled(state, KINDS);
   for (let street = 1; street <= STREETS; street++) {
@@ -108,9 +102,10 @@ export function step(state, holding) {
   if (street > state.street) state.event = 'street';
   state.street = street;
   if (state.wave > 0) state.wave -= 1;
-  while (state.things.length && state.things[0].at <= state.pos) {
-    const { kind } = state.things.shift();
-    state.event = MEET[kind](state) || state.event;
+  for (; state.things[state.next]?.at <= state.pos; state.next += 1) {
+    const thing = state.things[state.next];
+    thing.met = MEET[thing.kind](state);
+    state.event = thing.met || state.event;
   }
   state.swell = swellOf(state.wave);
   const depth = depthAt(state, state.pos), [low, high] = band(depth, state.swell);

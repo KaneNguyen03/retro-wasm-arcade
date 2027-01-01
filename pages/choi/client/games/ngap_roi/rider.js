@@ -1,4 +1,5 @@
 import { C, PI, S2, ball, box, cap, cyl, dome, kit, loft, tor } from '../../../../shared/client/parts.js';
+import { settle } from '../../settle.js';
 
 const PAINT = 0x37a6a0, CREAM = 0xfbf1dc, TYRE = 0x2b2431, STEEL = 0xaab4bf, SEAT = 0x5b3a2c, LAMP = 0xffe9a0, TAIL = 0xd8503f;
 const COAT = 0xf6c52e, COAT_DARK = 0xe0a51f, HELMET = 0xe2574c, SKIN = 0xf6cfa4, EYE = 0x2b2431, BLUSH = 0xf2938c, SANDAL = 0x3b5b8c;
@@ -67,6 +68,7 @@ export function rider(parent) {
     k.F(puff, ball(.13, 10), STEAM);
     return puff;
   });
+  settle(root);
   let spin = 0;
   return {
     root,

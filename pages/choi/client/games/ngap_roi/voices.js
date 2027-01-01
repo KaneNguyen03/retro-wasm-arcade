@@ -1,4 +1,4 @@
-import { parts, puff, tone } from '../../sound.js';
+import { parts, puff, tone, wires } from '../../sound.js';
 
 const SHOTS = {
   horn() {
@@ -25,42 +25,10 @@ const SHOTS = {
     puff({ f: 1200, g: 200, d: .7, v: .3, q: .8 });
     for (const [i, f] of [260, 340, 440, 300].entries()) tone({ at: .25 + i * .13, f, g: f * 1.5, d: .1, v: .16, type: 'sine' });
   },
-  best() {
-    for (const [i, f] of [523, 659, 784].entries()) tone({ at: i * .13, f, d: .3, v: .14, type: 'sine' });
-  },
 };
 
-function build({ ctx, out, hiss }) {
-  const gain = (to, level = 0) => {
-    const node = ctx.createGain();
-    node.gain.value = level;
-    node.connect(to);
-    return node;
-  };
-  const band = (to, type, f, q = 1) => {
-    const node = ctx.createBiquadFilter();
-    node.type = type;
-    node.frequency.value = f;
-    node.Q.value = q;
-    node.connect(to);
-    return node;
-  };
-  const wave = (to, type, f) => {
-    const node = ctx.createOscillator();
-    node.type = type;
-    node.frequency.value = f;
-    node.connect(to);
-    node.start();
-    return node;
-  };
-  const air = to => {
-    const node = ctx.createBufferSource();
-    node.buffer = hiss;
-    node.loop = true;
-    node.connect(to);
-    node.start();
-  };
-
+function build(audio) {
+  const { out } = audio, { gain, band, wave, air } = wires(audio);
   const engine = gain(out), putter = gain(engine, .7);
   const motor = wave(band(putter, 'bandpass', 620, .7), 'sawtooth', 78);
   const beat = wave(gain(putter.gain, .28), 'sine', 13);

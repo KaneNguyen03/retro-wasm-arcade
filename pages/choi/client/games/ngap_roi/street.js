@@ -1,6 +1,8 @@
 import { C, PI, S2, T, ball, cyl, dome, ext, kit, tor } from '../../../../shared/client/parts.js';
+import { settle } from '../../settle.js';
+import { bake } from '../../../../shared/client/bake.js';
 import { mat } from '../../../../shared/client/kit.js';
-import { CELL, CELLS, METRE, depthAt } from './rules.js';
+import { CELL, CELLS, METRE, STREET, depthAt } from './rules.js';
 import { RISE, SHADES, along, roadY, shade, waterY } from './view.js';
 
 const ROAD = 0x7d7a86, LINE = 0xfbf1dc, KERB = 0xd9c9ae, PAVING = [0xe7b58c, 0xdba47a];
@@ -10,7 +12,7 @@ const WATER = [0x9fdcd4, 0x6cc0c0, 0x3f9dad, 0x2b7695, 0x1f4f78], FOAM = 0xe9fbf
 const ROAD_WIDE = 4.4, WALK_WIDE = 1.3, LOT = 4, BITS = 2;
 
 export const LANE = { rider: .8, truck: -1.15, walker: 2, hole: .8 };
-export const STREET_LONG = CELLS * CELL / METRE;
+export const STREET_LONG = STREET / METRE;
 
 const slab = (w, h, d) => C(`nr-slab${[w, h, d]}`, () => new T.BoxGeometry(w, h, d));
 
@@ -62,13 +64,18 @@ const span = (k, g, x, y, z) => {
   }
 };
 
-export function street(parent, state, index) {
-  const k = kit(2.6), from = index * CELLS * CELL, g = k.grp(parent, [0, 0, along(from)]);
+export function road(parent, state, index) {
+  const k = kit(2.6), from = index * STREET, g = k.grp(parent, [0, 0, along(from)]), long = CELL / 2 / METRE;
   for (let i = 0; i < CELLS * 2; i++) {
-    const near = from + i * CELL / 2, y = [near, near + CELL / 2].map(pos => roadY(state, pos)), long = CELL / 2 / METRE, tilt = Math.atan2(y[1] - y[0], long);
+    const near = from + i * CELL / 2, y = [near, near + CELL / 2].map(pos => roadY(state, pos)), tilt = Math.atan2(y[1] - y[0], long);
     k.N(g, slab(ROAD_WIDE, .2, 4.06), ROAD, [0, (y[0] + y[1]) / 2 - .1, -(i + .5) * long], { r: [tilt, 0, 0] });
     k.N(g, slab(.12, .02, 1.6), LINE, [-.15, (y[0] + y[1]) / 2 + .01, -(i + .5) * long], { r: [tilt, 0, 0] });
   }
+  return settle(g);
+}
+
+export function row(parent, index) {
+  const k = kit(2.6), g = k.grp(parent);
   for (const s of S2) {
     for (let i = 0; i < STREET_LONG / 4; i++) k.N(g, slab(WALK_WIDE, .9, 3.98), PAVING[i % 2], [s * (ROAD_WIDE + WALK_WIDE) / 2, -.37, -4 * i - 2]);
     k.N(g, slab(.16, .94, STREET_LONG), KERB, [s * ROAD_WIDE / 2, -.36, -STREET_LONG / 2]);
@@ -78,25 +85,30 @@ export function street(parent, state, index) {
     pole(k, g, 2.55, -16 * i - 4);
     span(k, g, 2.55, 4.55, -16 * i - 4);
   }
-  return g;
+  const still = bake(g);
+  parent.remove(g);
+  parent.add(still);
+  return still;
 }
 
 export function water(parent, long = 100) {
   const k = kit(0), g = k.grp(parent), strips = [], foams = [];
   for (let i = 0; i < long / BITS; i++) {
-    strips.push(k.N(g, slab(ROAD_WIDE + .02, .04, BITS), WATER[0]));
+    const strip = k.N(g, slab(ROAD_WIDE + .02, .04, BITS), WATER[0]);
+    strip.castShadow = false;
+    strips.push(strip);
     const foam = k.grp(g);
     k.N(foam, slab(.5, .012, .05), FOAM);
     k.N(foam, slab(.3, .012, .05), FOAM, [.35, 0, .14]);
-    foams.push(foam);
+    foams.push(settle(foam));
   }
   return {
     root: g,
-    apply(state, time, calm) {
-      const first = Math.floor(state.pos / METRE / BITS) - 3, y = waterY(state);
+    apply(state, pos, time, calm) {
+      const first = Math.floor(pos / METRE / BITS) - 3, y = waterY(state);
       strips.forEach((strip, i) => {
         const metre = Math.max(0, (first + i) * BITS), depth = depthAt(state, metre * METRE), at = first + i;
-        const ahead = Math.abs(at * BITS - state.pos / METRE), swell = state.swell * RISE * Math.max(0, 1 - ahead / 7);
+        const ahead = Math.abs(at * BITS - pos / METRE), swell = state.swell * RISE * Math.max(0, 1 - ahead / 7);
         strip.material = mat(WATER[Math.min(SHADES - 1, shade(depth))]);
         strip.position.set(0, y + swell - .02, -(at + .5) * BITS);
         foams[i].visible = depth > 60;

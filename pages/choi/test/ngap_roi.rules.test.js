@@ -1,6 +1,8 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { FULL, GENTLE, METRE, SPLASH, STREET, THANKS, TICKS, TOP, WARN, WAVE, band, create, depthAt, step } from '../client/games/ngap_roi/rules.js';
+import { TEXT } from '../client/games/ngap_roi/text.js';
+import { sameWords } from './words.js';
 
 const SEEDS = Array.from({ length: 200 }, (_, i) => i + 1);
 const LAG = 15;
@@ -104,10 +106,10 @@ test('a full stall meter stops the engine, a full water meter drowns it, and the
 test('a marked hole lets water in only when it is taken fast', () => {
   const over = speed => {
     const state = step(flat(50, speed, [{ kind: 'hole', at: 1 }]), true);
-    return [state.event, state.soak, state.things.length];
+    return [state.event, state.soak, state.next];
   };
-  assert.deepStrictEqual(over(GENTLE - 50), ['', 0, 0]);
-  assert.deepStrictEqual(over(GENTLE + 50), ['hole', SPLASH - 10, 0]);
+  assert.deepStrictEqual(over(GENTLE - 50), ['', 0, 1]);
+  assert.deepStrictEqual(over(GENTLE + 50), ['hole', SPLASH - 10, 1]);
   const full = flat(50, TOP, [{ kind: 'hole', at: 1 }]);
   full.soak = FULL - SPLASH + 50;
   step(full, true);
@@ -117,10 +119,10 @@ test('a marked hole lets water in only when it is taken fast', () => {
 test('a walker thanks a gentle rider with points and gets splashed by a fast one', () => {
   const past = speed => {
     const state = step(flat(50, speed, [{ kind: 'walker', at: 1 }]), true);
-    return [state.event, state.score, state.soak];
+    return [state.event, state.score, state.soak, state.things[0].met];
   };
-  assert.deepStrictEqual(past(GENTLE - 50), ['thanks', THANKS, 0]);
-  assert.deepStrictEqual(past(GENTLE + 50), ['splash', 0, 0]);
+  assert.deepStrictEqual(past(GENTLE - 50), ['thanks', THANKS, 0, 'thanks']);
+  assert.deepStrictEqual(past(GENTLE + 50), ['splash', 0, 0, 'splash']);
 });
 
 test('a truck sounds its horn first, then its wave lifts the water and goes', () => {
@@ -200,3 +202,5 @@ test('the depth runs smoothly from one stretch to the next', () => {
   for (let pos = 0; pos < 3 * STREET; pos += METRE / 4) assert.ok(Math.abs(depthAt(state, pos) - depthAt(state, pos + METRE / 4)) <= 15, `at ${pos}`);
   assert.deepStrictEqual([depthAt(state, 0), depthAt(state, STRETCH)], state.cells.slice(0, 2));
 });
+
+test('Vietnamese and English say the same things', () => sameWords(TEXT, 'ngap_roi'));
