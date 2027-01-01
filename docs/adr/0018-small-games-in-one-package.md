@@ -26,7 +26,8 @@ read it. A game is the folder `client/games/<id>/` with a `main.js`. The build
 (`build.mjs`, over `site.mjs`) bundles each into `dist/choi/<id>/index.html`
 and writes `dist/choi/index.html` and `dist/choi/404.html`; it stops when the
 list and the folders disagree. A small game may use the drawing kit of
-`pages/shared/`.
+`pages/shared/`: `client/kit.js`, `client/parts.js`, `client/quality.js` and
+`client/bake.js`, and no other file of it.
 
 A small game's rules are plain JavaScript that advance in fixed ticks, on
 whole numbers, from a seed, so a test can replay a run and get the same
@@ -47,18 +48,28 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
 
 ## Consequences
 
-- A new small game is one folder, one entry in `games.js`, one rules test and
-  one cover, with no new package and no change in `src/`, `crates/` or
+- A new small game is one folder, one entry in `games.js`, one rules test, one
+  pictures file in `tools/harness/small/` and one cover, with no new package and no change in `src/`, `crates/` or
   `server/`.
 - The checks: `checkPages` covers the package as any page, lets it import only
-  `client/kit.js` of `pages/shared/`, and lets no page's `client/` import a
+  `client/kit.js`, `client/parts.js`, `client/quality.js` and
+  `client/bake.js` of `pages/shared/`, and lets no page's `client/` import a
   file outside a `client/` folder; `scripts/check.sh`
   syntax-checks page scripts at any depth and holds every
   `dist/choi/<id>/index.html` and the 404 page to `PAGE_GZIP_BUDGET_BYTES`
   (`scripts/pages-check.sh`, with its self-test); a test in `pages/choi/test/`
   fails when a listed game has no rules test.
-- No browser check opens `/choi/` yet; that comes with the first playable
-  games.
+- The pull request check has a second job, `pictures`, that builds only the
+  small games and runs `tools/harness/small-games.js`: it opens every game of
+  `games.js` in headless Chromium, takes the pictures its file in
+  `tools/harness/small/` asks for, and fails on a page or console error, a
+  lost picture, a page that scrolls or a game that does not start at the first
+  tap. The rest of the browser check of small games comes later.
+- A small game follows the hub's test hooks: with `?seed=<n>` in its address,
+  and only then, it plays that seed, opens the noon or level a second value
+  names (`&noon=<n>` in Trốn Ngủ Trưa), keeps its drawing at the best level,
+  and puts its state and a switch that stops the rule ticks on one object,
+  `window.choi`. A run opened with `seed` never counts as a best score.
 - Every small game's page carries its own copy of what it bundles, three.js
   included, until one shared file is built.
 - The server cannot judge a small game's score: its rules are not in Rust. A

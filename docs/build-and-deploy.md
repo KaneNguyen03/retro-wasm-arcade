@@ -215,8 +215,15 @@ Workers request quota does not apply.
 
 ### Pull request check on GitHub Actions
 
-`.github/workflows/check.yml` runs the full `scripts/check.sh` (lint,
-security, test, server, build, browser, online; no step skipped) on every
+`.github/workflows/check.yml` runs two jobs, and a pull request needs both
+green. `pictures` builds only the small games (no Rust) and runs
+`tools/harness/small-games.js`: it opens every game of
+`pages/choi/client/games.js` in headless Chromium, takes the pictures its
+file in `tools/harness/small/` asks for (artifact `small-games-pictures`,
+kept 7 days), and fails on a page or console error, a lost picture, a page
+that scrolls, a game that does not start at the first tap or a frame in which
+nothing was drawn. `check` runs the full `scripts/check.sh` (lint,
+security, test, server, build, browser, online; no step skipped). Both run on every
 pull request to `main`: when it is opened, reopened, marked ready for review
 and on each push to it. It can also be started by hand on any branch
 (Actions > PR check > Run workflow, or `gh workflow run check.yml --ref
@@ -418,6 +425,7 @@ Cargo.toml
 Trunk.toml
 Jenkinsfile              CI: lint, security, test, server tests, build, browser and online checks, deploy main, verify live, deploy the server (off until enabled)
 .github/workflows/check.yml  the pull request check: scripts/check.sh on GitHub Actions, no secrets, no deploy
+tools/harness/small-games.js  pictures of every small game in headless Chromium; the pull request check's second job, artifact small-games-pictures
 .github/workflows/fuzz-nightly.yml  the nightly fuzz (docs/fuzz.md): read-only, no secrets, no deploy
 scripts/check.sh         the one check: lint, security, tests, server tests, build, browser and online checks
 scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker); needs D1_DATABASE_ID
