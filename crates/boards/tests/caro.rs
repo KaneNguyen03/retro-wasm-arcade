@@ -168,6 +168,8 @@ fn the_edge_does_not_stop_a_row() {
         assert!(!on_board(along(from, step, 5)));
         assert_eq!(ended(&place(1, &row, &[along(from, step, -1)])), line(1, &row), "up to the edge from {from:?}");
     }
+    let row = row_of((7, 0), (0, 1), 5);
+    assert_eq!(ended(&place(0, &row, &[(7, 5), (6, 14)])), line(0, &row), "the square numbered before the row's first is on another row");
 }
 
 #[test]
@@ -292,7 +294,7 @@ fn random_games_end_as_a_slow_look_at_the_whole_board_says() {
     let (mut lines, mut doubles, mut shut, mut full, mut resigned) = (0, 0, 0, 0, 0);
     for seed in 0..3_000u64 {
         let mut rng = Rng::new(seed);
-        let first = (seed % 2) as u8;
+        let first = (seed / 4 % 2) as u8;
         let mut duel = Duel::new(Game::Caro, first).expect("a seat");
         let width = [6, 7, 9, 15][seed as usize % 4];
         let corner = [(0, 0), (N - width, N - width), (4, 0)][seed as usize % 3];

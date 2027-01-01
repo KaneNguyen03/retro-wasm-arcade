@@ -45,8 +45,11 @@ pub enum Refused {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Reason {
+    /// A row that wins.
     Line = 0,
+    /// No square is free and nobody won: a draw.
     Full = 1,
+    /// The seat to move gave up.
     Resigned = 2,
 }
 
@@ -55,6 +58,7 @@ pub enum Reason {
 pub struct End {
     /// The seat that won, or none for a draw.
     pub winner: Option<u8>,
+    /// What ended it.
     pub reason: Reason,
     /// The squares of every line that won, each once and in no set order; empty unless the reason is a line.
     pub line: Vec<usize>,
@@ -79,6 +83,7 @@ impl Duel {
         (first < 2).then(|| Duel { game, turn: first, cells: vec![0; squares], moves: Vec::new(), end: None })
     }
 
+    /// Which game this is.
     pub fn game(&self) -> Game {
         self.game
     }
@@ -93,7 +98,7 @@ impl Duel {
         &self.moves
     }
 
-    /// What square `i` holds, as a number: in caro 0 for nothing, else the seat of the stone and 1. A square off the board holds nothing.
+    /// What square `i` holds, as a number: in caro 0 for nothing, else the seat plus 1. A square off the board holds nothing.
     pub fn cell(&self, i: usize) -> u8 {
         self.cells.get(i).copied().unwrap_or(0)
     }
