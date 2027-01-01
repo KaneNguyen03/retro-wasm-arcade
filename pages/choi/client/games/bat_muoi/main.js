@@ -16,6 +16,7 @@ const READ = 5 * TICKS;
 const NOTES = ['bite', 'shy', 'chain', 'moth'];
 
 const heard = voices(), light = torch();
+const fill = (meter, share, color) => { meter.fill.style.cssText = `width: ${100 * share}%; background: ${color}`; };
 let learned = false;
 
 const game = play({
@@ -37,9 +38,10 @@ const game = play({
   score: state => state.score,
   result: state => ({ title: game.t[state.ended], lines: [[game.t.night, state.round], [game.t.caught, state.caught], [game.t.scoreName, state.score]] }),
   hud(state) {
-    sleep.fill.style.cssText = `width: ${100 * state.sleep / SLEEP}%; background: ${state.sleep > SLEEP / 3 ? '#5f8fd0' : '#d9574a'}`;
-    dawn.fill.style.cssText = `width: ${100 * (1 - state.tick / NIGHT)}%; background: #e2a83a`;
-    write(dawn.name, `${game.t.time} ${Math.ceil((NIGHT - state.tick) / TICKS)}`);
+    const left = NIGHT - state.tick;
+    fill(sleep, state.sleep / SLEEP, state.sleep > SLEEP / 3 ? '#5f8fd0' : '#d9574a');
+    fill(dawn, left / NIGHT, '#e2a83a');
+    write(dawn.name, `${game.t.time} ${Math.ceil(left / TICKS)}`);
     const fresh = Object.keys(NEWS).find(name => NEWS[name] == state.round);
     const hint = state.ended || game.noted ? '' : fresh && state.tick < READ ? game.t.nights[fresh] : learned ? '' : game.t.hint;
     return { count: `${state.score} ${game.t.score}`, hint };
@@ -57,7 +59,7 @@ const game = play({
     if (key) light.lift(key);
     else light.off();
   },
-  drop: () => light.drop(),
+  drop: () => light.letGo(),
   renew: () => light.drop(),
 });
 const sleep = game.meter(game.t.sleep), dawn = game.meter(game.t.time);

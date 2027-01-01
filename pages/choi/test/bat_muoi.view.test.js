@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { breeze, whine } from '../client/games/bat_muoi/hear.js';
-import { BEAM, BITE, FACE, HEIGHT, KINDS, NEWS, NIGHT, RUN, SLEEP, SPOTS, WIDTH, WIND, create } from '../client/games/bat_muoi/rules.js';
+import { BEAM, BITE, FACE, HEIGHT, KEEN, KINDS, NEWS, NIGHT, RUN, SLEEP, SPOTS, WIDTH, WIND, create, step } from '../client/games/bat_muoi/rules.js';
 import { ARROWS, torch } from '../client/games/bat_muoi/torch.js';
 import { FAN, bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue } from '../client/games/bat_muoi/view.js';
 
@@ -84,6 +84,31 @@ test('the finger holds the light on, Space switches it, and the arrows move it i
   light.drop();
   assert.deepStrictEqual(light.next(), { on: false, x: 0, y: HEIGHT });
   assert.strictEqual(Object.keys(ARROWS).length, 4);
+});
+
+test('a held arrow sheds a moth and a mosquito, a tapped one leads the mosquito', () => {
+  const led = (kind, tap) => {
+    const light = torch(), state = Object.assign(create(1), { due: 1e9 });
+    light.point({ x: 300, y: 3000 });
+    state.gecko.at = 6;
+    state.bugs = [bug(300, 3000, { kind, tx: 300, ty: 3000, mood: 'follow', thirst: 1e6, seen: 0, keen: KEEN, tired: 0, bored: 0 })];
+    for (let i = 0; i < 100 && state.beam.x < WIDTH - 100; i++) {
+      if (i % tap == 0) light.key('ArrowRight');
+      step(state, light.next());
+    }
+    return state.bugs[0].mood;
+  };
+  assert.deepStrictEqual([led('moth', 1e9), led('mosquito', 1e9), led('mosquito', 30)], ['roam', 'roam', 'follow']);
+});
+
+test('a pause lets go of the keys and leaves the torch as it was', () => {
+  const light = torch();
+  light.key('Space');
+  light.key('ArrowUp');
+  const before = { ...light.next() };
+  light.letGo();
+  assert.deepStrictEqual(light.next(), before);
+  assert.ok(before.on);
 });
 
 test('before the first touch the torch wanders inside the room', () => {

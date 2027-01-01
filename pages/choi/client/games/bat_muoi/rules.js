@@ -19,6 +19,7 @@ export const MOST = 5;
 export const NOTICE = 9;
 export const LAND = 80;
 export const KEEN = 480;
+export const CATCH = 60;
 export const NEWS = { moth: 2, tiger: 3, fan: 4 };
 export const WIND = { from: 1300, to: 2300, every: 540, blows: 200 };
 export const KINDS = {
@@ -28,7 +29,7 @@ export const KINDS = {
 };
 export const SPOTS = [[500, 3450], [1600, 3500], [2550, 3250], [420, 2050], [1650, 2350], [2150, 1900], [1750, 1350], [2500, 1150]].map(([x, y]) => ({ x, y }));
 
-const GLARE = 20, BORED = 120, GUST = 9, CREW = [0, 12 * TICKS, 32 * TICKS, 54 * TICKS], FLOOR = 60;
+const GLARE = 20, BORED = 120, GUST = 9, CREW = [0, 12 * TICKS, 32 * TICKS, 54 * TICKS];
 const RING = [[130, 0], [92, 92], [0, 130], [-92, 92], [-130, 0], [-92, -92], [0, -130], [92, -92]];
 
 const apart = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
@@ -56,7 +57,7 @@ function shine(state, { on, x, y }) {
 }
 
 function enter(state, kind) {
-  const bug = { id: state.made, kind, x: draw(state, 2) * WIDTH, y: between(state, 1700, 3700), tx: 0, ty: 0, mood: 'roam', thirst: patience(state), seen: 0, keen: 0, bored: 0, left: 0 };
+  const bug = { id: state.made, kind, x: draw(state, 2) * WIDTH, y: between(state, 1700, 3700), tx: 0, ty: 0, mood: 'roam', thirst: patience(state), seen: 0, keen: KEEN, tired: 0, bored: 0, left: 0 };
   state.made += 1;
   state.bugs.push(aimless(state, bug));
 }
@@ -88,16 +89,19 @@ function fly(state, bug) {
   const { beam, tick } = state, { speed } = KINDS[bug.kind], slow = Math.round(speed * .6), dart = Math.round(speed * .8);
   if (bug.bored) bug.bored -= 1;
   else if (beam.on && near(beam, bug, bug.mood == 'follow' ? LEASH : BEAM)) {
-    if (bug.mood != 'follow' && ++bug.seen >= NOTICE) Object.assign(bug, { mood: 'follow', keen: KEEN, seen: 0 });
+    if (bug.mood != 'follow' && ++bug.seen >= NOTICE) Object.assign(bug, { mood: 'follow', keen: bug.keen - CATCH, seen: 0 });
   } else {
     bug.seen = 0;
-    if (bug.mood == 'follow') Object.assign(aimless(state, bug), { mood: 'roam', thirst: Math.max(bug.thirst, FLOOR) });
+    if (bug.mood == 'follow') aimless(state, bug).mood = 'roam';
   }
 
   if (bug.mood == 'follow') {
     const [x, y] = RING[((tick >> 3) + 3 * bug.id) % RING.length];
     go(bug, { x: beam.x + x, y: beam.y + y }, speed);
-    if (--bug.keen <= 0) Object.assign(aimless(state, bug), { mood: 'roam', bored: BORED, thirst: Math.max(bug.thirst, FLOOR) });
+    if (--bug.keen <= 0) {
+      bug.tired += 1;
+      Object.assign(aimless(state, bug), { mood: 'roam', bored: BORED, keen: KEEN >> bug.tired });
+    }
   } else if (bug.mood == 'roam') {
     if (go(bug, { x: bug.tx, y: bug.ty }, slow)) aimless(state, bug);
     if (bug.kind != 'moth' && --bug.thirst <= 0) bug.mood = 'dive';
