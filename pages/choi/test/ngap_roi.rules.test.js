@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { FULL, GENTLE, METRE, SPLASH, STREET, THANKS, TICKS, TOP, WARN, WAVE, band, create, depthAt, step } from '../client/games/ngap_roi/rules.js';
+import { CELL, CELLS, CREST, FULL, GENTLE, METRE, ROOM, SPLASH, STREET, THANKS, TICKS, TOP, WARN, WAVE, band, create, depthAt, reach, step } from '../client/games/ngap_roi/rules.js';
 import { TEXT } from '../client/games/ngap_roi/text.js';
 import { sameWords } from './words.js';
 
@@ -45,6 +45,7 @@ function replay(seed, changes) {
   return state;
 }
 
+const GOLDEN = [[4867, 223, 'drowned'], [909, 104, 'drowned']];
 const PLAYERS = { 'never holds': () => false, 'always holds': () => true, 'flips every tick': (seen, state) => state.tick % 2 == 0, scripted };
 
 const flat = (depth, speed, things = []) => {
@@ -64,6 +65,15 @@ test('the recorded changes of a full round replay to the same end, and another s
   }
 });
 
+test('two fixed ways of pressing give the results written here', () => {
+  const pressed = (seed, on, every) => {
+    const state = create(seed);
+    while (!state.ended) step(state, state.tick % every < on);
+    return [state.tick, state.score, state.ended];
+  };
+  assert.deepStrictEqual([pressed(1, 17, 40), pressed(2, 30, 60)], GOLDEN);
+});
+
 test('deeper water allows less speed and asks for a little more, until no speed is safe', () => {
   assert.deepStrictEqual(band(0, 0), [0, TOP]);
   assert.deepStrictEqual(band(100, 0), [0, TOP]);
@@ -74,7 +84,18 @@ test('deeper water allows less speed and asks for a little more, until no speed 
 });
 
 test('a wave asks for much more throttle and leaves the upper limit alone', () => {
-  assert.deepStrictEqual(band(200, 120), [430, 740]);
+  assert.deepStrictEqual(band(200, 120), [550, 740]);
+});
+
+test('a safe speed exists at every depth of every street and every height of a wave, until the tide alone closes it', () => {
+  for (let street = 1; street <= 16; street++) assert.ok(band(reach(street)[1], 0)[1] - band(reach(street)[1], 0)[0] > ROOM);
+  for (let depth = 0; depth <= 600; depth++) {
+    const still = band(depth, 0), wide = still[1] - still[0];
+    for (let swell = 0; swell <= CREST; swell++) {
+      const [low, high] = band(depth, swell);
+      assert.ok(high == still[1] && low >= still[0] && high - low >= Math.min(ROOM, wide), `depth ${depth}, swell ${swell}: ${low} to ${high}`);
+    }
+  }
 });
 
 test('too slow in deep water fills the stall meter, too fast fills the water meter, and the right speed empties both', () => {
@@ -166,8 +187,33 @@ test('every round ends, and one way of pressing is never enough', () => {
   }
 });
 
-test('a player who only holds the gas lasts at least eight seconds', () => {
-  for (const seed of SEEDS) assert.ok(play(seed, PLAYERS['always holds']).state.tick >= 8 * TICKS, `seed ${seed}`);
+test('a player who only holds the gas lasts eight seconds on the deepest road the rules can make, so on every road', () => {
+  const state = create(1);
+  for (const seed of SEEDS) create(seed).cells.forEach((depth, i) => assert.ok(depth <= Math.max(reach(Math.floor(i / CELLS) + 1)[1], 70)));
+  state.cells = state.cells.map((_, i) => reach(Math.floor(i / CELLS) + 1)[1]);
+  while (!state.ended) step(state, true);
+  assert.ok(state.tick >= 8 * TICKS, `${state.tick} ticks`);
+});
+
+test('no pothole lies inside the wave of a truck, however fast the rider goes', () => {
+  const far = (WARN + WAVE) * TOP;
+  for (let seed = 1; seed <= 3000; seed++) {
+    const { things } = create(seed);
+    things.forEach(({ kind, at }, i) => {
+      if (kind != 'hole') return;
+      for (const before of things.slice(Math.max(i - 3, 0), i)) assert.ok(before.kind != 'truck' || at - before.at >= far, `seed ${seed}: ${at - before.at}`);
+    });
+  }
+  const state = flat(50, TOP, [{ kind: 'truck', at: 1 }, { kind: 'hole', at: 1 + far }]);
+  while (state.event != 'hole') step(state, true);
+  assert.strictEqual(state.swell, 0);
+});
+
+test('a pothole that fills the water meter drowns the engine, even when the stall meter fills in the same tick', () => {
+  const state = flat(300, GENTLE + 5, [{ kind: 'hole', at: 1 }]);
+  Object.assign(state, { wave: WAVE / 2 + 1, stall: FULL - 1, soak: FULL - SPLASH + 50 });
+  step(state, true);
+  assert.deepStrictEqual([state.ended, state.stall, state.soak, state.event], ['drowned', FULL, FULL, 'hole']);
 });
 
 test('a scripted rider who sees 15 ticks late reaches street 5 on every seed, in a round of 60 to 90 seconds', t => {
@@ -180,11 +226,11 @@ test('a scripted rider who sees 15 ticks late reaches street 5 on every seed, in
   assert.ok(seconds[0] >= 60 && seconds.at(-1) <= 90, line(seconds));
 });
 
-test('one steady speed scores clearly less than a rider who reads the water', t => {
-  const middle = choose => SEEDS.slice(0, 60).map(seed => play(seed, choose).state.score).sort((a, b) => a - b)[30];
-  const reader = middle(scripted), scores = [200, 300, 350, 440, 600, 750].map(speed => middle(steady(speed)));
-  t.diagnostic(`reader ${reader}; steady 200, 300, 350, 440, 600, 750: ${scores}`);
-  assert.ok(Math.max(...scores) <= reader * .8, `${scores} against ${reader}`);
+test('no constant speed, in steps of 20, scores more than four fifths of a scripted rider who reads the water', t => {
+  const middle = choose => SEEDS.slice(0, 40).map(seed => play(seed, choose).state.score).sort((a, b) => a - b)[20];
+  const reader = middle(scripted), sweep = Array.from({ length: 31 }, (_, i) => 200 + 20 * i).map(speed => [middle(steady(speed)), speed]).sort((a, b) => b[0] - a[0]);
+  t.diagnostic(`reader ${reader}; best constant speeds ${sweep.slice(0, 3).map(([score, speed]) => `${speed}: ${score}`).join(', ')}`);
+  assert.ok(sweep[0][0] <= reader * .8, `${sweep[0]} against ${reader}`);
 });
 
 test('the state holds whole numbers that are never below zero', () => {

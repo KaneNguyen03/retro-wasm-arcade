@@ -4,11 +4,11 @@
   {
    "file": "ngap_roi.webp",
    "game": "ngap_roi",
-   "commit": "bd8a5d72",
-   "from": "the cover pose of tools/harness/small/ngap_roi.js in the pictures job, run 53187648586",
+   "commit": "1cd48706",
+   "from": "the cover pose of tools/harness/small/ngap_roi.js in the pictures job, run 53189943439",
    "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
-   "bytes": 39750,
-   "sha256": "27c8406a7d267a6d9ba9008cc5f36b3792e6c47b5000f2d01fe4229d93a08371"
+   "bytes": 39924,
+   "sha256": "6afd4dac8132421ad1afdef396dced190f089a2b1bd47b4537ac04f46fb56e72"
   },
   {
    "file": "hung_mua_dot.webp",

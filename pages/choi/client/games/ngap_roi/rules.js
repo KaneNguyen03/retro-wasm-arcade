@@ -9,7 +9,7 @@ export const TOP = 1000;
 export const FULL = 1000;
 export const GENTLE = 360;
 export const SPLASH = 350;
-export const THANKS = 10;
+export const THANKS = 15;
 export const WARN = 75;
 export const WAVE = 90;
 export const KINDS = ['hole', 'truck', 'walker'];
@@ -18,8 +18,8 @@ const STREETS = 16;
 const GAS = 11;
 const DRAG = 8;
 const DRY = 100;
-const FIRST = 100;
-const CREST = 140;
+export const CREST = 140;
+export const ROOM = 100;
 const TIDE = 670000000;
 const SLOTS = [20, 36, 52, 68];
 
@@ -30,16 +30,26 @@ const shuffled = (state, list) => {
   return list.map(() => left.splice(draw(state, left.length), 1)[0]);
 };
 
+export const reach = street => {
+  const deep = Math.min(165 + 30 * (street - 1), 285);
+  return street == 1 ? [30, DRY] : [deep - 80, deep + 30];
+};
+
 const stretches = (state, street) => {
-  const deep = street == 1 ? FIRST : Math.min(165 + 30 * (street - 1), 285), rise = between(state, 4, 6);
-  return Array.from({ length: CELLS }, (_, i) => (i == 0 || i == rise ? between(state, 40, 70) : between(state, deep - 80, deep + 30)));
+  const [low, high] = reach(street), rise = between(state, 4, 6);
+  return Array.from({ length: CELLS }, (_, i) => (i == 0 || i == rise ? between(state, 40, 70) : between(state, low, high)));
+};
+
+const mixed = (state, list) => {
+  const kinds = shuffled(state, list);
+  return kinds.some((kind, i) => kind == 'hole' && kinds[i - 1] == 'truck') ? mixed(state, list) : kinds;
 };
 
 const kindsIn = (state, street, order) => {
   if (street == 1) return [];
   if (street == 2) return [order[0], order[0]];
-  if (street == 3) return shuffled(state, [order[0], order[1], order[1]]);
-  return shuffled(state, [...order, KINDS[draw(state, KINDS.length)]]);
+  if (street == 3) return mixed(state, [order[0], order[1], order[1]]);
+  return mixed(state, [...order, KINDS[draw(state, KINDS.length)]]);
 };
 
 export function create(seed) {
@@ -51,7 +61,7 @@ export function create(seed) {
   for (let street = 1; street <= STREETS; street++) {
     state.cells.push(...stretches(state, street));
     for (const [i, kind] of kindsIn(state, street, order).entries()) {
-      state.things.push({ kind, at: (street - 1) * STREET + (SLOTS[i] + between(state, 0, 6)) * METRE });
+      state.things.push({ kind, at: (street - 1) * STREET + (SLOTS[i] + between(state, 0, 4)) * METRE });
     }
   }
   return state;
@@ -65,7 +75,8 @@ export function depthAt(state, pos) {
 
 export const band = (depth, swell) => {
   const over = Math.max(depth - DRY, 0);
-  return [Math.min(part(over * 7, 10) + 3 * swell, TOP), Math.max(TOP - part(over * 13, 5), 0)];
+  const low = part(over * 7, 10), high = Math.max(TOP - part(over * 13, 5), 0);
+  return [Math.max(Math.min(low, TOP), Math.min(low + 4 * swell, high - ROOM)), high];
 };
 
 const MEET = {
@@ -90,7 +101,7 @@ export const swellOf = wave => {
   return wave > WAVE ? 0 : part(CREST * 4 * into * (WAVE - into), WAVE * WAVE);
 };
 
-const fill = (meter, gap, dry) => Math.min(gap > 0 ? meter + 2 + part(gap, 16) : Math.max(meter - (dry ? 10 : 4), 0), FULL);
+const fill = (meter, gap, dry) => Math.min(gap > 0 ? meter + 4 + part(gap, 16) : Math.max(meter - (dry ? 10 : 4), 0), FULL);
 
 export function step(state, holding) {
   state.event = '';
@@ -113,7 +124,7 @@ export function step(state, holding) {
   state.stall = fill(state.stall, low - state.speed, depth <= DRY);
   state.soak = fill(state.soak, state.speed - high, depth <= DRY);
   state.score = part(state.pos, METRE) + THANKS * state.thanks;
-  if (state.stall >= FULL) state.ended = 'stalled';
-  else if (state.soak >= FULL) state.ended = 'drowned';
+  if (state.soak >= FULL) state.ended = 'drowned';
+  else if (state.stall >= FULL) state.ended = 'stalled';
   return state;
 }
