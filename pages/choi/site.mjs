@@ -32,11 +32,11 @@ a.tile:focus-visible, a.lobby:focus-visible { outline: 3px solid #1f6fb0; outlin
 p.more { margin: 16px 0 0 }
 @media (min-width: 700px) {
   .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .big { grid-row: span 2 }
+  .big a.tile { height: 100% }
 }
 @media (min-width: 960px) {
   .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)) }
-  .big { grid-row: span 2 }
-  .big a.tile { height: 100% }
 }
 `;
 
