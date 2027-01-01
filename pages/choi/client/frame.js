@@ -27,7 +27,7 @@ const el = (tag, parent, text = '', id = '') => {
   return node;
 };
 
-export function frame({ bar, root, words: t, pause, resume, sound, again }) {
+export function frame({ bar, root, back, words: t, pause, resume, sound, again }) {
   el('style', document.head, CSS);
   const button = el('button', bar, '', 'pause');
   button.type = 'button';
@@ -44,7 +44,7 @@ export function frame({ bar, root, words: t, pause, resume, sound, again }) {
   el('h2', sheet, t.paused);
   const go = el('button', sheet, t.resume, 'go'), voice = el('button', sheet, '', 'sound'), leave = el('a', sheet, t.lobby, 'leave');
   go.type = voice.type = 'button';
-  leave.href = '../../';
+  leave.href = back;
   go.onclick = resume;
   let loud = true;
   const label = () => {

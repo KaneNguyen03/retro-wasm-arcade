@@ -131,7 +131,9 @@ reviews:
         and one game page folder, never a change in pages/shared/.
         pages/choi/ is the package of small games at /choi/ (docs/adr/0018): one package.json for all of
         them, client/games.js the only list, one folder client/games/<id>/ and one test/<id>.rules.test.js
-        per game. Rules are plain JavaScript in fixed ticks on whole numbers from a seed: flag Math.random,
+        per game. pages/choi/covers/ holds the home page's covers, the only picture files in pages/: 480 px
+        WebP screenshots of our own games, each named in manifest.json with its sha256; flag any other.
+        Rules are plain JavaScript in fixed ticks on whole numbers from a seed: flag Math.random,
         Date.now or a frame time inside rules. Best scores stay on the device: flag points, coins, accounts
         or any server call. Every page it builds carries <meta name="robots" content="noindex">.
 

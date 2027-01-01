@@ -608,6 +608,22 @@ try {
     edit("pages/choi/client/store.js", (t) => t + "\nexport const size = () => localStorage.length;\n");
     write(PAGE, "export const size = () => localStorage.length;\n");
   });
+  const COVER = "pages/choi/covers/tron_ngu_trua.webp";
+  const LIST = "pages/choi/covers/manifest.json";
+  const listed = (name) => (t) => JSON.stringify({ covers: [...JSON.parse(t).covers, { file: name, sha256: "0" }] });
+  run("fail", "a picture in another folder of the small games", ({ write }) => write("pages/choi/client/cover.webp", "x"), false, "only pages/choi/covers/ holds pictures");
+  run("fail", "a picture in a board page", ({ write }) => write("pages/pho_nghe/covers/a.webp", "x"), false, "only pages/choi/covers/ holds pictures");
+  run("fail", "a cover of another type", ({ write, edit }) => {
+    write("pages/choi/covers/extra.png", "x");
+    edit(LIST, listed("extra.png"));
+  }, false, "a cover is a .webp file");
+  run("fail", "a cover that the manifest does not name", ({ write }) => write("pages/choi/covers/extra.webp", "x"), false, "its manifest.json does not name it");
+  run("fail", "a cover over 40,000 bytes", ({ write, edit }) => {
+    write("pages/choi/covers/extra.webp", "x".repeat(40001));
+    edit(LIST, listed("extra.webp"));
+  }, false, "over the 40000 of a cover");
+  run("fail", "a cover whose bytes changed", ({ write }) => write(COVER, "changed"), false, "its bytes are not the ones its manifest.json records");
+  run("fail", "a cover that the manifest names and is not there", ({ edit }) => edit(LIST, listed("gone.webp")), false, "which is not there");
   run("fail", "pages/shared holds an HTML script", ({ write }) => write("pages/shared/more.html", "<script>go()</script>\n"), false, null, TAG);
   run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
   run("fail", "the server's rules module links the page's interface", ({ meta }) => addDep(meta, "core-wasm", "street-page"), false, null, "depends on workspace crate street-page");

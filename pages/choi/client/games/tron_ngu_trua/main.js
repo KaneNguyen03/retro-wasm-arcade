@@ -77,7 +77,8 @@ canvas.setAttribute('aria-hidden', 'true');
 const flash = document.body.insertBefore(document.createElement('div'), main);
 flash.id = 'flash';
 const top = el('div', main, '', 'top');
-el('a', top, t.hub).href = '../../';
+const back = lang == 'en' ? '../?lang=en' : '../';
+el('a', top, t.hub).href = back;
 const count = el('div', top);
 count.className = 'chip';
 const meters = el('div', top, '', 'meters');
@@ -103,12 +104,13 @@ const gone = el('div', main, '', 'gone');
 gone.hidden = true;
 el('p', gone, t.lost);
 el('button', gone, t.reload).onclick = () => location.reload();
-el('a', gone, t.hub).href = '../../';
+el('a', gone, t.hub).href = back;
 
 const heardBy = voices();
 const ui = around({
   bar: top,
   root: main,
+  back,
   words: { pause: t.pause, paused: t.paused, resume: t.resume, soundOn: t.soundOn, soundOff: t.soundOff, lobby: t.hub, again: t.playAgain, fresh: t.newBest },
   pause: () => pause(),
   resume: () => resume(),

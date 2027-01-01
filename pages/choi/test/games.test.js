@@ -40,7 +40,8 @@ test('every small game has an id, a name in both languages and a listed flag', (
     assert.match(game.id, /^[a-z_]+$/);
     assert.ok(game.vi && game.en);
     assert.strictEqual(typeof game.listed, 'boolean');
-    assert.deepStrictEqual(Object.keys(game).sort(), ['en', 'id', 'listed', 'vi']);
+    assert.deepStrictEqual(Object.keys(game).filter(key => key != 'fresh').sort(), ['en', 'how', 'id', 'listed', 'minutes', 'players', 'vi']);
+    assert.ok(game.how.vi && game.how.en && Number.isInteger(game.players) && Number.isInteger(game.minutes));
   }
 });
 
@@ -66,7 +67,7 @@ test('the build writes the home page, the 404 page, one page per game and the li
     assert.strictEqual(page.split('</script>').length, 2);
   }
   const [home, lost, game] = pages;
-  assert.ok(home.includes(`>${TEXT.vi.lead}</p>`) && home.includes('href="../"'));
+  assert.ok(home.includes(`>${TEXT.vi.title}</h1>`) && home.includes('class="lobby" href="../"'));
   assert.ok(lost.includes(`<title>${TEXT.vi.lost}</title>`) && lost.includes(`<h1 data-t="lost">${TEXT.vi.lost}</h1>`));
   assert.deepStrictEqual(lost.match(/(?:href|url)[=(][^ >)]+/g), ['url(/fonts/BeVietnamPro-SemiBold.ttf', 'href="/choi/"', 'href="/"']);
   assert.ok(game.includes('<title>Thử &#60;máy></title>') && game.includes('document.body.append("demo <\\/script>");'));

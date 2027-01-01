@@ -71,6 +71,14 @@ case_run fail "a Bomb Factory picture whose manifest is in another folder" "asse
 case_run fail "a data: URI in web/" "web/page.js::var a = 'data:image/png;base64,AAAA';"
 case_run fail "a data: URI in pages/" "pages/game/client/play.js::const a = 'data:image/png;base64,AAAA';"
 case_run fail "a picture in pages/" "pages/game/client/face.webp"
+COVER_LIST='pages/choi/covers/manifest.json::{ "covers": [{ "file": "demo.webp" }] }'
+case_run pass "a small game's cover that its manifest names" "pages/choi/covers/demo.webp::x" "$COVER_LIST"
+case_run fail "a cover that the manifest does not name" "pages/choi/covers/other.webp::x" "$COVER_LIST"
+case_run fail "a cover with no manifest" "pages/choi/covers/demo.webp::x"
+case_run fail "a cover of another type" "pages/choi/covers/demo.png::x" 'pages/choi/covers/manifest.json::{ "covers": [{ "file": "demo.png" }] }'
+case_run fail "a cover in a folder below" "pages/choi/covers/old/demo.webp::x" "$COVER_LIST"
+case_run fail "a cover in another page" "pages/board/covers/demo.webp::x" 'pages/board/covers/manifest.json::{ "covers": [{ "file": "demo.webp" }] }'
+case_run fail "a cover over its size limit" "pages/choi/covers/demo.webp::$(head -c 40001 /dev/zero | tr '\0' x)" "$COVER_LIST"
 case_run pass "include_bytes! of a licensed font" "assets/fonts/Face.ttf" "assets/fonts/OFL.txt::licence" \
   'src/common.rs::const F: &[u8] = include_bytes!("../assets/fonts/Face.ttf");'
 case_run fail "include_bytes! of a docs/ image" "docs/pic.png" \

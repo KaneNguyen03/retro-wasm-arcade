@@ -30,6 +30,7 @@ const { serve } = require("./lib/server");
 const { Driver, mash, OPEN_FRAMES } = require("./lib/driver");
 const { decodePng, measure, isBlank } = require("./lib/image");
 const { writeReport } = require("./lib/report");
+const { hubCovers } = require("./lib/cover");
 const { emulate, sample, pace, line } = require("./lib/pace");
 const { presses, plant, pressLine } = require("./lib/press");
 const webgl = require("./lib/webgl");
@@ -178,6 +179,34 @@ function chromiumArgs() {
   // --disable-gpu-vsync and --disable-frame-rate-limit draw a little faster
   // but made screenshots time out; do not add them back.
   return ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+}
+
+async function homeLinks(base, dist) {
+  const rec = { viewport: "desktop", screen: "choi-links", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
+  const check = (name, ok, detail = "") => rec.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
+  const home = fs.readFileSync(path.join(dist, "choi/index.html"), "utf8");
+  const links = [...home.matchAll(/<a class="tile" id="([^"]+)" href="([^"]+)"/g)].map((m) => ({ id: m[1], url: new URL(m[2], `${base}choi/`).href }));
+  check("the small games' home page has its tiles", links.length >= 6, `${links.length} tiles`);
+  const browser = await launch();
+  try {
+    for (const { id, url } of links) {
+      const status = await fetch(url).then((answer) => answer.status, () => 0);
+      check(`${id}: its link answers`, status === 200, `${url}: ${status}`);
+      if (!url.includes("?game=")) continue;
+      const context = await browser.newContext();
+      const tab = await context.newPage();
+      await tab.goto(url, { timeout: 120000 }).catch(() => {});
+      const opened = await tab.waitForFunction((want) => window.arcade && window.arcade.screen === "game" && window.arcade.game === want, id, { timeout: 120000 }).then(() => true, () => false);
+      check(`${id}: the hub opens that game from its tile`, opened, url);
+      await context.close();
+    }
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  rec.ok = rec.checks.every((c) => c.ok);
+  console.log(`${rec.ok ? "PASS" : "FAIL"}  ${rec.viewport} / ${rec.screen}`);
+  for (const c of rec.checks.filter((c) => !c.ok)) console.log(`      x ${c.name}: ${c.detail}`);
+  return rec;
 }
 
 async function launch() {
@@ -2115,11 +2144,15 @@ async function main() {
         break;
       }
     }
+    if (fs.existsSync(path.join(opts.dist, "choi/index.html"))) records.push(await homeLinks(server.url, opts.dist));
   } finally {
     if (browser) {
       await browser.close().catch(() => {});
     }
     await server.close();
+  }
+  for (const made of await hubCovers(launch, opts.out).catch((e) => [{ id: "covers", error: String(e.message || e).split("\n")[0] }])) {
+    console.log(made.error ? `cover ${made.id}: ${made.error}` : `cover ${made.id}: ${made.bytes} bytes at quality ${made.quality} from ${made.from}`);
   }
 
   const seconds = (Date.now() - started) / 1000;

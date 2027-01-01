@@ -1,6 +1,6 @@
 # 0018. Small games live in one package at `/choi/`
 
-- Status: Accepted
+- Status: Accepted; amended 2027-01-01 (the home page and its covers, below)
 - Date: 2026-12-31
 - Source: the owner's approval of the small-games plan on 2026-12-31; the pull request that adds `pages/choi/`
 
@@ -94,3 +94,40 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   (`docs/security.md`) before it is built.
 - Revisit when a small game needs an account, points or a server, or when the
   pages' sizes call for a shared bundle.
+
+## Amendment (2027-01-01): the home page and its covers
+
+`/choi/` is a page of tiles: the listed small games first (`client/games.js`),
+then the hub games that one person can play alone (`client/hub.js`), and no
+card game. A hub tile opens its game by the id the hub already knows
+(`/?game=<id>`, `web/arcade_hooks.js`); a test in `pages/choi/test/` holds
+each hub tile to an id in `games::all()`, to the game's title and to its line
+in `src/i18n.rs`, so a renamed or unlisted game fails there. The page reads
+Vietnamese without a script; its script adds the other language, the links'
+`?lang=` and the player's own best scores through `store.js`.
+
+**Covers are picture files, the one exception for `pages/`.** The owner
+allowed screenshots of our own games as covers. A cover is a square of 480
+px, WebP, at most 40,000 bytes, in `pages/choi/covers/` and nowhere else,
+named in `pages/choi/covers/manifest.json` with its game, the commit it was
+taken from, how it was made and its sha256. All covers together stay under
+240,000 bytes and the home page without them under 15,000 compressed
+(`scripts/pages-check.sh`). They are made by the checks themselves, so no
+image tool and no hand is needed: `tools/harness/lib/cover.js` cuts a square
+from a screenshot and lets the check's Chromium encode it; the hub games'
+come from the pictures of the browser check (`harness-out/covers/` of a run),
+a small game's from a cover pose in its pictures file (`covers/` in the
+artifact `small-games-pictures`). No cover shows a name, a logo or a picture
+from elsewhere.
+
+`scripts/guardrails.sh` lets a picture into `pages/` only as such a cover
+(the folder, the type, the size, a name in the manifest), and `checkPages`
+adds the sha256 and refuses a manifest entry whose file is missing; each
+limit has a failing self-test case. A test in `pages/choi/test/` holds the
+manifest to the tiles, one cover a tile and nothing else in the folder.
+
+The `pictures` job opens `/choi/` at four window sizes in both languages:
+every cover loads, nothing scrolls sideways, every link inside `/choi/`
+answers, the first tile opens its game and its way back returns. The hub
+games' links are followed in the full check (`choi-links`), where the hub is
+built.

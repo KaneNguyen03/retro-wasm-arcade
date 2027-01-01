@@ -131,10 +131,24 @@ async function pictures(first, open) {
     }
     await around.close();
   };
+  const posed = async () => {
+    const pose = await open(480, 480, { noon: 5 });
+    await pose.start();
+    await pose.change(MIDDLE);
+    await pose.change((s) => { s.stir = 350; });
+    await pose.down();
+    await pose.ticks(8);
+    await pose.freeze(true);
+    await pose.wait(900);
+    await pose.page.addStyleTag({ content: "main, #heard, #pause { visibility: hidden }" });
+    await pose.cover();
+    await pose.up();
+    await pose.close();
+  };
   const lane = async (...steps) => {
     for (const step of steps) await step();
   };
-  await Promise.all([lane(opening, thirdNoon, () => framed("vi")), lane(fifthNoon, () => framed("en"))]);
+  await Promise.all([lane(opening, thirdNoon, () => framed("vi")), lane(fifthNoon, () => framed("en"), posed)]);
 }
 
 async function checks(g, fail) {

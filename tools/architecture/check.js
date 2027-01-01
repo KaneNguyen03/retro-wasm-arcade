@@ -3,6 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
+const crypto = require("crypto");
 
 const CRATES = {
   "retro-wasm-arcade": { workspace: ["arena", "cards", "proto"] },
@@ -878,6 +879,9 @@ function pageHtml(dir) {
 const SHARED_PAGE = "shared";
 const SMALL_GAMES = "choi";
 const SMALL_STORE = "client/store.js";
+const COVERS = "choi/covers";
+const COVER_BYTES = 40000;
+const PICTURE = /\.(png|jpe?g|gif|webp|bmp|ico|svg|avif|mp4|webm|mov)$/i;
 const KEPT = /localStorage|sessionStorage|indexedDB|cookie|net\.account/;
 const SHARED_KIT = ["client/kit.js", "client/parts.js", "client/quality.js", "client/bake.js"];
 
@@ -891,10 +895,41 @@ function pagePackageLists(pages) {
   };
 }
 
+function pagePictures(pages) {
+  const errors = [];
+  const list = path.join(pages, COVERS, "manifest.json");
+  const named = fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, "utf8")).covers || [] : [];
+  const seen = new Set();
+  const look = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      const rel = posix(path.relative(pages, p));
+      if (e.isDirectory()) {
+        if (e.name !== "node_modules") look(p);
+      } else if (PICTURE.test(e.name)) {
+        const entry = named.find((c) => c.file === e.name);
+        const bytes = fs.readFileSync(p);
+        const why = posix(path.dirname(rel)) !== COVERS ? `only pages/${COVERS}/ holds pictures`
+          : !e.name.endsWith(".webp") ? "a cover is a .webp file"
+          : !entry ? "its manifest.json does not name it"
+          : bytes.length > COVER_BYTES ? `${bytes.length} bytes, over the ${COVER_BYTES} of a cover`
+          : entry.sha256 !== crypto.createHash("sha256").update(bytes).digest("hex") ? "its bytes are not the ones its manifest.json records"
+          : null;
+        if (entry && posix(path.dirname(rel)) === COVERS) seen.add(e.name);
+        if (why) errors.push(`pages/${rel}: ${why} (docs/adr/0018)`);
+      }
+    }
+  };
+  look(pages);
+  for (const c of named) if (!seen.has(c.file)) errors.push(`pages/${COVERS}/manifest.json names ${c.file}, which is not there`);
+  return errors;
+}
+
 function checkPages(root) {
   const errors = [];
   const pages = path.join(root, "pages");
   if (!fs.existsSync(pages)) return errors;
+  errors.push(...pagePictures(pages));
   const sharedHome = path.join(pages, SHARED_PAGE);
   const sharedPkgs = pagePackageLists(pages);
   for (const e of fs.readdirSync(pages, { withFileTypes: true })) {
