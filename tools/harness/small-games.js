@@ -330,9 +330,11 @@ async function paired(id, open, fail, say) {
       if (!grows) fail(`${where}, the pause button does not show that it is held`);
       await g.shot("16-pause-held-by-two");
       await fingers.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: pause.x, y: height / 2 }] });
-      await fingers.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await g.draw(false);
       await g.freeze(false);
-      if (!(await runsOn((await now()).tick))) fail(`${where}, a finger that slid off the pause button stopped the round`);
+      const slid = await runsOn((await now()).tick + 30);
+      await fingers.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      if (!slid || !(await runsOn((await now()).tick))) fail(`${where}, a finger that slid off the pause button stopped the round`);
     }
     say(`${where}, ${spots.length} taps on the bar and a hold on the pause button`);
     await g.close();

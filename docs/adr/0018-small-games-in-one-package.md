@@ -238,10 +238,12 @@ panel is up:
   or Space on the focused button, a mouse, a screen reader's press, a hidden
   tab and a lost focus pause at once. The time is the sum of the
   frames' time, at most 100 ms a frame, so a tap in a picture that stutters
-  never becomes a hold.
+  never becomes a hold. The first frame after the touch counts whole, so a hold
+  can be up to one frame, at most 100 ms, shorter than 400 ms.
 - The hold is asked only of a real touch, and the click decides: one whose
-  `pointerType` is "touch" opens nothing, any other pauses at once. `detail`
-  does not tell: browsers send a screen reader's press as a click with detail
+  `pointerType` is "touch" opens nothing, any other pauses at once. A click
+  with `detail` 0 always pauses at once: a key, or the press of an older screen
+  reader. Any other `detail` does not tell: browsers send a screen reader's press as a click with detail
   1, some after a mouse press, WebKit on iOS after a touch it makes up. That
   touch counts as a press of the game and may bring the line about holding;
   the panel opens all the same. A browser whose click has no `pointerType`
