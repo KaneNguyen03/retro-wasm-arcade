@@ -128,6 +128,7 @@ case_run fail "an alert in the page's script" "web/index.html::<script>alert(\"x
 case_run fail "a confirm in pages/" "pages/game/client/play.js::if (confirm('Sure?')) go();"
 case_run fail "a dialog on leaving a page" "pages/game/client/play.js::addEventListener('beforeunload', stay);"
 case_run pass "the page's own sheet, and the vendored loader's alert" "web/a.js::window.arcadeSheet.confirm(\"Sure?\"); sheet.prompt(1);" "web/gl.js::alert(message);"
+case_run fail "a file under a node_modules folder" "pages/game/node_modules/pkg/pic.json::{}"
 
 if [[ $failures -eq 0 ]]; then
   echo "guardrails self-test: $cases cases passed"

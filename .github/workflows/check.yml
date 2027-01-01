@@ -20,7 +20,11 @@ defaults:
 jobs:
   pictures:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
     env:
       NODE_VERSION: "26.13.1"
     steps:
@@ -49,13 +53,13 @@ jobs:
           node pages/choi/build.mjs "" dist/choi
 
       - name: Pictures of the small games
-        run: node tools/harness/small-games.js dist harness-out/small-games
+        run: node tools/harness/small-games.js dist harness-out/small-games --part ${{ matrix.part }}/${{ strategy.job-total }}
 
       - name: Upload the pictures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: small-games-pictures
+          name: small-games-pictures-${{ matrix.part }}
           path: harness-out/small-games/
           retention-days: 7
           if-no-files-found: warn
