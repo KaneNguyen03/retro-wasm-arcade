@@ -11,6 +11,87 @@
    "sha256": "39f8aa923b44e0e620536c85e69fe9e537e1b9e8b23710c912a8b01b50871298"
   },
   {
+   "file": "ganh_hang.webp",
+   "game": "ganh_hang",
+   "commit": "f048762",
+   "from": "the cover pose of tools/harness/small/ganh_hang.js in the pictures job, run 53189275199",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 38346,
+   "sha256": "0127aab6744151df782bece9da586d3fabe15d22480a7e92445770a3e961cd01"
+  },
+  {
+   "file": "bat_muoi.webp",
+   "game": "bat_muoi",
+   "commit": "2cfbca0",
+   "from": "the cover pose of tools/harness/small/bat_muoi.js in the pictures job, run 53194604462",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 17216,
+   "sha256": "f40a827c047b097dd0669d2d7ec7559008883883603a4e2d7de20f05eb60ab12"
+  },
+  {
+   "file": "keo_co.webp",
+   "game": "keo_co",
+   "commit": "24ce863",
+   "from": "the cover pose of tools/harness/small/keo_co.js in the pictures job, run 53188983522",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 18510,
+   "sha256": "37c905056cd1cff1f4a53b111663d850a30948af9f7473a0ff040ced6a570c90"
+  },
+  {
+   "file": "ngap_roi.webp",
+   "game": "ngap_roi",
+   "commit": "1cd48706",
+   "from": "the cover pose of tools/harness/small/ngap_roi.js in the pictures job, run 53189943439",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 39924,
+   "sha256": "6afd4dac8132421ad1afdef396dced190f089a2b1bd47b4537ac04f46fb56e72"
+  },
+  {
+   "file": "hung_mua_dot.webp",
+   "game": "hung_mua_dot",
+   "commit": "6d703a4",
+   "from": "the cover pose of tools/harness/small/hung_mua_dot.js in the pictures job, run 53174388734",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 25834,
+   "sha256": "39e7b2bd6087c72992a2fbd611b9c35b3a33e3dab6efc535d5c158f0ac0124a9"
+  },
+  {
+   "file": "rai_thoc.webp",
+   "game": "rai_thoc",
+   "commit": "d767e77",
+   "from": "the cover pose of tools/harness/small/rai_thoc.js in the pictures job, run 53175782079",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 28594,
+   "sha256": "de7950c45d6a5670e7a258890f2f0b294d14f1e8357d30706c83a9135df17633"
+  },
+  {
+   "file": "quan_mi.webp",
+   "game": "quan_mi",
+   "commit": "9c6f996",
+   "from": "the cover pose of tools/harness/small/quan_mi.js in the pictures job, run 53174923841",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 35518,
+   "sha256": "b64125085c05b86675099d9819bb82c0fd05205e596c53cc0f56acf0f25df8d1"
+  },
+  {
+   "file": "cau_bay.webp",
+   "game": "cau_bay",
+   "commit": "904f6c0",
+   "from": "the cover pose of tools/harness/small/cau_bay.js in the pictures job, run 53174447548",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 25844,
+   "sha256": "31d1fce10e66287db32d809b6bd2933914ae11ef9610bbafe4bde398ecaea614"
+  },
+  {
+   "file": "thu_len_dieu.webp",
+   "game": "thu_len_dieu",
+   "commit": "0f3c6fd",
+   "from": "the cover pose of tools/harness/small/thu_len_dieu.js in the pictures job, run 53174462894",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 37718,
+   "sha256": "837966afcec2f3ad080d9c235fdf8081255fb4f482b188ce5eb195a53e0882ac"
+  },
+  {
    "file": "tron_ngu_trua.webp",
    "game": "tron_ngu_trua",
    "commit": "d54f8ad",
