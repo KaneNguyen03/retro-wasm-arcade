@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GAMES } from '../client/games.js';
+import { TEXT as tron_ngu_trua } from '../client/games/tron_ngu_trua/text.js';
 import { TEXT } from '../client/text.js';
 import { buildSite } from '../site.mjs';
 
@@ -14,6 +15,7 @@ const bundler = dir => async ({ entryPoints: [file], bundle, format, nodePaths }
   assert.deepStrictEqual([bundle, format, nodePaths], [true, 'esm', [join(dir, 'node_modules')]]);
   return { outputFiles: [{ text: readFileSync(file, 'utf8') }] };
 };
+const GAME_TEXT = { tron_ngu_trua };
 const DEMO = { id: 'demo', vi: 'Thử <máy>', en: 'Demo', listed: false };
 
 const fixture = (run) => async () => {
@@ -47,9 +49,12 @@ test('every small game has its rules test, test/<id>.rules.test.js', fixture((di
   assert.deepStrictEqual(untested([DEMO, { id: 'ghost' }], join(dir, 'test')), ['ghost']);
 }));
 
-test('Vietnamese and English say the same things', () => {
-  assert.deepStrictEqual(Object.keys(TEXT.en), Object.keys(TEXT.vi));
-  for (const key in TEXT.en) assert.ok(TEXT.en[key] && TEXT.vi[key]);
+test('Vietnamese and English say the same things, on the home page and in every game', () => {
+  assert.deepStrictEqual(Object.keys(GAME_TEXT), GAMES.map(game => game.id));
+  for (const [name, { en, vi }] of Object.entries({ 'the home page': TEXT, ...GAME_TEXT })) {
+    assert.deepStrictEqual(Object.keys(en), Object.keys(vi), name);
+    for (const key in en) assert.ok(en[key] && vi[key], `${name}: ${key}`);
+  }
 });
 
 test('the build writes the home page, the 404 page, one page per game and the licence, none of them indexed', fixture(async (dir, out) => {
