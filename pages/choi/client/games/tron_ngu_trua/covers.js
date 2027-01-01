@@ -43,7 +43,7 @@ export function curtain(parent, at) {
   settle(g);
   return {
     apply({ power }, time, calm) {
-      const puffed = 1 + power * (5 + 2 * wave(time, 6, calm));
+      const puffed = 1 + power * (2.4 + wave(time, 6, calm));
       sheet.scale.x = puffed;
       sheet.position.x = .025 * puffed;
       cloth.rotation.z = .1 * power;
@@ -53,11 +53,11 @@ export function curtain(parent, at) {
 
 export function tree(parent, at) {
   const k = kit(2.6), g = k.grp(parent, at);
-  k.F(g, cyl(.12, .16, 2.8, 8), TRUNK, [0, 1.4, 0]);
-  const crown = k.grp(g, [0, 3.1, 0]);
-  k.F(crown, ball(.9, 14), LEAF, [0, .25, 0]);
-  k.F(crown, ball(.6, 14), LEAF_LIGHT, [-.65, -.05, .1]);
-  k.F(crown, ball(.55, 14), LEAF_LIGHT, [.6, .05, .1]);
+  k.F(g, cyl(.14, .18, 4.4, 8), TRUNK, [0, 2.2, 0]);
+  const crown = k.grp(g, [0, 4.7, 0]);
+  k.F(crown, ball(1.15, 14), LEAF, [0, .3, 0]);
+  k.F(crown, ball(.8, 14), LEAF_LIGHT, [-.9, -.1, .1]);
+  k.F(crown, ball(.75, 14), LEAF_LIGHT, [.85, 0, .1]);
   settle(g);
   return {
     apply({ power }, time, calm) {

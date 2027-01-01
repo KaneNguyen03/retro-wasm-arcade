@@ -70,7 +70,7 @@ async function main() {
       continue;
     }
     const open = async (width, height, query = {}) => {
-      const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 1000, deviceScaleFactor: 2, locale: "vi-VN" });
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 1000, deviceScaleFactor: 1.5, locale: "vi-VN" });
       const page = await context.newPage();
       const where = `${id} ${width}x${height}`;
       page.on("pageerror", (e) => fail(`${where}: page error: ${String(e).slice(0, 300)}`));
@@ -88,6 +88,7 @@ async function main() {
           await page.waitForFunction((t) => window.choi.state.tick >= t || window.choi.state.ended, to, { timeout: WAIT_MS, polling: 50 });
         },
         wait: (ms) => page.waitForTimeout(ms),
+        freeze: (still) => page.evaluate((v) => { window.choi.frozen = v; }, still),
         down: async () => {
           await page.mouse.move(...middle);
           await page.mouse.down();

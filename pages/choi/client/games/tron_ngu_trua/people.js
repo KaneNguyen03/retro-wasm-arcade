@@ -74,8 +74,8 @@ function face(k, head, open) {
     return eye;
   });
   for (const s of S2) k.N(head, ball(.06, 8), BLUSH, [s * .19, -.06, .21], { s: [1, .6, .5] });
-  k.F(head, dome(.3), GREY, [0, .02, -.03], { r: [-.55, 0, 0] });
-  k.F(head, ball(.14, 12), GREY, [0, .26, -.18]);
+  k.F(head, dome(.31), GREY, [0, .03, -.02], { r: [-.3, 0, 0] });
+  k.F(head, ball(.15, 12), GREY, [0, .31, -.1]);
   return eyes;
 }
 
@@ -93,7 +93,7 @@ export function grandmother(parent, at) {
   for (const s of S2) k.F(lying, ball(.1, 10), SKIN, [s * .09, .2 - sagAt(1.05), 1.1], { s: [.8, .7, 1.3] });
   rod(k, lying, [0, .2 - sagAt(.1), .05], [0, .24 - sagAt(-.5), -.5], .24, BA_BA, true);
   k.F(lying, ball(.3, 12), PILLOW, [0, .12 - sagAt(-.9), -.92], { s: [1.1, .45, .8] });
-  const head = k.grp(lying, [0, .42 - sagAt(-.85), -.85], [-.75, 0, 0]);
+  const head = k.grp(lying, [0, .42 - sagAt(-.85), -.85], [-.3, 0, 0]);
   k.F(head, ball(.28), SKIN);
   const shut = face(k, head, false), wide = face(k, head, true);
   const arm = k.grp(lying, [.2, .3 - sagAt(-.4), -.4]);
@@ -122,7 +122,7 @@ export function grandmother(parent, at) {
       sitting.visible = !!awake;
       swing.rotation.z = awake ? 0 : sway * (calm ? .5 : Math.sin(time * 2.4));
       lying.rotation.z = -.2 * turn;
-      head.rotation.set(-.75, .7 * turn, 0);
+      head.rotation.set(-.3, .7 * turn, 0);
       arm.rotation.set(0, -1.45 * (1 - hand), -1.3 * hand);
       for (const one of shut) one.visible = eye <= .3;
       for (const one of wide) {

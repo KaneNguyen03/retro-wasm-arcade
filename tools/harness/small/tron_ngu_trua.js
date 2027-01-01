@@ -14,7 +14,7 @@ const MIDDLE = (s) => {
 const NEAR_GATE = (s) => {
   s.pos = (s.tiles.length - 2) * 60;
   s.stir = 850;
-  for (const c of s.covers) Object.assign(c, { left: 26, off: 0, warn: 26 });
+  for (const c of s.covers) Object.assign(c, { left: 16, off: 0, warn: 16 });
 };
 
 module.exports = async function pictures(first, open) {
@@ -39,8 +39,10 @@ module.exports = async function pictures(first, open) {
   await fifth.ticks(4);
   await fifth.shot("6-noon-5-start");
   await fifth.change(MIDDLE);
-  await fifth.ticks(12);
+  await fifth.ticks(6);
+  await fifth.freeze(true);
   await fifth.shot("7-noon-5-middle-every-noise");
+  await fifth.freeze(false);
   await fifth.change((s) => { s.stir = 0; });
   await fifth.down();
   await fifth.ticks(20);
@@ -50,8 +52,8 @@ module.exports = async function pictures(first, open) {
 
   const gate = await open(390, 844, { noon: 5 });
   await gate.start();
+  await gate.freeze(true);
   await gate.change(NEAR_GATE);
-  await gate.ticks(6);
   await gate.shot("8-noon-5-near-the-gate-noise-ending");
   await gate.close();
 

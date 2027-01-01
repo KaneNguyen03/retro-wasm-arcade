@@ -130,11 +130,11 @@ export function house(parent, tiles) {
   for (let z = -1.5; z > far + 1.6; z -= 2.6) shown.cicadas.push(shutter(k, still, g, z));
   for (let z = -3.2; z > far + 4.4; z -= 4) shown.fan.push(door(k, still, g, z));
   shown.fan.push(fan(g, [1.05, 0, far + 2.9]));
-  shown.cicadas.push(tree(g, [.95, 0, far - 2.4]));
+  shown.cicadas.push(tree(g, [1.25, 0, far - 2.4]));
   shown.bike.push(motorbike(g, [0, 0, far - 1.2]), table(k, still, g, [1.12, 0, -Math.round(n * .36) * DEPTH - .2]));
 
   const granny = grandmother(g, [-1.05, 1.6, far + 2.55]);
-  const heard = { fan: [1.05, 1.95, far + 2.9], cicadas: [.75, TALL + 1.5, far], bike: [0, 2.35, far + .3] };
+  const heard = { fan: [1.05, 1.95, far + 2.9], cicadas: [1.25, 4.9, far - 2.4], bike: [0, 2.35, far + .3] };
   let bird = null;
   tiles.forEach((kind, i) => {
     const z = -(i + .5) * DEPTH;

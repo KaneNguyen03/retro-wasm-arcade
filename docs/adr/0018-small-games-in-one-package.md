@@ -67,7 +67,8 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   tap. The rest of the browser check of small games comes later.
 - A small game follows the hub's test hooks: with `?seed=<n>` in its address,
   and only then, it plays that seed, opens the noon or level a second value
-  names (`&noon=<n>` in Trốn Ngủ Trưa) and puts its state on one object,
+  names (`&noon=<n>` in Trốn Ngủ Trưa), keeps its drawing at the best level,
+  and puts its state and a switch that stops the rule ticks on one object,
   `window.choi`. A run opened with `seed` never counts as a best score.
 - Every small game's page carries its own copy of what it bundles, three.js
   included, until one shared file is built.

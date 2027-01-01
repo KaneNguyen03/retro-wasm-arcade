@@ -119,6 +119,7 @@ let started = false;
 let holder = null;
 let endedAt = 0;
 let notedAt = 0;
+let frozen = false;
 let last = performance.now();
 let owed = 0;
 
@@ -161,7 +162,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const ms = Math.min(now - last, 100);
   last = now;
-  if (started && !state.ended && !document.hidden) owed = Math.min(owed + ms * TICKS / 1000, 6);
+  if (started && !frozen && !state.ended && !document.hidden) owed = Math.min(owed + ms * TICKS / 1000, 6);
   for (; owed >= 1 && !state.ended; owed -= 1) tick();
   if (state.ended) owed = 0;
   hud(now);
@@ -205,5 +206,5 @@ for (const type of ['contextmenu', 'dblclick', 'gesturestart', 'selectstart']) a
 addEventListener('touchmove', event => event.preventDefault(), { passive: false });
 addEventListener('pagehide', () => view?.free());
 addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
-if (seed !== null) window.choi = { get state() { return state; }, get started() { return started; }, get lost() { return !gone.hidden; } };
+if (seed !== null) window.choi = { get state() { return state; }, get started() { return started; }, get lost() { return !gone.hidden; }, set frozen(still) { frozen = still; } };
 requestAnimationFrame(frame);
