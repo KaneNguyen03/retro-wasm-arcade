@@ -1,7 +1,7 @@
 export const TEXT = {
   en: {
     title: 'Nap Escape',
-    hub: '← Lobby',
+    hub: '← Games',
     start: 'Tap to start',
     how: 'Hold while it is noisy. Let go when it is quiet.',
     noon: 'Noon',
@@ -32,7 +32,7 @@ export const TEXT = {
   },
   vi: {
     title: 'Trốn Ngủ Trưa',
-    hub: '← Sảnh',
+    hub: '← Trò chơi',
     start: 'Chạm để bắt đầu',
     how: 'Giữ khi nhà ồn. Thả khi nhà yên.',
     noon: 'Buổi trưa',
@@ -56,7 +56,7 @@ export const TEXT = {
     soundOff: 'Âm thanh: tắt',
     playAgain: 'Chơi lại',
     scoreName: 'Điểm',
-    best: 'Cao nhất',
+    best: 'Kỷ lục',
     newBest: 'Kỷ lục mới',
     lost: 'Hình vẽ bị mất. Hãy tải lại trò chơi.',
     reload: 'Tải lại',

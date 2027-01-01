@@ -4,6 +4,7 @@ const path = require("path");
 const { pathToFileURL } = require("url");
 const { chromium } = require("playwright");
 const { serve } = require("./lib/server");
+const { cover } = require("./lib/cover");
 
 const [site, out] = process.argv.slice(2).map((p) => path.resolve(p || ""));
 const ARGS = (process.env.HARNESS_CHROMIUM_ARGS ?? "--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader").split(/\s+/).filter(Boolean);
@@ -42,7 +43,7 @@ const READ = async () => {
     lost: window.choi.lost,
     sized: [...document.querySelectorAll("canvas")].some((c) => c.getBoundingClientRect().width > 1 && c.getBoundingClientRect().height > 1),
     veiled: [...document.querySelectorAll("#flash")].some((f) => Number(getComputedStyle(f).opacity) > 0.02),
-    scrolls: page.scrollHeight > innerHeight || page.scrollWidth > innerWidth || scrollY != 0 || scrollX != 0,
+    scrolls: page.scrollHeight > page.clientHeight || page.scrollWidth > page.clientWidth || scrollY != 0 || scrollX != 0,
     calls: Math.round(seen.calls / Math.max(1, seen.frames)),
     triangles: Math.round(seen.triangles / Math.max(1, seen.frames)),
     frameMs: gaps.length ? Math.round(gaps[gaps.length >> 1]) : null,
@@ -50,6 +51,62 @@ const READ = async () => {
   seen.gaps = [];
   return read;
 };
+
+async function homePage(browser, base, out, fail, say) {
+  for (const lang of ["vi", "en"]) {
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]]) {
+      const where = `the home page ${lang} ${width}x${height}`;
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 1000, deviceScaleFactor: 1, locale: "vi-VN" });
+      const page = await context.newPage();
+      page.on("pageerror", (e) => fail(`${where}: page error: ${String(e).slice(0, 300)}`));
+      page.on("console", (m) => m.type() == "error" && fail(`${where}: console error: ${m.text().slice(0, 300)}`));
+      await page.goto(`${base}choi/${lang == "en" ? "?lang=en" : ""}`, { timeout: WAIT_MS, waitUntil: "domcontentloaded" });
+      await page.evaluate(async () => {
+        for (let y = 0; y < document.body.scrollHeight; y += innerHeight / 2) {
+          scrollTo(0, y);
+          await new Promise((done) => setTimeout(done, 60));
+        }
+        scrollTo(0, 0);
+      });
+      const loaded = await page.waitForFunction(() => document.images.length > 0 && [...document.images].every((i) => i.complete && i.naturalWidth == 480 && i.naturalHeight == 480), null, { timeout: 30000 }).then(() => true, () => false);
+      const seen = await page.evaluate(() => ({
+        covers: [...document.images].map((i) => `${i.getAttribute("src")}:${i.naturalWidth}`),
+        wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        lang: document.documentElement.lang,
+        names: [...document.querySelectorAll(".tile .name")].map((n) => n.textContent),
+        low: [...document.querySelectorAll("a")].filter((a) => a.getBoundingClientRect().height < 44).map((a) => a.textContent.slice(0, 30)),
+        links: [...document.querySelectorAll("a")].map((a) => a.href),
+      }));
+      const noticed = await page.evaluate(() => {
+        const bar = document.body.appendChild(document.createElement("div"));
+        bar.style.cssText = `width: ${document.documentElement.clientWidth + 500}px; height: 1px`;
+        const wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+        bar.remove();
+        return wide;
+      });
+      if (noticed < 500) fail(`${where}: the check would not notice a page that scrolls sideways (a bar 500 px too wide measured ${noticed})`);
+      if (!loaded) fail(`${where}: a cover did not load (${seen.covers.join(" ")})`);
+      if (seen.wide > 0) fail(`${where}: the page scrolls sideways by ${seen.wide} px`);
+      if (seen.lang != lang) fail(`${where}: the page is in ${seen.lang}`);
+      if (seen.low.length) fail(`${where}: a link lower than 44 px: ${seen.low.join(", ")}`);
+      for (const link of seen.links.filter((l) => new URL(l).pathname.startsWith("/choi/"))) {
+        const status = await fetch(link).then((answer) => answer.status, () => 0);
+        if (status != 200) fail(`${where}: ${link} answers ${status}`);
+      }
+      await page.screenshot({ path: path.join(out, `home-${lang}-${width}x${height}.png`), fullPage: true });
+      say(`home-${lang}-${width}x${height}: ${seen.names.length} tiles, first "${seen.names[0]}"`);
+      if (width == 390) {
+        await page.click(".tile");
+        const there = await page.waitForFunction(() => location.pathname.split("/").filter(Boolean).length == 2 && document.querySelector("#pause"), null, { timeout: WAIT_MS }).then(() => true, () => false);
+        if (!there) fail(`${where}: the first tile did not open its game (${page.url()})`);
+        await page.click("#top a");
+        const back = await page.waitForFunction((want) => location.pathname == "/choi/" && document.documentElement.lang == want && document.querySelector(".tile"), lang, { timeout: WAIT_MS }).then(() => true, () => false);
+        if (!back) fail(`${where}: the way back from the game did not return (${page.url()})`);
+      }
+      await context.close();
+    }
+  }
+}
 
 async function played(id, game, open, fail, say) {
   const tick = (g) => g.page.evaluate(() => window.choi.state.tick);
@@ -116,11 +173,22 @@ async function played(id, game, open, fail, say) {
   await game.checks?.(wide, (what) => fail(`${id}: ${what}`));
   await wide.page.keyboard.down("Space");
   await game.lose(wide);
-  await wide.shown("#card");
+  const guarded = await wide.page.evaluate(async () => {
+    while (document.querySelector("#card").hidden) await new Promise((done) => requestAnimationFrame(done));
+    const key = new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true });
+    document.querySelector("#again").dispatchEvent(key);
+    return key.defaultPrevented;
+  });
+  if (!guarded) fail(`${id}: a fresh press of Space just after the results card opened would press its button`);
   await wide.wait(300);
+  await wide.page.keyboard.down("Space");
   await wide.page.keyboard.up("Space");
   await wide.wait(600);
   if (!(await wide.page.isVisible("#card"))) fail(`${id}: letting go of Space after the end closed the results card`);
+  await wide.page.click("#pause");
+  await wide.shown("#panel").catch(() => fail(`${id}: the pause button did not open the panel under the results card`));
+  await wide.page.click("#go");
+  if (!(await wide.page.isVisible("#card")) || (await wide.page.isVisible("#panel"))) fail(`${id}: "go on" did not return to the results card`);
   await wide.close();
 
   const HUB = "retro-wasm-arcade:net.account", PLANTED = '{"planted":true}';
@@ -223,6 +291,10 @@ async function main() {
           await page.waitForFunction((t) => window.choi.state.tick >= t || window.choi.state.ended, to, { timeout: WAIT_MS, polling: 50 });
         },
         wait: (ms) => page.waitForTimeout(ms),
+        async cover(cut = { x: 0, y: 0, side: 1 }) {
+          const made = await cover(page, await page.screenshot(), cut, out, id);
+          say(`${id}: cover of ${made.bytes} bytes at quality ${made.quality}`);
+        },
         async again() {
           await page.reload({ timeout: WAIT_MS, waitUntil: "domcontentloaded" });
           await ready();
@@ -277,6 +349,7 @@ async function main() {
       fail(`${id}: ${String(e.message || e).split("\n")[0].slice(0, 300)}`);
     }
   }
+  await homePage(browser, server.url, out, fail, say).catch((e) => fail(`the home page: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   await browser.close();
   await server.close();
   fs.writeFileSync(path.join(out, "problems.txt"), problems.join("\n") + (problems.length ? "\n" : ""));
