@@ -4,6 +4,8 @@ import { operator } from './figures.js';
 import * as names from './names.js';
 import { TEXT } from './text.js';
 
+document.body.style.setProperty('--face-at', '16%');
+
 await boot({
   saved: 'retro-wasm-arcade:dac_nhiem.',
   defaultPerson: 'sea.nhai',
