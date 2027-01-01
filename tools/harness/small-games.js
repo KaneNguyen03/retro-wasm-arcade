@@ -242,9 +242,7 @@ async function main() {
       await first.shot("1-before-the-first-tap");
       await first.start();
       const game = require(file);
-      await game.pictures(first, open);
-      await first.close();
-      await played(id, game, open, fail, say);
+      await Promise.all([game.pictures(first, open).then(() => first.close()), played(id, game, open, fail, say)]);
     } catch (e) {
       fail(`${id}: ${String(e.message || e).split("\n")[0].slice(0, 300)}`);
     }
