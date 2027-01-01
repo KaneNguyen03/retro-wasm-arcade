@@ -24,6 +24,7 @@ const still = (s) => {
 };
 
 const SCENE = (s) => {
+  s.pos = 3 * 480000;
   const [hole, walker] = s.things.slice(s.next);
   Object.assign(hole, { kind: "hole", at: s.pos + 7 * 6000 });
   Object.assign(walker, { kind: "walker", at: s.pos + 4 * 6000 });
@@ -33,8 +34,8 @@ const BESIDE = (s) => {
   Object.assign(s, { speed: 600, wave: 45, swell: 140, stall: 650, soak: 0 });
 };
 const SPLASHED = (s) => {
-  Object.assign(s.things[s.next], { kind: "walker", at: s.pos + 3000 });
-  Object.assign(s, { speed: 600, stall: 0, soak: 0 });
+  Object.assign(s.things[s.next], { kind: "walker", at: s.pos - 3000, met: "splash" });
+  Object.assign(s, { speed: 600, stall: 0, soak: 0, next: s.next + 1 });
 };
 const DROWNING = (s) => {
   s.cells = s.cells.map(() => 285);
@@ -77,9 +78,11 @@ async function pictures(first, open) {
   const opening = async () => {
     await first.down();
     await first.ticks(60);
+    await first.freeze(true);
     await first.shot("2-riding-off");
     await first.up();
     await first.change(STALLING);
+    await first.freeze(false);
     await first.until((s) => s.ended == "stalled");
     await first.shot("3-stalled");
     await first.wait(1500);
@@ -101,9 +104,6 @@ async function pictures(first, open) {
     await street.shot("6-in-the-wave");
     await street.change((s) => { s.wave = s.swell = 0; });
     await street.change(SPLASHED);
-    await street.freeze(false);
-    await street.ticks(6);
-    await street.freeze(true);
     await street.shot("7-splashed-a-walker");
     await street.change((s) => Object.assign(s, { soak: 900 }));
     await street.wait(600);
