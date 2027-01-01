@@ -6,6 +6,7 @@ const UNIT = 600, WIDE = 2.75, TALL = 4.1, MIDDLE = 3.5, UP = 1.8, BACK = 14;
 const DEEP = Math.hypot(UP, BACK), SIN = UP / DEEP, COS = BACK / DEEP;
 
 export const WALL = -1.1;
+export const FAN = { x: 2950, y: 1770 };
 export const SPREAD = BEAM / UNIT;
 export const ANGLE = Math.atan(SPREAD / DEEP);
 const half = aspect => Math.max(WIDE / aspect, TALL);

@@ -1,6 +1,6 @@
 import { PI, S2, T, ball, box, cyl, kit, tor } from '../../../../shared/client/parts.js';
 import { bake } from '../../../../shared/client/bake.js';
-import { WALL } from './view.js';
+import { FAN, WALL, place } from './view.js';
 
 const PLASTER = 0x8fb0c4, DADO = 0x5f86a0, WOOD = 0xa8693c, DARK = 0x6b4128, FLOOR = 0xb0603f, SEAM = 0x8a4630;
 const CREAM = 0xfff3d6, RED = 0xd9574a, GREEN = 0x5fa06a, CLOTH = 0xe7a64a, BAMBOO = 0xd8b266, TIN = 0xb9c4cc, MOON = 0xfff2c4;
@@ -94,10 +94,10 @@ export function room(parent) {
 }
 
 export function fan(parent) {
-  const k = kit(2.2), g = k.grp(parent, [2.42, LOW, -.75]);
+  const k = kit(2.2), [x, y] = place(FAN), g = k.grp(parent, [x, LOW, -.75]);
   k.F(g, cyl(.4, .46, .12, 20), GREEN, [0, .06, 0]);
   k.F(g, cyl(.05, .05, 4.1, 10), TIN, [0, 2.1, 0]);
-  const head = k.grp(g, [0, 4.25, 0], [0, -.9, 0]);
+  const head = k.grp(g, [0, y - LOW, 0], [0, -.9, 0]);
   k.F(head, cyl(.16, .2, .34, 14), GREEN, [0, 0, -.2], { r: [PI / 2, 0, 0] });
   for (const r of [.46, .24]) k.N(head, tor(r, .018), TIN, [0, 0, .12]);
   for (let i = 0; i < 4; i++) k.N(head, box(.92, .02, .02, .004), TIN, [0, 0, .12], { r: [0, 0, i * PI / 4] });

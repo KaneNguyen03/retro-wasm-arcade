@@ -3,7 +3,7 @@ import test from 'node:test';
 import { breeze, whine } from '../client/games/bat_muoi/hear.js';
 import { BEAM, BITE, FACE, HEIGHT, KINDS, NEWS, NIGHT, RUN, SLEEP, SPOTS, WIDTH, WIND, create } from '../client/games/bat_muoi/rules.js';
 import { ARROWS, torch } from '../client/games/bat_muoi/torch.js';
-import { bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue } from '../client/games/bat_muoi/view.js';
+import { FAN, bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue } from '../client/games/bat_muoi/view.js';
 
 const SCREENS = [[390, 844], [360, 640], [844, 390], [1280, 800], [820, 1180]];
 const bug = (x, y, more) => ({ id: 1, kind: 'mosquito', mood: 'roam', x, y, left: 0, ...more });
@@ -40,6 +40,10 @@ test('with the sound off a ripple shows every insect, more clearly near the slee
   const most = (one, calm) => Math.max(...Array.from({ length: 60 }, (_, i) => ripple(one, i / 20, calm).shown));
   for (const calm of [true, false]) assert.ok(most(bug(2900, 3700), calm) >= .25 && most(bug(800, 500), calm) > 2 * most(bug(2900, 3700), calm));
   assert.ok(closeness(bug(FACE.x, FACE.y)) == 1 && closeness(bug(WIDTH, HEIGHT)) < .2);
+});
+
+test('the fan stands clear of every place of the gecko', () => {
+  for (const spot of SPOTS) assert.ok(Math.hypot(spot.x - FAN.x, spot.y - FAN.y) > 750, `${spot.x}, ${spot.y}`);
 });
 
 test('the fan is heard only while it blows', () => {

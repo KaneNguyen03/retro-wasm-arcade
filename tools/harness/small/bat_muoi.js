@@ -1,7 +1,7 @@
 "use strict";
 
 const ROUND_MS = 300000;
-const SPOTS = [[500, 3450], [1600, 3500], [2550, 3250], [420, 2050], [1650, 2350], [2600, 2050], [1750, 1350], [2500, 1150]].map(([x, y]) => ({ x, y }));
+const SPOTS = [[500, 3450], [1600, 3500], [2550, 3250], [420, 2050], [1650, 2350], [2150, 1900], [1750, 1350], [2500, 1150]].map(([x, y]) => ({ x, y }));
 const TOUR = [[750, 3350], [1850, 3400], [2350, 3050], [2400, 2200], [1850, 2200], [1450, 2200], [650, 2150], [1550, 1500], [1950, 1300], [2350, 1300]].map(([x, y]) => ({ x, y }));
 const NIGHT = 4500;
 const HUNT = (s) => {
@@ -209,6 +209,7 @@ async function pictures(first, open) {
     await page.freeze(true);
     await page.change(HUNT);
     await page.change((s) => {
+      s.tick = 4200;
       Object.assign(s.gecko, { chew: 29, whole: 36, x: 1330, y: 1960 });
       Object.assign(s.bugs[0], { x: 1290, y: 1900 });
       Object.assign(s.bugs[1], { x: 980, y: 1830 });
@@ -218,7 +219,7 @@ async function pictures(first, open) {
     await light.on({ x: 1180, y: 1900 });
     await page.wait(1500);
     await page.page.addStyleTag({ content: "main { visibility: hidden }" });
-    await page.cover({ x: 0.13, y: 0.2, side: 0.74 });
+    await page.cover({ x: 0.17, y: 0.3, side: 0.66 });
     await page.close();
   };
   const lane = async (...steps) => {
