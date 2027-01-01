@@ -471,7 +471,7 @@ crates/street/           its rules and bots, for the page and the server
 crates/street-page/      their interface for the pages, built to wasm
 src/page_card.rs         the lobby's card for a game that is a page of its own
 src/harness.rs           Rust side of the test hooks
-src/games/mod.rs         trait ArcadeGame and all(), the one list of games
+src/games/mod.rs         trait ArcadeGame and all(), the one list of the hub's games
 src/games/contract.rs    tests every game in all() must pass
 src/games/*.rs           hook_miner, link_tiles, star_flock, tien_len, poker,
                          bomb_factory, solitaire, xi_dach
