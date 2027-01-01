@@ -13,7 +13,8 @@ const CSS = `
 #card button { min-height: 52px; background: #4fa35a; color: #fff; font-size: 17px }
 #card dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; font-size: 15px; text-align: left }
 #card dd { margin: 0; text-align: right }
-#card .fresh { margin: 0; padding: 4px 8px; border-radius: 8px; background: #ffd76a; font-size: 14px }
+#card .fresh { margin: 0; padding: 4px 8px; border: 2px solid #07060c; border-radius: 8px; background: #ffd76a; color: #07060c; font-size: 14px }
+#card .fresh[hidden] { display: none }
 @media (min-aspect-ratio: 1/1) {
   #card { left: auto; right: calc(10px + env(safe-area-inset-right, 0px)); width: 340px; padding: 0 }
 }

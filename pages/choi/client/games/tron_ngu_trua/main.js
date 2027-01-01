@@ -37,7 +37,7 @@ canvas, #flash { position: fixed; inset: 0; width: 100%; height: 100%; display: 
 #words p[role]:empty { display: block; position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%) }
 #strip { position: absolute; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; pointer-events: none }
 #strip > div { padding: 3px 6px 5px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff7df; font-size: 13px; text-align: center }
-#strip[hidden], #strip > div[hidden] { display: none }
+#strip[hidden], #strip > div[hidden], #meters[hidden] { display: none }
 #strip .bar { height: 10px }
 #gone { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 20px; background: #f3bd90; text-align: center }
 #gone[hidden] { display: none }
@@ -224,7 +224,7 @@ function tick() {
 }
 
 function hud(now) {
-  strip.hidden = told;
+  strip.hidden = meters.hidden = told;
   write(count, started ? `${t.noon} ${state.noon} · ${state.score} ${t.score}` : t.title);
   stir.fill.style.cssText = `width: ${100 * state.stir / FULL}%; background: #d64f86`;
   time.fill.style.cssText = `width: ${100 * state.timeLeft / level(state.noon).time}%; background: #3f97d6`;
