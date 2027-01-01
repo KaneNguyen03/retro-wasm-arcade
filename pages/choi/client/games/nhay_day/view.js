@@ -16,14 +16,14 @@ export const ropeAt = (along, angle) => {
   return [(2 * along - 1) * END, HAND + reach * Math.cos(angle), reach * Math.sin(angle)];
 };
 
-const HIGH = { kid: .36, dog: .26 };
+const HIGH = { kid: .47, dog: .34 };
 export const leap = (state, friend, part) => {
   if (state.rest > 0 || state.ended) return { up: 0, bend: 0 };
   const { off, half } = hop({ ...state, beat: state.beat + part }, friend), share = Math.abs(off) / half;
   if (share <= 1) return { up: HIGH[friend.kind] * (1 - share * share), bend: 0 };
   return { up: 0, bend: clamp((share - 1) * 2.5) };
 };
-export const spot = (friend, place) => (friend.in ? [SPOTS[friend.id], 0] : [-1.5 + .8 * place, -1.75]);
+export const spot = (friend, place) => (friend.in ? [SPOTS[friend.id], 0] : [-2.3 + .9 * place, -2.9]);
 
 export const invited = state => state.chain % INVITE / INVITE;
 export const left = state => 1 - state.tick / RECESS;

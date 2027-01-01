@@ -58,8 +58,8 @@ export function scenery(scene, calm) {
         const run = walking > .15 && !calm ? .1 * Math.abs(Math.sin(time * 16)) : 0, idle = calm || friend.in ? 0 : .5 + .5 * Math.sin(time * 5 + id);
         one.root.position.set(at[0], 0, at[1]);
         one.root.rotation.y = FACE;
-        const open = state.ended ? 2.6 : friend.in ? .25 + 3 * up : .2 + .25 * idle;
-        one.apply({ up: up + run, bend: bend * .8 + .15 * idle, fold: up * 2.2, arms: open, wag: calm ? 0 : Math.sin(time * 18) });
+        const open = state.ended ? 2.6 : friend.in ? .25 + 2.3 * up : .2 + .25 * idle;
+        one.apply({ up: up + run, bend: bend + .15 * idle, fold: up * 1.7, arms: open, wag: calm ? 0 : Math.sin(time * 18) });
       });
       drum.rotation.x = state.ended && !calm ? .16 * Math.sin(time * 20) : 0;
     },

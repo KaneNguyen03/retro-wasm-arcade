@@ -39,12 +39,12 @@ function ground(parent) {
     k.N(parent, slab(.035, .012, 12.4), JOINT, [i * 1.15, .004, .6]);
     k.N(parent, slab(12.9, .012, .035), JOINT, [0, .004, .6 + i * 1.15]);
   }
-  const hop = k.grp(parent, [-2.1, .012, 3.3], [0, .5, 0]);
+  const hop = k.grp(parent, [1.5, .012, 4.5], [0, .5, 0]);
   for (const [x, z] of [[0, 0], [0, -.55], [-.28, -1.1], [.28, -1.1], [0, -1.65]]) for (const s of S2) {
     k.N(hop, slab(.56, .014, .045), CHALK, [x, 0, z + s * .275]);
     k.N(hop, slab(.045, .014, .56), CHALK, [x + s * .28, 0, z]);
   }
-  for (const [x, z, c, a] of [[1.5, 3.1, 0xffc93c, .3], [1.75, 3.2, 0xffc93c, .1], [2.5, 2.6, 0x4a8fd0, -.5], [2.72, 2.52, 0x4a8fd0, -.7]]) {
+  for (const [x, z, c, a] of [[-1.5, 2.5, 0xffc93c, .3], [-1.25, 2.6, 0xffc93c, .1], [3.3, 1.7, 0x4a8fd0, -.5], [3.52, 1.62, 0x4a8fd0, -.7]]) {
     k.F(parent, pill(.07, .16), c, [x, .03, z], { r: [PI / 2, 0, a], s: [1, 1, .35] });
   }
 }

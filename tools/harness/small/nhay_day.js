@@ -112,7 +112,7 @@ async function pictures(first, open) {
     await g.change(UNDER);
     await g.wait(900);
     await g.page.addStyleTag({ content: "main, #pause { visibility: hidden }" });
-    await g.cover({ x: 0.1, y: 0.1, side: 0.8 });
+    await g.cover({ x: 0.04, y: 0.04, side: 0.95 });
     await g.close();
   };
   const lane = async (...steps) => {
@@ -123,7 +123,7 @@ async function pictures(first, open) {
 
 async function checks(g, fail) {
   const speed = () => g.page.evaluate(() => window.choi.state.speed);
-  await g.change((s) => { s.rest = 0; s.speed = 400; });
+  await g.change((s) => { Object.assign(s, { rest: 0, speed: 400, angle: 0, beat: 0 }); });
   await g.down();
   await g.ticks(8);
   const held = await speed();
@@ -132,11 +132,11 @@ async function checks(g, fail) {
   await g.shown("#panel");
   await g.up();
   await g.page.click("#go");
-  await g.change((s) => { s.rest = 0; s.speed = 1000; });
+  await g.change((s) => { Object.assign(s, { rest: 0, speed: 1000, angle: 0, beat: 0 }); });
   await g.ticks(6);
   const after = await speed();
   if (!(after < 1000)) fail(`nothing is pressed after "go on", and the rope turns at ${after}`);
-  await g.change((s) => { s.rest = 0; s.speed = 400; });
+  await g.change((s) => { Object.assign(s, { rest: 0, speed: 400, angle: 0, beat: 0 }); });
   await g.page.keyboard.down("Space");
   await g.ticks(8);
   const keyed = await speed();
