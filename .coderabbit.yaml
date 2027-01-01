@@ -139,6 +139,9 @@ reviews:
         Rules are plain JavaScript in fixed ticks on whole numbers from a seed: flag Math.random,
         Date.now or a frame time inside rules. Best scores stay on the device: flag points, coins, accounts
         or any server call. Every page it builds carries <meta name="robots" content="noindex">.
+        client/play.js is the shell every game runs in (loop, pause, best score, results card, presses),
+        client/screen.js the renderer and camera: flag a game that copies a part of them, keeps its own
+        loop, listens to presses or keys itself, or edits another game, the shell or the check to get in.
 
     - path: "crates/street/**"
       instructions: |

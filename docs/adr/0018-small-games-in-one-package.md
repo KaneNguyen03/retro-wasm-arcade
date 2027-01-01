@@ -46,10 +46,46 @@ that a small game may import, by name and inside a string; inside `store.js`
 it refuses the text `net.` and the name `clear`. A browser that refuses
 storage gets the values kept for the visit.
 
-What every small game shares lives in `pages/choi/client/`: `frame.js` (the
-pause button and panel, the results card), `store.js` and `sound.js` (Web
-Audio made in code, no sound file). A game gives them its words, its numbers
-and its voices.
+What every small game shares lives in `pages/choi/client/`, so that no game
+copies it:
+
+- `play.js` runs a game on its page. It holds the language, the seed and the
+  test hook `window.choi` (only with `?seed=`), the common page (the canvas,
+  the bar at the top, the hint and the live status line, the meters a game
+  asks for, the panel for a lost picture), the loop with fixed ticks and its
+  cap on owed ticks, the pause (button, Escape, P, a hidden tab, a lost
+  focus), the best score (kept at the end and on a pause, never for a seeded
+  run), the beat before the results card and the guard on the press that
+  would close it, and the presses. `frame.js` (the pause button and panel,
+  the results card) is its part.
+- `screen.js` holds the renderer, the camera, the quality steps and the lost
+  picture. `child.js`, `settle.js` and `ease.js` are shapes and easing that
+  more than one game uses.
+- `rng.js` is the seeded draw of the rules, without an import, so a game's
+  `rules.js` stays free of the page. `sound.js` is Web Audio made in code (no
+  sound file), with the sound of a new best score. `store.js` is the only
+  storage. `words.js` has the shell's own words (pause, sound, play again,
+  best, the lost picture); a game's `text.js` holds only its own, and cannot
+  overwrite the shell's.
+
+A game's `main.js` calls `play()` with: its `id`, its words and its CSS;
+`stage` (its picture); `create(seed, { round, two, query })`; `tick` (one tick
+of its rules); `score` (a number, or null for a round without a best score);
+`result` (the title and the rows of the card; the shell adds the best score);
+`hud` and `draw`; `renew` (optional, just before "play again" makes the next
+round); and its presses, `press`, `move`, `release` and `drop`, with `keys`
+for the keyboard. A press reaches the game only when it counts: the
+round runs, no panel is up, it is not on a button. A game that gives `move`
+or `release` follows one finger, and one that gives `move` also gets the
+touch that starts the round; a game that gives neither gets every finger.
+Every key of `keys` has its own press and release. `drop` tells the game to
+let go when a pause begins, and on a lost focus only while a round runs.
+"Play again" opens round + 1. With `pair` the page asks before the round
+whether one or two people play; two people get no best score. Before the
+start the page shows the game's line `how`. `play()` returns what a game may
+read and ask: its words `t`, `calm`, `top`, `lines`, `view`, `held`,
+`started`, `told`, `two`, `round`, `noted`, `note(text)`, `meter(label)` and
+`letGo()`. `pages/choi/test/play.test.js` holds each of these rules.
 
 Every page under `/choi/` carries `<meta name="robots" content="noindex">`:
 the site is not promoted for now. `dist/choi/404.html` answers unknown paths
@@ -59,9 +95,24 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
 
 ## Consequences
 
-- A new small game is one folder, one entry in `games.js`, one rules test, one
-  pictures file in `tools/harness/small/` and one cover, with no new package and no change in `src/`, `crates/` or
-  `server/`.
+- A new small game adds: its folder `client/games/<id>/`, its entry at the top
+  of `games.js`, its rules test `test/<id>.rules.test.js` (which also compares
+  its words in both languages through `test/words.js`; a test fails when the
+  call is missing), its file `tools/harness/small/<id>.js` and its cover with
+  the entry in `covers/manifest.json`. Nothing else needs an edit: no new
+  package, no change in `src/`, `crates/` or `server/`, in the shell, in
+  another game or in the check.
+- The browser check plays any game. A game's file in `tools/harness/small/`
+  gives `pictures`, `play` (one seeded round to its end with real presses),
+  `far` and `card` (how far that round must get and what its card must show),
+  `score` (which row of the card is the score, held against the best score
+  shown and stored), `still` (what "go on" may not change), `free` (one round
+  without a seed that scores), `lose` (a quick end) and, when it has no best
+  score, `best: false` in place of `score`. The check fails a file whose
+  `far` is true at the start or whose `still` is the same at the start and
+  at the end of that round. The scripted round is played on after a lost
+  focus with Escape and a pause with "go on" in that same round, so a game
+  that is deaf or stopped after a pause fails.
 - The checks: `checkPages` covers the package as any page, lets it import only
   `client/kit.js`, `client/parts.js`, `client/quality.js` and
   `client/bake.js` of `pages/shared/`, and lets no page's `client/` import a
@@ -77,7 +128,8 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   lost picture, a page that scrolls, a game that does not start at the first
   tap, a frame in which nothing was drawn, a canvas with no size on the page,
   a flash that is not clear at the time of a picture, or an empty list of
-  games. It also plays: one seeded run by a scripted player through real presses
+  games. Its five parts share the games out by their place in `games.js`; a part
+  without a game passes and says so. It also plays: one seeded run by a scripted player through real presses
   up to the results card, a pause by the button, by a hidden tab and by a lost
   focus, a best score that is stored, shown after a reload and not stored for
   a run opened with `seed`, and a sound switch that is remembered. It is red
@@ -128,14 +180,15 @@ allowed screenshots of our own games as covers. A cover is a square of 480
 px, WebP, at most 40,000 bytes, in `pages/choi/covers/` and nowhere else,
 named in `pages/choi/covers/manifest.json` with its game, the commit it was
 taken from, how it was made and its sha256. All covers together stay under
-800,000 bytes (20 tiles of at most 40,000; only the first cover loads at
-once, the rest are lazy) and the home page without them under 15,000 compressed
+800,000 bytes (20 tiles of at most 40,000: covers near the window load at
+once, those far below on scrolling, so this is the most a visit can cost) and
+the home page without them under 15,000 compressed
 (`scripts/pages-check.sh`). They are made by the checks themselves, so no
 image tool and no hand is needed: `tools/harness/lib/cover.js` cuts a square
 from a screenshot and lets the check's Chromium encode it; the hub games'
 come from the pictures of the browser check (`harness-out/covers/` of a run),
 a small game's from a cover pose in its pictures file (`covers/` in the
-artifact `small-games-pictures`). No cover shows a name, a logo or a picture
+artifact `small-games-pictures-<part>`). No cover shows a name, a logo or a picture
 from elsewhere.
 
 `scripts/guardrails.sh` lets a picture into `pages/` only as such a cover
@@ -143,8 +196,11 @@ from elsewhere.
 size, a name in the manifest). `checkPages` turns the rule round for all of
 `pages/`: outside `node_modules` a file is `.js`, `.mjs`, `.json` or `.html`,
 or a `.webp` in `pages/choi/covers/` with the sha256 its manifest records, and
-anything else is refused, whatever its ending; it also refuses a manifest
-entry whose file is missing. Each
+anything else is refused, whatever its ending; it also refuses a text file
+with a NUL byte in it (a picture under another ending), a link, a manifest
+that is no list and a manifest entry whose file is missing. What is under a
+`node_modules` folder no check reads, so `scripts/guardrails.sh` refuses any
+such path in git. Each
 limit has a failing self-test case. A test in `pages/choi/test/` holds the
 manifest to the tiles, one cover a tile and nothing else in the folder.
 
