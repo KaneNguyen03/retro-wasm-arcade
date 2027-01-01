@@ -36,7 +36,7 @@ const TAP_NOW = (s) => {
   s.waves = [{ at: 3650, way: 1, pace: 68, force: 1400, over: 0, lead: -99, chick: false }];
 };
 const YANKED = (s) => {
-  Object.assign(s, { pos: 900, rest: 0 });
+  Object.assign(s, { pos: 900, rest: 0, mud: [[-3300, -2600], [2600, 3300]] });
   s.sides[0] = { act: "heave", since: 50, deaf: 0 };
   s.sides[1] = { act: "yank", since: 9, deaf: 1 };
   s.waves = [];

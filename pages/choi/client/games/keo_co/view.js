@@ -1,5 +1,5 @@
 import { clamp } from '../../ease.js';
-import { BREAK, HANDS, LINE, TICKS, ground, open, pace, toward } from './rules.js';
+import { BREAK, HANDS, LINE, TICKS, open, pace, toward } from './rules.js';
 
 export const UNIT = 1000, GRIP = .66, KIDS = 3, TAIL = 7.1, FOV = 30;
 const TILTS = { wide: 1.02, tall: .8, pair: 1.48 }, WIDTH = .42, LESSON = 4 * TICKS, WORD = 42;
@@ -98,10 +98,11 @@ export const lesson = (t, state) => {
   return `${t.bout} ${state.bout}: ${t.lessons[state.bout > 5 ? 5 + state.bout % 2 : state.bout - 1]}`;
 };
 
-export const splashed = (state, who) => ground(state.bout).mud.some(([from, to]) => {
-  const feet = toward(who) * (HANDS - 900) + state.pos;
-  return feet >= from && feet <= to;
-});
+/** Where the knot would stand if `who` missed the next wave that runs to them, or null without one. */
+export function stake(state, who) {
+  const [next] = state.waves.filter(wave => !wave.chick && wave.way == toward(who)).sort((a, b) => (b.at - a.at) * a.way);
+  return next && !state.ended ? clamp(state.pos - toward(who) * next.force, -LINE, LINE) / UNIT : null;
+}
 export const count = (state, who = 0) => `${state.won[who]} : ${state.won[1 - who]} · ${Math.ceil(state.left / TICKS)}s`;
 /** What the person at the far edge reads the right way up: the bout's lesson, then the result with the own bouts first. */
 export const across = (t, state, told) => (told ? `${verdict(t, state).title}\n${state.won[1]} : ${state.won[0]}` : lesson(t, state));

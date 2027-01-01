@@ -1,8 +1,8 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { DEAF, EARLY, HANDS, LATE, LINE, REACH, create, due, ground, open, ringing, step, tap, winner } from '../client/games/keo_co/rules.js';
+import { DEAF, EARLY, HANDS, LATE, LINE, REACH, create, due, ground, open, pace, ringing, step, tap, winner } from '../client/games/keo_co/rules.js';
 import { TEXT } from '../client/games/keo_co/text.js';
-import { across, bend, camera, count, lesson, pose, shown, verdict, whose, word } from '../client/games/keo_co/view.js';
+import { across, bend, camera, count, lesson, pose, shown, stake, verdict, whose, word } from '../client/games/keo_co/view.js';
 import { SOUNDS } from '../client/games/keo_co/voices.js';
 import { sameWords } from './words.js';
 
@@ -33,8 +33,8 @@ const round = (seed, two = false) => {
 };
 
 test('a seed and its taps always give the very same round, alone and for two', () => {
-  assert.deepStrictEqual(round(7), { ended: 'near', won: [5, 1], score: 90, longest: 10, slips: 0, pos: 1800, rng: 560318180 });
-  assert.deepStrictEqual(round(7, true), { ended: 'near', won: [2, 1], score: 73, longest: 19, slips: 1, pos: 0, rng: 4103143712 });
+  assert.deepStrictEqual(round(7), { ended: 'near', won: [4, 0], score: 99, longest: 13, slips: 1, pos: 1170, rng: 3527672939 });
+  assert.deepStrictEqual(round(7, true), { ended: 'near', won: [0, 0], score: 85, longest: 18, slips: 2, pos: 1930, rng: 3663131633 });
 });
 
 test('a long rally grows the wave up to a limit, and no further', () => {
@@ -44,7 +44,7 @@ test('a long rally grows the wave up to a limit, and no further', () => {
     tap(state, side(state.waves[0]));
     seen.push([state.waves[0].pace, state.waves[0].force]);
   }
-  assert.deepStrictEqual([seen[0], seen[1], seen[11]], [[80, 1600], [92, 1800], [150, 2100]]);
+  assert.deepStrictEqual([seen[0], seen[1], seen[11]], [[94, 1520], [120, 1640], [190, 1800]]);
 });
 
 test('every wave can be returned: no slip and no yank takes the whole time it is in the ring', () => {
@@ -75,7 +75,7 @@ test('a tap as the wave is in the ring sends it back stronger and faster', () =>
   const [{ way, pace, force }] = state.waves;
   assert.ok(way < 0 && pace > 68 && force > 1400);
   assert.deepStrictEqual([state.score, state.rally, state.sides[0].act, state.pos], [1, 1, 'heave', 0]);
-  const fast = bare({ waves: [wave({ pace: 150 })] });
+  const fast = bare({ waves: [wave({ pace: 190 })] });
   while (!open(fast, 0)) step(fast);
   const { at } = fast.waves[0];
   assert.ok(HANDS - at <= REACH);
@@ -125,12 +125,42 @@ test('a missed wave yanks the team, and the knot over the line wins the bout', (
 
 test('mud slows a wave, and the mud lies still while the rope moves', () => {
   const ticks = (bout, pos = 0) => {
-    const state = bare({ bout, pos, waves: [wave({ at: -1500 })] });
+    const state = bare({ pos, waves: [wave({ at: -1500 })] }, { bout });
     return due(state, state.waves[0], 999);
   };
   assert.ok(ticks(2) > ticks(1) && ticks(5) > ticks(2));
   assert.strictEqual(ticks(1, 1900), ticks(1));
   assert.notStrictEqual(ticks(2, 1900), ticks(2));
+});
+
+test('the ground a team loses turns to mud until the bout ends, the newest three falls of it', () => {
+  const state = ready(-LATE, { force: 1000 });
+  step(state);
+  assert.deepStrictEqual([state.pos, state.mud], [-1000, [[2500, 3200]]]);
+  const into = wave({ at: 3700 }), dry = wave({ at: 1000 });
+  assert.deepStrictEqual([pace(state, into), pace(state, dry)], [34, 68]);
+  for (const way of [-1, 1, -1]) {
+    state.waves = [wave({ at: way * HANDS, way, force: 1000 })];
+    while (state.waves.length) step(state);
+  }
+  assert.deepStrictEqual(state.mud, [[-4200, -3500], [2500, 3200], [-4200, -3500]]);
+  state.waves = [wave({ at: HANDS, force: 1800 })];
+  while (!state.rest) {
+    if (!state.waves.length) state.waves = [wave({ at: HANDS, force: 1800 })];
+    step(state);
+  }
+  while (state.rest) step(state);
+  assert.deepStrictEqual(state.mud, ground(2).mud);
+});
+
+test('a line shows where the knot would end if the next wave is missed', () => {
+  const state = bare({ pos: 300, waves: [wave({ at: 1000, force: 1300 }), wave({ at: 2000, force: 1500 }), wave({ at: 3000, force: 0, chick: true }), wave({ way: -1, force: 1800 })] });
+  assert.deepStrictEqual([stake(state, 0), stake(state, 1)], [-1.2, 2]);
+  const { force } = state.waves[1];
+  state.waves = [state.waves[1]];
+  while (state.waves.length) step(state);
+  assert.strictEqual(state.pos, 300 - force);
+  assert.strictEqual(stake(state, 0), null);
 });
 
 test('a duckling is let past without harm and a tap at it slips', () => {

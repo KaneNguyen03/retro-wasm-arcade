@@ -1,8 +1,8 @@
-import { PI, S2, T, ball, box, cap, cyl, kit, mat, tor } from '../../../../shared/client/parts.js';
+import { C, PI, S2, T, ball, box, cap, cyl, kit, mat, tor } from '../../../../shared/client/parts.js';
 import { settle } from '../../settle.js';
-import { HANDS, LINE, ground } from './rules.js';
+import { FALL, FALLS, HANDS, LINE, ground } from './rules.js';
 import { bead, kid } from './kids.js';
-import { GRIP, KIDS, TAIL, UNIT, bend, pose, ringed, splashed } from './view.js';
+import { GRIP, KIDS, TAIL, UNIT, bend, pose, ringed, stake } from './view.js';
 
 const EARTH = 0xe3bd86, GRASS = 0x86b94f, TUFT = 0x5f9a3c, CHALK = 0xfff8e6, MUD = 0x85593a, WET = 0xa97b50, STRAW = 0xf0c552, POLE = 0x8b5d38;
 const ROPE = 0xd9a95c, RED = 0xe0342c, GOLD = 0xffd23f, DUCK = 0xffdb4d, BILL = 0xf08a24, HIDE = 0x7b7484, HORN = 0xe9dfc8, CLAY = 0xb5623c, LEAF = 0x4f9a46;
@@ -82,8 +82,8 @@ const tassel = g => {
   k.F(g, ball(.15, 12), RED, [0, 0, 0], { s: [1.1, 1, 1.1] });
   for (let i = 0; i < 5; i++) k.F(g, cyl(.02, .04, .22, 6), i % 2 ? GOLD : RED, [Math.cos(i * 1.257) * .15, -.08, Math.sin(i * 1.257) * .15], { r: [Math.sin(i * 1.257) * .9, 0, -Math.cos(i * 1.257) * .9] });
 };
-const drops = color => g => {
-  for (let i = 0; i < 8; i++) k.F(g, bead(.06 + .02 * (i % 3)), color, [Math.cos(i * .785) * (.5 + .1 * (i % 2)), .25 + .18 * (i % 3), Math.sin(i * .785) * .5]);
+const drops = g => {
+  for (let i = 0; i < 8; i++) k.F(g, bead(.06 + .02 * (i % 3)), MUD, [Math.cos(i * .785) * (.5 + .1 * (i % 2)), .25 + .18 * (i % 3), Math.sin(i * .785) * .5]);
 };
 
 function rope(scene) {
@@ -138,12 +138,16 @@ export function field(scene, calm) {
   const root = k.grp(scene);
   scenery(root);
   const puddles = [2, 5].map(bout => part(root, [0, 0, 0], g => ground(bout).mud.forEach(one => puddle(one)(g))));
+  const falls = Array.from({ length: FALLS }, () => part(root, [0, 0, 0], puddle([-FALL / 2, FALL / 2])));
+  const stakes = [0xffa48c, 0x9fd4f5].map(color => part(root, [0, 0, 0], g => {
+    for (let i = -3; i < 4; i++) k.N(g, C('kc-dash', () => new T.BoxGeometry(.26, .01, .07)), color, [i * .46, .055, 0], { e: 1 });
+  }));
   const knot = part(root, [0, 0, 0], g => {
     k.F(g, ball(.13, 12), RED, [0, 0, 0]);
     for (const s of S2) k.F(g, box(.13, .03, .42, .01), RED, [s * .2, -.1, 0], { r: [0, s * 1.1, s * -.5] });
   });
   const tassels = ROWS.map(() => part(root, [0, 0, 0], tassel, [0, 0, 0], 1.35)), duck = part(root, [0, 0, 0], duckling, [0, 0, 0], 1.8);
-  const splashes = ROWS.map(() => [MUD, 0xf3dcb4].map(color => part(root, [0, 0, 0], drops(color))));
+  const splashes = ROWS.map(() => part(root, [0, 0, 0], drops));
   const ring = (color, r) => g => k.N(g, tor(.5, r), color, [0, 0, 0], { r: [PI / 2, 0, 0], e: 1 });
   const rings = ROWS.map(() => [ring(CHALK, .045), ring(GOLD, .1)].map(make => part(root, [0, 0, 0], make)));
   settle(root);
@@ -161,6 +165,11 @@ export function field(scene, calm) {
     draw(state, waves, pos, time) {
       const wet = ground(state.bout);
       puddles.forEach((one, i) => { one.visible = wet.mud.length == (i ? 3 : 1); });
+      falls.forEach((one, i) => {
+        const strip = state.mud[wet.mud.length + i];
+        one.visible = !!strip;
+        if (strip) one.position.set(0, .004 * (i + 1), (strip[0] + strip[1]) / 2 / UNIT);
+      });
       shower.visible = wet.rain;
       shower.position.y = calm ? 0 : -(time * 11 % 3);
       const place = along => {
@@ -189,12 +198,12 @@ export function field(scene, calm) {
           one.visible = !state.ended && !state.rest && lit == !!bright;
           one.position.set(0, GRIP, s * (hands - .12) + pos);
         });
-        const age = act == 'yank' ? since - 5 : 99, muddy = splashed(state, who);
-        splashes[who].forEach((one, dry) => {
-          one.visible = age >= 0 && age < 20 && muddy == !dry;
-          one.position.set(0, .03 * age - .0016 * age * age, s * (hands - .6) + pos);
-          one.scale.setScalar(.35 + .05 * Math.max(0, age));
-        });
+        const age = act == 'yank' ? since - 5 : 99, drop = splashes[who], end = stake(state, who);
+        drop.visible = age >= 0 && age < 20;
+        drop.position.set(0, .03 * age - .0016 * age * age, s * (hands - .6) + pos);
+        drop.scale.setScalar(.35 + .05 * Math.max(0, age));
+        stakes[who].visible = end !== null;
+        stakes[who].position.z = end ?? 0;
       });
     },
   };
