@@ -478,7 +478,8 @@ mod tests {
         beach.plots[4] = Plot { owner: Some(1), level: 1 };
         beach.players[0].at = 4;
         assert_eq!((beach.duel(), beach.duel_rent(4)), (Some(1), 75_000));
-        let closed: [(&str, fn(&mut Game)); 9] = [
+        type Change = fn(&mut Game);
+        let closed: [(&str, Change); 9] = [
             ("the challenger holds no charm", |g| g.players[0].charm = None),
             ("the owner holds no charm", |g| g.players[1].charm = None),
             ("a hotel", |g| g.plots[1].level = HOTEL),
@@ -563,7 +564,7 @@ mod tests {
                 for fair in [None, Some((at, FAIR_MAX))] {
                     g.fair = fair;
                     let rent = g.rent(at);
-                    assert!(rent > 0 && rent % 10_000 == 0, "square {at}, level {level}: {rent}");
+                    assert!(rent > 0 && rent.is_multiple_of(10_000), "square {at}, level {level}: {rent}");
                     assert_eq!(u64::from(g.duel_rent(at)) * 2, u64::from(rent) * 3, "square {at}, level {level}");
                 }
             }
