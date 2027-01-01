@@ -24,11 +24,12 @@ const SHOTS = {
     puff({ at: .1, f: 420, g: 220, d: .35, v: .2, q: .8, attack: .08 });
   },
   awake() {
-    for (const [i, f] of [392, 330, 262].entries()) tone({ at: i * .18, f, g: f * .94, d: .3, v: .16 });
+    tone({ f: 330, g: 520, d: .22, v: .15, attack: .05, cut: 1400 });
+    for (const at of [.3, .52, .74]) tone({ at, f: 440, g: 300, d: .2, v: .15, type: 'sawtooth', attack: .04, cut: 1100 });
   },
   dawn() {
-    for (const [i, f] of [392, 523, 659, 784].entries()) tone({ at: i * .14, f, d: .34, v: .13, type: 'sine' });
-    for (const at of [.7, .86, 1.1]) tone({ at, f: 2100, g: 2700, d: .08, v: .06, type: 'sine' });
+    for (const [at, f, d] of [[0, 740, .16], [.18, 880, .16], [.36, 988, .3], [.72, 880, .16], [.9, 1175, .6]]) tone({ at, f, d, v: .11, attack: .02, cut: 3200 });
+    for (const [at, f] of [[1.25, 1480], [1.37, 1320], [1.49, 1480], [1.61, 1320]]) tone({ at, f, g: f * .85, d: .06, v: .05, type: 'square', cut: 2600, attack: .004 });
   },
 };
 
