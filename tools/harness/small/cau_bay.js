@@ -90,6 +90,11 @@ async function pictures(first, open) {
     await first.ticks(8);
     await first.freeze(true);
     await first.shot("4-a-bag-falls");
+    await first.change((s) => { s.people[0].rest = 24; });
+    await first.freeze(false);
+    await first.ticks(4);
+    await first.freeze(true);
+    await first.shot("10-a-missed-kick");
   };
   const fifth = async () => {
     const g = await open(390, 844, { round: 5 });
