@@ -1,7 +1,7 @@
 import { between, draw } from '../../rng.js';
 
-export const TICKS = 60, TIME = 75 * TICKS, HANDS = 4200, LINE = 2000, EARLY = 11, LATE = 7, SHARP = 4, DEAF = 28, BREAK = 80;
-const PACE = 68, TOP = 150, QUICKEN = [7, 12], FORCE = 1400, GROW = 200, MOST = 2100, SLIDE = 90;
+export const TICKS = 60, TIME = 90 * TICKS, HANDS = 4200, LINE = 2000, EARLY = 11, LATE = 7, SHARP = 4, DEAF = 10, REACH = 1000, FALL = 700, FALLS = 3, BREAK = 60;
+const PACE = 76, TOP = 190, QUICKEN = [18, 26], FORCE = 1300, GROW = 120, MOST = 1800, SLIDE = 130;
 const SERVE = 20, GAP = 80, GRACE = 10, CHICK = 48, CHICK_EVERY = [150, 260], WIN = 10;
 const MIDDLE = [[-800, 800]], PUDDLES = [[-2700, -1700], [-500, 500], [1700, 2700]];
 
@@ -15,19 +15,19 @@ export const toward = side => (side ? -1 : 1);
 const side = way => (way > 0 ? 0 : 1);
 
 export function create(seed, { two = false, bout = 1 } = {}) {
-  const state = { rng: seed >>> 0, tick: 0, ended: '', two, left: TIME, bout, won: [0, 0], pos: 0, waves: [], wait: SERVE, chick: 0, rest: 0, took: -1, score: 0, slips: 0, rally: 0, longest: 0, sides: [fresh(), fresh()], events: [] };
+  const state = { rng: seed >>> 0, tick: 0, ended: '', two, left: TIME, bout, won: [0, 0], pos: 0, waves: [], mud: [], wait: SERVE, chick: 0, rest: 0, took: -1, owed: -1, score: 0, slips: 0, rally: 0, longest: 0, sides: [fresh(), fresh()], events: [] };
   lay(state);
   return state;
 }
 const fresh = () => ({ act: '', since: 0, deaf: 0 });
 
 function lay(state) {
-  Object.assign(state, { pos: 0, waves: [], wait: SERVE, chick: between(state, ...CHICK_EVERY), rest: 0, took: -1, rally: 0, sides: [fresh(), fresh()] });
+  Object.assign(state, { pos: 0, waves: [], mud: ground(state.bout).mud, wait: SERVE, chick: between(state, ...CHICK_EVERY), rest: 0, took: -1, owed: -1, rally: 0, sides: [fresh(), fresh()] });
 }
 
 export const pace = (state, wave, at = wave.at) => {
   const on = at + state.pos;
-  return ground(state.bout).mud.some(([from, to]) => on >= from && on <= to) ? wave.pace >> 1 : wave.pace;
+  return state.mud.some(([from, to]) => on >= from && on <= to) ? wave.pace >> 1 : wave.pace;
 };
 
 /** Ticks until the wave is in the hands it runs to; below zero once it has gone past, never above `most`. */
@@ -37,7 +37,8 @@ export function due(state, wave, most = EARLY + 1) {
   for (; at * wave.way < HANDS && ticks < most; ticks++) at += wave.way * pace(state, wave, at);
   return ticks;
 }
-const near = (state, who, chick) => state.waves.filter(wave => wave.chick == chick && side(wave.way) == who && due(state, wave) <= EARLY);
+export const ringing = (state, wave) => HANDS - wave.at * wave.way <= REACH && due(state, wave) <= EARLY;
+const near = (state, who, chick) => state.waves.filter(wave => wave.chick == chick && side(wave.way) == who && ringing(state, wave));
 export const open = (state, who) => near(state, who, false).length > 0;
 
 const does = (state, who, act, deaf = 0) => {
@@ -48,7 +49,7 @@ const does = (state, who, act, deaf = 0) => {
 function heave(state, who, waves) {
   const sharp = waves.some(wave => Math.abs(due(state, wave)) <= SHARP);
   for (const wave of waves) {
-    Object.assign(wave, { at: wave.way * HANDS, way: -wave.way, over: 0, pace: Math.min(TOP, wave.pace + QUICKEN[+sharp]), force: Math.min(MOST, wave.force + GROW) });
+    Object.assign(wave, { at: wave.way * Math.min(HANDS, wave.at * wave.way), way: -wave.way, over: 0, pace: Math.min(TOP, wave.pace + QUICKEN[+sharp]), force: Math.min(MOST, wave.force + GROW) });
     plan(state, wave);
   }
   does(state, who, sharp ? 'sharp' : 'heave');
@@ -81,19 +82,24 @@ function shift(state, loser, by) {
   state.events.push({ act: 'bout', who: state.took });
 }
 
+function splash(state, who) {
+  const hands = toward(who) * HANDS + state.pos, front = hands - toward(who) * FALL, own = ground(state.bout).mud.length;
+  state.mud = [...state.mud.slice(0, own), ...state.mud.slice(own).slice(1 - FALLS), [Math.min(hands, front), Math.max(hands, front)]];
+}
+
 function plan(state, wave) {
   if (state.two || wave.way > 0) return;
-  const clumsy = Math.max(8, 30 - 4 * state.won[0]) + (wave.pace - PACE >> 1);
+  const clumsy = Math.max(8, 44 - 9 * state.won[0]) + (wave.pace - PACE >> 2);
   const wrong = wave.chick ? draw(state, 100) >= 20 : draw(state, 100) < clumsy;
   wave.lead = wrong ? -99 : between(state, -2, 7);
 }
 
 function send(state, chick) {
-  const wave = { at: 0, way: draw(state, 2) ? 1 : -1, pace: chick ? CHICK : PACE, force: chick ? 0 : FORCE, over: 0, lead: -99, chick };
+  const wave = { at: 0, way: chick || state.owed < 0 ? (draw(state, 2) ? 1 : -1) : toward(state.owed), pace: chick ? CHICK : PACE, force: chick ? 0 : FORCE, over: 0, lead: -99, chick };
   plan(state, wave);
   state.waves.push(wave);
   if (chick) state.events.push({ act: 'quack', who: side(wave.way) });
-  else state.wait = GAP;
+  else Object.assign(state, { wait: GAP, owed: -1 });
 }
 
 function run(state) {
@@ -105,9 +111,11 @@ function run(state) {
     if (wave.chick) continue;
     const who = side(wave.way);
     state.rally = 0;
+    state.owed = 1 - who;
     state.wait = Math.max(state.wait, SERVE);
     does(state, who, 'yank', DEAF);
     shift(state, who, wave.force);
+    splash(state, who);
     if (state.rest) return;
   }
 }
@@ -138,7 +146,7 @@ export function step(state) {
     state.chick = between(state, ...CHICK_EVERY);
   }
   run(state);
-  if (!state.two && state.waves.some(wave => wave.way < 0 && due(state, wave) <= wave.lead)) tap(state, 1);
+  if (!state.two && state.waves.some(wave => wave.way < 0 && ringing(state, wave) && due(state, wave) <= wave.lead)) tap(state, 1);
 }
 
 export function winner({ won, pos }) {

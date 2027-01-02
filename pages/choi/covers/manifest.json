@@ -2,6 +2,15 @@
  "note": "Covers of the small games' home page: screenshots of our own games, made by the checks themselves (docs/adr/0018). No picture from elsewhere.",
  "covers": [
   {
+   "file": "nhay_day.webp",
+   "game": "nhay_day",
+   "commit": "85f67fd",
+   "from": "the cover pose of tools/harness/small/nhay_day.js in the pictures job, run 53203152985",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 35702,
+   "sha256": "39f8aa923b44e0e620536c85e69fe9e537e1b9e8b23710c912a8b01b50871298"
+  },
+  {
    "file": "ganh_hang.webp",
    "game": "ganh_hang",
    "commit": "f048762",
@@ -22,11 +31,11 @@
   {
    "file": "keo_co.webp",
    "game": "keo_co",
-   "commit": "24ce863",
-   "from": "the cover pose of tools/harness/small/keo_co.js in the pictures job, run 53188983522",
+   "commit": "8bef9236",
+   "from": "the cover pose of tools/harness/small/keo_co.js in the pictures job, run 53222527696",
    "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
-   "bytes": 18510,
-   "sha256": "37c905056cd1cff1f4a53b111663d850a30948af9f7473a0ff040ced6a570c90"
+   "bytes": 20226,
+   "sha256": "20fe8e57d9d56da79089032ba3717f58fc6acb912320ba9a717680ec0d1d7610"
   },
   {
    "file": "ngap_roi.webp",

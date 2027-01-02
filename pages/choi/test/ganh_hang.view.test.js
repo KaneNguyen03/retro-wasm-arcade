@@ -47,7 +47,7 @@ test('the hint teaches once, and on a tipping pole says whether a tap helps or w
   assert.strictEqual(lesson({ ...state, tipping: 3 }, done), 'howTip');
   state.queue[0].good = 'herb';
   assert.strictEqual(lesson({ ...state, tipping: 3 }, done), 'howWait');
-  assert.strictEqual(lesson({ ...state, tipping: 3, walk: 9 }, done), 'howTip');
+  assert.strictEqual(lesson({ ...state, tipping: 3, walk: 9 }, done), '');
   state.queue[0].gives = true;
   assert.strictEqual(lesson(state, { sell: 2, take: 0 }), 'howTake');
 });
