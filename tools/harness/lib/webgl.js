@@ -62,9 +62,12 @@ const GAME = (key) => `${document.body.dataset[key]} / ${[...document.querySelec
 
 const STILLS = { card: "#card:not([hidden]):not(.watch) .steps", contest: "#contest:not([hidden]) .side", list: "#card.list:not([hidden]) .grid" };
 
-const REACHED = ({ still, last }) => {
+const REACHED = ({ still, last, hold }) => {
   const e = document.querySelector(still);
-  if (e && e.getClientRects().length) return "seen";
+  if (e && e.getClientRects().length) {
+    if (hold) window.holdFrames();
+    return "seen";
+  }
   return parseInt(document.body.dataset.game, 10) > last && "missed";
 };
 
@@ -103,10 +106,22 @@ const PRESS = () => {
   }, 250);
 };
 
+const HOLD = () => {
+  const own = window.requestAnimationFrame;
+  window.holdFrames = () => {
+    const held = [];
+    window.requestAnimationFrame = (f) => held.push(f);
+    window.letGo = () => {
+      window.requestAnimationFrame = own;
+      for (const f of held.splice(0)) own.call(window, f);
+    };
+  };
+};
+
 const ROOM = () => {
   const e = [...document.querySelectorAll("#card, #contest")].find((x) => !x.hidden);
   const r = e?.getBoundingClientRect() ?? { top: 0, bottom: 0 };
   return { board: `${Math.round(r.top)}-${Math.round(r.bottom)}`, below: Math.round(innerHeight - r.bottom), sides: `${innerWidth}x${innerHeight}` };
 };
 
-module.exports = { CONTEXTS, DUEL_OPEN, FLEW, FOUGHT, PICKS, GAME, NAMED, PRESS, REACHED, ROOM, SMALL_TARGETS, STILLS, WENT_ON, gapsOf, summary, line };
+module.exports = { CONTEXTS, DUEL_OPEN, FLEW, FOUGHT, HOLD, PICKS, GAME, NAMED, PRESS, REACHED, ROOM, SMALL_TARGETS, STILLS, WENT_ON, gapsOf, summary, line };

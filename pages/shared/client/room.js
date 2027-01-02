@@ -192,8 +192,8 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
       return;
     }
     const now = performance.now(), playing = view == 'play' && state?.hand && state.phase == 'playing';
-    if (playing) time(game.turn, Math.ceil(game.left() / 1000));
-    else if (view == 'play') time(-1, 0);
+    if (playing) time(game.turn, Math.ceil(game.left() / 1000), sending);
+    else if (view == 'play') time(-1, 0, false);
     const whole = playing ? Math.max(0, Math.ceil((state.hand.gameLeft - (now - heardAt)) / 1000)) : Infinity;
     const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     note(quiet ? '' : status == 4 ? t('reconnecting') : sending ? t('sendingstep') : whole <= LAST_MINUTES ? t('lastminutes', clock(whole)) : '');

@@ -18,6 +18,7 @@ const node = () => {
       one.children = [];
     },
     focus() {},
+    getBoundingClientRect: () => ({ left: 300, top: 0, right: 346, bottom: 46 }),
   };
   made.push(one);
   return one;
@@ -40,7 +41,7 @@ const { play } = await import('../client/play.js');
 
 const TEXT = { en: { title: 'Demo', how: 'Do this', alone: 'One', pair: 'Two' }, vi: { title: 'Thử', how: 'Làm thế này', alone: 'Một', pair: 'Hai' } };
 const send = (type, more = {}) => {
-  const event = { type, repeat: false, target: { closest: () => null }, preventDefault() {}, ...more };
+  const event = { type, timeStamp: now, repeat: false, target: { closest: () => null }, preventDefault() {}, ...more };
   for (const fn of heard[type] ?? []) fn(event);
 };
 const finger = (type, pointerId, x = 0) => send(type, { pointerId, clientX: x, clientY: 2 * x });
@@ -354,4 +355,222 @@ test('a first frame timed before the page began gives the game no negative time'
   assert.deepStrictEqual([drawn[0].ms, drawn[0].whole, drawn[0].time], [0, 0, 0]);
   frames.pop()(now - 950);
   assert.deepStrictEqual([drawn[1].ms, drawn[1].time], [50, .05]);
+});
+
+const onPause = { closest: what => (/button|#pause/.test(what) ? {} : null) };
+const thumb = (type, pointerId, clientX = 320, clientY = 20) => send(type, { pointerId, pointerType: 'touch', clientX, clientY, target: onPause });
+const mouse = type => send(type, { pointerId: 9, pointerType: 'mouse', clientX: 320, clientY: 20, target: onPause });
+const click = (detail, pointerType) => byId('pause').onclick({ detail, pointerType, timeStamp: now });
+const match = (give = {}) => {
+  const opened = open('', { ...give, game: { pair: true, ...give.game } });
+  byId('pick').children[1].onclick();
+  run();
+  opened.log.length = 0;
+  const [link] = byId('top').children;
+  return { ...opened, hidden: () => link.style.visibility == 'hidden', said: () => opened.shell.lines.children[0].textContent, panel: () => !byId('panel').hidden };
+};
+
+test('the link back is gone only while a round of two people runs', () => {
+  const { hidden } = match({ end: 30 });
+  assert.ok(hidden());
+  send('keydown', { code: 'Escape' });
+  run();
+  assert.ok(!hidden(), 'under the pause panel it is as before');
+  byId('go').onclick();
+  run();
+  assert.ok(hidden());
+  for (let i = 0; i < 60 && byId('card').hidden; i++) {
+    run();
+    assert.strictEqual(hidden(), byId('card').hidden, 'it comes back with the results card');
+  }
+  assert.ok(!hidden());
+  byId('again').onclick();
+  run();
+  assert.ok(hidden());
+  open('', { game: { pair: true } });
+  const [link] = byId('top').children;
+  run();
+  assert.ok(!link.style.visibility, 'before the choice');
+  byId('pick').children[0].onclick();
+  run();
+  assert.ok(!link.style.visibility, 'one person');
+});
+
+test('two people: a short tap on the pause button is one press of the game and a line at the top, no pause', () => {
+  const { log, said, panel } = match();
+  thumb('pointerdown', 1);
+  assert.deepStrictEqual(log, ['press 320'], 'on the way down');
+  assert.strictEqual(byId('pause').className, 'held');
+  run(7);
+  thumb('pointerup', 1);
+  click(1, 'touch');
+  click(1);
+  run();
+  assert.ok(!panel());
+  assert.deepStrictEqual(log, ['press 320']);
+  assert.strictEqual(byId('pause').className, '');
+  assert.strictEqual(said(), 'Giữ nút để tạm dừng');
+  run(30);
+  assert.strictEqual(said(), '');
+  assert.ok(!panel());
+});
+
+test('two people: 400 ms on the pause button open the panel, its first touch has counted, and the game lets go once', () => {
+  const { log, said, panel } = match();
+  thumb('pointerdown', 1);
+  run(7);
+  assert.ok(!panel());
+  run();
+  assert.ok(panel());
+  assert.strictEqual(byId('pause').className, '');
+  thumb('pointerup', 1);
+  click(1);
+  assert.deepStrictEqual(log, ['press 320', 'drop false']);
+  assert.strictEqual(said(), '');
+  byId('go').onclick();
+  run(20);
+  assert.ok(!panel());
+});
+
+test('two people: the hold is counted in frames of at most 100 ms, so a tap in a picture that stutters is still a tap', () => {
+  const { said, panel } = match();
+  const slow = ms => {
+    pass(ms - 50);
+    run();
+  };
+  thumb('pointerdown', 1);
+  slow(1700);
+  pass(900);
+  thumb('pointerup', 1);
+  click(1, 'touch');
+  assert.ok(!panel());
+  assert.strictEqual(said(), 'Giữ nút để tạm dừng');
+  thumb('pointerdown', 1);
+  for (let i = 0; i < 3; i++) slow(100);
+  assert.ok(!panel());
+  slow(100);
+  assert.ok(panel());
+});
+
+test('two people: a finger that slides off the pause button, a cancelled touch and another finger open nothing', () => {
+  const { log, said, panel } = match();
+  thumb('pointerdown', 1);
+  thumb('pointermove', 1, 330);
+  assert.strictEqual(byId('pause').className, 'held', 'a finger that rolls stays on it');
+  thumb('pointermove', 1, 320, 52);
+  assert.strictEqual(byId('pause').className, 'held', 'so does one a few pixels below it');
+  thumb('pointermove', 1, 320, 120);
+  assert.strictEqual(byId('pause').className, '');
+  thumb('pointermove', 1, 320);
+  run(20);
+  thumb('pointerup', 1);
+  assert.ok(!panel());
+  thumb('pointerdown', 2);
+  thumb('pointermove', 2, 200);
+  assert.strictEqual(byId('pause').className, '', 'sideways as well');
+  thumb('pointercancel', 2);
+  thumb('pointerdown', 2);
+  run(3);
+  thumb('pointercancel', 2);
+  run(20);
+  assert.ok(!panel());
+  assert.strictEqual(said(), '');
+  assert.deepStrictEqual(log, ['press 320', 'press 320', 'drop false', 'press 320', 'drop false']);
+  thumb('pointerdown', 3);
+  run(4);
+  thumb('pointerdown', 4);
+  finger('pointerdown', 5, 9);
+  finger('pointermove', 5, 8);
+  finger('pointerup', 5, 9);
+  thumb('pointerup', 4);
+  assert.strictEqual(said(), '');
+  run(4);
+  assert.ok(panel(), 'the first finger still holds it');
+  assert.deepStrictEqual(log.slice(5), ['press 320', 'press 320', 'press 9', 'drop false']);
+});
+
+test('two people: without the finger the pause is at once', () => {
+  const ways = {
+    'Enter or Space': () => click(0, ''),
+    'a click with detail 0 from an older browser, right after a touch': () => {
+      thumb('pointerdown', 1);
+      thumb('pointerup', 1);
+      click(0);
+    },
+    'a click alone': () => click(1),
+    'a click alone that names no pointer': () => click(1, ''),
+    'a click alone after a touch elsewhere': () => {
+      send('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 9, clientY: 300 });
+      send('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 9, clientY: 300 });
+      click(1);
+    },
+    'a click alone some time after a touch on the button': () => {
+      thumb('pointerdown', 1);
+      thumb('pointerup', 1);
+      pass(600);
+      click(1);
+    },
+    Escape: () => send('keydown', { code: 'Escape' }),
+    P: () => send('keydown', { code: 'KeyP' }),
+    'a lost focus': () => send('blur'),
+    'a hidden tab': () => send('visibilitychange'),
+  };
+  for (const [name, way] of Object.entries(ways)) {
+    const { panel } = match();
+    way();
+    assert.ok(panel(), name);
+  }
+});
+
+test('two people: a mouse, and a screen reader that presses like one, pause with one click that is no press', () => {
+  for (const named of ['mouse', undefined]) {
+    const { log, said, panel } = match();
+    mouse('pointerdown');
+    assert.ok(byId('pause').className != 'held');
+    mouse('pointerup');
+    click(1, named);
+    assert.ok(panel());
+    assert.strictEqual(said(), '');
+    assert.deepStrictEqual(log, ['drop false']);
+  }
+});
+
+test('two people: a screen reader that sends a touch first and then a click of a mouse pauses', () => {
+  const { panel } = match();
+  thumb('pointerdown', 1);
+  thumb('pointerup', 1);
+  assert.ok(!panel());
+  click(1, 'mouse');
+  assert.ok(panel());
+});
+
+test('a hold on the pause button ends with the round', () => {
+  const { said, panel } = match({ end: 12 });
+  thumb('pointerdown', 1);
+  run(6);
+  assert.strictEqual(byId('pause').className, '');
+  thumb('pointerup', 1);
+  run(30);
+  assert.ok(!byId('card').hidden && !panel());
+  assert.strictEqual(said(), '');
+  click(1);
+  assert.ok(panel(), 'with the results card one tap pauses');
+});
+
+test('one person pauses with one tap, in a game for two as well, and that tap is no press', () => {
+  for (const pair of [false, true]) {
+    const { log, shell } = open('', { game: { pair } });
+    if (pair) byId('pick').children[0].onclick();
+    else finger('pointerdown', 1);
+    finger('pointerup', 1);
+    run();
+    log.length = 0;
+    thumb('pointerdown', 1);
+    assert.ok(byId('pause').className != 'held');
+    thumb('pointerup', 1);
+    assert.strictEqual(shell.lines.children[0].textContent, '');
+    click(1);
+    assert.ok(!byId('panel').hidden);
+    assert.deepStrictEqual(log, ['drop false']);
+  }
 });
