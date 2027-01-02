@@ -4,6 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
+const { setImmediate: nextTurn } = require("timers/promises");
 const { check, cycleIn, DEBT, DOMAINS, EXCEPTIONS, LOOSE } = require("./check");
 
 const repo = path.resolve(__dirname, "../..");
@@ -32,9 +33,37 @@ const SCRATCH = /^server\/src\/extra\.\w+: in no domain folder/;
 
 let cases = 0;
 let failures = 0;
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
+const queue = [];
 
-function run(want, what, mutate, client = false, only = null, must = null) {
+const STALE_MS = 6 * 60 * 60 * 1000;
+
+function removeStale() {
+  for (const entry of fs.readdirSync(os.tmpdir(), { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^architecture-test-[A-Za-z0-9]{6}$/.test(entry.name)) continue;
+    const dir = path.join(os.tmpdir(), entry.name);
+    try {
+      if (Date.now() - fs.lstatSync(dir).mtimeMs > STALE_MS) fs.rmSync(dir, { recursive: true, force: true });
+    } catch (e) {
+      console.log(`  ! architecture self-test: ${dir} is old and stays: ${e.code}`);
+    }
+  }
+}
+
+let tmp = null;
+const cleanup = () => tmp && fs.rmSync(tmp, { recursive: true, force: true });
+process.on("exit", cleanup);
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.once(signal, () => {
+    cleanup();
+    process.kill(process.pid, signal);
+  });
+}
+removeStale();
+tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
+
+const run = (...args) => queue.push(args);
+
+function runCase(want, what, mutate, client = false, only = null, must = null) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
   for (const rel of ["server/src", "server/package.json", "services", "web", "pages", ...(client ? ["src"] : []), "crates/arena/src", "crates/boards/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src", "crates/street/src"]) copy(rel, root);
@@ -44,8 +73,9 @@ function run(want, what, mutate, client = false, only = null, must = null) {
     fs.writeFileSync(path.join(root, rel), text);
   };
   const edit = (rel, fn) => fs.writeFileSync(path.join(root, rel), fn(fs.readFileSync(path.join(root, rel), "utf8")));
-  mutate({ meta, write, edit, root });
+  const undo = mutate({ meta, write, edit, root });
   const errors = check({ root, metadata: meta }).filter((e) => !SCRATCH.test(e));
+  if (typeof undo === "function") undo();
   const got = errors.length ? "fail" : "pass";
   const stray = only ? errors.filter((e) => !(only instanceof RegExp ? only.test(e) : e.includes(only))) : [];
   const missing = must && !errors.some((e) => e.includes(must));
@@ -54,11 +84,12 @@ function run(want, what, mutate, client = false, only = null, must = null) {
     console.log(`  x architecture self-test: ${what}: expected ${want}${only ? ` with only "${only}"` : ""}, got ${got}`);
     for (const e of errors) console.log(`      | ${e}`);
   }
+  fs.rmSync(root, { recursive: true, force: true });
 }
 
 const prepend = (line) => (t) => line + "\n" + t;
 
-try {
+function plan() {
   run("pass", "the tree as it is", () => {}, true);
 
   run("fail", "a game service imports the runs domain", ({ edit }) => edit("services/arena/src/room.ts", prepend('import { bank } from "../../../server/src/runs/api";')), false, null, "never auth, coins, runs");
@@ -507,18 +538,14 @@ try {
   run("fail", "finishRun's credit gains a column", ({ edit }) => edit("server/src/runs/runs.ts", (t) => t.replace("runs = runs + 1,", "runs = runs + 1, nick_changes = nick_changes,")), false, "finishRun's credit");
 
   run("fail", "the router writes a domain's table", ({ edit }) => edit("server/src/index.ts", (t) => t + '\nexport const more = "DELETE FROM tickets WHERE 0";\n'), false, "writes tickets: only runs");
-  DEBT.push({ file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M9" });
-  try {
-    run("fail", "a new DEBT entry", () => {}, false, "stay empty");
-  } finally {
-    DEBT.pop();
-  }
-  LOOSE["time.ts"] = { domain: "shared", until: "M9" };
-  try {
-    run("fail", "a new LOOSE entry", () => {}, false, "stay empty");
-  } finally {
-    delete LOOSE["time.ts"];
-  }
+  run("fail", "a new DEBT entry", () => {
+    DEBT.push({ file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M9" });
+    return () => DEBT.pop();
+  }, false, "stay empty");
+  run("fail", "a new LOOSE entry", () => {
+    LOOSE["time.ts"] = { domain: "shared", until: "M9" };
+    return () => delete LOOSE["time.ts"];
+  }, false, "stay empty");
 
   const unit = (want, what, value) => {
     cases += 1;
@@ -532,12 +559,10 @@ try {
   unit(true, "a domain that uses itself is a cycle", cycleIn({ a: ["a"] }));
   unit(false, "a diamond is no cycle", cycleIn({ a: ["b", "c"], b: ["d"], c: ["d"], d: [] }));
   unit(true, "the migrations give accounts its four coin columns", ["coins", "coin_day", "coin_day_loss", "coin_day_play"].every((c) => coinColumns.includes(c)) && accountColumns.includes("nickname"));
-  DOMAINS.limits.push("tables");
-  try {
-    run("fail", "a cycle in DOMAINS fails the check", () => {}, false, "has a cycle");
-  } finally {
-    DOMAINS.limits.pop();
-  }
+  run("fail", "a cycle in DOMAINS fails the check", () => {
+    DOMAINS.limits.push("tables");
+    return () => DOMAINS.limits.pop();
+  }, false, "has a cycle");
   for (const from of Object.keys(DOMAINS)) {
     for (const to of Object.keys(DOMAINS)) {
       if (to === from || to === "shared") continue;
@@ -686,12 +711,19 @@ try {
     write("web/extra.js", 'import { y } from "./other.js";\n');
     write("web/other.js", "export const y = 1;\n");
   });
-} finally {
-  fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-if (failures) {
-  console.log(`architecture self-test: ${failures} of ${cases} cases wrong`);
-  process.exit(1);
+async function main() {
+  plan();
+  for (const args of queue) {
+    await nextTurn();
+    runCase(...args);
+  }
+  if (failures) {
+    console.log(`architecture self-test: ${failures} of ${cases} cases wrong`);
+    process.exit(1);
+  }
+  console.log(`architecture self-test: ${cases} cases ok`);
 }
-console.log(`architecture self-test: ${cases} cases ok`);
+
+main();
