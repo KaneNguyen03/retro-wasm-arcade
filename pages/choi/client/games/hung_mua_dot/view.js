@@ -8,14 +8,14 @@ export const EAVE = 3.75;
 export const JAR = [1.55, -.15, 2];
 export const CAMERA = { at: [0, 6.6, 13.4], to: [0, 1.8, 0] };
 const DEEP = Math.hypot(...CAMERA.at.map((x, i) => x - CAMERA.to[i]));
-const WIDE = 2.55, TALL = 3.9;
+const WIDE = 2.55, TALL = 3.9, UPRIGHT = 4.25;
 
 export const columnX = i => (i - (COLS - 1) / 2) * SPAN;
-const half = aspect => Math.max(WIDE / aspect, TALL);
+const half = aspect => Math.max(WIDE / aspect, aspect < 1 ? UPRIGHT : TALL);
 export const fov = aspect => 2 * Math.atan(half(aspect) / DEEP) * 180 / Math.PI;
 export const above = aspect => .8 * (half(aspect) - TALL) - .12;
 export const daylight = tick => smooth(clamp((tick / NIGHT - .9) / .1));
-export const fingerX = (px, width, height) => (2 * px / width - 1) * Math.max(WIDE, TALL * width / height);
+export const fingerX = (px, width, height) => (2 * px / width - 1) * half(width / height) * width / height;
 export const columnAt = x => clamp(Math.round(x / SPAN + (COLS - 1) / 2), 0, COLS - 1);
 
 export const FALL = 20;
