@@ -46,7 +46,7 @@ export function isBoardMode(x: unknown): x is string {
 /** How a board game ended when its 20 minutes were up: after the ways of winning in the rules (`BoardView.how`). */
 export const BOARD_TIME_UP = 5;
 
-/** The board game: a connected player who missed this many steps in a row, about a minute and a half, is not there. */
+/** The board game: a connected player who missed this many steps in a row is not there. */
 export const BOARD_MISSED_MOST = 20;
 
 /** Why the sockets of a board game or a game for two close (4006) when the game is switched off. */
@@ -89,6 +89,10 @@ export const CLOCK = {
   away: 1_500,
   /** The board game: the least time from one accepted step to a person's next. It bounds the storage writes a script can cause. */
   boardStep: 1_000,
+  /** The board game: what each accepted step adds to the time the pages need to show what happened, before a connected player's clock starts. */
+  boardReplay: 5_000,
+  /** The board game: the most that clock ever starts after the last accepted step, and how long after the deal it starts (the page builds its board). */
+  boardReplayMost: 15_000,
   /** A game for two: the least time from one accepted move to the next, for the same reason. */
   duelMove: 300,
   /** A bot's pause before its move. */
@@ -135,6 +139,9 @@ export const BOARD_MISSED_ANYWHERE = CLOCK.seatHold / CLOCK.away;
 
 /** Consecutive timeouts after which a seat is "away" (a bot moves quickly for it). */
 export const AWAY_AFTER = 2;
+
+/** The board game: how often an "away" player who says they are back gets one more step at the full clock before they take a step again. */
+export const BOARD_BACKS = 3;
 
 /** Bot names, by the order bots sit. Robots of our own, as offline. */
 export const BOT_NAMES = ["ECHO", "VOLT", "BIT", "NOVA", "ZIP"];

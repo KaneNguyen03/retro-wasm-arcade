@@ -125,7 +125,8 @@ is kept (a host's removal, say); then the table stops.
   but it can tell from what was stored, with no write: an alarm runs every
   turn when it is due, and a failed event tries again within 30 s, so a
   hand in play whose turn began more than a full turn (`CLOCK.turn`: 20 s
-  in Tiến lên, 15 s in Poker) plus `CLOCK.cutShort` (2 minutes) before the
+  in Tiến lên, 15 s in Poker; in the board game it counts from `shownAt`)
+  plus `CLOCK.cutShort` (2 minutes) before the
   next instance's first call was cut short, and is voided the same way.
   The rule runs only where recovery runs: at a new instance's first call,
   at the first call after a timed-out event, and at the call that reads
@@ -388,13 +389,13 @@ one (`arcadeNet.board`): switching production on takes that line as well as
 - **Nobody there:** when everyone left, was offline for two minutes or missed 20
   steps in a row, the game ends and the room goes back to waiting with their
   seats free. During a game only an accepted step counts as being there, not a
-  START or another command. Steps missed while offline count too: after 80 since
+  START or another command. Steps missed while offline or after leaving count too: after 80 since
   the last one they took or the deal, a player is not there even if they keep
   reconnecting (80 is the most the two minutes a seat is held can hold). Whoever was waiting for a seat gets it, and the room
   then waits as before any first game: for START, or three minutes with two at
   the table. With nobody waiting, no new game is dealt.
 - **Writes:** each accepted step is saved, about a write a step and an alarm
-  every 20 seconds. A person's step comes at least a second after the last, and
+  a step that is waited for (35 seconds at most). A person's step comes at least a second after the last, and
   a game stops at about 800 writes (`TABLE_LIMITS.boardWritesMost`, looked at
   between steps). A deal needs room for 240 (`boardWritesHold`) and the
   writes are billed 40 at a time while the game goes on. Once a bill finds the
@@ -402,7 +403,35 @@ one (`arcadeNet.board`): switching production on takes that line as well as
   left before the hard stop. By the awake-time line, all board games of a day
   together write at most about 25,000 of the tables' 80,000.
 - **Time:** 20 seconds a step, then the server's bot takes it; 1.5 seconds for a
-  player who left, is offline or missed two in a row.
+  player who left, is offline or missed two in a row ("away").
+- **The fair clock:** the 20 seconds start when the pages have had time to show
+  what happened, not when the server took the last step. Each accepted step adds
+  5 seconds (`CLOCK.boardReplay`), what is not used up yet carries over, and the
+  clock never starts more than 15 seconds after the last accepted step
+  (`CLOCK.boardReplayMost`), which is also the wait after the deal, while the
+  page builds its board. So a step lasts at most 35 seconds. The server alone
+  works it out (`boardShownAt`) and keeps it with the game (`shownAt`); only an
+  accepted step moves it. `turnLeft` and `turnTotal` include it. Bots and
+  players who left, are offline or are away get none of it: their wait counts
+  from the last step.
+- **Coming back:** an away player's 1.5 seconds end before their page can ask
+  them, so the page sends `{"t":"back"}` when they tap. They then get one step at
+  the full clock; taking it makes them a player like any other, missing it makes
+  them away again. It works three times for each seat (`BOARD_BACKS`), then the
+  answer is `spent` until that seat takes a step. So between two steps of its own
+  a seat gains at most 3 x 33.5, about 100 seconds, and holds the others up for at
+  most five full steps, 175 seconds, besides the short ones. It does not clear
+  the missed steps. A player who is not away is answered `already`, and outside
+  a board game in play, or without a seat, the answer is `not_now`. During a
+  game a reaction or a new connection does not end being away either, and a step
+  that ran out after the player went offline or left counts towards it if it took
+  more than 3 seconds.
+- **How long a game without steps lasts:** two silent connected players are gone
+  after about 20 missed steps each: four steps of at most 35 seconds and the rest
+  of 1.5, at most about 3.3 minutes, or 6.6 if each also sends `back` three
+  times. A bot in the third seat adds only its own steps, about half a minute.
+  Scripts that also drop and reconnect, or leave and rejoin, can miss 80 steps
+  each: about 13 minutes for two. Three can reach the 20 minutes that end every game.
 - **After an eviction** the table plays the stored steps again from the seed: at
   most about 800, since each was a write. That took 0.3 s for 2,000 steps
   in Node on a busy machine.
@@ -1787,7 +1816,7 @@ results ──(no one left)──> waiting ──(10 min empty)──> closed (s
   - **On the alarm:** a waiting room with anyone in it (a host alone in a
     private room, players whose seats are held) has an alarm for the
     refresh, no later than 20 minutes after the last report. In a hand and
-    its results an alarm comes anyway (every turn, 20 s at most, and at the
+    its results an alarm comes anyway (every turn, 35 s at most, and at the
     end of the results, 60 s at most), and the refresh goes with the first
     event or alarm after it falls due.
   - **It stops** once nobody sits there: an empty table waiting to close has

@@ -18,7 +18,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { AWAY_AFTER, BOARD_MISSED_ANYWHERE, BOARD_MISSED_MOST, BOARD_TIME_UP, BOT_NAMES, CLOCK, CLOSED_SWITCHED_OFF, DUELS, GameId, IDLE_HANDS, isBoardMode, isDuel, isGame, isRoom, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS } from "./config";
+import { AWAY_AFTER, BOARD_BACKS, BOARD_MISSED_ANYWHERE, BOARD_MISSED_MOST, BOARD_TIME_UP, BOT_NAMES, CLOCK, CLOSED_SWITCHED_OFF, DUELS, GameId, IDLE_HANDS, isBoardMode, isDuel, isGame, isRoom, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS } from "./config";
 import { isRevoked } from "../auth/api";
 import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "../coins/api";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
@@ -40,7 +40,7 @@ const RUN_FALLBACK_MS = CHAIN_MOVES * CLOCK.bot + FALLBACK_MS;
 const IO_TIMEOUT_MS = 5_000;
 const RETRY_AFTER_TIMEOUT_MS = 30_000;
 import { coreGeneration } from "../core";
-import { BoardHand, boardBuild, boardRules, isBoardStep } from "./rules_board";
+import { BoardHand, boardBuild, boardRules, boardShownAt, isBoardStep } from "./rules_board";
 import { DuelHand, duelRules, isDuelMove } from "./rules_duel";
 import { Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, View } from "./rules";
 
@@ -59,8 +59,10 @@ export interface Seat {
   timeouts: number;
   /** The same across hands, while connected: only the seat's own socket sets it back, by a move, PLAY AGAIN or a host's command, and a board game's deal (a private room's host at AWAY_AFTER hands the room on). */
   missed?: number;
-  /** The board game: steps missed while offline since the last one they took or the deal. */
+  /** The board game: steps missed while offline, or after they left, since the last one they took or the deal. */
   missedOffline?: number;
+  /** The board game: how often they said they are back since the last step they took or the deal (BOARD_BACKS). */
+  backs?: number;
   /** The human left during the hand: a bot plays it out, then the seat is freed. */
   left: boolean;
   /** A human waiting to take this bot's seat when the hand ends; `connected`: their socket opened while they waited, so seated offline they get CLOCK.seatHold, not CLOCK.ticket. */
@@ -105,6 +107,8 @@ export interface HandState {
   moves: [number, number][];
   startedAt: number;
   turnSince: number;
+  /** The board game: when the pages have shown every accepted step (`boardShownAt`), and a connected player's clock starts; absent: `turnSince`. */
+  shownAt?: number;
   /** The escrow reference, when stakes are held. */
   ref: string | null;
   escrow: "none" | "holding" | "held" | "settling" | "settled" | "refunded";
@@ -314,6 +318,7 @@ function absent(x: Seat, now: number): boolean {
 function isHere(x: Seat): void {
   delete x.missed;
   delete x.missedOffline;
+  delete x.backs;
 }
 
 function randomSeed(): bigint {
@@ -374,6 +379,10 @@ function freeSeat(s: TableState): number {
 
 function seatsLocked(s: TableState): boolean {
   return s.phase === "playing" || (s.phase === "results" && gameOf(s) === "board");
+}
+
+function inBoardGame(s: TableState): boolean {
+  return gameOf(s) === "board" && s.phase === "playing";
 }
 
 /** A Poker seat's starting chips (practice chips, handed out at sit-down). */
@@ -1055,7 +1064,7 @@ export class CardTable extends DurableObject<Env> {
     if (seat) {
       seat.offlineSince = null;
       delete seat.graceUntil;
-      seat.timeouts = 0;
+      if (!inBoardGame(s)) seat.timeouts = 0;
       seat.connectedOnce = true;
       seat.keyHash = t.keyHash;
       if (t.ipKey) {
@@ -1223,6 +1232,15 @@ export class CardTable extends DurableObject<Env> {
         traffic.moves += 1;
         return;
       }
+      case "back": {
+        if (seatIndex < 0 || !inBoardGame(s)) return refuse("not_now");
+        const seat = s.seats[seatIndex];
+        if (seat.timeouts < AWAY_AFTER) return already();
+        if ((seat.backs ?? 0) >= BOARD_BACKS) return this.reply(ws, { t: "refused", reason: "spent", for: kind });
+        seat.backs = (seat.backs ?? 0) + 1;
+        seat.timeouts = AWAY_AFTER - 1;
+        return this.commit();
+      }
       case "start":
         if (s.kind !== "private" || s.host !== meta.account) return refuse("not_host");
         if (s.phase === "waiting" && s.startRequested) {
@@ -1377,7 +1395,7 @@ export class CardTable extends DurableObject<Env> {
         if (now - last < REACTION_GAP_MS) return refuse("too_soon");
         this.reacted.set(meta.account, now);
         // A player who reacts is at the table: no longer "away".
-        if (seatIndex >= 0) s.seats[seatIndex].timeouts = 0;
+        if (!inBoardGame(s)) s.seats[seatIndex].timeouts = 0;
         const out = JSON.stringify({ t: "react", seat: seatIndex, id: msg.id });
         for (const w of this.ctx.getWebSockets()) {
           try {
@@ -1649,7 +1667,7 @@ export class CardTable extends DurableObject<Env> {
       await this.commit();
     }
     const s = this.state;
-    if (s?.phase === "playing" && s.hand && !this.handOver() && (this.voidOnReload || this.now() - s.hand.turnSince > CLOCK.turn[gameOf(s)] + CLOCK.cutShort)) {
+    if (s?.phase === "playing" && s.hand && !this.handOver() && (this.voidOnReload || this.now() - (s.hand.shownAt ?? s.hand.turnSince) > CLOCK.turn[gameOf(s)] + CLOCK.cutShort)) {
       await this.abort("tables_full");
       await this.commit();
     }
@@ -1831,9 +1849,11 @@ export class CardTable extends DurableObject<Env> {
           this.lastTickMoved = true;
           continue;
         }
-        if (seat.kind === "human" && seat.offlineSince === null && !seat.left && seat.timeouts < AWAY_AFTER) seat.timeouts += 1;
-        if (seat.kind === "human" && seat.offlineSince === null && !seat.left) seat.missed = (seat.missed ?? 0) + 1;
-        else if (seat.kind === "human" && !seat.left && gameOf(s) === "board") seat.missedOffline = (seat.missedOffline ?? 0) + 1;
+        const here = seat.offlineSince === null && !seat.left;
+        const waited = here || (gameOf(s) === "board" && now - h.turnSince > 2 * CLOCK.away);
+        if (seat.kind === "human" && waited && seat.timeouts < AWAY_AFTER) seat.timeouts += 1;
+        if (seat.kind === "human" && here) seat.missed = (seat.missed ?? 0) + 1;
+        else if (seat.kind === "human" && gameOf(s) === "board") seat.missedOffline = (seat.missedOffline ?? 0) + 1;
         const level = seat.kind === "bot" ? seat.level : 1;
         let refused: string | null;
         try {
@@ -1905,7 +1925,7 @@ export class CardTable extends DurableObject<Env> {
     if (seat.kind === "bot") return since + CLOCK.bot;
     if (this.autoPass() || (auto && this.autoMove(turn) !== null)) return since + CLOCK.auto;
     if (seat.left || seat.offlineSince !== null || seat.timeouts >= AWAY_AFTER) return since + CLOCK.away;
-    return since + CLOCK.turn[gameOf(s)];
+    return (s.hand!.shownAt ?? since) + CLOCK.turn[gameOf(s)];
   }
 
   private handOver(): boolean {
@@ -1937,6 +1957,7 @@ export class CardTable extends DurableObject<Env> {
     h.moves.push([seat, move]);
     this.gameKey = `${h.n}:${h.seed}:${h.moves.length}`;
     h.turnSince = this.now();
+    if (gameOf(s) === "board") h.shownAt = boardShownAt(h.shownAt ?? h.turnSince, h.turnSince);
     if (!bot) s.seats[seat].acted = true;
     return null;
   }
@@ -2150,6 +2171,7 @@ export class CardTable extends DurableObject<Env> {
     };
     if (gameOf(s) === "board") {
       s.hand.build = boardBuild();
+      s.hand.shownAt = now + CLOCK.boardReplayMost;
       s.seats.forEach(isHere);
     }
     if (isDuel(gameOf(s))) s.hand.build = String(duelRules());

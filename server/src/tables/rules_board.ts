@@ -1,4 +1,5 @@
 import { core, coreGeneration, guarded, readOut } from "../core";
+import { CLOCK } from "./config";
 import { REFUSALS } from "./rules";
 
 const STEP_END = 2 ** 50;
@@ -18,6 +19,11 @@ export function boardRules(): number {
 /** What a game is dealt under: it never goes on under another build. */
 export function boardBuild(): string {
   return `${guarded(() => core().tl_abi_version())}.${boardRules()}`;
+}
+
+/** When the pages have shown a step accepted at `now`, if they had shown those before it at `before`. */
+export function boardShownAt(before: number, now: number): number {
+  return Math.min(Math.max(before, now) + CLOCK.boardReplay, now + CLOCK.boardReplayMost);
 }
 
 export interface BoardView {

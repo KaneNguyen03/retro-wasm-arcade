@@ -1,7 +1,7 @@
 import { online } from './online.js';
 import { record } from './record.js';
 
-const TICK = 250, LAST_MINUTES = 120;
+const TICK = 250, LAST_MINUTES = 120, BACK_GAP = 3_000;
 const WHY = {
   4001: 'replaced', 4002: 'closed', 4003: 'signedout', 4004: 'removed', 4005: 'daily', 4006: 'full', 4007: 'daily', 4008: 'rate',
   bad_game: 'off', switched_off: 'off', bad_mode: 'off', unknown_room: 'nocode', wrong_game: 'nocode', table_full: 'roomfull', room_full: 'roomfull', removed: 'removed', seat_lost: 'seatlost',
@@ -13,7 +13,7 @@ export const abortKey = reason => 'e' + (Object.hasOwn(ABORTED, reason) ? ABORTE
 
 export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, interrupt, time, play, stop }) => {
   const net = window.arcadeTables, allowed = !!window.arcadeNet?.board, game = record();
-  let state = null, heardAt = 0, view = '', drawn = '', launched = 0, prompted = 0, asking = false, quiet = false, sending = false, timer = 0;
+  let state = null, heardAt = 0, view = '', drawn = '', launched = 0, prompted = 0, asking = false, quiet = false, sending = false, timer = 0, askedBack = -Infinity, spent = 0;
   const vi = () => lang() == 'vi' ? 1 : 0;
   const query = (more = {}) => {
     const kept = new URLSearchParams(location.search), api = kept.get('api');
@@ -146,6 +146,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
   const heard = msg => {
     if (msg.t == 'refused') {
       if (msg.for == 'board') game.refused(msg.reason);
+      if (msg.for == 'back' && msg.reason == 'spent') spent = launched;
       return;
     }
     if (msg.t != 'state' || msg.game != 'board') return;
@@ -159,6 +160,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
     state = msg;
     heardAt = performance.now();
     quiet = false;
+    if (!isAway()) spent = 0;
     if (!was) history.replaceState(null, '', location.pathname + query());
     const { hand, result, phase, you } = msg, dealt = hand && you >= 0 && hand.seated >>> you & 1;
     if (result?.aborted) { game.ended = null; if (launched || view == 'message') say(abortKey(result.aborted), () => { net.send({ t: 'again' }); waiting(); }, 'again'); else waiting(); return; }
@@ -173,6 +175,12 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
     waiting();
   };
 
+  const isAway = () => view == 'play' && state?.phase == 'playing' && state.seats[state.you]?.away;
+  const back = () => {
+    if (!isAway() || spent == launched || performance.now() - askedBack < BACK_GAP) return;
+    askedBack = performance.now();
+    net.send({ t: 'back' });
+  };
   const tick = () => {
     if (asking) {
       const asked = net.prompt();
@@ -195,7 +203,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
     else if (view == 'play') time(-1, 0, false);
     const whole = playing ? Math.max(0, Math.ceil((state.hand.gameLeft - (now - heardAt)) / 1000)) : Infinity;
     const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    note(quiet ? '' : status == 4 ? t('reconnecting') : sending ? t('sendingstep') : whole <= LAST_MINUTES ? t('lastminutes', clock(whole)) : '');
+    note(quiet ? '' : status == 4 ? t('reconnecting') : sending ? t('sendingstep') : isAway() ? t(spent == launched ? 'awayout' : 'awaytap') : whole <= LAST_MINUTES ? t('lastminutes', clock(whole)) : '');
     const soon = state?.startsIn == null ? 0 : Math.max(0, Math.ceil((state.startsIn - (now - heardAt)) / 1000));
     const line = $('#room .soon');
     if (view == 'wait' && line) line.textContent = state.phase == 'waiting' && state.seats.filter(x => x.kind != 'empty').length > 1 ? t('startsin', clock(soon)) : '';
@@ -233,6 +241,8 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
     },
   };
   $('#friends').onclick = () => { cue('tap'); menu(); };
+  addEventListener('pointerdown', back, true);
+  addEventListener('keydown', back, true);
   addEventListener('keydown', e => { if (e.key == 'Escape' && view == 'menu' && !document.querySelector('#arcade-sheet')) close(); });
   return api;
 };
