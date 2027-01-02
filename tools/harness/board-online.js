@@ -20,11 +20,12 @@ module.exports = async function runBoard(browser, site, api, opts) {
   const check = (name, ok, detail = "") => rec.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
   const players = [];
 
-  const open = async (view, query) => {
+  const open = async (view, query, prepare = () => {}) => {
     const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr, hasTouch: view.touch, isMobile: view.touch });
     const page = await context.newPage();
     const p = { context, page, view, sent: [], refused: [] };
     players.push(p);
+    prepare(p);
     page.on("pageerror", (e) => rec.issues.push({ kind: "page error", text: `${view.name}: ${e}` }));
     page.on("websocket", (ws) => {
       ws.on("framesent", (f) => {
@@ -113,7 +114,23 @@ module.exports = async function runBoard(browser, site, api, opts) {
     check("the invite link opens the room's mode with its code", link.pathname === `/${MODE}/` && link.searchParams.get("room") === code, link.href);
     check("alone, START is off", await a.page.isDisabled('#room [data-k="start"]'));
 
-    const b = await open(PHONE, { lang: "en", room: code.toLowerCase() });
+    const b = await open(PHONE, { lang: "en", room: code.toLowerCase(), name: "Planted" }, (p) => {
+      p.asked = [];
+      p.page.on("request", (r) => { if (r.url().startsWith(api.url) && r.method() === "POST") p.asked.push(new URL(r.url()).pathname); });
+    });
+    const offered = async () => {
+      await b.page.waitForSelector("#arcade-sheet input", { timeout: WAIT });
+      return b.page.evaluate(() => [localStorage.getItem("retro-wasm-arcade:profile.nickname"), document.querySelector("#arcade-sheet input").value]);
+    };
+    const planted = await offered();
+    check("a name in an invite link is not taken: the sheet asks, and nothing is saved or sent before OK", planted[0] === null && planted[1] !== "Planted" && b.asked.length === 0, `${planted.join(" / ")}; ${b.asked.join(", ") || "no request"}`);
+    await b.page.evaluate((mode) => localStorage.setItem(`retro-wasm-arcade:${mode}.name`, "Typed"), MODE);
+    const plain = new URL(b.page.url());
+    plain.searchParams.delete("name");
+    plain.searchParams.set("room", code);
+    await b.page.goto(plain.href);
+    const kept = await offered();
+    check("on an invite link a name typed here before is only offered: nothing is saved as nickname or sent before OK", kept[0] === null && kept[1] === "Typed" && b.asked.length === 0, `${kept.join(" / ")}; ${b.asked.join(", ") || "no request"}`);
     await named(b, "Bảo");
     await shows(b, "wait");
     await a.page.waitForSelector('#room [data-k="start"]:not(:disabled)', { timeout: WAIT });
@@ -157,8 +174,9 @@ module.exports = async function runBoard(browser, site, api, opts) {
     check("no step went out faster than the server takes them", players.every((p) => !p.refused.includes("too_fast")), players.map((p) => p.refused.join("+") || "none").join(", "));
     await a.page.click("#eleave", { timeout: WAIT });
     await a.page.waitForURL("**/board/**", { timeout: WAIT });
-    await a.page.click("#friends");
-    check("leaving goes back to the chooser, which leads to rooms too", (await a.page.getAttribute(`#${MODE}`, "href")).includes("friends=1"));
+    await a.page.click("#friends", { timeout: WAIT });
+    await shows(a, "menu");
+    check("leaving goes back to the chooser, whose friends button opens the room menu", new URL(a.page.url()).pathname.endsWith(`/${MODE}/`), new URL(a.page.url()).pathname);
   } catch (e) {
     rec.issues.push({ kind: "harness", text: `${e.stack || e}\nviews: ${players.map((p) => `${p.view.name} ${p.state?.phase} ply ${ply(p)}`).join(", ")}` });
   } finally {

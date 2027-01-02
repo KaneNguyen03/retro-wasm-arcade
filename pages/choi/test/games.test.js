@@ -32,7 +32,7 @@ const bundler = (dir, files = ['shared-AAAA1111.js'], alone = files) => async ({
     ...games.map(name => ({ path: join(outdir, `${name}.js`), text: readFileSync(join(dir, 'client/games', dirname(name), 'main.js'), 'utf8') })),
   ] };
 };
-const DEMO = { id: 'demo', vi: 'Thử <máy>', en: 'Demo', listed: false };
+const DEMO = { id: 'demo', vi: 'Thử <máy>', en: 'Demo', listed: false, how: { vi: 'Chạm', en: 'Tap' } };
 
 const fixture = (run) => async () => {
   const dir = mkdtempSync(join(tmpdir(), 'choi-'));

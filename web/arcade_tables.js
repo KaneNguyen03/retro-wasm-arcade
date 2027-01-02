@@ -9,6 +9,7 @@
 // arcade_net.js does); messages to it are JSON the wasm writes.
 //
 //   arcade_tables_available() -> u32     1 when a server is set
+//   arcade_tables_duel() -> u32          1 when it has rooms for two (caro)
 //   arcade_tables_join(kind, ptr, len)   1 quick join (arg: room), 2 open a
 //                                        private room (arg: room), 3 join a
 //                                        private room (arg: code), 4 back to a
@@ -39,7 +40,8 @@
 //   arcade_tables_enter_code(flags)      ask for a room code (in the page's
 //                                        sheet, web/arcade_sheet.js), then
 //                                        join it; flags: 1 Vietnamese, 2 a
-//                                        Poker room, 8 Bomb Factory
+//                                        Poker room, 8 Bomb Factory, 16
+//                                        caro
 //   arcade_tables_prompt() -> u32        code prompts closed so far (times
 //                                        4), plus how the last one ended:
 //                                        0 cancelled, 1 a join began,
@@ -70,6 +72,12 @@
   var SEAT_MS = 30 * 60000;
   var CODE = "[" + ARCADE_PROTO.ROOM_CODE_ALPHABET + "]{" + ARCADE_PROTO.ROOM_CODE_LENGTH + "}";
   var CODE_RE = new RegExp("^" + CODE + "$");
+  var OTHER;
+  try {
+    OTHER = new RegExp("[^\\p{L}\\p{N}]", "gu");
+  } catch (e) {
+    OTHER = /[^0-9A-Za-z]/g;
+  }
   var FINAL = [
     ARCADE_PROTO.CLOSE_REPLACED,
     ARCADE_PROTO.CLOSE_TABLE_CLOSED,
@@ -114,13 +122,15 @@
   var sitAgain = false;
   var listener = null;
   var called = "";
+  var unsure = false;
 
   function prefix(id) {
     if (listener) {
       return id === "board" ? "board:" : "";
     }
     var arenaOn = id === "bomb_factory" && Boolean(window.arcadeNet && window.arcadeNet.arena);
-    return id === "poker" || arenaOn ? id + ":" : "";
+    var duelOn = id === "caro" && Boolean(window.arcadeNet && window.arcadeNet.duel);
+    return id === "poker" || arenaOn || duelOn ? id + ":" : "";
   }
 
   try {
@@ -168,9 +178,16 @@
     return window.arcadeNet && window.arcadeNet.base ? window.arcadeNet : null;
   }
 
+  function wake() {
+    if (window.arcadeWake) {
+      window.arcadeWake();
+    }
+  }
+
   function fail(code) {
     status = 5;
     error = code || "error";
+    wake();
   }
 
   function push(obj) {
@@ -178,13 +195,21 @@
       listener(obj);
       return;
     }
-    queue.push(window.arcadeNet.flatten(obj, "", []).join("\n"));
+    queue.push({ text: window.arcadeNet.flatten(obj, "", []).join("\n"), at: clock() });
     // A page that stopped reading (hidden tab) does not grow without end:
     // keep the newest messages, the state messages are complete each time.
     var most = arena ? 3000 : 200;
     if (queue.length > most) {
       queue.splice(0, queue.length - most);
     }
+    wake();
+  }
+
+  function oldest() {
+    var age = clock() - queue[0].at;
+    return queue[0].text.replace(/^hand\.turnLeft=(\d+)$/m, function (_, left) {
+      return "hand.turnLeft=" + Math.max(0, Math.round(left - age));
+    });
   }
 
   function clock() {
@@ -234,7 +259,7 @@
     }
   }
 
-  function wake() {
+  function comeBack() {
     if (leaving || !table) {
       return;
     }
@@ -254,11 +279,11 @@
 
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "visible") {
-      wake();
+      comeBack();
     }
   });
-  window.addEventListener("pageshow", wake);
-  window.addEventListener("online", wake);
+  window.addEventListener("pageshow", comeBack);
+  window.addEventListener("online", comeBack);
 
   function roomLink(code) {
     return window.location.origin + window.location.pathname + "?room=" + code + "&g=bomb_factory";
@@ -324,15 +349,17 @@
       });
     };
     var opts = {
-      body: t("Others at the table see it. You can change it later in Profile.", "Người cùng bàn sẽ thấy tên này. Bạn có thể đổi sau trong Hồ sơ."),
+      body: listener ? t("Others in the room see it.", "Người cùng phòng sẽ thấy tên này.") : t("Others at the table see it. You can change it later in Profile.", "Người cùng bàn sẽ thấy tên này. Bạn có thể đổi sau trong Hồ sơ."),
       max: ARCADE_PROTO.NICKNAME_MAX,
       extra: [t("Another name", "Tên khác"), function () {
         return suggestion(vi);
       }],
       check: check,
     };
-    return window.arcadeSheet.ask(t("Your name at the tables", "Tên của bạn ở bàn chơi"), called || suggestion(vi), opts).then(function (name) {
-      return name !== null;
+    return Promise.resolve(called && !unsure ? check(called) : " ").then(function (why) {
+      return !why || window.arcadeSheet.ask(t("Your name at the tables", "Tên của bạn ở bàn chơi"), called || suggestion(vi), opts).then(function (name) {
+        return name !== null;
+      });
     });
   }
 
@@ -478,9 +505,8 @@
       window.clearTimeout(retryTimer);
       retryTimer = 0;
       status = 3;
-      if (arena) {
-        typed = "";
-      }
+      wake();
+      typed = "";
       window.clearTimeout(stable);
       stable = window.setTimeout(function () {
         retries = 0;
@@ -519,6 +545,7 @@
       drop();
       if (leaving) {
         status = 6;
+        wake();
         return;
       }
       if (arena && e.code === ARCADE_PROTO.CLOSE_SIGNED_OUT && !sitAgain) {
@@ -554,6 +581,7 @@
       return;
     }
     status = 4;
+    wake();
     retries += 1;
     window.clearTimeout(retryTimer);
     retryTimer = 0;
@@ -598,6 +626,7 @@
     queue = [];
     store(null);
     status = 6;
+    wake();
   }
 
   function say(lang, en, vi) {
@@ -608,7 +637,7 @@
     if (!link) {
       return;
     }
-    var text = arena || listener ? say(lang, "Join my room at Neon Arcade", "Vào phòng của mình ở Neon Arcade") : say(lang, "Join my card table at Neon Arcade", "Vào bàn bài của mình ở Neon Arcade");
+    var text = arena || listener || game === "caro" ? say(lang, "Join my room at Neon Arcade", "Vào phòng của mình ở Neon Arcade") : say(lang, "Join my card table at Neon Arcade", "Vào bàn bài của mình ở Neon Arcade");
     if (navigator.share) {
       navigator.share({ title: "Neon Arcade", text: text, url: link }).catch(function () {});
       return;
@@ -622,10 +651,25 @@
     });
   }
 
+  function codeIn(raw) {
+    var m = new RegExp("[?&]room=(" + CODE + ")", "i").exec(raw);
+    var code = (m ? m[1] : raw).toUpperCase().replace(/[^0-9A-Z]/g, "");
+    return CODE_RE.test(code) ? code : "";
+  }
+
   function enterCode(flags) {
     var lang = flags & 1;
-    var requested = listener ? "board" : flags & 8 ? "bomb_factory" : flags & 2 ? "poker" : "tien_len";
-    var asked = window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), flags & 8 ? typed : "");
+    var requested = listener ? "board" : flags & 8 ? "bomb_factory" : flags & 16 ? "caro" : flags & 2 ? "poker" : "tien_len";
+    var length = ARCADE_PROTO.ROOM_CODE_LENGTH;
+    var opts = listener && {
+      body: say(lang, "A code has " + length + " letters and digits. A link works too.", "Mã có " + length + " chữ và số. Dán cả liên kết cũng được."),
+      check: function (raw) {
+        var n = Array.from(raw.normalize("NFC").replace(OTHER, "")).length;
+        typed = raw;
+        return codeIn(raw) ? "" : n === length ? say(lang, "A code has only A to Z and 2 to 9, without I, L and O.", "Mã chỉ có A đến Z và 2 đến 9, không có I, L, O.") : say(lang, "A code has " + length + " characters, this has " + n + ".", "Mã có " + length + " ký tự, ở đây có " + n + ".");
+      },
+    };
+    var asked = window.arcadeSheet.ask(listener ? say(lang, "Room code", "Mã phòng") : say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), listener || flags & 8 ? typed : "", opts);
     prompted |= 3;
     asked.then(function (raw) {
       var closed = ((prompted >> 2) + 1) * 4;
@@ -636,14 +680,8 @@
       if (raw === null) {
         return;
       }
-      var code = raw.toUpperCase().replace(/[^0-9A-Z]/g, "");
-      // Also accept a pasted link.
-      var m = new RegExp("[?&]room=(" + CODE + ")", "i").exec(raw);
-      if (m) m[1] = m[1].toUpperCase();
-      if (m) {
-        code = m[1];
-      }
-      if (!CODE_RE.test(code)) {
+      var code = codeIn(raw);
+      if (!code) {
         prompted = closed + 2;
         return;
       }
@@ -664,6 +702,9 @@
     importObject.env.arcade_tables_available = function () {
       return net() ? 1 : 0;
     };
+    importObject.env.arcade_tables_duel = function () {
+      return net() && net().duel ? 1 : 0;
+    };
     importObject.env.arcade_tables_join = function (kind, ptr, len) {
       join(kind, UTF8ToString(ptr, len));
     };
@@ -679,9 +720,9 @@
       }
       if (cap === 0) {
         // Asked only whether there is a message, and how long.
-        return new TextEncoder().encode(queue[0]).length;
+        return new TextEncoder().encode(oldest()).length;
       }
-      var n = writeString(queue[0], ptr, cap);
+      var n = writeString(oldest(), ptr, cap);
       if (n <= cap) {
         queue.shift();
       }
@@ -729,9 +770,10 @@
 
   // What the browser check reads.
   window.arcadeTables = {
-    listen: function (heard, name) {
+    listen: function (heard, name, ask) {
       listener = heard;
       called = name || "";
+      unsure = Boolean(ask);
     },
     linked: function () {
       var code = startRoom;
@@ -760,5 +802,5 @@
       return table;
     },
   };
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_tables", version: 3 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_tables", version: 4 });
 })();

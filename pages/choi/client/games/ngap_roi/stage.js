@@ -8,13 +8,13 @@ import { branch, truck, walker } from './things.js';
 import { RISE, along, dip, ride, roadY, swellAhead, truckAhead, waterY } from './view.js';
 
 const SUN = [2, 8, 3];
-const SKY = 0xbfdce6, HAZE = [30, 62];
+const SKY = 0xbfdce6, HAZE = [30, 62], TRAIL = 5;
 const SPARES = 4, AHEAD = 60, BEHIND = 6, NEAR = 14, GONE = -12;
 
 const outlined = thing => {
   const lines = [];
   thing.root.traverse(mesh => { if (mesh.material?.isShaderMaterial) lines.push(mesh); });
-  return Object.assign(thing, { show(ahead) { for (const line of lines) line.visible = ahead < HAZE[0]; } });
+  return Object.assign(thing, { show(ahead) { for (const line of lines) line.visible = ahead + TRAIL + 1 < HAZE[0]; } });
 };
 
 export function stage(canvas, calm, lost, best) {
@@ -70,7 +70,7 @@ export function stage(canvas, calm, lost, best) {
       lorry.apply(waterY(state) - roadY(state, spot), time, calm);
 
       back = calm ? 0 : follow(back, state.speed / TOP, seconds / 4, false);
-      cam.position.set(.3, 4.1, z + 5 + back);
+      cam.position.set(.3, 4.1, z + TRAIL + back);
       cam.lookAt(.1, .3, z - 5.5);
       const lit = Math.round(z);
       sun.position.set(SUN[0] * 1.5, SUN[1] * 1.5, SUN[2] * 1.5 + lit);

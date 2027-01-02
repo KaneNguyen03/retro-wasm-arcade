@@ -18,7 +18,7 @@ export const CHAIN = 110;
 export const MOST = 5;
 export const NOTICE = 9;
 export const LAND = 80;
-export const GRACE = 6;
+export const GRACE = 15;
 export const KEEN = 480;
 export const WORN = 120;
 export const NEWS = { moth: 2, tiger: 3, fan: 4 };
@@ -58,7 +58,7 @@ function shine(state, { on, x, y }) {
 }
 
 function enter(state, kind) {
-  const bug = { id: state.made, kind, x: draw(state, 2) * WIDTH, y: between(state, 1700, 3700), tx: 0, ty: 0, mood: 'roam', thirst: patience(state), seen: 0, keen: KEEN, tired: 0, drawn: 0, bored: 0, left: 0 };
+  const bug = { id: state.made, kind, x: draw(state, 2) * WIDTH, y: between(state, 1700, 3700), tx: 0, ty: 0, mood: 'roam', thirst: patience(state), seen: 0, keen: KEEN, tired: 0, drawn: 0, lost: 0, bored: 0, left: 0 };
   state.made += 1;
   state.bugs.push(aimless(state, bug));
 }
@@ -92,11 +92,14 @@ function fly(state, bug) {
   else if (beam.on && near(beam, bug, bug.mood == 'follow' ? LEASH : BEAM)) {
     if (bug.mood == 'follow') bug.seen = 0;
     else if (++bug.seen >= NOTICE) {
-      if (bug.mood != 'roam' && ++bug.drawn > 1) bug.keen -= WORN;
+      if (bug.mood != 'roam' && ++bug.drawn > 1) {
+        bug.keen -= Math.min(WORN, tick - bug.lost);
+        state.event ||= 'worn';
+      }
       Object.assign(bug, { mood: 'follow', seen: 0 });
     }
   } else if (bug.mood != 'follow') bug.seen = 0;
-  else if (++bug.seen > GRACE) Object.assign(aimless(state, bug), { mood: 'roam', seen: 0 });
+  else if (++bug.seen > GRACE) Object.assign(aimless(state, bug), { mood: 'roam', seen: 0, lost: tick });
 
   if (bug.mood == 'follow') {
     const [x, y] = RING[((tick >> 3) + 3 * bug.id) % RING.length];

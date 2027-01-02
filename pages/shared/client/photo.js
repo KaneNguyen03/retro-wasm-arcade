@@ -1,12 +1,35 @@
 import { T, RES } from './kit.js';
 import { lit } from './parts.js';
 
-export const createPhoto = ({ build, model }) => {
-  const taken = new Map();
+export const idle = () => new Promise(go => window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : setTimeout(go, 30));
 
-  return (renderer, what, w, h) => {
-    const key = [what, w, h].join();
-    if (taken.has(key)) return taken.get(key);
+export const compiled = async (renderer, scene, camera) => {
+  if (!renderer.extensions.has('KHR_parallel_shader_compile')) return renderer.compile(scene, camera);
+  let go;
+  const given = new Promise(end => { go = end; }), timer = setTimeout(go, 4000);
+  renderer.domElement.addEventListener('webglcontextlost', go);
+  try { await Promise.race([renderer.compileAsync(scene, camera), given]); } finally {
+    clearTimeout(timer);
+    renderer.domElement.removeEventListener('webglcontextlost', go);
+  }
+};
+
+const WAIT_MS = 5000;
+const lost = renderer => renderer.getContext().isContextLost();
+const free = async job => {
+  const { renderer, moving } = job;
+  job.until ??= performance.now() + WAIT_MS;
+  do await idle(); while (!lost(renderer) && (document.hidden || moving?.() && performance.now() < job.until));
+  return !lost(renderer);
+};
+
+export const createPhoto = ({ build, model }) => {
+  const taken = new Map(), waiting = [];
+  let busy = false;
+
+  const take = async job => {
+    const { renderer, what, w, h, after } = job;
+    if (lost(renderer) || !await free(job)) return null;
     const room = new T.Scene(), light = lit(room, 5), person = typeof what == 'string', figure = person ? build(what, 3.4) : model(what);
     light.castShadow = false;
     const { size = 1 } = figure.userData.joints ?? {}, at = person ? 3.0 * size : 0, lens = new T.PerspectiveCamera(person ? 9.2 : 11, w / h, 1, 40);
@@ -15,20 +38,51 @@ export const createPhoto = ({ build, model }) => {
     room.add(figure);
     lens.position.set(0, at + (person ? .3 : 1.6), 18);
     lens.lookAt(0, at + (person ? .1 : 0), 0);
-    const size0 = renderer.getSize(new T.Vector2()), ratio = renderer.getPixelRatio(), res = RES.value.clone();
-    renderer.setPixelRatio(1);
-    renderer.setSize(w * 2, h * 2, false);
-    RES.value.set(w * 2, h * 2);
-    renderer.render(room, lens);
-    const canvas = document.createElement('canvas');
-    canvas.width = w * 2;
-    canvas.height = h * 2;
-    canvas.getContext('2d').drawImage(renderer.domElement, 0, 0);
-    RES.value.copy(res);
-    renderer.setPixelRatio(ratio);
-    renderer.setSize(size0.x, size0.y, false);
-    const url = canvas.toDataURL();
-    taken.set(key, url);
-    return url;
+    if (!await free(job)) return null;
+    await compiled(renderer, room, lens);
+    if (lost(renderer) || !await free(job)) return null;
+    const from = renderer.domElement, a = w * 2, b = h * 2, full = renderer.getSize(new T.Vector2()), ratio = renderer.getPixelRatio(), res = RES.value.clone();
+    const small = from.width < a || from.height < b;
+    let shot;
+    try {
+      if (small) { renderer.setPixelRatio(1); renderer.setSize(a, b, false); }
+      const part = [0, 0, a / renderer.getPixelRatio(), b / renderer.getPixelRatio()];
+      renderer.setViewport(...part);
+      renderer.setScissor(...part);
+      renderer.setScissorTest(true);
+      RES.value.set(a, b);
+      renderer.render(room, lens);
+      shot = createImageBitmap(from, 0, from.height - b, a, b);
+    } finally {
+      RES.value.copy(res);
+      renderer.setScissorTest(false);
+      if (small) { renderer.setPixelRatio(ratio); renderer.setSize(full.x, full.y, false); }
+      renderer.setViewport(0, 0, full.x, full.y);
+      after();
+    }
+    const canvas = document.createElement('canvas'), picture = await shot;
+    canvas.width = a;
+    canvas.height = b;
+    canvas.getContext('2d').drawImage(picture, 0, 0);
+    picture.close();
+    return new Promise(go => canvas.toBlob(blob => go(blob && URL.createObjectURL(blob))));
+  };
+  const work = async () => {
+    if (busy) return;
+    busy = true;
+    for (let job; (job = waiting.shift());) {
+      try {
+        const url = taken.get(job.key) ?? await take(job);
+        if (url) { taken.set(job.key, url); job.done(url); }
+      } catch (e) { console.warn(e); }
+    }
+    busy = false;
+  };
+
+  return (renderer, what, w, h, done, after, moving) => {
+    const key = [what, w, h].join();
+    if (taken.has(key)) return done(taken.get(key));
+    waiting.push({ renderer, what, w, h, key, done, after, moving });
+    work();
   };
 };

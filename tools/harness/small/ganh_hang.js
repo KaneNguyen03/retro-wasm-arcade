@@ -51,7 +51,7 @@ async function tap(g, side) {
 
 async function play(g) {
   const { able, lean, WEIGHT } = await import("../../../pages/choi/client/games/ganh_hang/rules.js");
-  for (let turn = 0; ; turn++) {
+  for (let turn = 0; turn < 4500; turn++) {
     const s = await g.page.evaluate(() => window.choi.state);
     if (s.ended) return;
     if (s.walk) {
@@ -135,7 +135,7 @@ async function pictures(first, open) {
       if (change) await first.change(change);
       const { id } = await first.change((s) => s.queue[0]);
       await tap(first, 1);
-      await first.page.waitForFunction((was) => window.choi.state.queue[0].id > was && !window.choi.state.walk, id);
+      await first.until(`(s) => s.queue[0].id > ${id} && !s.walk`);
     }
     await scene(first, "8-slope-and-cat-ahead", SLOPES);
     await scene(first, "8-no-tap-helps", STUCK);

@@ -39,6 +39,9 @@ export const ring = shuttle => {
   return { at: [shuttle.to[0] / UNIT, shuttle.to[1] / UNIT], size: .45 + .9 * left, near: left < .3 };
 };
 
+export const shade = y => 1 + 1.6 * (1 - clamp(y / 3.5));
+export const plumb = (y, mine) => mine && y > 1;
+
 export const fallen = age => {
   const t = clamp(age / 40);
   return { y: 1.1 * Math.sin(Math.PI * Math.min(t * 1.2, 1)) * (1 - t), z: .95 * t, turn: 4.4 * t };

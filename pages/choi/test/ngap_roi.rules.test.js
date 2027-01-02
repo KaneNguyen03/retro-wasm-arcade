@@ -45,7 +45,11 @@ function replay(seed, changes) {
   return state;
 }
 
-const GOLDEN = [[4867, 223, 'drowned'], [909, 104, 'drowned']];
+const GOLDEN = [[4859, 222, 'drowned'], [909, 104, 'drowned']];
+const RIDES = [
+  [5, 4859, 424, 'stalled', 'street horn horn street thanks splash horn street thanks horn street thanks hole'],
+  [4, 4047, 312, 'drowned', 'street horn horn street splash splash horn street splash hole horn horn'],
+];
 const PLAYERS = { 'never holds': () => false, 'always holds': () => true, 'flips every tick': (seen, state) => state.tick % 2 == 0, scripted };
 
 const flat = (depth, speed, things = []) => {
@@ -72,6 +76,14 @@ test('two fixed ways of pressing give the results written here', () => {
     return [state.tick, state.score, state.ended];
   };
   assert.deepStrictEqual([pressed(1, 17, 40), pressed(2, 30, 60)], GOLDEN);
+});
+
+test('whole rides into street 4 and beyond give the results written here: a reader, and a rider too fast for the potholes', () => {
+  const ride = (seed, choose) => {
+    const { state, events } = play(seed, choose);
+    return [state.street, state.tick, state.score, state.ended, events.map(([event]) => event).join(' ')];
+  };
+  assert.deepStrictEqual([ride(1, scripted), ride(3, steady(440))], RIDES);
 });
 
 test('deeper water allows less speed and asks for a little more, until no speed is safe', () => {
@@ -195,6 +207,19 @@ test('a player who only holds the gas lasts eight seconds on the deepest road th
   assert.ok(state.tick >= 8 * TICKS, `${state.tick} ticks`);
 });
 
+test('from street 4 the first truck stands now in the third place and now in the last, and never with more than a truck after it', () => {
+  const places = { 2: 0, 3: 0 };
+  for (const seed of SEEDS) {
+    const { things } = create(seed);
+    for (let street = 4; street <= 16; street++) {
+      const kinds = things.filter(t => Math.floor(t.at / STREET) == street - 1).map(t => t.kind), first = kinds.indexOf('truck');
+      assert.ok(kinds.slice(first).every(kind => kind == 'truck') && ['hole', 'walker'].every(kind => kinds.includes(kind)), `seed ${seed}, street ${street}: ${kinds}`);
+      places[first] += 1;
+    }
+  }
+  assert.ok(places[2] > 800 && places[3] > 800, JSON.stringify(places));
+});
+
 test('no pothole and no walker lies inside the wave of a truck, however fast the rider goes', () => {
   const far = (WARN + WAVE) * TOP;
   for (let seed = 1; seed <= 3000; seed++) {
@@ -219,13 +244,13 @@ test('a pothole that fills the water meter drowns the engine, even when the stal
 });
 
 test('a scripted rider who sees 15 ticks late reaches street 5 on every seed, in a round of 60 to 90 seconds', t => {
-  const runs = SEEDS.map(seed => play(seed, scripted));
+  const runs = Array.from({ length: 400 }, (_, i) => play(i + 1, scripted));
   const sorted = pick => runs.map(pick).sort((a, b) => a - b);
-  const line = list => `${list[0]} / ${list[100]} / ${list.at(-1)}`;
-  const seconds = sorted(r => Math.round(r.state.tick / TICKS));
-  t.diagnostic(`lowest / middle / highest of 200: seconds ${line(seconds)}; street ${line(sorted(r => r.state.street))}; score ${line(sorted(r => r.state.score))}; presses ${line(sorted(r => r.changes.length))}`);
+  const line = list => `${list[0]} / ${list[list.length >> 1]} / ${list.at(-1)}`;
+  const ticks = sorted(r => r.state.tick);
+  t.diagnostic(`lowest / middle / highest of ${runs.length}: seconds ${line(ticks.map(tick => (tick / TICKS).toFixed(2)))}; street ${line(sorted(r => r.state.street))}; score ${line(sorted(r => r.state.score))}; presses ${line(sorted(r => r.changes.length))}`);
   assert.ok(sorted(r => r.state.street)[0] >= 5);
-  assert.ok(seconds[0] >= 60 && seconds.at(-1) <= 90, line(seconds));
+  for (const [i, { state: { tick } }] of runs.entries()) assert.ok(tick >= 60 * TICKS && tick <= 90 * TICKS, `seed ${i + 1}: ${tick} ticks`);
 });
 
 test('no constant speed, in steps of 20, scores more than four fifths of a scripted rider who reads the water', t => {

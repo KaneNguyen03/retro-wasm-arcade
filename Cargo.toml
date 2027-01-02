@@ -11,6 +11,7 @@ publish = false
 # and played by Web Audio through web/arcade_audio.js.
 macroquad = { version = "0.4", default-features = false }
 arena = { path = "crates/arena" }
+boards = { path = "crates/boards" }
 # The card rules (Tiến lên) and bots, with no rendering, so a server can run
 # the same rules; see crates/cards and docs/cards.md.
 cards = { path = "crates/cards" }

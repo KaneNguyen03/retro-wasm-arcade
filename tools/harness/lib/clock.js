@@ -48,9 +48,20 @@ const CLOCK = () => {
     return false;
   };
   const gl = WebGL2RenderingContext.prototype;
+  window.tally = { drawn: 0, wiped: 0, linked: 0 };
+  const counted = (proto, name, key) => {
+    const own = proto[name];
+    proto[name] = function (...args) {
+      window.tally[key] += 1;
+      return own.apply(this, args);
+    };
+  };
+  counted(gl, "linkProgram", "linked");
+  counted(CanvasRenderingContext2D.prototype, "clearRect", "wiped");
   for (const name of ["clear", "drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) {
     const draw = gl[name];
     gl[name] = function (...args) {
+      if (name !== "clear") window.tally.drawn += 1;
       return window.undrawn ? undefined : draw.apply(this, args);
     };
   }
@@ -122,7 +133,7 @@ const ROOM = ({ seed, rollAfter, chooseAfter }) => {
 
 const TURNS = async ({ fps, seconds, skip, steps }) => {
   const $ = (q) => document.querySelector(q);
-  const out = { cards: [], walks: [], bought: [], rounds: [], replies: [], left: [], answers: [], pieces: [], games: [] };
+  const out = { cards: [], walks: [], bought: [], rounds: [], replies: [], left: [], answers: [], dimmed: [], pieces: [], games: [] };
   let was = "", roll = 0, squares = 0, hid = 0, buy = 0, mine = 0, theirs = 0, opened = 0, skipped = false;
   window.undrawn = true;
   for (let n = 0; n < 4000 && !$("#seats .seat"); n++) {
@@ -144,7 +155,10 @@ const TURNS = async ({ fps, seconds, skip, steps }) => {
       if (was === "my dice" && state === "none") hid = now;
       if (was === "my card" && skipped) out.answers.push(now - opened);
       if (was === "my card") skipped = false;
-      if (state === "my card") opened = now;
+      if (state === "my card") {
+        opened = now;
+        if (skipped) out.dimmed.push(card.matches(".early"));
+      }
       if (was === "their card") theirs = now;
       if (state === "their dice" && buy) { out.bought.push(now - buy); buy = 0; }
       if (state === "my card" && roll) {
@@ -178,4 +192,111 @@ const TURNS = async ({ fps, seconds, skip, steps }) => {
   return out;
 };
 
-module.exports = { CLOCK, ROOM, TURNS };
+const PRESSED = () => {
+  const card = document.querySelector("#card");
+  if (card.hidden || card.matches(".watch")) return;
+  const open = [...card.querySelectorAll(".rows button")].filter((b) => b.getAttribute("aria-disabled") !== "true");
+  (open.find((b) => b.matches(".main")) ?? open[0])?.click();
+};
+
+const IDLE = async ({ state, press }) => {
+  const shown = (q) => Boolean(document.querySelector(q)?.getClientRects().length);
+  const there = {
+    start: () => [...document.querySelectorAll(".leg img")].every((i) => i.src) && shown(".leg img"),
+    roll: () => shown("#card:not(.order):not(.watch) canvas") && shown("#card .rows button"),
+    squares: () => shown("#card.list .grid"),
+  }[state];
+  const go = new Function(`return (${press})()`);
+  window.undrawn = true;
+  let found = false;
+  for (let n = 0; n < 3000 && !(found = there()); n++) {
+    if (state !== "start" && document.querySelector("#seats .seat")) go();
+    await window.simulate(0.1, 30);
+    if (!document.querySelector("#seats .seat")) await window.breathe();
+  }
+  await window.simulate(7, 60);
+  const before = { ...window.tally };
+  await window.simulate(3, 60);
+  return { found: found && there(), drawn: window.tally.drawn - before.drawn, wiped: window.tally.wiped - before.wiped };
+};
+
+const PANEL = async ({ press }) => {
+  const go = new Function(`return (${press})()`);
+  const told = () => [...document.querySelectorAll("#perf span")].map((e) => e.textContent).join(", ");
+  const number = (what) => Number(new RegExp(`([\\d,]+) ${what}`).exec(told())?.[1].replaceAll(",", "") ?? NaN);
+  const idle = { drawn: number("frames drawn"), told: told() };
+  const play = { triangles: 0, drawn: 0, told: "" };
+  window.undrawn = true;
+  const choice = await window.simulate(40, 30, () => {
+    if (number("frames drawn") > play.drawn) Object.assign(play, { triangles: number("triangles"), drawn: number("frames drawn"), told: told() });
+    if (document.querySelector("#card:not([hidden]):not(.watch) .steps")) return true;
+    go();
+  });
+  return { idle, play, choice };
+};
+
+const BESIDE = async (inset) => {
+  for (const side of ["--sl", "--sr"]) document.body.style.setProperty(side, `${inset}px`);
+  dispatchEvent(new Event("resize"));
+  await window.simulate(3, 10);
+  const box = document.querySelector("#perf");
+  const [panel, copy, card] = [box, box.querySelector("button"), document.querySelector("#card")].map((e) => e.getBoundingClientRect());
+  const apart = panel.right <= card.left || panel.left >= card.right || panel.bottom <= card.top || panel.top >= card.bottom;
+  const inside = copy.width >= 44 && copy.top >= 0 && copy.bottom <= innerHeight && copy.left >= panel.left && copy.right <= panel.right && panel.bottom <= innerHeight;
+  const open = card.width > 0 && getComputedStyle(box).visibility === "visible";
+  const at = (r) => `${Math.round(r.left)},${Math.round(r.top)}-${Math.round(r.right)},${Math.round(r.bottom)}`;
+  return { ok: open && apart && inside, told: `${innerWidth}x${innerHeight}, inset ${inset}: panel ${at(panel)}, copy ${at(copy)}, card ${at(card)}` };
+};
+
+const SLOWER = async ({ key, press }) => {
+  const go = new Function(`return (${press})()`);
+  const level = () => localStorage.getItem(key) ?? "0";
+  window.undrawn = true;
+  for (let n = 0; n < 4000 && !document.querySelector("#seats .seat"); n++) {
+    await window.simulate(1 / 60, 60);
+    await window.breathe();
+  }
+  const steps = [];
+  for (let n = 0, was = level(), linked = window.tally.linked; n < 900 && was !== "2"; n++) {
+    go();
+    await window.simulate(0.2, 5);
+    if (level() !== was) {
+      await window.simulate(0.6, 5);
+      steps.push(`${was} to ${level()}: ${window.tally.linked - linked}`);
+      was = level();
+    }
+    linked = window.tally.linked;
+  }
+  return steps;
+};
+
+const FINISHED = async () => {
+  const faces = () => [...document.querySelectorAll("#seats .seat img")];
+  for (let n = 0, more = 150; n < 4000 && more > 0; n++) {
+    await window.simulate(1 / 60, 60);
+    await window.breathe();
+    if (faces().length && faces().every((i) => i.src)) more--;
+  }
+  window.undrawn = true;
+  const over = await window.simulate(600, 12, () => !document.querySelector("#end").hidden);
+  window.undrawn = false;
+  return over;
+};
+
+const STARTED = () => {
+  const first = (window.first = { ready: 0, slices: [] });
+  const idle = window.requestIdleCallback.bind(window);
+  window.requestIdleCallback = (f, opts) =>
+    idle((deadline) => {
+      const from = performance.now();
+      f(deadline);
+      queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => first.slices.push(performance.now() - from))));
+    }, opts);
+  const look = setInterval(() => {
+    if (!document.querySelector("#go")?.textContent) return;
+    first.ready = performance.now() - performance.getEntriesByType("navigation")[0].domInteractive;
+    clearInterval(look);
+  }, 10);
+};
+
+module.exports = { BESIDE, CLOCK, FINISHED, IDLE, PANEL, PRESSED, ROOM, SLOWER, STARTED, TURNS };

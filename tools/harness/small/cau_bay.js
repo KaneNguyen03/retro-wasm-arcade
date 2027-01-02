@@ -7,6 +7,11 @@ const TOSSED = (s) => {
   s.people[0].z = 350;
   s.wind = 0;
 };
+const HIGHEST = (s) => {
+  s.shuttle = { mode: "fly", side: 0, kind: "toss", x: -40, y: 375, z: 340, from: [-40, 90, 340], to: [-40, 340], top: 330, age: 90, span: 180, crossed: -1, wait: 0 };
+  s.people[0].x = -40;
+  s.people[0].z = 340;
+};
 const WALLED = (s) => { s.columns = [4, 4, 4, 4, 4]; };
 const UNEVEN = (s) => { s.columns = [3, 1, 2, 4, 2]; };
 const KICKED = (s) => {
@@ -36,8 +41,8 @@ const settled = async (g, piles) => {
   await g.ticks(SETTLED);
   await g.freeze(true);
 };
-const KICKS = 6;
-const far = (s) => s.good[0] >= KICKS;
+const KICKS = 6, SURE = 3, RETURNED = 3;
+const far = (s) => s.good[0] >= SURE && s.longest >= RETURNED;
 const card = (s) => [s.points.join(" : "), 10 * s.points[0] + s.good[0], s.good[0]];
 const still = (s) => [s.people[0].x, s.people[0].z];
 const tapped = async (g) => {
@@ -45,25 +50,63 @@ const tapped = async (g) => {
   await g.up();
 };
 
+const NEXT = async (seen) => {
+  const now = () => {
+    const { shuttle, kicks, points, ended } = window.choi.state;
+    return `${shuttle.mode} ${shuttle.side} ${kicks} ${points} ${ended}`;
+  };
+  for (const end = performance.now() + 20000; now() == seen && performance.now() < end;) await new Promise(requestAnimationFrame);
+  return { key: now(), s: window.choi.state };
+};
+const SPEED = 7, NEAR = 60, LOW = 100;
+const comesDown = ({ from, top, span }) => {
+  const high = (age) => (from[1] * (span - age)) / span + (4 * top * age * (span - age)) / (span * span);
+  let age = Math.ceil(span / 2);
+  while (high(age) > LOW) age += 1;
+  return age;
+};
+const SPOTS = [[-200, 1], [60, 2], [200, 3]];
+const lowSpot = (s, x) => SPOTS.map(([at, lane]) => [at, (s.columns[lane] > 2 ? 1000 : 0) + Math.abs(at - x)]).sort((a, b) => a[1] - b[1])[0][0];
+
 async function play(g) {
-  const { width, height } = g.page.viewportSize(), from = [width / 2, height * 0.7], gain = 1000 / Math.min(520, Math.max(320, width));
-  let down = false;
-  for (let turn = 0; turn < 6000; turn++) {
-    const s = await g.page.evaluate(() => window.choi.state), q = s.shuttle, me = s.people[0];
-    if (s.ended || (far(s) && !down)) break;
-    const mine = q.mode == "fly" && q.side == 0;
-    if (mine && !down) {
-      const side = s.people[1].x > 0 ? 30 : -30;
-      await g.down();
-      await g.page.mouse.move(from[0] + (q.to[0] + side - me.x) / gain, from[1] + (q.to[1] - me.z) / gain);
-      down = true;
-    } else if (down && (!mine || (2 * q.age > q.span && q.y <= 110))) {
+  const { width, height } = g.page.viewportSize(), gain = 1000 / Math.min(520, Math.max(320, width)), { mouse } = g.page;
+  const spot = ([x, z]) => [width / 2 + x / gain, height * 0.7 + (z - 340) / gain];
+  const tick = () => g.page.evaluate(() => window.choi.state.tick);
+  const lag = -(await tick()) + (await tick());
+  let seen = "", held = false, placed = "", at = [0, 340];
+  const press = async (me) => {
+    if (held) return;
+    at = [me.x, me.z];
+    await mouse.down();
+    held = true;
+  };
+  const go = (to) => mouse.move(...spot((at = to)));
+  await go(await g.change(still));
+  for (let turn = 0; turn < 600; turn++) {
+    const { key, s } = await g.page.evaluate(NEXT, seen), q = s.shuttle, me = s.people[0];
+    seen = key;
+    if (s.ended || (s.good[0] >= KICKS && far(s) && !held)) break;
+    if (q.mode != "fly") {
+      if ((q.mode == "down" ? s.last.winner : 1 - q.side) != 1 || placed == `${s.points}`) continue;
+      placed = `${s.points}`;
+      if (!held) await go([me.x, me.z]);
+      await press(me);
+      await go([lowSpot(s, me.x), 340]);
+    } else if (q.side == 1) await press(me);
+    else if (q.kind == "toss") {
+      await press(me);
       await g.up();
-      down = false;
+      held = false;
+    } else {
+      await press(me);
+      const to = [q.to[0] + (s.people[1].x > 0 ? 30 : -30), q.to[1]], walk = Math.max(0, Math.hypot(to[0] - me.x, to[1] - me.z) - NEAR) / SPEED;
+      const moved = go(to);
+      await g.wait(Math.max(0, Math.max(comesDown(q), q.age + lag + walk) - q.age - lag) * 1000 / 60);
+      await Promise.all([moved, g.up()]);
+      held = false;
     }
-    await g.wait(25);
   }
-  await g.up();
+  if (held) await g.up();
   await g.until((s) => s.ended);
 }
 
@@ -95,6 +138,11 @@ async function pictures(first, open) {
     await first.ticks(4);
     await first.freeze(true);
     await first.shot("10-a-missed-kick");
+    await first.change(HIGHEST);
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+      await first.size(width, height);
+      await first.shot("11-the-highest-toss");
+    }
   };
   const fifth = async () => {
     const g = await open(390, 844, { round: 5 });
@@ -203,6 +251,28 @@ async function keys(g, fail) {
   if (!(ran < 20) || kicked != kicks + 1) fail(`Space under a held left arrow: the child went from 20 to ${ran} and kicked ${kicked - kicks} times`);
 }
 
+async function pausing(g, fail) {
+  const waits = () => g.change((s) => s.people[0].want);
+  await g.freeze(true);
+  await g.change(HIGHEST);
+  await g.change((s) => {
+    s.shuttle.age = 10;
+    s.people[0].want = s.people[0].rest = 0;
+  });
+  const kicks = await g.change((s) => s.kicks);
+  await g.page.keyboard.down("Space");
+  await g.page.keyboard.up("Space");
+  await g.freeze(false);
+  await g.until((s) => s.people[0].want > 0);
+  await g.page.keyboard.press("Escape");
+  await g.page.waitForFunction(() => window.choi.paused);
+  const kept = await waits();
+  await g.page.keyboard.press("Escape");
+  await g.until((s) => s.shuttle.side == 1 || s.shuttle.mode == "down");
+  const fired = (await g.change((s) => s.kicks)) - kicks;
+  if (kept || fired) fail(`a kick that waited when the pause came was kept (${kept}) and fired ${fired} times after it`);
+}
+
 async function checks(g, fail, open) {
   const place = () => g.change((s) => s.people[0].x);
   const before = await place();
@@ -213,6 +283,7 @@ async function checks(g, fail, open) {
   await g.up();
   if (dragged != before + 77) fail(`a drag of 40 px to the right took the child from ${before} to ${dragged}, not by 77`);
   await keys(g, fail);
+  await pausing(g, fail);
   await fingers(open, fail);
 }
 
