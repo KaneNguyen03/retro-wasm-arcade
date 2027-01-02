@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { BOARD_MODES, CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { utcDayOf } from "../src/shared/time";
-import { BoardHand, boardBuild, boardRules, isBoardStep } from "../src/tables/rules_board";
+import { BoardHand, boardBuild, boardRules, boardShownAt, isBoardStep } from "../src/tables/rules_board";
 import { BOARD_MISSED_ANYWHERE, BOARD_MISSED_MOST, BOARD_TIME_UP, CLOCK, CLOSED_SWITCHED_OFF, shareLink } from "../src/tables/config";
 import { core, coreGeneration } from "../src/core";
 import type { TableState } from "../src/tables/table";
@@ -138,7 +138,7 @@ describe("the board game's private rooms", () => {
     const [a, b] = await open(2);
     await deal(a, { t: "start" });
     const { hand } = await a.latest();
-    expect(hand).toMatchObject({ n: 1, ply: 0, seated: 3, turnTotal: CLOCK.turn.board });
+    expect(hand).toMatchObject({ n: 1, ply: 0, seated: 3, turnTotal: CLOCK.boardReplayMost + CLOCK.turn.board });
     const [mover, other] = hand.turn === 0 ? [a, b] : [b, a];
     await freeze(a.table);
     await skew(a.table, CLOCK.boardStep);
@@ -199,14 +199,21 @@ describe("the board game's private rooms", () => {
     });
     for (let i = 0; i < 12; i++) {
       const s = await a.latest();
-      if (s.hand.turn === s.you) await advance(a.table, CLOCK.turn.board + 1);
+      if (s.hand.turn === s.you) await advance(a.table, s.hand.turnTotal + 1);
     }
     expect(a.state.hand.ply).toBeGreaterThan(6);
     expect(told.length).toBeGreaterThan(6);
     expect(told.filter(([saved, made]) => saved !== made)).toEqual([]);
     const waits = (mine: boolean) => [...new Set(a.inbox.filter((m) => m.hand && m.phase === "playing" && (m.hand.turn === m.you) === mine).map((m) => m.hand.turnTotal))];
     expect(waits(false)).toEqual([CLOCK.bot]);
-    expect(waits(true)).toEqual([CLOCK.turn.board, CLOCK.away]);
+    const mine = waits(true);
+    for (const wait of mine) {
+      const own = wait > CLOCK.turn.board ? CLOCK.turn.board : CLOCK.away;
+      expect(wait).toBeGreaterThanOrEqual(own + CLOCK.boardReplay);
+      expect(wait).toBeLessThanOrEqual(own + CLOCK.boardReplayMost);
+    }
+    expect(mine[0]).toBeGreaterThan(CLOCK.turn.board);
+    expect(mine.at(-1)).toBeLessThan(CLOCK.turn.board);
   });
 });
 
@@ -386,11 +393,15 @@ describe("the end of a board game", () => {
       },
       silent: async ([a, b]) => {
         let steps = 0;
+        let waited = 0;
         for (; steps < 6 * BOARD_MISSED_MOST && a.state.phase === "playing"; steps++) {
           if (steps % 5 === 0) for (const p of [a, b]) expect(await refusal(p, { t: "start" }, { skew: 0 })).toMatch(/^not_(now|host)$/);
+          waited += a.state.hand.turnTotal + 1;
           await advance(a.table, a.state.hand.turnTotal + 1);
         }
         expect(steps).toBeGreaterThan(BOARD_MISSED_MOST);
+        expect(waited).toBeLessThan(CLOCK.handMax / 2);
+        console.log(`two silent players: gone after ${steps} steps and ${Math.round(waited / 1_000)} s`);
       },
     };
     for (const [how, end] of Object.entries(ends)) {
@@ -406,6 +417,82 @@ describe("the end of a board game", () => {
       await advance(table, CLOCK.idleClose);
       expect(await snapshot(table, (v) => v.state), how).toBeNull();
     }
+  });
+});
+
+describe("the clock of a connected player", () => {
+  const seedOf = (squares: number): bigint => {
+    for (let seed = 1n; ; seed++) {
+      const g = new BoardHand(seed, 3, "search");
+      g.apply(g.now().turn, 0);
+      const [n] = g.view(0).chances;
+      g.free();
+      if (2 + (Math.floor(n / 6) % 6) + (n % 6) === squares) return seed;
+    }
+  };
+
+  it("starts once the pages could show the turn before: a walk of 12 squares, or one of 7 and its card, costs the next player nothing", async () => {
+    for (const squares of [12, 7]) {
+      const seed = seedOf(squares);
+      const players = await open(2, seed);
+      const { table } = players[0];
+      await freeze(table);
+      await deal(players[0], { t: "start" });
+      await skew(table, CLOCK.boardReplayMost);
+      const mirror = new BoardHand(seed, 3, "mirror");
+      const first = mirror.now().turn;
+      let ply = 0;
+      while (mirror.now().turn === first) {
+        const step = mirror.bot();
+        await skew(table, CLOCK.boardStep);
+        players[first].send({ t: "board", hand: 1, ply, step });
+        expect(mirror.apply(first, step).ok).toBe(true);
+        ply++;
+        await until(() => players[first].state.hand.ply === ply, `step ${ply}`);
+      }
+      mirror.free();
+      const { turnTotal, turnLeft } = players[first].state.hand;
+      expect(ply, `${squares} squares`).toBeGreaterThan(1);
+      expect(turnTotal).toBe(Math.min(ply * CLOCK.boardReplay - (ply - 1) * CLOCK.boardStep, CLOCK.boardReplayMost) + CLOCK.turn.board);
+      expect(turnLeft).toBe(turnTotal);
+      const seen = () => snapshot(table, (v) => [v.state!.hand!.moves.length, v.state!.seats[1 - first].missed ?? 0]);
+      await advance(table, turnTotal - 1_000);
+      expect(await seen()).toEqual([ply, 0]);
+      await advance(table, 1_001);
+      await until(async () => (await seen())[0] > ply, "the server's step");
+      expect(await seen()).toEqual([ply + 1, 1]);
+    }
+  });
+
+  it("is moved by no message but an accepted step", async () => {
+    const [a, b] = await open(2);
+    await freeze(a.table);
+    await deal(a, { t: "start" });
+    const { hand, you } = await a.latest();
+    const mover = hand.turn === you ? a : b;
+    const clocks = () => snapshot(a.table, ({ state }) => [state!.hand!.turnSince, state!.hand!.shownAt]);
+    const before = await clocks();
+    await skew(a.table, 10_000);
+    for (const msg of [{ t: "ready", hand: 1, ply: 0 }, { t: "board", hand: 1, ply: 1, step: 0 }, { t: "board", hand: 1, ply: 0, step: 1, shownAt: 9e15 }]) {
+      mover.send(msg);
+      await settle();
+    }
+    expect(await clocks()).toEqual(before);
+    await advance(a.table, CLOCK.boardReplayMost + CLOCK.turn.board - 10_000 + 1);
+    await until(() => snapshot(a.table, (v) => v.state!.hand!.moves.length === 1), "the server's step");
+  });
+
+  it("never starts later than its cap, however many steps come", () => {
+    let now = 1_000_000;
+    let shown = now;
+    for (let i = 0; i < TABLE_LIMITS.boardWritesMost; i++) {
+      now += i % 2 ? CLOCK.bot : CLOCK.boardStep;
+      shown = boardShownAt(shown, now);
+      expect(shown - now).toBeGreaterThanOrEqual(CLOCK.boardReplay);
+      expect(shown - now).toBeLessThanOrEqual(CLOCK.boardReplayMost);
+    }
+    expect(shown - now).toBe(CLOCK.boardReplayMost);
+    expect(boardShownAt(shown, shown + 60_000)).toBe(shown + 60_000 + CLOCK.boardReplay);
   });
 });
 

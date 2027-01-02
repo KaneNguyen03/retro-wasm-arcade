@@ -89,6 +89,10 @@ export const CLOCK = {
   away: 1_500,
   /** The board game: the least time from one accepted step to a person's next. It bounds the storage writes a script can cause. */
   boardStep: 1_000,
+  /** The board game: what each accepted step adds to the time the pages need to show what happened, before a connected player's clock starts. */
+  boardReplay: 5_000,
+  /** The board game: the most that clock ever starts after the last accepted step, and how long after the deal it starts (the page builds its board). */
+  boardReplayMost: 15_000,
   /** A game for two: the least time from one accepted move to the next, for the same reason. */
   duelMove: 300,
   /** A bot's pause before its move. */

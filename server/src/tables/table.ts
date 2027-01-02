@@ -40,7 +40,7 @@ const RUN_FALLBACK_MS = CHAIN_MOVES * CLOCK.bot + FALLBACK_MS;
 const IO_TIMEOUT_MS = 5_000;
 const RETRY_AFTER_TIMEOUT_MS = 30_000;
 import { coreGeneration } from "../core";
-import { BoardHand, boardBuild, boardRules, isBoardStep } from "./rules_board";
+import { BoardHand, boardBuild, boardRules, boardShownAt, isBoardStep } from "./rules_board";
 import { DuelHand, duelRules, isDuelMove } from "./rules_duel";
 import { Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, View } from "./rules";
 
@@ -105,6 +105,8 @@ export interface HandState {
   moves: [number, number][];
   startedAt: number;
   turnSince: number;
+  /** The board game: when the pages have shown every accepted step (`boardShownAt`), and a connected player's clock starts; absent: `turnSince`. */
+  shownAt?: number;
   /** The escrow reference, when stakes are held. */
   ref: string | null;
   escrow: "none" | "holding" | "held" | "settling" | "settled" | "refunded";
@@ -1649,7 +1651,7 @@ export class CardTable extends DurableObject<Env> {
       await this.commit();
     }
     const s = this.state;
-    if (s?.phase === "playing" && s.hand && !this.handOver() && (this.voidOnReload || this.now() - s.hand.turnSince > CLOCK.turn[gameOf(s)] + CLOCK.cutShort)) {
+    if (s?.phase === "playing" && s.hand && !this.handOver() && (this.voidOnReload || this.now() - (s.hand.shownAt ?? s.hand.turnSince) > CLOCK.turn[gameOf(s)] + CLOCK.cutShort)) {
       await this.abort("tables_full");
       await this.commit();
     }
@@ -1904,8 +1906,8 @@ export class CardTable extends DurableObject<Env> {
     if (isDuel(gameOf(s))) return since + CLOCK.turn[gameOf(s)];
     if (seat.kind === "bot") return since + CLOCK.bot;
     if (this.autoPass() || (auto && this.autoMove(turn) !== null)) return since + CLOCK.auto;
-    if (seat.left || seat.offlineSince !== null || seat.timeouts >= AWAY_AFTER) return since + CLOCK.away;
-    return since + CLOCK.turn[gameOf(s)];
+    if (seat.left || seat.offlineSince !== null) return since + CLOCK.away;
+    return (s.hand!.shownAt ?? since) + (seat.timeouts >= AWAY_AFTER ? CLOCK.away : CLOCK.turn[gameOf(s)]);
   }
 
   private handOver(): boolean {
@@ -1937,6 +1939,7 @@ export class CardTable extends DurableObject<Env> {
     h.moves.push([seat, move]);
     this.gameKey = `${h.n}:${h.seed}:${h.moves.length}`;
     h.turnSince = this.now();
+    if (gameOf(s) === "board") h.shownAt = boardShownAt(h.shownAt ?? h.turnSince, h.turnSince);
     if (!bot) s.seats[seat].acted = true;
     return null;
   }
@@ -2150,6 +2153,7 @@ export class CardTable extends DurableObject<Env> {
     };
     if (gameOf(s) === "board") {
       s.hand.build = boardBuild();
+      s.hand.shownAt = now + CLOCK.boardReplayMost;
       s.seats.forEach(isHere);
     }
     if (isDuel(gameOf(s))) s.hand.build = String(duelRules());

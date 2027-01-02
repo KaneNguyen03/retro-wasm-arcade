@@ -125,7 +125,8 @@ is kept (a host's removal, say); then the table stops.
   but it can tell from what was stored, with no write: an alarm runs every
   turn when it is due, and a failed event tries again within 30 s, so a
   hand in play whose turn began more than a full turn (`CLOCK.turn`: 20 s
-  in Tiến lên, 15 s in Poker) plus `CLOCK.cutShort` (2 minutes) before the
+  in Tiến lên, 15 s in Poker; in the board game it counts from `shownAt`)
+  plus `CLOCK.cutShort` (2 minutes) before the
   next instance's first call was cut short, and is voided the same way.
   The rule runs only where recovery runs: at a new instance's first call,
   at the first call after a timed-out event, and at the call that reads
@@ -402,7 +403,16 @@ one (`arcadeNet.board`): switching production on takes that line as well as
   left before the hard stop. By the awake-time line, all board games of a day
   together write at most about 25,000 of the tables' 80,000.
 - **Time:** 20 seconds a step, then the server's bot takes it; 1.5 seconds for a
-  player who left, is offline or missed two in a row.
+  player who left, is offline or missed two in a row. A connected player's time
+  starts when the pages have had time to show what happened, not when the server
+  took the last step: each accepted step adds 5 seconds (`CLOCK.boardReplay`),
+  what is not used up yet carries over, and the clock never starts more than 15
+  seconds after the last accepted step (`CLOCK.boardReplayMost`), which is also
+  the wait after the deal, while the page builds its board. So a turn lasts at most
+  35 seconds. The server alone works it out (`boardShownAt`) and keeps it with the
+  game (`shownAt`): no message from a page moves it. `turnLeft` and `turnTotal`
+  include it. Players who left or are offline, and bots, get none of it. Two silent connected
+  players are still gone after 20 missed steps each, in about six minutes.
 - **After an eviction** the table plays the stored steps again from the seed: at
   most about 800, since each was a write. That took 0.3 s for 2,000 steps
   in Node on a busy machine.
