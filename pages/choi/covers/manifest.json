@@ -2,6 +2,15 @@
  "note": "Covers of the small games' home page: screenshots of our own games, made by the checks themselves (docs/adr/0018). No picture from elsewhere.",
  "covers": [
   {
+   "file": "keo_co.webp",
+   "game": "keo_co",
+   "commit": "24ce863",
+   "from": "the cover pose of tools/harness/small/keo_co.js in the pictures job, run 53188983522",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 18510,
+   "sha256": "37c905056cd1cff1f4a53b111663d850a30948af9f7473a0ff040ced6a570c90"
+  },
+  {
    "file": "ngap_roi.webp",
    "game": "ngap_roi",
    "commit": "1cd48706",
