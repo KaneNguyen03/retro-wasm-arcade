@@ -19,7 +19,7 @@ export function create(seed, { two = false, bout = 1 } = {}) {
   lay(state);
   return state;
 }
-const fresh = () => ({ act: '', since: 0, deaf: 0 });
+const fresh = () => ({ act: '', since: 0, deaf: 0, slid: 0, early: false });
 
 function lay(state) {
   Object.assign(state, { pos: 0, waves: [], mud: ground(state.bout).mud, wait: SERVE, chick: between(state, ...CHICK_EVERY), rest: 0, took: -1, owed: -1, rally: 0, sides: [fresh(), fresh()] });
@@ -42,7 +42,7 @@ const near = (state, who, chick) => state.waves.filter(wave => wave.chick == chi
 export const open = (state, who) => near(state, who, false).length > 0;
 
 const does = (state, who, act, deaf = 0) => {
-  state.sides[who] = { act, since: 0, deaf };
+  Object.assign(state.sides[who], { act, since: 0, deaf });
   state.events.push({ act, who });
 };
 
@@ -52,22 +52,33 @@ function heave(state, who, waves) {
     Object.assign(wave, { at: wave.way * Math.min(HANDS, wave.at * wave.way), way: -wave.way, over: 0, pace: Math.min(TOP, wave.pace + QUICKEN[+sharp]), force: Math.min(MOST, wave.force + GROW) });
     plan(state, wave);
   }
+  const team = state.sides[who], clean = !team.early;
+  if (clean) team.slid = 0;
+  team.early = false;
   does(state, who, sharp ? 'sharp' : 'heave');
   state.longest = Math.max(state.longest, ++state.rally);
-  if (!who) state.score += sharp ? 2 : 1;
+  if (!who && clean) state.score += sharp ? 2 : 1;
 }
 
-export function tap(state, who) {
+export const able = (state, who) => {
   const { act, since, deaf } = state.sides[who];
-  if (state.ended || state.rest || deaf || ((act == 'heave' || act == 'sharp') && since < GRACE)) return;
+  return !state.ended && !state.rest && !deaf && !((act == 'heave' || act == 'sharp') && since < GRACE);
+};
+
+export function tap(state, who) {
+  const team = state.sides[who];
+  if (state.ended || state.rest) return;
+  if (team.deaf && team.since > 3) team.deaf = DEAF;
+  if (!able(state, who)) return;
   const waves = near(state, who, false);
   if (waves.length) return heave(state, who, waves);
   const chicks = near(state, who, true);
   state.waves = state.waves.filter(wave => !chicks.includes(wave));
   if (!who) state.slips += 1;
+  Object.assign(state.sides[who], { early: true, slid: state.sides[who].slid + 1 });
   does(state, who, 'slip', DEAF);
   if (chicks.length) state.events.push({ act: 'chick', who });
-  shift(state, who, SLIDE);
+  shift(state, who, SLIDE * state.sides[who].slid);
 }
 
 function shift(state, loser, by) {
@@ -104,12 +115,15 @@ function send(state, chick) {
 
 function run(state) {
   for (const wave of [...state.waves]) {
+    if (!state.waves.includes(wave)) continue;
     if (wave.at * wave.way >= HANDS) wave.over += 1;
     wave.at += wave.way * pace(state, wave);
     if (wave.over <= LATE) continue;
     state.waves = state.waves.filter(one => one != wave);
     if (wave.chick) continue;
     const who = side(wave.way);
+    state.waves = state.waves.filter(one => one.chick || side(one.way) != who || !ringing(state, one));
+    state.sides[who].early = false;
     state.rally = 0;
     state.owed = 1 - who;
     state.wait = Math.max(state.wait, SERVE);
@@ -146,7 +160,7 @@ export function step(state) {
     state.chick = between(state, ...CHICK_EVERY);
   }
   run(state);
-  if (!state.two && state.waves.some(wave => wave.way < 0 && ringing(state, wave) && due(state, wave) <= wave.lead)) tap(state, 1);
+  if (!state.two && able(state, 1) && state.waves.some(wave => wave.way < 0 && ringing(state, wave) && due(state, wave) <= wave.lead)) tap(state, 1);
 }
 
 export function winner({ won, pos }) {
