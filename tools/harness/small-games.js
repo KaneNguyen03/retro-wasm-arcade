@@ -117,15 +117,18 @@ async function homePage(browser, base, out, fail, say) {
   }
 }
 
-async function linkPreviews(browser, out, say) {
+async function linkPreview(browser, covers, out, id, say) {
+  const page = await browser.newPage();
+  const { bytes, quality } = await preview(page, covers, out, id);
+  await page.close();
+  say(`${id}: link preview of ${bytes} bytes at quality ${quality}, from ${covers.map((file) => path.relative(process.cwd(), file)).join(", ")}`);
+}
+
+async function committedPreviews(browser, out, say) {
   const { TILES } = await import(pathToFileURL(path.join(__dirname, "../../pages/choi/client/tiles.js")));
-  const context = await browser.newContext(), page = await context.newPage();
-  const pictures = [...TILES.filter((tile) => tile.small).map(({ id }) => [id, [id]]), ["choi", TILES.slice(0, 8).map(({ id }) => id)]];
-  for (const [id, covers] of pictures) {
-    const { bytes, quality } = await preview(page, covers.map((name) => path.join(site, "choi/covers", `${name}.webp`)), out, id);
-    say(`${id}: link preview of ${bytes} bytes at quality ${quality}`);
-  }
-  await context.close();
+  const { previews } = JSON.parse(fs.readFileSync(path.join(__dirname, "../../pages/choi/previews/manifest.json"), "utf8"));
+  const pictures = [...TILES.filter((tile) => tile.small).map(({ id }) => [id, [id]]), ["choi", previews.find((p) => p.game == "choi").covers]];
+  for (const [id, covers] of pictures) await linkPreview(browser, covers.map((name) => path.join(site, "choi/covers", `${name}.webp`)), path.join(out, "committed"), id, say);
 }
 
 async function sharedFile(browser, server, ids, out, fail, say) {
@@ -511,6 +514,7 @@ async function main() {
         async cover(cut = { x: 0, y: 0, side: 1 }) {
           const made = await cover(page, await g.look("the cover"), cut, out, id);
           say(`${id}: cover of ${made.bytes} bytes at quality ${made.quality}`);
+          await linkPreview(browser, [made.file], out, id, say);
         },
         async again() {
           await page.reload({ timeout: WAIT_MS, waitUntil: "domcontentloaded" });
@@ -578,7 +582,7 @@ async function main() {
   }
   if (home) await sharedFile(browser, server, GAMES.map((g) => g.id), out, fail, say).catch((e) => fail(`the shared file: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   if (home) await homePage(browser, server.url, out, fail, say).catch((e) => fail(`the home page: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
-  if (home) await linkPreviews(browser, out, say).catch((e) => fail(`the link previews: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
+  if (home) await committedPreviews(browser, out, say).catch((e) => fail(`the link previews: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   await browser.close();
   await server.close();
   fs.writeFileSync(path.join(out, "problems.txt"), problems.join("\n") + (problems.length ? "\n" : ""));

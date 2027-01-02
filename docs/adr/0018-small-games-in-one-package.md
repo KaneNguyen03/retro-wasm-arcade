@@ -101,8 +101,12 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
 - A new small game adds: its folder `client/games/<id>/`, its entry at the top
   of `games.js`, its rules test `test/<id>.rules.test.js` (which also compares
   its words in both languages through `test/words.js`; a test fails when the
-  call is missing), its file `tools/harness/small/<id>.js` and its cover with
-  the entry in `covers/manifest.json`. Nothing else needs an edit: no new
+  call is missing), its file `tools/harness/small/<id>.js`, its cover with
+  the entry in `covers/manifest.json` and its link preview with the entry in
+  `previews/manifest.json`. That takes two pushes: the first with
+  `listed: false`, whose `pictures` job makes the cover and the preview; the
+  second commits both with their entries and `listed: true` (the amendment on
+  link previews). Nothing else needs an edit: no new
   package, no change in `src/`, `crates/` or `server/`, in the shell, in
   another game or in the check.
 - The browser check plays any game. A game's file in `tools/harness/small/`
@@ -338,17 +342,25 @@ link preview is a JPEG of 1200 by 630, at most 120,000 bytes, in
 `pages/choi/previews/` and nowhere else, `<id>.jpg` for a listed game and
 `choi.jpg` for the home page, named in the folder's `manifest.json` with the
 same fields as a cover. `preview()` in `tools/harness/lib/cover.js` composes
-it from the committed covers in the check's Chromium: the paper and the
-checkered strip of `/choi/`, one cover in the middle square, or the first eight
-tiles in two rows of four, of which a square cut keeps the four in the middle.
+it from covers in the check's Chromium: the paper and the checkered strip of
+`/choi/`, one cover in the middle square, or for `choi.jpg` eight in two rows
+of four, of which a square cut keeps the four in the middle.
 It has no text. The rules for covers did not change.
 
-- The last part of the `pictures` job writes the pictures to `previews/` in
-  its artifact. A new game therefore commits its cover first and its preview,
-  from the run after it, second. Until then its page shows the picture of
-  `/choi/`, and a test names the missing file; a draft shows that picture for
-  as long as it is one. A changed cover needs its preview made again, and no
-  check notices when that is forgotten.
+- The part of the `pictures` job that plays a game makes its cover and, from
+  that very file, its preview, also for a draft: `covers/<id>.webp` and
+  `previews/<id>.jpg` in one artifact. Commit the two together. A cover made
+  again is seldom the same byte for byte, so a pair from two runs does not fit:
+  the preview's entry records the sha256 of its cover (`cover`), and a test
+  fails when `covers/<id>.webp` is another. A draft's page shows the picture of
+  `/choi/`; a listed game without its preview fails a test that names the file.
+- The last part also composes every preview from the committed covers, in
+  `committed/previews/` of its artifact: what the committed pictures come to
+  after a change to `preview()`.
+- `choi.jpg` shows the eight ids that its manifest entry lists (`covers`),
+  whatever the order of `games.js`, and is not held against their covers. A new
+  game leaves it alone. For a fresh one, change the list, push, and commit
+  `committed/previews/choi.jpg` of that run.
 - The tag names the picture by its public address, one constant in `site.mjs`,
   with `?v=` and the first 8 characters of its sha256, because Facebook keeps
   a picture by its address. A trial deployment names the live picture too.

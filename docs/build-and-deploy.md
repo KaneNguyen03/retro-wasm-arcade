@@ -238,7 +238,8 @@ without it shows its panel
 (1)` to `pictures (8)`, each with a limit of 25 minutes: `--part 2/8` plays
 the games of that part only, dealt out by their place in `games.js`
 (`tools/harness/lib/parts.js`), and the last part also checks the home page
-and makes the link previews (`previews/` in its artifact).
+and makes the link previews of the committed covers (`committed/previews/` in
+its artifact). A game's part makes its cover and its link preview (`covers/`, `previews/`).
 Without `--part` the script plays everything. `check` runs the full `scripts/check.sh` (lint,
 security, test, server, build, browser, online; no step skipped). Both run on every
 pull request to `main`: when it is opened, reopened, marked ready for review

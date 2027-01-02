@@ -145,7 +145,7 @@ export async function buildSite({ dir, out, games, build }) {
     await writeFile(join(out, name), text);
     const head = `<link rel="modulepreload" href="../${name}"><script>${await bundle('guard.js', 'iife', 'es2017')}</script>`;
     for (const game of games) {
-      const shown = game.listed && existsSync(new URL(`${game.id}.jpg`, picture)) ? await preview(game.id, LINK.cover.replace('{}', game.vi)) : common;
+      const shown = game.listed && existsSync(new URL(`${game.id}.jpg`, picture)) ? await preview(game.id, LINK.cover.replace('{}', () => game.vi)) : common;
       await write(`${game.id}/index.html`, game.vi, head, own(game.id), tags(game.vi, game.how.vi, shown));
     }
   }

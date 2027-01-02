@@ -55,6 +55,8 @@ function wrongPage(out, page) {
 
 export function wrongLinks(out, ids) {
   const wrong = ['index.html', ...ids.map(id => `${id}/index.html`)].flatMap(page => wrongPage(out, page).map(what => `${page} ${what}`));
-  if (/(og|twitter):/.test(readFileSync(join(out, '404.html'), 'utf8').split('</head>')[0])) wrong.push('404.html has preview tags');
+  const lost = readFileSync(join(out, '404.html'), 'utf8');
+  if (/(og|twitter):/.test(lost.split('</head>')[0])) wrong.push('404.html has preview tags');
+  if (/\bcanonical\b/i.test(lost)) wrong.push('404.html has canonical');
   return wrong;
 }

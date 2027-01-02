@@ -138,6 +138,8 @@ expect fail "the small games' home page without a tag" "dist/choi/index.html has
 tagged index.html
 tagged 404.html
 expect fail "a 404 page with preview tags" "404.html has preview tags" 1000
+put dist/choi/404.html '<link rel="canonical" href="x">'
+expect fail "a 404 page with canonical" "404.html has canonical" 1000
 put dist/choi/404.html page
 picture '\x04\xb0\x02\x76'
 tagged index.html
