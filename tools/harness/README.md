@@ -285,6 +285,18 @@ the page sent from `data-duel` on `body`. Its stills are `-duel-pick` and
 game that ends without one is noted.
 After a change of the rules or the bots, choose new seeds for both.
 
+**The first minute** (in `page-card`, upright phone, the first mode;
+`PAGE_FIRST`). With the processor slowed 4 times, the two start buttons must be
+there and the page must answer within a second of its script starting, and no
+piece of work on the portraits (they run in idle callbacks, which the check
+times) may take more than 200 ms. At 360x640 the two buttons are equal, side by
+side and in view. On the simulated clock, 3 idle seconds on the start page, at
+the dice and over lit squares must draw nothing, and a slow device must step down
+to the lowest quality without linking a shader. The stills `-first-chooser`,
+`-first-start`, `-first-code` and `-first-end` come in both languages, upright,
+sideways and at desktop size. The friends button is unhidden for them: this site
+has no server.
+
 **Turn length** (in `page-card`, upright phone, the first mode; `PAGE_TURNS`).
 `lib/clock.js` gives the page a clock of its own (timers, frames,
 `performance.now`), so a game runs at exactly 60 or 12 frames a second however
