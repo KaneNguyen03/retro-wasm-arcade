@@ -10,7 +10,7 @@ import { ANGLE, SPREAD, WALL, beats, behind, bites, crawl, daylight, eye, fov, h
 const LIGHT = { a: 0x8ea2e8, ai: .4, c: 0xa9bcff, ci: .42, p: [-5, 9, 8], r: 0xffc890, ri: .12, rp: [5, 2, 4] };
 const BRIGHT = { a: 1.5, sun: 2.3, warm: new T.Color(0xffe3c2) };
 const SWARM = 4, GUSTS = 14, LAMP = 4.2, SNOUT = .46;
-const SOUND = 0xbfe3ff, ALARM = 0xff5a4a, MOTHS = 0xe8c48a;
+const SOUND = 0xbfe3ff, ALARM = 0xff5a4a, MOTHS = 0xe8c48a, TIRED = new T.Color(0xb48cff);
 
 export function stage(canvas, calm, lost, best) {
   const shown = screen({ canvas, calm, lost, best, sky: NIGHT, reach: 6, light: LIGHT, fov });
@@ -28,7 +28,7 @@ export function stage(canvas, calm, lost, best) {
   const wind = new T.InstancedMesh(new T.BoxGeometry(.7, .025, .01), new T.MeshBasicMaterial({ color: 0xcfe8ff, transparent: true, opacity: .45, depthWrite: false }), GUSTS), at = new T.Matrix4();
   wind.frustumCulled = false;
   scene.add(wind);
-  const goal = new T.Vector3(), beat = beats();
+  const goal = new T.Vector3(), beat = beats(), tint = new T.Color();
   let spin = 0, push = 0;
 
   function shine(beam, aspect) {
@@ -83,7 +83,8 @@ export function stage(canvas, calm, lost, best) {
       const bug = state.ended ? null : heard[i];
       if (!bug) return ring(0, 0, { spread: 0, shown: 0 }, SOUND);
       const biting = bug.mood == 'land' || bug.mood == 'dive';
-      ring(...place(bug), ripple(bug, calm ? null : beat(bug, seconds)), biting ? ALARM : bug.kind == 'moth' ? MOTHS : SOUND);
+      const wave = ripple(bug, calm ? null : beat(bug, seconds));
+      ring(...place(bug), wave, tint.set(biting ? ALARM : bug.kind == 'moth' ? MOTHS : SOUND).lerp(TIRED, wave.tired));
     });
   }
 

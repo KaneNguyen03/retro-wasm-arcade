@@ -50,8 +50,7 @@ export function beats() {
 
 export function ripple(bug, beat) {
   const close = closeness(bug), calm = beat === null;
-  const faint = ['dive', 'land'].includes(bug.mood) ? 1 : .5 + .5 * zeal(bug);
-  return { spread: beat ?? .45, shown: faint * (.3 + .65 * close * close) * (calm ? 1 : Math.sin(Math.PI * Math.min(1, .15 + .85 * beat))) };
+  return { spread: beat ?? .45, shown: (.3 + .65 * close * close) * (calm ? 1 : Math.sin(Math.PI * Math.min(1, .15 + .85 * beat))), tired: ['dive', 'land'].includes(bug.mood) ? 0 : 1 - zeal(bug) };
 }
 
 export const itch = bug => (bug.mood == 'land' ? 1 - bug.left / LAND : 0);

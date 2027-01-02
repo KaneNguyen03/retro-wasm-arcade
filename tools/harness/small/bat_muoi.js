@@ -18,7 +18,7 @@ const EATING = (s) => {
   const fly = (id, kind, x, y) => ({ id, kind, x, y, tx: 1500, ty: 2500, mood: "follow", thirst: 900, seen: 0, keen: 400, tired: 0, bored: 0, left: 0 });
   Object.assign(s, { score: 25, caught: 10 });
   Object.assign(s.gecko, { at: 4, from: 4, run: 0, chew: 29, whole: 36, x: 1390, y: 2130, streak: 2, hot: 139 });
-  s.bugs = [fly(1, "tiger", 1230, 2150)];
+  s.bugs = [fly(1, "tiger", 1100, 2150)];
 };
 const BITING = (s) => {
   s.bugs = [{ id: 0, kind: "mosquito", x: 700, y: 330, tx: 700, ty: 330, mood: "land", thirst: 0, seen: 0, keen: 480, tired: 0, bored: 0, left: 50 }, { id: 1, kind: "mosquito", x: 1700, y: 1400, tx: 700, ty: 330, mood: "dive", thirst: 0, seen: 0, keen: 480, tired: 0, bored: 0, left: 0 }];

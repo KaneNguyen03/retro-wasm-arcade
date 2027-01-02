@@ -135,7 +135,7 @@ test('a mosquito that tires of the light shows it and sounds it, and recovers', 
   state.bugs = [one];
   const cue = () => {
     const still = { ...one, ...at };
-    return [ripple(still, null).shown, whine(state, { ...still, mood: 'follow' }).f, zeal(one)];
+    return [1 - ripple(still, null).tired, whine(state, { ...still, mood: 'follow' }).f, zeal(one)];
   };
   const fresh = cue();
   let before = fresh, fell = 0;
@@ -146,10 +146,11 @@ test('a mosquito that tires of the light shows it and sounds it, and recovers', 
     if (now[0] < before[0] && now[1] < before[1]) fell += 1;
     before = now;
   }
-  assert.ok(fell > 200 && before[2] == 0 && before[0] <= .5 * fresh[0] && before[1] < .75 * fresh[1]);
+  assert.ok(fell > 200 && before[2] == 0 && before[0] == 0 && fresh[0] == 1 && before[1] < .75 * fresh[1]);
   while (one.bored) step(state, { on: false, ...at });
   assert.deepStrictEqual(cue(), fresh);
-  assert.strictEqual(ripple({ ...one, mood: 'land', bored: 9 }, null).shown, ripple({ ...one, mood: 'land' }, null).shown);
+  for (const mood of ['dive', 'land']) assert.strictEqual(ripple({ ...one, mood, bored: 9 }, null).tired, 0);
+  assert.strictEqual(ripple({ ...one, bored: 9 }, null).shown, ripple(one, null).shown, 'a tired one is as easy to find');
 });
 
 test('a pause lets go of the keys and leaves the torch as it was', () => {
