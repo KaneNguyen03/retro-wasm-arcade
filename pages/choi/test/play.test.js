@@ -404,6 +404,7 @@ test('two people: a short tap on the pause button is one press of the game and a
   run(7);
   thumb('pointerup', 1);
   click(1, 'touch');
+  pass(300);
   click(1);
   run();
   assert.ok(!panel());

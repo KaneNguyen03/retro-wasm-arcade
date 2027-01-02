@@ -3,7 +3,7 @@ import { between } from '../../rng.js';
 export const TICKS = 60;
 export const COLS = 5;
 export const NIGHT = 80 * TICKS;
-export const FLOOD = 10000;
+export const FLOOD = 12500;
 export const AWAY = 150;
 export const WARN = 60;
 export const POTS = {
@@ -21,11 +21,11 @@ export const flow = tick => 8 + (tick - tick % 900) / 900 + (tick >= STORM.pour 
 export const open = (state, i) => !state.roof[i] || state.held == i;
 
 const pick = (state, list) => list[between(state, 0, list.length - 1)];
-const loose = state => state.roof.flatMap((tile, i) => (tile && state.held != i && state.cat.at != i ? [i] : []));
+const loose = state => state.roof.flatMap((tile, i) => (tile && state.held != i && state.cat.at != i && state.gust.at != i ? [i] : []));
 
 export function create(seed) {
   const state = {
-    rng: seed >>> 0, tick: 0, score: 0, wet: 0, event: '', ended: '',
+    rng: seed >>> 0, tick: 0, score: 0, wet: 0, events: [], ended: '',
     roof: Array(COLS).fill(true), floor: [], hand: -1, held: -1,
     gust: { at: -1, left: 0 }, cat: { at: -1, left: 0, off: 1 }, roll: { to: -1, left: 0, off: 1 },
   };
@@ -37,13 +37,14 @@ export function create(seed) {
 
 function finger(state, hand) {
   if (hand >= 0 && state.hand < 0 && state.roof[hand]) {
-    if (state.cat.at == hand) state.event = 'cat';
+    if (state.cat.at == hand) state.events.push('cat');
     else state.held = hand;
   } else if (hand < 0 && state.held >= 0) {
     if (!state.roof[state.hand]) {
       state.roof[state.held] = false;
       state.roof[state.hand] = true;
-      state.event = 'lay';
+      if (state.gust.at == state.held) state.gust.at = state.hand;
+      state.events.push('lay');
     }
     state.held = -1;
   }
@@ -54,10 +55,10 @@ function wind(state) {
   const { gust } = state;
   if (STORM.gusts.includes(state.tick + WARN)) return void Object.assign(gust, { at: pick(state, loose(state)), left: WARN });
   if (!gust.left || --gust.left) return;
-  const free = loose(state);
-  state.roof[free.includes(gust.at) ? gust.at : pick(state, free)] = false;
+  state.roof[gust.at] = false;
+  if (state.held == gust.at) state.held = -1;
   gust.at = -1;
-  state.event = 'gust';
+  state.events.push('gust');
 }
 
 function prowl(state) {
@@ -77,7 +78,7 @@ function turn(state) {
     if (--roll.left) return;
     [floor[mat], floor[roll.to]] = [floor[roll.to], floor[mat]];
     Object.assign(roll, { to: -1, off: between(state, 360, 600) });
-    state.event = 'roll';
+    state.events.push('roll');
   } else if (state.tick >= STORM.roll && --roll.off <= 0) {
     Object.assign(roll, { to: pick(state, [mat - 1, mat + 1].filter(i => i >= 0 && i < COLS)), left: WARN });
   }
@@ -94,14 +95,14 @@ function rain(state) {
     else if ((thing.water += pours) >= POTS[thing.kind].cap) {
       Object.assign(thing, { water: 0, away: AWAY });
       state.score += POTS[thing.kind].worth;
-      state.event = 'full';
+      state.events.push('full');
     }
   }
   state.wet = Math.min(FLOOD, Math.max(0, state.wet + (spilt || -DRYING)));
 }
 
 export function step(state, hand) {
-  state.event = '';
+  state.events = [];
   if (state.ended) return state;
   finger(state, hand);
   rain(state);
