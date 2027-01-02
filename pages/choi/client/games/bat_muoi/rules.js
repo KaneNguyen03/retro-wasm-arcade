@@ -18,8 +18,9 @@ export const CHAIN = 110;
 export const MOST = 5;
 export const NOTICE = 9;
 export const LAND = 80;
+export const GRACE = 6;
 export const KEEN = 480;
-export const CATCH = 60;
+export const WORN = 120;
 export const NEWS = { moth: 2, tiger: 3, fan: 4 };
 export const WIND = { from: 1300, to: 2300, every: 540, blows: 200 };
 export const KINDS = {
@@ -57,7 +58,7 @@ function shine(state, { on, x, y }) {
 }
 
 function enter(state, kind) {
-  const bug = { id: state.made, kind, x: draw(state, 2) * WIDTH, y: between(state, 1700, 3700), tx: 0, ty: 0, mood: 'roam', thirst: patience(state), seen: 0, keen: KEEN, tired: 0, bored: 0, left: 0 };
+  const bug = { id: state.made, kind, x: draw(state, 2) * WIDTH, y: between(state, 1700, 3700), tx: 0, ty: 0, mood: 'roam', thirst: patience(state), seen: 0, keen: KEEN, tired: 0, drawn: 0, bored: 0, left: 0 };
   state.made += 1;
   state.bugs.push(aimless(state, bug));
 }
@@ -89,11 +90,13 @@ function fly(state, bug) {
   const { beam, tick } = state, { speed } = KINDS[bug.kind], slow = Math.round(speed * .6), dart = Math.round(speed * .8);
   if (bug.bored) bug.bored -= 1;
   else if (beam.on && near(beam, bug, bug.mood == 'follow' ? LEASH : BEAM)) {
-    if (bug.mood != 'follow' && ++bug.seen >= NOTICE) Object.assign(bug, { mood: 'follow', keen: bug.keen - CATCH, seen: 0 });
-  } else {
-    bug.seen = 0;
-    if (bug.mood == 'follow') aimless(state, bug).mood = 'roam';
-  }
+    if (bug.mood == 'follow') bug.seen = 0;
+    else if (++bug.seen >= NOTICE) {
+      if (bug.mood != 'roam' && ++bug.drawn > 1) bug.keen -= WORN;
+      Object.assign(bug, { mood: 'follow', seen: 0 });
+    }
+  } else if (bug.mood != 'follow') bug.seen = 0;
+  else if (++bug.seen > GRACE) Object.assign(aimless(state, bug), { mood: 'roam', seen: 0 });
 
   if (bug.mood == 'follow') {
     const [x, y] = RING[((tick >> 3) + 3 * bug.id) % RING.length];
@@ -106,7 +109,7 @@ function fly(state, bug) {
     if (go(bug, { x: bug.tx, y: bug.ty }, slow)) aimless(state, bug);
     if (bug.kind != 'moth' && --bug.thirst <= 0) bug.mood = 'dive';
   } else if (bug.mood == 'dive') {
-    if (go(bug, FACE, dart)) Object.assign(bug, { mood: 'land', left: LAND });
+    if (go(bug, FACE, dart)) Object.assign(bug, { mood: 'land', left: bug.left || LAND });
   } else if (--bug.left <= 0) {
     bug.mood = 'full';
     state.sleep = Math.max(0, state.sleep - BITE);

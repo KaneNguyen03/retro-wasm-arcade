@@ -3,10 +3,10 @@ import test from 'node:test';
 import { breeze, whine } from '../client/games/bat_muoi/hear.js';
 import { BEAM, BITE, FACE, HEIGHT, KEEN, KINDS, NEWS, NIGHT, RUN, SLEEP, SPOTS, WIDTH, WIND, create, step } from '../client/games/bat_muoi/rules.js';
 import { ARROWS, torch } from '../client/games/bat_muoi/torch.js';
-import { FAN, bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue } from '../client/games/bat_muoi/view.js';
+import { FAN, beats, bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue, weary } from '../client/games/bat_muoi/view.js';
 
 const SCREENS = [[390, 844], [360, 640], [844, 390], [1280, 800], [820, 1180]];
-const bug = (x, y, more) => ({ id: 1, kind: 'mosquito', mood: 'roam', x, y, left: 0, ...more });
+const bug = (x, y, more) => ({ id: 1, kind: 'mosquito', mood: 'roam', x, y, left: 0, keen: KEEN, tired: 0, drawn: 0, bored: 0, seen: 0, ...more });
 
 test('a finger points at what is drawn under it on every screen', () => {
   for (const [width, height] of SCREENS) for (const point of [FACE, ...SPOTS, { x: 0, y: 0 }, { x: WIDTH, y: HEIGHT }]) {
@@ -37,9 +37,20 @@ test('a whine is louder near the sleeper and comes from its own side; a moth flu
 });
 
 test('with the sound off a ripple shows every insect, more clearly near the sleeper', () => {
-  const most = (one, calm) => Math.max(...Array.from({ length: 60 }, (_, i) => ripple(one, i / 20, calm).shown));
+  const most = (one, calm) => Math.max(...Array.from({ length: 60 }, (_, i) => ripple(one, calm ? null : i / 60).shown));
   for (const calm of [true, false]) assert.ok(most(bug(2900, 3700), calm) >= .25 && most(bug(800, 500), calm) > 2 * most(bug(2900, 3700), calm));
   assert.ok(closeness(bug(FACE.x, FACE.y)) == 1 && closeness(bug(WIDTH, HEIGHT)) < .2);
+});
+
+test('the ripple of a diving mosquito keeps an even pace, however long the page has been open', () => {
+  const beat = beats(), one = bug(700, 2400, { id: 2, mood: 'dive' });
+  let before = beat(one, 300);
+  for (let i = 0; i < 120; i++) {
+    one.y -= 16;
+    const now = beat(one, 1 / 60), moved = (now - before + 1) % 1;
+    assert.ok(moved > .01 && moved < .04, `${moved} of a ring in one frame`);
+    before = now;
+  }
 });
 
 test('the fan stands clear of every place of the gecko', () => {
@@ -91,14 +102,59 @@ test('a held arrow sheds a moth and a mosquito, a tapped one leads the mosquito'
     const light = torch(), state = Object.assign(create(1), { due: 1e9 });
     light.point({ x: 300, y: 3000 });
     state.gecko.at = 6;
-    state.bugs = [bug(300, 3000, { kind, tx: 300, ty: 3000, mood: 'follow', thirst: 1e6, seen: 0, keen: KEEN, tired: 0, bored: 0 })];
+    state.bugs = [bug(300, 3000, { kind, tx: 300, ty: 3000, mood: 'follow', thirst: 1e6 })];
     for (let i = 0; i < 100 && state.beam.x < WIDTH - 100; i++) {
-      if (i % tap == 0) light.key('ArrowRight');
+      if (i % tap == 0) {
+        light.lift('ArrowRight');
+        light.key('ArrowRight');
+      }
       step(state, light.next());
     }
     return state.bugs[0].mood;
   };
+  const light = torch();
+  light.point({ x: 300, y: 3000 });
+  light.key('ArrowRight');
+  for (let i = 0; i < 45; i++) light.next();
+  light.key('ArrowDown');
+  const { y } = light.next();
+  assert.ok(y < 3000 - 30, 'a second arrow keeps the speed');
   assert.deepStrictEqual([led('moth', 1e9), led('mosquito', 1e9), led('mosquito', 30)], ['roam', 'roam', 'follow']);
+});
+
+test('a pause with the finger down switches the torch off, since nothing holds it afterwards', () => {
+  const light = torch();
+  light.point({ x: 900, y: 1200 });
+  light.letGo();
+  assert.deepStrictEqual(light.next(), { on: false, x: 900, y: 1200 });
+});
+
+test('a mosquito that tires of the light shows it and sounds it, and recovers', () => {
+  const state = Object.assign(create(1), { due: 1e9 }), at = { x: 1500, y: 2500 }, one = bug(at.x, at.y, { mood: 'follow', thirst: 1e6, tx: 1500, ty: 2500 });
+  state.gecko.at = 0;
+  state.bugs = [one];
+  const cue = () => {
+    const still = { ...one, ...at };
+    return [1 - ripple(still, null).tired, whine(state, { ...still, mood: 'follow' }).f, 1 - weary(one)];
+  };
+  const fresh = cue();
+  let before = fresh, fell = 0;
+  while (!one.bored) {
+    step(state, { on: true, ...at });
+    const now = cue();
+    assert.ok(now.every((value, i) => value <= before[i]));
+    if (now[0] < before[0] && now[1] < before[1]) fell += 1;
+    before = now;
+  }
+  assert.ok(fell > 200 && before[2] == 0 && before[0] == 0 && fresh[0] == 1 && before[1] < .75 * fresh[1]);
+  assert.ok(ripple(one, null).broken && ripple(one, .01).broken, 'a tired one has a broken ring at any size');
+  const levels = who => new Set([0, .12, .23, .34].map(time => whine(state, who, time).level)).size;
+  assert.deepStrictEqual([levels(one), levels({ ...one, kind: 'tiger' }), levels({ ...one, bored: 0, keen: KEEN })], [2, 2, 1]);
+  while (one.bored) step(state, { on: false, ...at });
+  assert.deepStrictEqual(cue(), fresh);
+  assert.strictEqual(ripple(one, null).broken, false);
+  for (const mood of ['dive', 'land']) assert.ok(!ripple({ ...one, mood, bored: 9 }, null).broken && ripple({ ...one, mood, bored: 9 }, null).tired == 0);
+  assert.strictEqual(ripple({ ...one, bored: 9 }, null).shown, ripple(one, null).shown, 'a tired one is as easy to find');
 });
 
 test('a pause lets go of the keys and leaves the torch as it was', () => {

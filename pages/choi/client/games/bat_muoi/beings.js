@@ -126,16 +126,18 @@ export function moth(parent) {
 }
 
 export function rings(parent) {
-  const shape = new T.RingGeometry(.9, 1, 40);
+  const shape = new T.RingGeometry(.9, 1, 40), dashes = new T.RingGeometry(.82, 1, 40);
+  dashes.setIndex([...dashes.index.array].filter((_, i) => i % 48 < 24));
   const made = [0, 1].map(() => {
     const ring = new T.Mesh(shape, new T.MeshBasicMaterial({ transparent: true, depthWrite: false, depthTest: false }));
     ring.renderOrder = 5;
     parent.add(ring);
     return ring;
   });
-  return (x, y, { spread, shown }, color) => {
+  return (x, y, { spread, shown, broken }, color) => {
     made.forEach((ring, i) => {
       const r = .16 + .6 * spread - i * .16;
+      ring.geometry = broken ? dashes : shape;
       ring.visible = shown > .02 && r > .08;
       ring.position.set(x, y, .1);
       ring.scale.setScalar(Math.max(r, .01));
