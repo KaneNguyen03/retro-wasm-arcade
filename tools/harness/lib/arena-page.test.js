@@ -111,6 +111,7 @@ function page({ hostname = POC_HOST, search = "" } = {}) {
     sheet,
     sockets,
     env,
+    window,
     tables: window.arcadeTables,
     net: window.arcadeNet,
     ws: () => sockets.at(-1),
@@ -308,4 +309,96 @@ test("Try again repeats the last join, and the arena's code sheet opens filled w
   p.env.arcade_tables_enter_code(8);
   await p.clock.advance(0);
   assert.strictEqual(p.sheet.at(-1), "", "a seated player starts the next code afresh");
+});
+
+test("A room for two is opened, joined by code and link, remembered and shared as caro, on the trial site only", async () => {
+  const p = page({ search: "?room=abcd2345&g=caro" });
+  assert.deepStrictEqual([p.net.duel, p.env.arcade_tables_duel()], [true, 1]);
+  assert.strictEqual(p.startRoom(), "caro:ABCD2345");
+  p.join(2, "caro:beginner");
+  await settle();
+  assert.deepStrictEqual(p.posts.at(-1).body, { room: "beginner", game: "caro", key: ACCOUNT.key });
+  await p.answer("/v1/tables/rooms", 200, { table: "r-ABCD2345", ticket: TICKET, game: "caro", code: "ABCD2345", link: "https://x.test/?room=ABCD2345&g=caro", socket: "/v1/tables/r-ABCD2345/socket" });
+  p.ws().open();
+  assert.strictEqual(p.stored("net.table").game, "caro");
+  assert.strictEqual(p.startRoom(), "t:caro:r-ABCD2345");
+  p.sheet.answers.push("https://x.test/?room=WXYZ6789&g=caro");
+  p.env.arcade_tables_enter_code(16);
+  await p.clock.advance(1);
+  assert.deepStrictEqual(p.posts.at(-1).body, { code: "WXYZ6789", game: "caro", key: ACCOUNT.key });
+
+  const live = page({ hostname: "arcade.example", search: "?room=ABCD2345&g=caro" });
+  assert.deepStrictEqual([live.net.duel, live.env.arcade_tables_duel()], [false, 0]);
+  assert.strictEqual(live.startRoom(), "ABCD2345");
+});
+
+test("A state read late shows the time really left, and a change of the connection wakes the page", async () => {
+  const p = page();
+  let woken = 0;
+  p.window.arcadeWake = () => woken++;
+  p.join(2, "caro:beginner");
+  await p.answer("/v1/tables/rooms", 200, { table: "r-ABCD2345", ticket: TICKET, game: "caro", code: "ABCD2345", socket: "/v1/tables/r-ABCD2345/socket" });
+  p.ws().open();
+  assert.strictEqual(woken, 1, "connected");
+  const state = (turnLeft) => p.ws().hear(JSON.stringify({ t: "state", hand: { n: 1, turnLeft, moves: [] } }));
+  state(30000);
+  await p.clock.advance(20000);
+  state(30000);
+  await p.clock.advance(5000);
+  const left = () => Number(/^hand\.turnLeft=(\d+)$/m.exec(p.next())[1]);
+  assert.deepStrictEqual([left(), left(), p.next()], [5000, 25000, null]);
+  state(3000);
+  await p.clock.advance(4000);
+  assert.strictEqual(left(), 0, "never less than none");
+  woken = 0;
+  p.ws().drop(1006);
+  assert.deepStrictEqual([woken, p.env.arcade_tables_status()], [1, 4], "the line dropped");
+  p.env.arcade_tables_leave();
+  assert.deepStrictEqual([woken, p.env.arcade_tables_status()], [2, 6], "left");
+});
+
+test("The frame loop waits only as long as the wasm asked, input or a table's message ends the wait, and a test run never waits", () => {
+  const source = fs.readFileSync(path.join(WEB, "arcade_device.js"), "utf8");
+  const device = (search) => {
+    const [frames, timers, heard, plugins] = [[], [], {}, {}];
+    const window = {
+      location: { search },
+      history: {},
+      localStorage: { getItem: () => null, setItem() {} },
+      addEventListener: (type, fn) => (heard[type] = heard[type] || []).push(fn),
+      requestAnimationFrame: (fn) => frames.push(fn),
+      setTimeout: (fn, ms) => timers.push({ fn, ms }),
+      clearTimeout: (id) => id && (timers[id - 1].fn = () => {}),
+    };
+    const document = { readyState: "loading", addEventListener() {}, documentElement: { lang: "en" } };
+    vm.runInContext(source, vm.createContext({ window, document, navigator: {}, ARCADE_PROTO: { NICKNAME_MAX: 16, NAME_LETTERS: "" }, TextEncoder, dpi_scale: () => 1, miniquad_add_plugin: (p) => (plugins[p.name] = p) }), { filename: "arcade_device.js" });
+    const env = {};
+    plugins.arcade_device.register_plugin({ env });
+    return { window, frames, timers, env, hear: (type) => heard[type].forEach((fn) => fn({})) };
+  };
+  const frame = () => {};
+  const d = device("");
+  d.window.arcadeRest(frame);
+  assert.deepStrictEqual([d.frames.length, d.timers.length], [1, 0]);
+  d.env.arcade_device_rest(700);
+  d.window.arcadeRest(frame);
+  assert.deepStrictEqual([d.frames.length, d.timers.map((t) => t.ms)], [1, [700]]);
+  d.hear("touchstart");
+  d.hear("touchstart");
+  d.timers[0].fn();
+  assert.strictEqual(d.frames.length, 2, "one frame, at once, for the finger");
+  d.window.arcadeRest(frame);
+  assert.strictEqual(d.frames.length, 3, "a rest is asked for anew every frame");
+  d.env.arcade_device_rest(500);
+  d.window.arcadeRest(frame);
+  d.timers[1].fn();
+  assert.strictEqual(d.frames.length, 4, "the wait ends by itself");
+  const t = device("?seed=1");
+  t.env.arcade_device_rest(700);
+  t.window.arcadeRest(frame);
+  assert.deepStrictEqual([t.frames.length, t.timers.length], [1, 0]);
+  t.window.arcade = { rest: true };
+  t.env.arcade_device_rest(700);
+  t.window.arcadeRest(frame);
+  assert.strictEqual(t.timers.length, 1);
 });
