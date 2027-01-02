@@ -702,6 +702,13 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           check(`${card}, ${first.fold.width}x${first.fold.height}: the two start buttons are equal, side by side and in view`, bots.w === friends.w && bots.h === friends.h && bots.y === friends.y && friends.x > bots.x && friends.foot <= first.fold.height, JSON.stringify(boxes));
         });
         await aside(async (tab) => {
+          await tab.addInitScript(clock.HELD_IDLE);
+          await tab.goto(`${baseUrl}${card}/?lang=en`);
+          await tab.waitForFunction(() => window.heldIdle.figure > 0 && [...document.querySelectorAll(".leg img")].every((i) => i.src), null, { timeout: 180000 });
+          const seen = await tab.evaluate(clock.REPAINTED);
+          check(`${card}: a portrait drawn while the next figure is still being made is painted over by the figure on show`, seen.steps === 5 && seen.portraits > 0 && seen.figure > 0, JSON.stringify(seen));
+        });
+        await aside(async (tab) => {
           await tab.goto(`${baseUrl}${card}/?lang=en`);
           await tab.waitForSelector(".leg img[src]", { timeout: 120000 });
           const left = await tab.evaluate(() => {

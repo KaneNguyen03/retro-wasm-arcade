@@ -72,18 +72,17 @@ export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { bu
   return {
     async show(id) {
       const mine = ++order, wanted = () => !gone && mine == order;
-      fit = false;
       const next = await figure(id, wanted);
       if (!next || !wanted()) return;
-      if (now) stand.remove(now);
-      stand.add(now = next);
-      held = false;
-      turn = FROM;
-      seen = '';
       await idle();
       if (!wanted()) return;
+      if (now) stand.remove(now);
+      stand.add(now = next);
+      fit = held = false;
+      turn = FROM;
+      seen = '';
       await compiled(re, scene, cam);
-      if (wanted()) { fit = true; since = performance.now(); }
+      if (!gone && now == next) { fit = true; since = performance.now(); }
     },
     photo: (what, w, h, done) => photo(re, what, w, h, done, () => { seen = ''; posed = true; }),
     end,
