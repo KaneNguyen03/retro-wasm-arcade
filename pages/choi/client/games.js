@@ -1,5 +1,14 @@
 export const GAMES = [
   {
+    id: 'ngap_roi',
+    vi: 'Ngập Rồi',
+    en: 'Flooded Again',
+    listed: true,
+    players: 1,
+    minutes: 2,
+    how: { vi: 'Qua phố ngập: chậm quá chết máy, nhanh quá vào nước', en: 'Ride the flooded street: not too slow, not too fast' },
+  },
+  {
     id: 'hung_mua_dot',
     vi: 'Hứng Mưa Dột',
     en: 'One Tile Short',
