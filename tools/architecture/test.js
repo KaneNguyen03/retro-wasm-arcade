@@ -73,8 +73,9 @@ function runCase(want, what, mutate, client = false, only = null, must = null) {
     fs.writeFileSync(path.join(root, rel), text);
   };
   const edit = (rel, fn) => fs.writeFileSync(path.join(root, rel), fn(fs.readFileSync(path.join(root, rel), "utf8")));
-  mutate({ meta, write, edit, root });
+  const undo = mutate({ meta, write, edit, root });
   const errors = check({ root, metadata: meta }).filter((e) => !SCRATCH.test(e));
+  if (typeof undo === "function") undo();
   const got = errors.length ? "fail" : "pass";
   const stray = only ? errors.filter((e) => !(only instanceof RegExp ? only.test(e) : e.includes(only))) : [];
   const missing = must && !errors.some((e) => e.includes(must));
@@ -537,18 +538,14 @@ function plan() {
   run("fail", "finishRun's credit gains a column", ({ edit }) => edit("server/src/runs/runs.ts", (t) => t.replace("runs = runs + 1,", "runs = runs + 1, nick_changes = nick_changes,")), false, "finishRun's credit");
 
   run("fail", "the router writes a domain's table", ({ edit }) => edit("server/src/index.ts", (t) => t + '\nexport const more = "DELETE FROM tickets WHERE 0";\n'), false, "writes tickets: only runs");
-  DEBT.push({ file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M9" });
-  try {
-    run("fail", "a new DEBT entry", () => {}, false, "stay empty");
-  } finally {
-    DEBT.pop();
-  }
-  LOOSE["time.ts"] = { domain: "shared", until: "M9" };
-  try {
-    run("fail", "a new LOOSE entry", () => {}, false, "stay empty");
-  } finally {
-    delete LOOSE["time.ts"];
-  }
+  run("fail", "a new DEBT entry", () => {
+    DEBT.push({ file: "coins/settle.ts", imports: "tables/rules.ts", n: 1, until: "M9" });
+    return () => DEBT.pop();
+  }, false, "stay empty");
+  run("fail", "a new LOOSE entry", () => {
+    LOOSE["time.ts"] = { domain: "shared", until: "M9" };
+    return () => delete LOOSE["time.ts"];
+  }, false, "stay empty");
 
   const unit = (want, what, value) => {
     cases += 1;
@@ -562,12 +559,10 @@ function plan() {
   unit(true, "a domain that uses itself is a cycle", cycleIn({ a: ["a"] }));
   unit(false, "a diamond is no cycle", cycleIn({ a: ["b", "c"], b: ["d"], c: ["d"], d: [] }));
   unit(true, "the migrations give accounts its four coin columns", ["coins", "coin_day", "coin_day_loss", "coin_day_play"].every((c) => coinColumns.includes(c)) && accountColumns.includes("nickname"));
-  DOMAINS.limits.push("tables");
-  try {
-    run("fail", "a cycle in DOMAINS fails the check", () => {}, false, "has a cycle");
-  } finally {
-    DOMAINS.limits.pop();
-  }
+  run("fail", "a cycle in DOMAINS fails the check", () => {
+    DOMAINS.limits.push("tables");
+    return () => DOMAINS.limits.pop();
+  }, false, "has a cycle");
   for (const from of Object.keys(DOMAINS)) {
     for (const to of Object.keys(DOMAINS)) {
       if (to === from || to === "shared") continue;
