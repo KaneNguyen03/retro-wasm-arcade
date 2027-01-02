@@ -15,7 +15,7 @@ import { plain } from './words.js';
 const previews = fileURLToPath(new URL('../previews/', import.meta.url));
 const wanted = games => [...games.filter(game => game.listed).map(game => `${game.id}.jpg`), 'choi.jpg'];
 const missing = games => wanted(games).filter(file => !existsSync(join(previews, file))).map(file => `pages/choi/previews/${file}`);
-const ODD = { ...GAMES[0], vi: 'Mì & "$&" <1>' };
+const ODD = { ...GAMES.find(game => game.listed), vi: 'Mì & "$&" <1>' };
 const DRAFT = { ...GAMES[0], id: 'draft', vi: 'Bản "nháp" <1>', listed: false };
 const build = async ({ outdir, metafile, entryPoints }) => {
   if (!outdir) return { outputFiles: [{ text: '' }] };
@@ -26,7 +26,7 @@ const build = async ({ outdir, metafile, entryPoints }) => {
 const head = (sizes, pad = 0) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc0, 0, 17, 8]), Buffer.from(sizes.toReversed().flatMap(n => [n >> 8, n & 255])), Buffer.alloc(pad)]);
 
 const site = run => async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'choi-links-')), out = join(dir, 'out'), games = [ODD, ...GAMES.slice(1), DRAFT];
+  const dir = mkdtempSync(join(tmpdir(), 'choi-links-')), out = join(dir, 'out'), games = [...GAMES.map(game => (game.id == ODD.id ? ODD : game)), DRAFT];
   try {
     for (const { id } of games) mkdirSync(join(dir, 'client/games', id), { recursive: true });
     mkdirSync(join(dir, 'node_modules/three'), { recursive: true });
@@ -52,6 +52,7 @@ test('the folder holds the previews and nothing else, each 1200 by 630, under it
   for (const p of named) {
     const bytes = readFileSync(join(previews, p.file));
     assert.ok(p.game && p.commit && p.made && p.from, p.file);
+    assert.strictEqual(p.file, `${p.game}.jpg`);
     assert.strictEqual(wrongPicture(bytes), null, p.file);
     assert.deepStrictEqual([p.bytes, p.sha256], [bytes.length, sha256(bytes)], p.file);
   }
@@ -87,7 +88,7 @@ test('every page says its own name, line and picture, and a draft shows the pict
     assert.ok(page.includes('<meta name="robots" content="noindex">'));
   }
   const draft = read('draft/index.html');
-  assert.strictEqual(said(draft, 'og:title'), DRAFT.vi);
+  assert.ok(draft.includes('<meta property="og:title" content="Bản &#34;nháp&#34; &#60;1>">'));
   for (const key of ['og:image', 'og:image:alt']) assert.strictEqual(said(draft, key), said(home, key));
   assert.ok(!/(og|twitter):/.test(read('404.html')));
 }));

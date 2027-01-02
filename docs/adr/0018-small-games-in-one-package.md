@@ -360,7 +360,8 @@ It has no text. The rules for covers did not change.
 - `choi.jpg` shows the eight ids that its manifest entry lists (`covers`),
   whatever the order of `games.js`, and is not held against their covers. A new
   game leaves it alone. For a fresh one, change the list, push, and commit
-  `committed/previews/choi.jpg` of that run.
+  `committed/previews/choi.jpg` of that run. Removing a listed game that is in
+  the list needs the same: another id in its place and the new `choi.jpg`.
 - The tag names the picture by its public address, one constant in `site.mjs`,
   with `?v=` and the first 8 characters of its sha256, because Facebook keeps
   a picture by its address. A trial deployment names the live picture too.
