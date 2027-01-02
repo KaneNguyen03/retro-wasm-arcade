@@ -24,6 +24,9 @@ const BITING = (s) => {
   s.bugs = [{ id: 0, kind: "mosquito", x: 700, y: 330, tx: 700, ty: 330, mood: "land", thirst: 0, seen: 0, keen: 480, tired: 0, drawn: 0, lost: 0, bored: 0, left: 50 }, { id: 1, kind: "mosquito", x: 1700, y: 1400, tx: 700, ty: 330, mood: "dive", thirst: 0, seen: 0, keen: 480, tired: 0, drawn: 0, lost: 0, bored: 0, left: 0 }];
   Object.assign(s, { sleep: 3000, due: 1e6 });
 };
+const biter = (id, more) => ({ id, kind: "mosquito", x: 700, y: 330, tx: 700, ty: 330, mood: "land", thirst: 0, seen: 0, keen: 480, tired: 1, drawn: 1, lost: 0, bored: 0, left: 50, ...more });
+const TIRED_BITERS = [biter(0, { bored: 90 }), biter(1, { x: 1700, y: 1400, mood: "dive", bored: 90 }), biter(2, { x: 2400, y: 2500, mood: "dive" })];
+const PULLED = [0, 1, 2, 3].map((id) => biter(id, { seen: -45 * id, left: 10000 }));
 const EARLY = (s) => Object.assign(s, { tick: 20 });
 const DAWN = (s) => Object.assign(s, { tick: 4496, sleep: 6000, score: 41, caught: 17 });
 const LAST = (s) => Object.assign(s, { sleep: 0 });
@@ -168,6 +171,9 @@ async function pictures(first, open) {
     await posed(first, TIRING, { x: 1180, y: 1900 }, "3b-fresh-left-tired-right", [[390, 844]]);
     await posed(first, EATING, { x: 1300, y: 2150 }, "4-the-tongue", [[390, 844]]);
     await posed(first, BITING, { x: 2300, y: 2400 }, "5-about-to-bite", [[390, 844]]);
+    await first.freeze(true);
+    await first.page.evaluate((bugs) => { window.choi.state.bugs = bugs; }, TIRED_BITERS);
+    await posed(first, (s) => s.tick, { x: 2300, y: 3300 }, "5b-two-biters-tired-of-the-light", [[390, 844]]);
     await lose(first);
     await first.shown("#card");
     await first.wait(1500);
@@ -194,7 +200,14 @@ async function pictures(first, open) {
     await page.freeze(true);
     await page.change(EARLY);
     await page.shot(`10-new-tonight-${lang}`);
+    const light = await torch(page);
+    await light.on({ x: 1080, y: 330 });
+    await page.page.evaluate((bugs) => { window.choi.state.bugs = bugs; }, PULLED);
     await page.freeze(false);
+    await page.page.waitForFunction(() => document.querySelector("#words p[role]").textContent);
+    await page.shot(`10b-pulled-off-again-${lang}`);
+    await light.off();
+    await page.change((s) => { s.bugs = []; });
     await page.page.click("#pause");
     await page.shown("#panel");
     await page.shot(`11-paused-${lang}`);
