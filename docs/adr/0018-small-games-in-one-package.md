@@ -249,9 +249,9 @@ Measured with gzip -9 on seven games: plain code splitting gave three shared
 files, because a helper that only some games use gets a file of its own, and
 none at all with one game. One shared entry gives one file, 0.8 KB larger than
 the largest of those three, and 1.7 KB more with every export kept. Three.js is
-whole in it either way, because the shape kit hands it on as a namespace. A first game is 220,941 bytes in two
-files where it was 216,056 in one; seven games are 282,585 bytes where they
-were 1,494,072.
+whole in it either way, because the shape kit hands it on as a namespace. With
+eight games a first game (Trốn Ngủ Trưa) is 219,963 bytes in two files where it
+was 216,579 in one; all eight are 292,496 bytes where they were 1,711,624.
 
 - The first picture needs two round trips one after the other: the page, then
   the shared file, which the page names first thing in its body
