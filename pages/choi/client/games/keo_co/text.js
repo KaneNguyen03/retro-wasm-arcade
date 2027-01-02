@@ -22,7 +22,7 @@ export const TEXT = {
     pair: 'Hai người',
     sides: ['Đỏ', 'Xanh'],
     bout: 'Hiệp',
-    lessons: ['Tua đỏ vào vòng của mình thì chạm', 'Ngã đâu thành bùn đó, sóng qua bùn chạy chậm', 'Giờ có hai sóng một lúc', 'Vịt con chạy trên dây: để nó qua', 'Mưa rồi! Ba vũng bùn, lúc nhanh lúc chậm', 'Ba vũng bùn, hai sóng một lúc', 'Ba vũng bùn, thêm vịt con: để nó qua'],
+    lessons: ['Tua đỏ vào vòng của mình thì chạm', 'Ngã đâu bùn đó, bùn làm sóng chậm lại', 'Giờ có hai sóng một lúc', 'Vịt con chạy trên dây: để nó qua', 'Mưa rồi! Ba vũng bùn, lúc nhanh lúc chậm', 'Ba vũng bùn, hai sóng một lúc', 'Ba vũng bùn, thêm vịt con: để nó qua'],
     now: 'Chạm!',
     acts: { heave: 'Dô!', sharp: 'Dô ta!', slip: 'Trượt!', yank: 'Bị giật!' },
     ends: { near: 'Đội mình thắng', far: 'Đội bạn thắng', even: 'Hoà nhau' },

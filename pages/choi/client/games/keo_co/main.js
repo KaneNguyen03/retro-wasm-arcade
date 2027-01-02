@@ -72,7 +72,8 @@ function hear(state) {
 function shout(state) {
   const tall = upright(innerWidth, innerHeight), on = game.started && game.view && !game.told;
   write(far, game.started && facing(state) ? across(t, state, game.told) : '');
-  far.style.transform = `translate(${Math.round(innerWidth / 2)}px, ${Math.round(linesEnd())}px) translateX(-50%) rotate(180deg)`;
+  const farTop = game.told && game.view ? game.view.hands(1)[1] : linesEnd();
+  far.style.transform = `translate(${Math.round(innerWidth / 2)}px, ${Math.round(farTop)}px) translateX(-50%) rotate(180deg)`;
   for (const who of [0, 1]) {
     const turned = facing(state) && who ? ' rotate(180deg)' : '', { act } = state.sides[who];
     write(words[who], on ? word(t, state, who) : '');
