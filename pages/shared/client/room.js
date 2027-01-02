@@ -131,7 +131,6 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
   const launch = () => {
     const { n } = state.hand;
     launched = n;
-    spent = 0;
     $('#end').hidden = true;
     hide();
     document.body.dataset.room = view = 'play';
@@ -161,6 +160,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
     state = msg;
     heardAt = performance.now();
     quiet = false;
+    if (!isAway()) spent = 0;
     if (!was) history.replaceState(null, '', location.pathname + query());
     const { hand, result, phase, you } = msg, dealt = hand && you >= 0 && hand.seated >>> you & 1;
     if (result?.aborted) { game.ended = null; if (launched || view == 'message') say(abortKey(result.aborted), () => { net.send({ t: 'again' }); waiting(); }, 'again'); else waiting(); return; }

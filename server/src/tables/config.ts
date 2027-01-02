@@ -140,7 +140,7 @@ export const BOARD_MISSED_ANYWHERE = CLOCK.seatHold / CLOCK.away;
 /** Consecutive timeouts after which a seat is "away" (a bot moves quickly for it). */
 export const AWAY_AFTER = 2;
 
-/** The board game: how often in a game an "away" player who says they are back gets one more step at the full clock. */
+/** The board game: how often an "away" player who says they are back gets one more step at the full clock before they take a step again. */
 export const BOARD_BACKS = 3;
 
 /** Bot names, by the order bots sit. Robots of our own, as offline. */

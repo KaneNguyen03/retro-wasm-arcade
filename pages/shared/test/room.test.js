@@ -186,6 +186,7 @@ test('a player the server plays for says they are back with a tap, not with ever
   assert.deepStrictEqual(sent(state), []);
   assert.deepStrictEqual(sent(state, away), [['send', { t: 'back' }]]);
   assert.deepStrictEqual(opened('', (_, heard, on) => { heard(away); heard({ t: 'refused', for: 'back', reason: 'spent' }); on.pointerdown(); }).calls.filter(([name]) => name == 'send'), []);
+  assert.deepStrictEqual(opened('', (_, heard, on) => { for (const msg of [away, { t: 'refused', for: 'back', reason: 'spent' }, state, away]) heard(msg); on.pointerdown(); }).calls.filter(([name]) => name == 'send').length, 1);
   for (const lang of ['en', 'vi']) assert.ok(TEXT[lang].awaytap && TEXT[lang].awayout);
 });
 

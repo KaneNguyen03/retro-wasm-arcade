@@ -59,9 +59,9 @@ export interface Seat {
   timeouts: number;
   /** The same across hands, while connected: only the seat's own socket sets it back, by a move, PLAY AGAIN or a host's command, and a board game's deal (a private room's host at AWAY_AFTER hands the room on). */
   missed?: number;
-  /** The board game: steps missed while offline since the last one they took or the deal. */
+  /** The board game: steps missed while offline, or after they left, since the last one they took or the deal. */
   missedOffline?: number;
-  /** The board game: how often they said they are back in this game (BOARD_BACKS). */
+  /** The board game: how often they said they are back since the last step they took or the deal (BOARD_BACKS). */
   backs?: number;
   /** The human left during the hand: a bot plays it out, then the seat is freed. */
   left: boolean;
@@ -318,6 +318,7 @@ function absent(x: Seat, now: number): boolean {
 function isHere(x: Seat): void {
   delete x.missed;
   delete x.missedOffline;
+  delete x.backs;
 }
 
 function randomSeed(): bigint {
@@ -1848,10 +1849,11 @@ export class CardTable extends DurableObject<Env> {
           this.lastTickMoved = true;
           continue;
         }
-        const waited = seat.offlineSince === null || (gameOf(s) === "board" && now - h.turnSince > 2 * CLOCK.away);
-        if (seat.kind === "human" && waited && !seat.left && seat.timeouts < AWAY_AFTER) seat.timeouts += 1;
-        if (seat.kind === "human" && seat.offlineSince === null && !seat.left) seat.missed = (seat.missed ?? 0) + 1;
-        else if (seat.kind === "human" && !seat.left && gameOf(s) === "board") seat.missedOffline = (seat.missedOffline ?? 0) + 1;
+        const here = seat.offlineSince === null && !seat.left;
+        const waited = here || (gameOf(s) === "board" && now - h.turnSince > 2 * CLOCK.away);
+        if (seat.kind === "human" && waited && seat.timeouts < AWAY_AFTER) seat.timeouts += 1;
+        if (seat.kind === "human" && here) seat.missed = (seat.missed ?? 0) + 1;
+        else if (seat.kind === "human" && gameOf(s) === "board") seat.missedOffline = (seat.missedOffline ?? 0) + 1;
         const level = seat.kind === "bot" ? seat.level : 1;
         let refused: string | null;
         try {
@@ -2170,10 +2172,7 @@ export class CardTable extends DurableObject<Env> {
     if (gameOf(s) === "board") {
       s.hand.build = boardBuild();
       s.hand.shownAt = now + CLOCK.boardReplayMost;
-      for (const x of s.seats) {
-        isHere(x);
-        delete x.backs;
-      }
+      s.seats.forEach(isHere);
     }
     if (isDuel(gameOf(s))) s.hand.build = String(duelRules());
     s.phase = "playing";

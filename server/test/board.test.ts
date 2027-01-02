@@ -432,7 +432,7 @@ describe("the clock of a connected player", () => {
     }
   };
 
-  it("starts once the pages could show the turn before: a walk of 12 squares, or one of 7 and its card, costs the next player nothing", async () => {
+  it("starts after the time allowed for showing the turn before, also for a walk of 12 squares, or one of 7 and its card", async () => {
     for (const squares of [12, 7]) {
       const seed = seedOf(squares);
       const players = await open(2, seed);
@@ -503,7 +503,7 @@ describe("the clock of a connected player", () => {
     return { a, b, table, mover, seat, seen, resume };
   };
 
-  it("is short for a player who missed two in a row, whom only a step or saying they are back, three times a game, brings back", async () => {
+  it("is short for a player who missed two in a row, whom only a step or saying they are back, three times until their next step, brings back", async () => {
     const { table, mover, seat, seen, resume } = await dealt();
     const away = () => patch(table, (s) => void Object.assign(s.seats[seat], { timeouts: AWAY_AFTER, missed: AWAY_AFTER }));
     expect(await refusal(mover, { t: "back" }, { skew: 0 })).toBe("already");
@@ -528,6 +528,35 @@ describe("the clock of a connected player", () => {
     mover.send({ t: "board", hand: 1, ply: 0, step: 0 });
     await until(async () => (await seen()).steps === 1, "a step");
     expect(await seen()).toMatchObject({ timeouts: 0, missed: 0 });
+    await away();
+    mover.send({ t: "back" });
+    await until(async () => (await seen()).timeouts < AWAY_AFTER, "they are back after a step of their own");
+  });
+
+  it("counts how often they said they are back through an eviction", async () => {
+    const { table, mover, seat } = await dealt();
+    await patch(table, (s) => void Object.assign(s.seats[seat], { timeouts: AWAY_AFTER, missed: AWAY_AFTER, backs: BOARD_BACKS - 1 }));
+    mover.send({ t: "back" });
+    const counts = () => snapshot(table, (v) => [v.state!.seats[seat].backs, v.state!.seats[seat].timeouts]);
+    await until(async () => (await counts())[0] === BOARD_BACKS, "the last time");
+    await evictDurableObject(stubOf(table));
+    mover.send({ t: "ping" });
+    await until(() => mover.inbox.at(-1)?.t === "pong", "an answer");
+    expect(await counts()).toEqual([BOARD_BACKS, AWAY_AFTER - 1]);
+  });
+
+  it("is given back only in a board game in play, to someone with a seat", async () => {
+    const [waiting] = await open(1);
+    expect(await refusal(waiting, { t: "back" }, { skew: 0 })).toBe("not_now");
+    const { a } = await dealt();
+    const late = await Player.make();
+    expect((await late.join(TABLE_JOIN_PATH, { code: a.state.code })).data.seat).toBe(-1);
+    expect(await refusal(late, { t: "back" }, { skew: 0 })).toBe("not_now");
+    const cards = await Player.make({ aged: true });
+    expect((await cards.join(ROOMS, { room: "beginner" })).status).toBe(200);
+    await plainDeals(cards.table);
+    await deal(cards, { t: "start" });
+    expect(await refusal(cards, { t: "back" }, { skew: 0 })).toBe("not_now");
   });
 
   it("is short while they are offline, whole again once they return, and a step they let run down by leaving counts as missed", async () => {
@@ -537,12 +566,24 @@ describe("the clock of a connected player", () => {
     expect(await seen()).toMatchObject({ steps: 0, total: CLOCK.away });
     await resume();
     expect(await seen()).toMatchObject({ steps: 0, total: FULL, timeouts: 0 });
-    await skew(table, 10_000);
-    mover.close();
-    await settle();
-    await advance(table, 1);
-    await until(async () => (await seen()).steps === 1, "the server's step");
-    expect(await seen()).toMatchObject({ timeouts: 1, missed: 0, missedOffline: 1 });
+  });
+
+  it("counts a step that ran out after they dropped or left, towards being away only past 3 seconds, and coming back clears nothing", async () => {
+    for (const [how, held, timeouts] of [["drop", 10_000, 1], ["drop", 2_000, 0], ["leave", 10_000, 1], ["leave", 2_000, 0]] as const) {
+      const { a, table, mover, seat, seen } = await dealt();
+      const { code } = a.state;
+      await skew(table, held);
+      if (how === "drop") mover.close();
+      else mover.send({ t: "leave" });
+      await settle();
+      await advance(table, 1);
+      await until(async () => (await seen()).steps === 1, "the server's step");
+      const counted = { timeouts, missed: 0, missedOffline: 1 };
+      expect(await seen(), `${how} after ${held}`).toMatchObject(counted);
+      expect((await mover.join(TABLE_JOIN_PATH, { code })).data.seat).toBe(seat);
+      expect(await seen(), `${how} after ${held}, back`).toMatchObject(counted);
+      expect(await snapshot(table, (v) => v.state!.seats[seat].left)).toBe(false);
+    }
   });
 
   it("is kept through an eviction, and a game saved without it keeps its old clock until the next step", async () => {

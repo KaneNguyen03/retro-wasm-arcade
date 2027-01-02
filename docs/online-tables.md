@@ -389,7 +389,7 @@ one (`arcadeNet.board`): switching production on takes that line as well as
 - **Nobody there:** when everyone left, was offline for two minutes or missed 20
   steps in a row, the game ends and the room goes back to waiting with their
   seats free. During a game only an accepted step counts as being there, not a
-  START or another command. Steps missed while offline count too: after 80 since
+  START or another command. Steps missed while offline or after leaving count too: after 80 since
   the last one they took or the deal, a player is not there even if they keep
   reconnecting (80 is the most the two minutes a seat is held can hold). Whoever was waiting for a seat gets it, and the room
   then waits as before any first game: for START, or three minutes with two at
@@ -417,17 +417,21 @@ one (`arcadeNet.board`): switching production on takes that line as well as
 - **Coming back:** an away player's 1.5 seconds end before their page can ask
   them, so the page sends `{"t":"back"}` when they tap. They then get one step at
   the full clock; taking it makes them a player like any other, missing it makes
-  them away again. It works three times a game for each seat (`BOARD_BACKS`),
-  then the answer is `spent`: at most 3 x 33.5, about 100 seconds a seat and
-  game. It does not clear the missed steps. During a game a reaction or a new
-  connection does not end being away either, and a step that ran out while the
-  player was offline counts towards it if it took more than 3 seconds.
+  them away again. It works three times for each seat (`BOARD_BACKS`), then the
+  answer is `spent` until that seat takes a step. So between two steps of its own
+  a seat gains at most 3 x 33.5, about 100 seconds, and holds the others up for at
+  most five full steps, 175 seconds, besides the short ones. It does not clear
+  the missed steps. A player who is not away is answered `already`, and outside
+  a board game in play, or without a seat, the answer is `not_now`. During a
+  game a reaction or a new connection does not end being away either, and a step
+  that ran out after the player went offline or left counts towards it if it took
+  more than 3 seconds.
 - **How long a game without steps lasts:** two silent connected players are gone
   after about 20 missed steps each: four steps of at most 35 seconds and the rest
   of 1.5, at most about 3.3 minutes, or 6.6 if each also sends `back` three
   times. A bot in the third seat adds only its own steps, about half a minute.
-  Scripts that also drop and reconnect can miss 80 steps each: about 13 minutes
-  for two. Three can reach the 20 minutes that end every game.
+  Scripts that also drop and reconnect, or leave and rejoin, can miss 80 steps
+  each: about 13 minutes for two. Three can reach the 20 minutes that end every game.
 - **After an eviction** the table plays the stored steps again from the seed: at
   most about 800, since each was a write. That took 0.3 s for 2,000 steps
   in Node on a busy machine.
