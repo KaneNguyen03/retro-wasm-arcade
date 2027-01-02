@@ -97,6 +97,19 @@ test('the finger holds the light on, Space switches it, and the arrows move it i
   assert.strictEqual(Object.keys(ARROWS).length, 4);
 });
 
+test('"play again" gives back the torch of a fresh page', () => {
+  const light = torch(), fresh = torch();
+  light.point({ x: 900, y: 1200 });
+  light.off();
+  light.key('Space');
+  light.key('ArrowLeft');
+  for (let i = 0; i < 60; i++) light.next();
+  light.renew();
+  assert.deepStrictEqual(light.next(), fresh.next());
+  for (const one of [light, fresh]) one.key('ArrowUp');
+  for (let i = 0; i < 5; i++) assert.deepStrictEqual(light.next(), fresh.next());
+});
+
 test('a held arrow sheds a moth and a mosquito, a tapped one leads the mosquito', () => {
   const led = (kind, tap) => {
     const light = torch(), state = Object.assign(create(1), { due: 1e9 });
