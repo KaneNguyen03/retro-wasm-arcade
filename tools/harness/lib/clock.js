@@ -282,9 +282,9 @@ const REPAINTED = async () => {
   Object.assign(held, { on: true, portraits: 0 });
   document.querySelector('#legs .leg[aria-pressed="false"]').click();
   let steps = 0;
-  while (steps < 8 && !held.portraits) {
+  while (steps < 100 && !held.portraits) {
     for (let n = 0; n < 100 && held.waiting.length < 2; n++) await pause(50);
-    held.waiting.shift()?.({ didTimeout: false, timeRemaining: () => 50 });
+    (steps ? held.waiting.pop() : held.waiting.shift())?.({ didTimeout: false, timeRemaining: () => 50 });
     steps += 1;
     await pause(50);
   }

@@ -1,7 +1,26 @@
-import { T, RES } from './kit.js';
+import { T, RES, hullGeo, pace } from './kit.js';
 import { lit } from './parts.js';
 
 export const idle = () => new Promise(go => window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : setTimeout(go, 30));
+
+const PIECE_MS = 16;
+export const inPieces = async (make, ready) => {
+  let made, owed;
+  while (!made) {
+    if (!await ready()) return null;
+    Object.assign(pace, { left: PIECE_MS, owed: owed = [] });
+    try { made = make(); } catch (e) { if (e != pace) throw e; } finally { Object.assign(pace, { left: Infinity, owed: null }); }
+  }
+  for (let until = 0; owed.length;) {
+    if (performance.now() >= until) {
+      if (!await ready()) return null;
+      until = performance.now() + PIECE_MS;
+    }
+    const shell = owed.pop();
+    shell.geometry = hullGeo(shell.geometry);
+  }
+  return made;
+};
 
 export const compiled = async (renderer, scene, camera) => {
   if (!renderer.extensions.has('KHR_parallel_shader_compile')) return renderer.compile(scene, camera);
@@ -29,8 +48,10 @@ export const createPhoto = ({ build, model }) => {
 
   const take = async job => {
     const { renderer, what, w, h, after } = job;
-    if (lost(renderer) || !await free(job)) return null;
-    const room = new T.Scene(), light = lit(room, 5), person = typeof what == 'string', figure = person ? build(what, 3.4) : model(what);
+    if (lost(renderer)) return null;
+    const person = typeof what == 'string', figure = await inPieces(() => person ? build(what, 3.4) : model(what), () => free(job));
+    if (!figure) return null;
+    const room = new T.Scene(), light = lit(room, 5);
     light.castShadow = false;
     const { size = 1 } = figure.userData.joints ?? {}, at = person ? 3.0 * size : 0, lens = new T.PerspectiveCamera(person ? 9.2 : 11, w / h, 1, 40);
     figure.scale.setScalar(size);
