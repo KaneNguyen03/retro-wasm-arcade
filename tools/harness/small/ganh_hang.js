@@ -135,7 +135,7 @@ async function pictures(first, open) {
       if (change) await first.change(change);
       const { id } = await first.change((s) => s.queue[0]);
       await tap(first, 1);
-      await first.page.waitForFunction((was) => window.choi.state.queue[0].id > was, id);
+      await first.page.waitForFunction((was) => window.choi.state.queue[0].id > was && !window.choi.state.walk, id);
     }
     await scene(first, "8-slope-and-cat-ahead", SLOPES);
     await scene(first, "8-no-tap-helps", STUCK);
