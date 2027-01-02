@@ -92,7 +92,11 @@ test('the home page reads Vietnamese without a script: one link a tile, fixed pi
     }
     assert.ok(page.includes('<ul class="tiles" role="list">') && page.includes('<li class="more"><a class="lobby" href="../"'));
     assert.ok(page.includes(`>${TEXT.vi.fresh}</i>`) && page.includes('<meta name="robots" content="noindex">') && !/<button|onclick/.test(page));
-    assert.strictEqual(page.split('<a ').length - 1, TILES.length + 1);
+    assert.strictEqual(page.split('<a ').length - 1, TILES.length + 2);
+    const band = page.slice(page.indexOf('<a class="today" id="today-round">'), page.indexOf('<ul class="tiles"'));
+    assert.ok(band.startsWith('<a class="today" id="today-round"><span class="cover"></span>') && band.includes(`<h2 data-t="today">${TEXT.vi.today}</h2>`));
+    assert.ok(band.endsWith('</a><noscript><style>a.today { display: none }</style></noscript>') && !/hidden|class="tile"/.test(band));
+    assert.ok(!readFileSync(join(built, '404.html'), 'utf8').includes('today-round'));
     assert.deepStrictEqual(readdirSync(join(built, 'covers')).sort(), TILES.map(tile => `${tile.id}.webp`).sort());
   } finally {
     rmSync(built, { recursive: true, force: true });

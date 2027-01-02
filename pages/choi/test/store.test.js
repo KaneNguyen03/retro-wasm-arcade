@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
-import { best, keepBest, keepSound, soundOn } from '../client/store.js';
+import { best, bestOfDay, keepBest, keepBestOfDay, keepSound, soundOn } from '../client/store.js';
 
 const KEY = 'retro-wasm-arcade:choi.';
 const HUB = 'retro-wasm-arcade:net.account', SECRET = '{"key":"nak_test"}';
@@ -60,4 +60,22 @@ test('a browser that refuses storage keeps the values for the visit, and a hub k
   assert.deepStrictEqual([keepBest('lossy', 7), best('lossy'), lossy.get(HUB), lossy.size], [true, 7, SECRET, 1]);
   const kept = shelf();
   assert.deepStrictEqual([keepBest('visit', 20), best('visit'), JSON.parse(kept.get(`${KEY}visit`)).best, kept.get(HUB)], [true, 20, 20, SECRET]);
+});
+
+test('the record of a day: one key a game, read only on its day, higher on the same day, replaced on a later one and never by an earlier one', () => {
+  const kept = shelf(), name = `${KEY}demo.ngay`, now = () => JSON.parse(kept.get(name));
+  keepBestOfDay('demo', 20000, 0);
+  keepBestOfDay('demo', 20000, 1.5);
+  assert.deepStrictEqual([kept.has(name), bestOfDay('demo', 20000)], [false, 0]);
+  for (const score of [12, 7, 30]) keepBestOfDay('demo', 20000, score);
+  assert.deepStrictEqual([now(), bestOfDay('demo', 20000), bestOfDay('demo', 20001), bestOfDay('demo', 19999)], [{ v: 1, day: 20000, best: 30 }, 30, 0, 0]);
+  keepBestOfDay('demo', 20001, 4);
+  keepBestOfDay('demo', 20000, 99);
+  assert.deepStrictEqual([now(), [...kept.keys()], best('demo')], [{ v: 1, day: 20001, best: 4 }, [HUB, name], 0]);
+  for (const value of ['{', '[]', '{"v":1,"day":"20002","best":9}', '{"v":1,"day":20001,"best":"9"}', '{"v":2,"day":20001,"best":9}', '{"v":1,"best":9}']) {
+    kept.set(name, value);
+    assert.strictEqual(bestOfDay('demo', 20001), 0, value);
+    keepBestOfDay('demo', 20001, 5);
+    assert.strictEqual(bestOfDay('demo', 20001), 5, value);
+  }
 });
