@@ -1340,7 +1340,8 @@ const wake = async () => {
   waking = false;
   if (stage || $('#start').hidden) return;
   setStage();
-  people();
+  await idle();
+  if (!$('#start').hidden) people();
 };
 const people = () => {
   const craft = craftOf(mine), pick = id => { mine = id; keep('person', id); people(); };
