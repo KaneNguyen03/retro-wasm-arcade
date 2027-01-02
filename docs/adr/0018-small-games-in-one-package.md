@@ -130,7 +130,7 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   lost picture, a page that scrolls, a game that does not start at the first
   tap, a frame in which nothing was drawn, a canvas with no size on the page,
   a flash that is not clear at the time of a picture, or an empty list of
-  games. Its five parts share the games out by their place in `games.js`; a part
+  games. Its eight parts share the games out by their place in `games.js`; a part
   without a game passes and says so. It also plays: one seeded run by a scripted player through real presses
   up to the results card, a pause by the button, by a hidden tab and by a lost
   focus, a best score that is stored, shown after a reload and not stored for
@@ -144,7 +144,13 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   on the middle of everything in the bar, and is red when a tap leaves the
   page, pauses or stops the round, when the link back is on show or takes the
   focus, when a held pause button or a click of a mouse on it does not open
-  the panel, or when a finger that slides off it does.
+  the panel, or when a finger that slides off it does. While a script only
+  plays (`play`, `free`, `lose`, a page that `checks` opens, the taps of a
+  round for two), the draw calls are not carried out
+  (`tools/harness/lib/drawing.js`): the software renderer took most of the
+  job's time. The presses, the frames and the time stay real. Every picture is
+  taken with drawing on, two full frames after the switch, and the check is red
+  when it is not; calls that were not carried out never count as drawn.
 - An automatic pause (a hidden tab, a lost focus) forgives a loose tile under
   the child and the mynah's count, so that a phone call costs nothing. It does
   so without limit, which is fine while the best score stays on the device;
@@ -232,10 +238,12 @@ panel is up:
   or Space on the focused button, a mouse, a screen reader's press, a hidden
   tab and a lost focus pause at once. The time is the sum of the
   frames' time, at most 100 ms a frame, so a tap in a picture that stutters
-  never becomes a hold.
+  never becomes a hold. The first frame after the touch counts whole, so a hold
+  can be up to one frame, at most 100 ms, shorter than 400 ms.
 - The hold is asked only of a real touch, and the click decides: one whose
-  `pointerType` is "touch" opens nothing, any other pauses at once. `detail`
-  does not tell: browsers send a screen reader's press as a click with detail
+  `pointerType` is "touch" opens nothing, any other pauses at once. A click
+  with `detail` 0 always pauses at once: a key, or the press of an older screen
+  reader. Any other `detail` does not tell: browsers send a screen reader's press as a click with detail
   1, some after a mouse press, WebKit on iOS after a touch it makes up. That
   touch counts as a press of the game and may bring the line about holding;
   the panel opens all the same. A browser whose click has no `pointerType`
