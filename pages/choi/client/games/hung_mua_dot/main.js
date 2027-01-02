@@ -80,5 +80,8 @@ const game = play({
     hand.release();
   },
   drop: state => hand.drop(state),
+  renew() {
+    aim.cursor = -1;
+  },
 });
 const wet = game.meter(game.t.wet), dawn = game.meter(game.t.time);
