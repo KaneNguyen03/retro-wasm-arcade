@@ -6,6 +6,8 @@ const { chromium } = require("playwright");
 const { serve } = require("./lib/server");
 const { cover } = require("./lib/cover");
 const { ONE, readPart, share } = require("./lib/parts");
+const { headersOf } = require("./lib/headers");
+const { DRAWING } = require("./lib/drawing");
 
 const [site, out] = process.argv.slice(2, 4).map((p) => path.resolve(p || ""));
 const [flag, which, ...more] = process.argv.slice(4);
@@ -13,26 +15,6 @@ const part = flag === undefined ? ONE : flag === "--part" && !more.length ? read
 const ARGS = (process.env.HARNESS_CHROMIUM_ARGS ?? "--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader").split(/\s+/).filter(Boolean);
 const WAIT_MS = 120000;
 const problems = [];
-
-const COUNT = () => {
-  const seen = (window.__seen = { calls: 0, triangles: 0, frames: 0, gaps: [], last: 0 });
-  const gl = WebGL2RenderingContext.prototype;
-  for (const [name, count, copies] of [["drawElements", 1], ["drawArrays", 2], ["drawElementsInstanced", 1, 4], ["drawArraysInstanced", 2, 3]]) {
-    const draw = gl[name];
-    gl[name] = function (...args) {
-      seen.calls += 1;
-      seen.triangles += (args[count] / 3) * (copies ? args[copies] : 1);
-      return draw.apply(this, args);
-    };
-  }
-  const tick = (now) => {
-    if (seen.last) seen.gaps.push(now - seen.last);
-    seen.last = now;
-    seen.frames += 1;
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-};
 
 const READ = async () => {
   const seen = window.__seen;
@@ -56,6 +38,19 @@ const READ = async () => {
 };
 
 const WIDE = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
+
+const SPARE_PX = 4;
+const TIGHT = () => [...document.querySelectorAll("a")].map((a) => {
+  const box = a.getBoundingClientRect(), left = box.left + a.clientLeft, top = box.top + a.clientTop, rects = [];
+  const texts = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const range = document.createRange();
+    range.selectNodeContents(texts.currentNode);
+    rects.push(...range.getClientRects());
+  }
+  const spare = Math.min(...rects.flatMap((r) => [r.left - left, r.top - top, left + a.clientWidth - r.right, top + a.clientHeight - r.bottom]));
+  return { link: a.textContent.slice(0, 30), spare: Math.round(spare * 10) / 10, lobby: a.className == "lobby" };
+});
 
 async function homePage(browser, base, out, fail, say) {
   for (const lang of ["vi", "en"]) {
@@ -88,6 +83,17 @@ async function homePage(browser, base, out, fail, say) {
       const noticed = await page.evaluate(WIDE);
       await page.evaluate(() => document.querySelector("#proof").remove());
       if (noticed < 500) fail(`${where}: the check would not notice a page that scrolls sideways (a bar 500 px too wide measured ${noticed})`);
+      for (const { link, spare } of await page.evaluate(TIGHT)) if (!(spare >= SPARE_PX && spare < 1000)) fail(`${where}: the text of "${link}" has ${spare} px to spare in its box, under ${SPARE_PX}`);
+      const narrow = async (style) => {
+        const tag = await page.addStyleTag({ content: `.tiles .more a.lobby { width: 160px; ${style} }` });
+        const { spare } = (await page.evaluate(TIGHT)).find((a) => a.lobby);
+        await tag.evaluate((node) => node.remove());
+        return spare;
+      };
+      const roomy = await narrow(""), old = await narrow("padding: 0 16px; line-height: 1.35");
+      say(`${where}: the lobby link at 160 px wide has ${roomy} px to spare, ${old} without its room above and below`);
+      if (!(roomy >= SPARE_PX)) fail(`${where}: the lobby link does not grow with its text (${roomy} px to spare at 160 px wide)`);
+      if (!(old < SPARE_PX)) fail(`${where}: the check would not notice a link that is too tight for its text (${old} px to spare)`);
       if (!loaded) fail(`${where}: a cover did not load (${seen.covers.join(" ")})`);
       if (seen.wide > 0) fail(`${where}: the page scrolls sideways by ${seen.wide} px`);
       if (seen.lang != lang) fail(`${where}: the page is in ${seen.lang}`);
@@ -109,6 +115,82 @@ async function homePage(browser, base, out, fail, say) {
       await context.close();
     }
   }
+}
+
+async function sharedFile(browser, server, ids, out, fail, say) {
+  const { WORDS } = await import(pathToFileURL(path.join(__dirname, "../../pages/choi/client/words.js")));
+  const look = { viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, locale: "vi-VN" };
+  const asked = () => server.requests.filter((r) => /^\/choi\/shared-[^/]+$/.test(r.path)).map((r) => `${r.path} ${r.status}`);
+  const undrawn = async () => {
+    const context = await browser.newContext(look);
+    await context.addInitScript({ content: `(${DRAWING})(); window.__seen.draw(false);` });
+    return context;
+  };
+  const context = await undrawn(), counts = [];
+  for (const id of [ids[0], ids[1] ?? ids[0]]) {
+    const before = asked().length, page = await context.newPage();
+    await page.goto(`${server.url}choi/${id}/`, { timeout: WAIT_MS, waitUntil: "load" });
+    await page.waitForSelector("#pause", { timeout: WAIT_MS });
+    if (await page.$("#unloaded")) fail(`${id}: the panel for a game that did not load is up in a game that did`);
+    counts.push(asked().slice(before));
+    await page.close();
+  }
+  await context.close();
+  say(`the shared file: ${counts[0].join(", ")} for the first game, ${counts[1].join(", ") || "no request"} for the second`);
+  if (counts[0].length != 1 || !counts[0][0].endsWith(" 200")) fail(`the first game asked for the shared file ${counts[0].length} times (${counts[0].join(", ")})`);
+  if (counts[1].length) fail(`the second game asked the server for the shared file again (${counts[1].join(", ")})`);
+
+  const lost = [
+    ["vi", "no network", (route) => route.abort()],
+    ["en", "a 404 page", (route) => route.fulfill({ status: 404, contentType: "text/html", body: "<!doctype html>" })],
+  ];
+  for (const [lang, what, answer] of lost) {
+    const where = `the shared file blocked (${what}, ${lang})`, closed = await undrawn(), page = await closed.newPage();
+    page.on("dialog", (dialog) => {
+      fail(`${where}: a native dialog`);
+      dialog.dismiss();
+    });
+    let blocked = 0;
+    await page.route("**/choi/shared-*", (route) => {
+      blocked += 1;
+      return answer(route);
+    });
+    await page.goto(`${server.url}choi/${ids[0]}/?lang=${lang}`, { timeout: WAIT_MS, waitUntil: "load" });
+    await page.waitForSelector("#unloaded button", { state: "visible", timeout: 5000 }).catch(() => fail(`${where}: no panel`));
+    const seen = await page.evaluate(() => ({
+      lang: document.documentElement.lang,
+      line: document.querySelector("#unloaded p")?.textContent,
+      button: document.querySelector("#unloaded button")?.textContent,
+      low: [...document.querySelectorAll("#unloaded button, #unloaded a")].filter((one) => one.getBoundingClientRect().height < 44).length,
+    }));
+    if (!blocked) fail(`${where}: the page never asked for the shared file, so nothing was blocked`);
+    if (seen.lang != lang || seen.line !== WORDS[lang].unloaded || seen.button !== WORDS[lang].reload || seen.low) fail(`${where}: the panel shows ${JSON.stringify(seen)}`);
+    await page.screenshot({ path: path.join(out, `unloaded-${lang}-360x640.png`) });
+    await page.unroute("**/choi/shared-*");
+    await page.click("#unloaded button");
+    const again = await page.waitForFunction(() => document.querySelector("#pause") && !document.querySelector("#unloaded"), null, { timeout: WAIT_MS }).then(() => true, () => false);
+    if (!again) fail(`${where}: the press on "${seen.button}" did not load the game`);
+    say(`${where}: "${seen.line}", and the press ${again ? "loaded the game" : "did nothing"}`);
+    await closed.close();
+  }
+
+  const where = "the shared file held back", held = await undrawn(), page = await held.newPage();
+  await page.addInitScript(() => {
+    const later = window.setTimeout;
+    window.setTimeout = (run, ms, ...more) => later(run, ms == 15000 ? 300 : ms, ...more);
+  });
+  let letGo = null;
+  const gate = new Promise((done) => (letGo = done));
+  await page.route("**/choi/shared-*", (route) => gate.then(() => route.continue()));
+  await page.goto(`${server.url}choi/${ids[0]}/`, { timeout: WAIT_MS, waitUntil: "commit" });
+  const slow = await page.waitForFunction((line) => document.querySelector("#unloaded p")?.textContent == line, WORDS.vi.slow, { timeout: 5000 }).then(() => true, () => false);
+  if (!slow) fail(`${where}: the panel does not say "${WORDS.vi.slow}"`);
+  await page.screenshot({ path: path.join(out, "unloaded-slow-vi-360x640.png") });
+  letGo();
+  const came = await page.waitForFunction(() => document.querySelector("#pause") && !document.querySelector("#unloaded"), null, { timeout: WAIT_MS }).then(() => true, () => false);
+  if (!came) fail(`${where}: the game came and the panel stayed, or the game did not come`);
+  say(`${where}: the panel ${slow ? "says that the network is slow" : "is missing"}, and ${came ? "goes when the game comes" : "stays"}`);
+  await held.close();
 }
 
 async function played(id, game, open, fail, say) {
@@ -172,11 +254,12 @@ async function played(id, game, open, fail, say) {
   await run.page.click("#go");
   if (!(await paused(false))) fail(`${id}: in the scripted run, "go on" did not close the pause panel`);
   await onward('the pause button and "go on"');
+  await run.draw(false);
   await game.play(run);
   const end = await run.page.evaluate(() => window.choi.state);
   if (JSON.stringify(await run.change(game.still)) == from) fail(`${id}: still() of tools/harness/small/${id}.js gives ${from} at the start of the scripted run and at its end, so "go on" is held to nothing`);
   const shown = await run.card(), rows = game.card(end).map(String), best = scored ? Number(shown.pop()) : 0;
-  say(`${id}: the scripted run ended ${end.ended} with ${rows.join(", ")} on its card after ${end.tick} ticks`);
+  say(`${id}: the scripted run ended ${end.ended} with ${rows.join(", ")} on its card after ${end.tick} ticks, ${await run.page.evaluate(() => window.__seen.spared)} draw calls not carried out`);
   if (!end.ended || !game.far(end)) fail(`${id}: the scripted run, played on after a lost focus and a pause, ended ${end.ended || "never"} with ${rows.join(", ")}: it did not get as far as a played round`);
   if (String(shown) != String(rows)) fail(`${id}: the results card shows ${shown.join(", ")}, the run ended with ${rows.join(", ")}`);
   if (best != 0 || (await run.kept(id)) !== null) fail(`${id}: a run opened with seed was kept as a best score (${best}, ${await run.kept(id)})`);
@@ -184,8 +267,13 @@ async function played(id, game, open, fail, say) {
 
   const wide = await open(844, 390);
   await wide.start();
-  await game.checks?.(wide, (what) => fail(`${id}: ${what}`), open);
+  await game.checks?.(wide, (what) => fail(`${id}: ${what}`), async (...asked) => {
+    const other = await open(...asked);
+    await Promise.all([wide, other].map((g) => g.draw(false)));
+    return other;
+  });
   await wide.page.keyboard.down("Space");
+  await wide.draw(false);
   await game.lose(wide);
   const guarded = await wide.page.evaluate(async (limit) => {
     for (const began = performance.now(); document.querySelector("#card").hidden;) {
@@ -217,6 +305,7 @@ async function played(id, game, open, fail, say) {
   const blind = async () => {
     await plain.start();
     await plain.wait(300);
+    await plain.draw(false);
     await game.free(plain);
     const shown = await plain.card();
     await plain.up();
@@ -232,8 +321,9 @@ async function played(id, game, open, fail, say) {
     if (!(first > 0) || stored !== first || shownBest !== first) fail(`${id}: a run without seed scored ${first}, stored ${stored} and shows ${shownBest} as its best`);
     if (!(await plain.page.isVisible("#card .fresh"))) fail(`${id}: the first best score is not marked as new`);
     await plain.size(844, 390);
+    await plain.draw(true);
     await plain.wait(600);
-    await plain.page.screenshot({ path: path.join(out, `${id}-15-new-best-844x390.png`) });
+    await plain.look("15-new-best", { path: path.join(out, `${id}-15-new-best-844x390.png`) });
     const cut = await plain.page.evaluate(() => {
       const again = document.querySelector("#again").getBoundingClientRect(), mark = document.querySelector("#card .fresh").getBoundingClientRect();
       return again.bottom > innerHeight || again.right > innerWidth || mark.top < 0;
@@ -267,6 +357,91 @@ async function played(id, game, open, fail, say) {
   await plain.close();
 }
 
+async function paired(id, open, fail, say) {
+  for (const [width, height] of [[390, 844], [844, 390]]) {
+    const where = `${id}: in a round for two at ${width}x${height}`;
+    let g = null;
+    const begin = async () => {
+      await g?.close();
+      g = await open(width, height);
+      if ((await g.page.$$("#pick button")).length != 2) return false;
+      await g.page.click("#pick button:nth-child(2)");
+      await g.ticks(3);
+      await g.draw(false);
+      return true;
+    };
+    const now = () => g.page.evaluate(() => window.choi && { tick: window.choi.state.tick, ended: window.choi.state.ended, paused: window.choi.paused }).catch(() => null);
+    const runsOn = async (from) => {
+      if (!(await g.page.waitForFunction((t) => window.choi?.state.tick > t + 5, from, { timeout: 20000 }).then(() => true, () => false))) return false;
+      const { ended, paused } = (await now()) ?? { paused: true };
+      return !ended && !paused;
+    };
+    if (!(await begin())) return g.close();
+    if (await g.page.isVisible("#top a")) fail(`${where}, the link back is on show`);
+    const reached = await g.page.evaluate(() => {
+      const link = document.querySelector("#top a");
+      link.focus();
+      return document.activeElement == link;
+    });
+    if (reached) fail(`${where}, the link back takes the focus`);
+    const spots = await g.page.$$eval("#top *", (all) => all.map((one) => {
+      const { left, top, width, height } = one.getBoundingClientRect();
+      return { name: `${one.tagName.toLowerCase()}${one.id && `#${one.id}`}${one.className && `.${one.className}`}`, x: left + width / 2, y: top + height / 2, size: width * height };
+    }).filter((one) => one.size > 1));
+    const pause = spots.find((one) => one.name == "button#pause");
+    if (!pause || !spots.some((one) => one.name == "a")) fail(`${where}, the bar lost the place of its link or its button: ${spots.map((one) => one.name).join(", ")}`);
+    for (const { name, x, y } of spots) {
+      const before = await now();
+      await g.page.touchscreen.tap(x, y);
+      await g.wait(300);
+      const after = await now();
+      if (after && !after.paused && (await runsOn(before.tick))) continue;
+      fail(`${where}, one tap on ${name} ${!after ? "left the page" : after.paused ? "paused the round" : "stopped the round"}`);
+      await begin();
+    }
+
+    const fingers = await g.page.context().newCDPSession(g.page);
+    await fingers.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pause.x, y: pause.y }] });
+    await g.page.waitForSelector("#panel", { state: "visible", timeout: 20000 }).catch(() => fail(`${where}, a finger held on the pause button did not open the panel`));
+    await fingers.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await g.wait(300);
+    if (!(await g.page.isVisible("#panel"))) {
+      fail(`${where}, the panel did not stay when the finger left the pause button`);
+      await g.page.keyboard.press("Escape");
+    }
+    if (!(await g.page.isVisible("#leave"))) fail(`${where}, the pause panel has no link back`);
+    const stood = await now();
+    await g.page.click("#go");
+    if (!(await runsOn(stood.tick))) fail(`${where}, "go on" did not go on`);
+
+    await g.page.click("#pause");
+    if (!(await g.page.isVisible("#panel"))) fail(`${where}, one click of a mouse on the pause button did not open the panel`);
+    else await g.page.click("#go");
+
+    if (width < height) {
+      await g.freeze(true);
+      await g.draw(true);
+      await fingers.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pause.x, y: pause.y }] });
+      const grows = await g.page.$eval("#pause", (button) => {
+        const [fill] = button.getAnimations();
+        fill?.pause();
+        if (fill) fill.currentTime = 250;
+        return !!fill;
+      });
+      if (!grows) fail(`${where}, the pause button does not show that it is held`);
+      await g.shot("16-pause-held-by-two");
+      await fingers.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: pause.x, y: height / 2 }] });
+      await g.draw(false);
+      await g.freeze(false);
+      const slid = await runsOn((await now()).tick + 30);
+      await fingers.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      if (!slid || !(await runsOn((await now()).tick))) fail(`${where}, a finger that slid off the pause button stopped the round`);
+    }
+    say(`${where}, ${spots.length} taps on the bar and a hold on the pause button`);
+    await g.close();
+  }
+}
+
 async function main() {
   if (!site || !out || !part || !fs.existsSync(path.join(site, "choi"))) {
     console.error("usage: node tools/harness/small-games.js <built site> <folder for the pictures> [--part <n>/<parts>]");
@@ -279,9 +454,9 @@ async function main() {
     process.exit(1);
   }
   const { games, home } = share(GAMES, part);
-  console.log(`small games, part ${part.part}/${part.parts}: ${[...games.map((g) => g.id), ...(home ? ["the home page"] : [])].join(", ") || "no game in this part, nothing to check"}`);
+  console.log(`small games, part ${part.part}/${part.parts}: ${[...games.map((g) => g.id), ...(home ? ["the shared file", "the home page"] : [])].join(", ") || "no game in this part, nothing to check"}`);
   if (!games.length && !home) process.exit(0);
-  const server = await serve(site);
+  const server = await serve(site, headersOf(fs.readFileSync(path.join(__dirname, "../../cloudflare/_headers"), "utf8")));
   const browser = await chromium.launch({ args: ARGS });
   const began = Date.now();
   const say = (...words) => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s`, ...words);
@@ -296,13 +471,14 @@ async function main() {
       fail(`${id}: no pictures file tools/harness/small/${id}.js`);
       continue;
     }
+    const opened = Date.now();
     const open = async (width, height, query = {}, seeded = true) => {
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 1000, deviceScaleFactor: 1, locale: "vi-VN" });
       const page = await context.newPage();
       let where = `${id} ${width}x${height}`;
       page.on("pageerror", (e) => fail(`${where}: page error: ${String(e).slice(0, 300)}`));
       page.on("console", (m) => m.type() == "error" && fail(`${where}: console error: ${m.text().slice(0, 300)}`));
-      await page.addInitScript(COUNT);
+      await page.addInitScript(DRAWING);
       const ready = () => page.waitForFunction((hooked) => (!hooked || window.choi) && document.querySelector("#pause") && window.__seen.frames > 4, seeded, { timeout: WAIT_MS });
       await page.goto(`${server.url}choi/${id}/?${new URLSearchParams(seeded ? { seed: 7, ...query } : query)}`, { timeout: WAIT_MS, waitUntil: "domcontentloaded" });
       await ready();
@@ -316,8 +492,13 @@ async function main() {
           await page.waitForFunction((t) => window.choi.state.tick >= t || window.choi.state.ended, to, { timeout: WAIT_MS, polling: 50 });
         },
         wait: (ms) => page.waitForTimeout(ms),
+        draw: (on) => page.evaluate((v) => window.__seen.draw(v), on),
+        async look(name, options) {
+          if (await page.evaluate(() => window.__seen.off)) fail(`${where}, ${name}: drawing was still switched off when the picture was taken`);
+          return page.screenshot(options);
+        },
         async cover(cut = { x: 0, y: 0, side: 1 }) {
-          const made = await cover(page, await page.screenshot(), cut, out, id);
+          const made = await cover(page, await g.look("the cover"), cut, out, id);
           say(`${id}: cover of ${made.bytes} bytes at quality ${made.quality}`);
         },
         async again() {
@@ -344,7 +525,7 @@ async function main() {
         up: () => page.mouse.up(),
         async shot(name) {
           const read = await page.evaluate(READ);
-          await page.screenshot({ path: path.join(out, `${id}-${name}-${width}x${height}.png`) });
+          await g.look(name, { path: path.join(out, `${id}-${name}-${width}x${height}.png`) });
           say(`${id}-${name}-${width}x${height}`, `${read.calls} draw calls, ${read.triangles} triangles, ${read.frameMs} ms a frame`, JSON.stringify(read.state));
           if (read.lost) fail(`${where}, ${name}: the lost-picture panel is up`);
           if (!read.calls || !read.triangles) fail(`${where}, ${name}: nothing was drawn`);
@@ -378,10 +559,13 @@ async function main() {
       await first.start();
       const game = require(file);
       await Promise.all([game.pictures(first, open).then(() => first.close()), played(id, game, open, fail, say)]);
+      await paired(id, open, fail, say);
     } catch (e) {
       fail(`${id}: ${String(e.message || e).split("\n")[0].slice(0, 300)}`);
     }
+    say(`${id}: checked in ${Math.round((Date.now() - opened) / 1000)} s`);
   }
+  if (home) await sharedFile(browser, server, GAMES.map((g) => g.id), out, fail, say).catch((e) => fail(`the shared file: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   if (home) await homePage(browser, server.url, out, fail, say).catch((e) => fail(`the home page: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   await browser.close();
   await server.close();

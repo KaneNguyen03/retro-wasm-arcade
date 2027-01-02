@@ -8,4 +8,7 @@ const same = (en, vi, where) => {
   for (const key in en) same(en[key], vi[key], `${where}: ${key}`);
 };
 
+const whole = n => Number.isInteger(n) && n >= 1;
+export const countable = players => whole(players) || (Array.isArray(players) && players.length == 2 && players.every(whole) && players[0] < players[1]);
+
 export const sameWords = ({ en, vi }, name) => same(en, vi, name);

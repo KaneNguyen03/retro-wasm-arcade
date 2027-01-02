@@ -175,8 +175,16 @@ preview at `https://<branch>.neon-arcade-f2w.pages.dev`. `CF_PAGES_PROJECT`
 deploys to a different project, and `--skip-build` uploads the existing
 `dist/`.
 
-`cloudflare/_headers` adds `X-Content-Type-Options` and `Referrer-Policy`. It
-sets no `Cache-Control`: Pages' default (`max-age=0, must-revalidate` with
+`cloudflare/_headers` adds `X-Content-Type-Options` and `Referrer-Policy`, and
+one `Cache-Control`: `/choi/shared-<hash>.js`, the file the small games share
+(three.js, their shell, the shape kit), may be kept for a year and is
+`immutable`, because a new content gets a new name. A page from before a deploy
+that asks for an old name may still get the old file for up to a week, because
+Pages keeps old files in each data centre. Only when it is gone does the page
+get the 404 page, which Pages sends with `no-store`, and then it shows its own
+panel with "Tải lại"
+([ADR 0018](adr/0018-small-games-in-one-package.md)). Every other file has no
+`Cache-Control` rule: Pages' default (`max-age=0, must-revalidate` with
 ETags) keeps the page and the wasm in step after a deploy. The custom domain's
 zone raises that to its Browser Cache TTL, 4 hours, on the file types it
 caches (`.js`, `.webp`, `.ttf`; not `.wasm`, `.json` or the page), and a
@@ -220,12 +228,14 @@ green, every part of `pictures` included. `pictures` builds only the small games
 `tools/harness/small-games.js`: it opens every game of
 `pages/choi/client/games.js` in headless Chromium, takes the pictures its
 file in `tools/harness/small/` asks for (artifacts `small-games-pictures-1`
-to `-5`, kept 7 days), and fails on a page or console error, a lost picture, a page
+to `-8`, kept 7 days), and fails on a page or console error, a lost picture, a page
 that scrolls, a game that does not start at the first tap or a frame in which
 nothing was drawn. It also plays each game: a scripted run to the results
-card, pause, the best score and the sound switch
-([ADR 0018](adr/0018-small-games-in-one-package.md) lists every reason it fails). It runs as five parts side by side, `pictures
-(1)` to `pictures (5)`, each with a limit of 25 minutes: `--part 2/5` plays
+card, pause, the best score and the sound switch; the last part also checks
+that a second game does not download the shared file again and that a page
+without it shows its panel
+([ADR 0018](adr/0018-small-games-in-one-package.md) lists every reason it fails). It runs as eight parts side by side, `pictures
+(1)` to `pictures (8)`, each with a limit of 25 minutes: `--part 2/8` plays
 the games of that part only, dealt out by their place in `games.js`
 (`tools/harness/lib/parts.js`), and the last part also checks the home page.
 Without `--part` the script plays everything. `check` runs the full `scripts/check.sh` (lint,
@@ -431,7 +441,7 @@ Cargo.toml
 Trunk.toml
 Jenkinsfile              CI: lint, security, test, server tests, build, browser and online checks, deploy main, verify live, deploy the server (off until enabled)
 .github/workflows/check.yml  the pull request check: scripts/check.sh on GitHub Actions, no secrets, no deploy
-tools/harness/small-games.js  pictures of every small game in headless Chromium; the pull request check's second job, in five parts, artifacts small-games-pictures-1 to -5
+tools/harness/small-games.js  pictures of every small game in headless Chromium; the pull request check's second job, in eight parts, artifacts small-games-pictures-1 to -8
 .github/workflows/fuzz-nightly.yml  the nightly fuzz (docs/fuzz.md): read-only, no secrets, no deploy
 scripts/check.sh         the one check: lint, security, tests, server tests, build, browser and online checks
 scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker); needs D1_DATABASE_ID

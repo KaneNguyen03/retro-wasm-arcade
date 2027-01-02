@@ -81,6 +81,34 @@ test('a full round from a fixed seed replays from its recorded taps to the same 
   }
 });
 
+test('one seed gives the round it always gave', () => {
+  const { score, guest, strikes } = play(1, PLAYERS['reads the eyes']()).state;
+  assert.deepStrictEqual([score, guest, strikes], [241, 19, 0]);
+});
+
+test('guests come, stare and wait for as long as the design says', () => {
+  const rider = create(1, 3), auntie = create(1);
+  assert.deepStrictEqual([run(rider, 45), rider.kind, rider.age], [['guest'], 'rider', 0]);
+  rider.talk = [];
+  assert.deepStrictEqual([run(rider, 329), run(rider, 1)], [['hot'], ['left']]);
+  run(auntie, 45);
+  auntie.talk = [];
+  assert.deepStrictEqual([run(auntie, 539), run(auntie, 1)], [['hot'], ['left']]);
+
+  let stares = 0, kept = 0;
+  for (const seed of SEEDS) {
+    for (const [guest, long] of [[1, 63], [4, 54], [5, 51], [10, 36], [14, 36]]) {
+      const { kind, talk } = create(seed, guest);
+      assert.ok(talk.every(({ from, at }) => at - from == long), `seed ${seed}, guest ${guest}`);
+      if (kind != 'child') assert.ok(talk.every(({ tray }, i) => tray != talk[i - 1]?.tray), `seed ${seed}, guest ${guest}: the same tray twice in a row`);
+      if (kind != 'teacher') continue;
+      stares += talk.length;
+      kept += talk.filter(({ keep }) => keep).length;
+    }
+  }
+  assert.ok(stares > 150 && Math.abs(kept / stares - .5) < .1, `${kept} of ${stares} of the teacher's stares change nothing`);
+});
+
 test('the last word counts: a bowl right for the first order is wrong after the change', () => {
   const change = () => plain({ talk: [{ at: 60, from: 30, tray: 'onion', to: 0, keep: false }] });
   const fill = state => [...run(state, PUT, 'noodle'), ...run(state, PUT, 'noodle'), ...run(state, PUT, 'onion')];
@@ -167,6 +195,12 @@ test('taps made while the hand is busy are kept in order, and none reaches the n
   step(state, 'egg');
   run(state, GAP);
   assert.deepStrictEqual([state.guest, state.gap, state.bowl.egg, state.bowl.chilli, state.score > 0], [2, 0, 0, 0, true]);
+});
+
+test('no more taps wait than a whole bowl and its serving', () => {
+  const busy = plain({ busy: 500 });
+  for (let i = 0; i < 40; i++) step(busy, 'egg');
+  assert.strictEqual(busy.next.length, 9);
 });
 
 test('a tray that is not out yet does nothing', () => {
@@ -256,7 +290,7 @@ test('the same seed brings the same guests, however fast the cook is', () => {
 });
 
 test('every word a guest can say, every event and every tray has its text in both languages', () => {
-  const said = new Set([...TRAYS, ...Object.keys(COMES), 'angry', 'closed']);
+  const said = new Set([...TRAYS, ...Object.keys(COMES), 'angry', 'closed', 'wrongChild', 'leftChild']);
   for (const seed of SEEDS) {
     for (const name of ['reads the eyes', 'does nothing']) {
       play(seed, PLAYERS[name](), state => {

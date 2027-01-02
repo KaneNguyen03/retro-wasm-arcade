@@ -1,13 +1,12 @@
 import { el, play, write } from '../../play.js';
-import { COMES, ROUND, STRIKES, TICKS, TRAYS, coming, create, step } from './rules.js';
+import { ROUND, STRIKES, TICKS, TRAYS, coming, create, step } from './rules.js';
 import { stage } from './stage.js';
 import { TEXT } from './text.js';
-import { lesson, pace } from './view.js';
+import { lesson, news, pace } from './view.js';
 import { play as sing } from './voices.js';
 
 const KEYS = { Space: 'bowl', Backspace: 'bin', ...Object.fromEntries(TRAYS.map((tray, i) => [`Digit${i + 1}`, tray])) };
 const AMOUNTS = ['', 'less', 'usual', 'more'];
-const SHOWN_GUESTS = 2;
 const CSS = `
 :root { --wall: #c9d2ee }
 body { background: #35436e }
@@ -64,8 +63,8 @@ const game = play({
       if (event == 'put') pressed = TRAYS.find(tray => state.bowl[tray] > bowl[tray]);
       if (event in learned) learned[event] = true;
       if (['right', 'wrong', 'left'].includes(event)) gone = { event, kind, bowl };
-      if (event == 'guest' && COMES[state.kind] == state.guest) game.note(t[state.kind]);
-      else if (t[event] && event != 'guest') game.note(t[event]);
+      const word = t[news(state, event, kind)];
+      if (word) game.note(word);
     }
     if (state.ended) sing(state.ended);
   },
@@ -89,7 +88,7 @@ const game = play({
     return { count: `${t.guest} ${state.guest} · ${state.score} ${t.score}`, hint: hint && t[hint] };
   },
   draw(state, show) {
-    game.view?.draw(state, { gone, pressed, stared: state.guest <= SHOWN_GUESTS ? state.look : '' }, show);
+    game.view?.draw(state, { gone, pressed }, show);
   },
 });
 

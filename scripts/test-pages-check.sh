@@ -56,6 +56,11 @@ put dist/board/index.html page
 put dist/choi/index.html page
 put dist/choi/404.html page
 put dist/choi/demo/index.html page
+expect fail "small games with no shared file" "not exactly one shared-<hash>.js" 1000
+put dist/choi/shared-ONE.js shared
+put dist/choi/shared-TWO.js shared
+expect fail "two shared files" "not exactly one shared-<hash>.js" 1000
+rm "$TMP/dist/choi/shared-TWO.js"
 expect pass "every page is built and under the ceiling" "page size: dist/choi/demo/index.html" 1000
 for page in demo/index.html 404.html; do
   head -c 4000 /dev/urandom | od -An -tx1 >"$TMP/dist/choi/$page"
@@ -65,6 +70,18 @@ done
 head -c 30000 /dev/urandom | od -An -tx1 >"$TMP/dist/choi/index.html"
 expect fail "the small games' home page over its own ceiling" "over the 15000 of the small games' home page" 100000
 put dist/choi/index.html page
+random() { head -c "$1" /dev/urandom >"$TMP/$2"; }
+random 231000 dist/choi/shared-ONE.js
+expect fail "the shared file over its ceiling" "over the 230000 of the small games' shared file" 345000
+random 41000 dist/choi/demo/index.html
+put dist/choi/shared-ONE.js shared
+expect fail "a game's own part over its ceiling" "over the 40000 of a small game's own part" 345000
+random 3000 dist/choi/demo/index.html
+random 3000 dist/choi/shared-ONE.js
+expect fail "a game and the shared file over the ceiling together" "bytes compressed together, over 5000" 5000
+expect pass "a game and the shared file under every ceiling" "shared file of the small games: dist/choi/shared-ONE.js" 7000
+put dist/choi/demo/index.html page
+put dist/choi/shared-ONE.js shared
 put pages/choi/covers/demo.webp cover
 expect fail "a cover that the build did not copy" "dist/choi/covers/demo.webp is missing" 1000
 put dist/choi/covers/demo.webp cover

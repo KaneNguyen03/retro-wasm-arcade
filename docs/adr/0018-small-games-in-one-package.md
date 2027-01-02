@@ -1,6 +1,7 @@
 # 0018. Small games live in one package at `/choi/`
 
-- Status: Accepted; amended 2027-01-01 (the home page and its covers, below)
+- Status: Accepted; amended 2027-01-01 (the home page and its covers, one shared
+  file, and the bar in a round for two, below)
 - Date: 2026-12-31
 - Source: the owner's approval of the small-games plan on 2026-12-31; the pull request that adds `pages/choi/`
 
@@ -24,8 +25,9 @@ home page); `listed: false` marks a draft, whose
 page is built and which the home page does not show. It is a second list of
 games beside `games::all()`: the lobby, the server and the points rule do not
 read it. A game is the folder `client/games/<id>/` with a `main.js`. The build
-(`build.mjs`, over `site.mjs`) bundles each into `dist/choi/<id>/index.html`
-and writes `dist/choi/index.html` and `dist/choi/404.html`; it stops when the
+(`build.mjs`, over `site.mjs`) bundles each into `dist/choi/<id>/index.html`,
+puts what they share into one `dist/choi/shared-<hash>.js` (see the amendment
+on the shared file) and writes `dist/choi/index.html` and `dist/choi/404.html`; it stops when the
 list and the folders disagree. A small game may use the drawing kit of
 `pages/shared/`: `client/kit.js`, `client/parts.js`, `client/quality.js` and
 `client/bake.js`, and no other file of it.
@@ -75,7 +77,8 @@ of its rules); `score` (a number, or null for a round without a best score);
 `hud` and `draw`; `renew` (optional, just before "play again" makes the next
 round); and its presses, `press`, `move`, `release` and `drop`, with `keys`
 for the keyboard. A press reaches the game only when it counts: the
-round runs, no panel is up, it is not on a button. A game that gives `move`
+round runs, no panel is up, it is not on a button (but for the pause button
+in a round for two, see the amendment on the bar). A game that gives `move`
 or `release` follows one finger, and one that gives `move` also gets the
 touch that starts the round; a game that gives neither gets every finger.
 Every key of `keys` has its own press and release. `drop` tells the game to
@@ -117,9 +120,10 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   `client/kit.js`, `client/parts.js`, `client/quality.js` and
   `client/bake.js` of `pages/shared/`, and lets no page's `client/` import a
   file outside a `client/` folder; `scripts/check.sh`
-  syntax-checks page scripts at any depth and holds every
-  `dist/choi/<id>/index.html` and the 404 page to `PAGE_GZIP_BUDGET_BYTES`
-  (`scripts/pages-check.sh`, with its self-test); a test in `pages/choi/test/`
+  syntax-checks page scripts at any depth and holds the 404 page, and every
+  `dist/choi/<id>/index.html` together with the shared file, to
+  `PAGE_GZIP_BUDGET_BYTES` (`scripts/pages-check.sh`, with its self-test; the
+  limits of each part are in the amendment on the shared file); a test in `pages/choi/test/`
   fails when a listed game has no rules test.
 - The pull request check has a second job, `pictures`, that builds only the
   small games and runs `tools/harness/small-games.js`: it opens every game of
@@ -128,7 +132,7 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   lost picture, a page that scrolls, a game that does not start at the first
   tap, a frame in which nothing was drawn, a canvas with no size on the page,
   a flash that is not clear at the time of a picture, or an empty list of
-  games. Its five parts share the games out by their place in `games.js`; a part
+  games. Its eight parts share the games out by their place in `games.js`; a part
   without a game passes and says so. It also plays: one seeded run by a scripted player through real presses
   up to the results card, a pause by the button, by a hidden tab and by a lost
   focus, a best score that is stored, shown after a reload and not stored for
@@ -137,7 +141,18 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   the results card, when the pause button does not open before the first press
   or under the card, when the card with a new best does not fit 844 by 390,
   when the hub's account key changes or the game keeps a key that is not its
-  own, and when the hold does not end at the gate.
+  own, and when the hold does not end at the gate. For a game with two buttons
+  before the round it starts a round for two upright and on its side, taps once
+  on the middle of everything in the bar, and is red when a tap leaves the
+  page, pauses or stops the round, when the link back is on show or takes the
+  focus, when a held pause button or a click of a mouse on it does not open
+  the panel, or when a finger that slides off it does. While a script only
+  plays (`play`, `free`, `lose`, a page that `checks` opens, the taps of a
+  round for two), the draw calls are not carried out
+  (`tools/harness/lib/drawing.js`): the software renderer took most of the
+  job's time. The presses, the frames and the time stay real. Every picture is
+  taken with drawing on, two full frames after the switch, and the check is red
+  when it is not; calls that were not carried out never count as drawn.
 - An automatic pause (a hidden tab, a lost focus) forgives a loose tile under
   the child and the mynah's count, so that a phone call costs nothing. It does
   so without limit, which is fine while the best score stays on the device;
@@ -147,15 +162,14 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   names (`&noon=<n>` in Trốn Ngủ Trưa), keeps its drawing at the best level,
   and puts its state and a switch that stops the rule ticks on one object,
   `window.choi`. A run opened with `seed` never counts as a best score.
-- Every small game's page carries its own copy of what it bundles, three.js
-  included, until one shared file is built.
+- Every small game's page holds only its own part; three.js, the shell and the
+  shape kit are in the one shared file (the amendment below).
 - The server cannot judge a small game's score: its rules are not in Rust. A
   server ranking of small games later needs the rules in Rust, as
   `crates/core` has them for the hub's games, or accepts that a forged,
   plausible score passes. Either way it needs a security review
   (`docs/security.md`) before it is built.
-- Revisit when a small game needs an account, points or a server, or when the
-  pages' sizes call for a shared bundle.
+- Revisit when a small game needs an account, points or a server.
 
 ## Amendment (2027-01-01): the home page and its covers
 
@@ -166,7 +180,9 @@ card game. A hub tile opens its game by the id the hub already knows
 each hub tile to an id in `games::all()`, to the game's title and to its line
 in `src/i18n.rs`, so a renamed or unlisted game fails there, and to a source
 that is no card table. An entry of `games.js` carries what its tile shows:
-`how` (one line in both languages), `players` and `minutes`. The newest game
+`how` (one line in both languages), `players` (a whole number, or a rising pair
+such as `[1, 2]` for a game that one or two people play on one device; the tile
+then says "1–2 người") and `minutes`. The newest game
 goes first in `games.js`: the first tile is drawn large and carries the mark
 "Mới" because it is first, not by a field, so a new game adds its own entry
 at the top and touches no other. The hub's own games follow the hub's language
@@ -205,7 +221,100 @@ limit has a failing self-test case. A test in `pages/choi/test/` holds the
 manifest to the tiles, one cover a tile and nothing else in the folder.
 
 The `pictures` job opens `/choi/` at four window sizes in both languages:
-every cover loads, nothing scrolls sideways, every link inside `/choi/`
-answers, the first tile opens its game and its way back returns. The hub
+every cover loads, nothing scrolls sideways, every link is at least 44 px high
+and its text keeps 4 px to its box (the lobby link also at 160 px wide), every
+link inside `/choi/` answers, the first tile opens its game and its way back returns. The hub
 games' links are followed in the full check (`choi-links`), where the hub is
 built.
+
+## Amendment (2027-01-01): one shared file
+
+What the games share (three.js, the shell, the shape kit) is one file,
+`/choi/shared-<hash>.js`, with a hash of its content in its name. A game's page
+holds its own part inline and imports that file, so the second game a player
+opens downloads only its own part. Nobody lists what is shared: the build asks
+esbuild which files outside `client/games/` the games use and makes every game
+and one empty entry import all of them, so code splitting puts them into one
+file. The build stops if it ever makes more or fewer than one.
+
+A new game alone does not give the file a new name, so returning players keep
+the one they have. For that the empty entry exports everything of our own
+common files, used or not, and the files are imported in the order of their
+names. The build makes the shared file a second time without the games and
+stops when the two names differ. Three things do that, each with its cure: a
+game imports more from a package by itself (a file in `client/` exports it for
+the game); a game passes on a whole module, `import * as x`, its own or a
+common one, as a value (it imports the names, or the module exports one
+object); two common files export the same name (one is renamed). The name changes with an edit to
+the shell, the kit, three.js or esbuild, or when a game is the first to use a
+common file; the games of today use them all.
+
+Measured with gzip -9 on seven games: plain code splitting gave three shared
+files, because a helper that only some games use gets a file of its own, and
+none at all with one game. One shared entry gives one file, 0.8 KB larger than
+the largest of those three, and 1.7 KB more with every export kept. Three.js is
+whole in it either way, because the shape kit hands it on as a namespace. With
+ten games a first game (Trốn Ngủ Trưa) is 220,193 bytes in two files where it
+was 216,579 in one; all ten are 317,985 bytes where they were 2,141,136.
+
+- The first picture needs two round trips one after the other: the page, then
+  the shared file, which the page names first thing in its body
+  (`modulepreload`).
+- `cloudflare/_headers` lets a browser keep the shared file for a year
+  (`immutable`). Nothing else under `/choi/` has a hash in its name, and no
+  other file of the site gets such a header.
+- When the shared file does not load, the page shows one line, "Tải lại" and
+  the way back, in its language. `client/guard.js` does it, inline in every
+  game's page and without an import at run time: when the page has loaded and
+  the shell has made no canvas, the game did not start. When the page is still
+  loading after 15 seconds, the same panel says that the network is slow and
+  the game is still on its way, since a first game needs longer than that under
+  about 117 kbit/s. Its line changes when the load ends without a game, and the
+  panel goes when the game comes.
+- `/choi/` and its 404 page do not use the shared file.
+- Limits, compressed (`scripts/pages-check.sh`): the shared file 230,000 bytes,
+  a game's own part 40,000, both together `PAGE_GZIP_BUDGET_BYTES`.
+- The `pictures` job serves the site with the rules of `cloudflare/_headers`
+  (`tools/harness/lib/headers.js`) and fails when the second game asks the
+  server for the shared file again, or when, with that file blocked, the panel
+  does not appear at the load or its button does not load the game, or when,
+  with that file held back, the panel does not say that the network is slow or
+  stays after the game has come.
+- A change to the shell or the kit gives the file a new name, and every player
+  downloads it once more.
+
+## Amendment (2027-01-01): the bar in a round for two
+
+On an upright phone the bar at the top lies under the far player's thumbs. In
+every `pair` game, without an option, while a round of two people runs and no
+panel is up:
+
+- The link back is hidden, out of the tab order and not pressable; the bar
+  keeps its layout. It stays away until the results card is up, so also in the
+  beat between the end and the card. The pause panel has the same link.
+- The pause button needs a finger for 400 ms and fills while it
+  is held; with "reduce motion" it changes its colour at once. Letting go
+  earlier, sliding off it or a cancelled touch opens nothing. Escape, P, Enter
+  or Space on the focused button, a mouse, a screen reader's press, a hidden
+  tab and a lost focus pause at once. The time is the sum of the
+  frames' time, at most 100 ms a frame, so a tap in a picture that stutters
+  never becomes a hold. The first frame after the touch counts whole, so a hold
+  can be up to one frame, at most 100 ms, shorter than 400 ms.
+- The hold is asked only of a real touch, and the click decides: one whose
+  `pointerType` is "touch" opens nothing, any other pauses at once. A click
+  with `detail` 0 always pauses at once: a key, or the press of an older screen
+  reader. Any other `detail` does not tell: browsers send a screen reader's press as a click with detail
+  1, some after a mouse press, WebKit on iOS after a touch it makes up. That
+  touch counts as a press of the game and may bring the line about holding;
+  the panel opens all the same. A browser whose click has no `pointerType`
+  counts as a touch for 500 ms after a finger left the button.
+- A touch on the pause button is also a press of the game at its place, once,
+  on the way down, so the far player loses nothing to it. That includes the
+  first touch of a hold that opens the panel: nobody can know yet that it will
+  be a hold. `drop` follows with the pause as always.
+- After a short tap the status line says to hold the button.
+
+One person, and every game without `pair`, pauses with one tap as before. Not
+done: the button in the middle of a long edge (in Rải Thóc it would lie on the
+board) and a results card turned to the far player in the shell (Giật Dây
+turns its own words).

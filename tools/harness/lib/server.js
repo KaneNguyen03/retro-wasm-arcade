@@ -13,8 +13,8 @@ const TYPES = {
 };
 
 // Resolves to { url, close, requests } where `requests` lists every request
-// served so far as { path, status }.
-function serve(root) {
+// served so far as { path, status }. `headersFor(path)` adds headers to a found file.
+function serve(root, headersFor = () => ({})) {
   const requests = [];
   const server = http.createServer((req, res) => {
     let pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
@@ -34,7 +34,7 @@ function serve(root) {
       if (err) {
         return send(404, {}, "");
       }
-      send(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" }, data);
+      send(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream", ...headersFor(pathname) }, data);
     });
   });
   return new Promise((resolve, reject) => {
