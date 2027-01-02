@@ -193,6 +193,16 @@ test('an untouched toss makes the next one hang longer and go higher, and a kick
   assert.strictEqual(again.idle, 0);
 });
 
+test('a toss goes less high from a corner, and as high as ever from the middle', () => {
+  const topFrom = (x, z) => {
+    const state = create(3, 1), there = { x, z, kick: false };
+    Object.assign(state.people[0], { x, z });
+    while (state.shuttle.mode != 'fly') step(state, [there, IDLE]);
+    return state.shuttle.top;
+  };
+  assert.deepStrictEqual([topFrom(300, 540), topFrom(-300, 540), topFrom(0, 340)], [105, 105, 210]);
+});
+
 test('a tap during the rival\'s toss does not wait for anything: it misses', () => {
   const state = create(3, 1);
   state.last = { winner: 0, why: 'ground', lane: 2 };
