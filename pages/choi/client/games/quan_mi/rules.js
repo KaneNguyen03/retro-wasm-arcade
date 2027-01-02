@@ -8,6 +8,7 @@ export const BIN = 45;
 export const GAP = 45;
 export const FULL_BOWL = 3;
 export const COOL = 30;
+export const WAITING = 9;
 export const TOPPINGS = ['onion', 'egg', 'chilli', 'beef', 'sprout'];
 export const TRAYS = ['noodle', ...TOPPINGS];
 export const COMES = { auntie: 1, rider: 3, teacher: 5, child: 7 };
@@ -139,7 +140,7 @@ export function step(state, tap) {
   } else {
     state.age += 1;
     if (state.busy) state.busy -= 1;
-    if (tap) state.next.push(tap);
+    if (tap && state.next.length < WAITING) state.next.push(tap);
     if (state.age == state.hot) state.events.push('hot');
     const guest = state.guest;
     if (state.next.length && !state.busy) act(state, state.next.shift());

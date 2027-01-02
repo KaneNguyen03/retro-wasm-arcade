@@ -155,6 +155,14 @@ reviews:
       instructions: |
         The C-like wasm interface of crates/street for its pages. No rule here.
 
+    - path: "crates/boards/**"
+      instructions: |
+        The rules of the board games two people play by turns (cờ caro first), for the hub and the server's tables
+        (docs/adr/0019). #![no_std] with alloc only, no dependencies (its tests may use crates/rng), no clock and no
+        randomness. Duel::apply is the only way a game changes, and a refused move changes nothing: flag a panic a
+        move can reach, a host that works out the turn itself, a rule change without a new VERSION and a test, and
+        points, coins or a ranking for these games.
+
     - path: "crates/cards/**"
       instructions: |
         The rules engine (Tiến lên, Texas Hold'em, Solitaire, Xì dách, bots), shared by the client and, through core-wasm, the
@@ -212,10 +220,10 @@ reviews:
     - path: "crates/core-wasm/**"
       instructions: |
         The thin C-like WebAssembly boundary the server loads (server/src/core.ts, the one loader; the card
-        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/coins/settle.ts). It may depend on the cards, street, proto and
+        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/coins/settle.ts). It may depend on the cards, street, boards, proto and
         arcade-core (crates/core) crates only. It translates numbers and JSON in and out; it holds no game rule or server
         decision of its own.
-        Flag: rule logic here (it belongs in crates/cards or crates/street, a server decision in crates/core); a change to an exported function or refusal code
+        Flag: rule logic here (it belongs in crates/cards, crates/street or crates/boards, a server decision in crates/core); a change to an exported function or refusal code
         without the matching change in server/src/core.ts (Exports, ABI) and server/src/tables/rules.ts, or without re-running
         `cargo run -p core-wasm --example parity` (the fixtures are filtered from this review; say so if the
         PR description does not mention it); unsafe without a stated invariant; output that could expose a

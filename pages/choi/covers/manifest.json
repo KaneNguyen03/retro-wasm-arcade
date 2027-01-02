@@ -2,6 +2,24 @@
  "note": "Covers of the small games' home page: screenshots of our own games, made by the checks themselves (docs/adr/0018). No picture from elsewhere.",
  "covers": [
   {
+   "file": "ganh_hang.webp",
+   "game": "ganh_hang",
+   "commit": "f048762",
+   "from": "the cover pose of tools/harness/small/ganh_hang.js in the pictures job, run 53189275199",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 38346,
+   "sha256": "0127aab6744151df782bece9da586d3fabe15d22480a7e92445770a3e961cd01"
+  },
+  {
+   "file": "bat_muoi.webp",
+   "game": "bat_muoi",
+   "commit": "2cfbca0",
+   "from": "the cover pose of tools/harness/small/bat_muoi.js in the pictures job, run 53194604462",
+   "made": "tools/harness/lib/cover.js: a square cut, scaled to 480 px, WebP encoded by the check's Chromium at the best quality under 40,000 bytes",
+   "bytes": 17216,
+   "sha256": "f40a827c047b097dd0669d2d7ec7559008883883603a4e2d7de20f05eb60ab12"
+  },
+  {
    "file": "keo_co.webp",
    "game": "keo_co",
    "commit": "24ce863",
