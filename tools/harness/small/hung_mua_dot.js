@@ -46,13 +46,16 @@ async function drag(g, from, to) {
   await g.page.mouse.up();
 }
 
-async function twoFingers(g, from, to, other, between = async () => {}) {
+async function twoFingers(g, from, to, other, staying) {
   const touch = await g.page.context().newCDPSession(g.page);
   const send = (type, points) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: Object.entries(points).map(([id, [x, y]]) => ({ x, y, id: Number(id) })) });
   await send("touchStart", { 0: from });
   await send("touchStart", { 0: from, 1: other });
   await send("touchMove", { 0: to, 1: [other[0] + 20, other[1]] });
-  await between((points) => send("touchMove", points));
+  if (staying) {
+    await send("touchEnd", { 0: to });
+    await staying((place) => send("touchMove", { 1: place }));
+  }
   await send("touchEnd", {});
   await touch.detach();
 }
@@ -125,9 +128,8 @@ async function checks(g, fail) {
   await settled("a touch drag with a second finger down");
   await g.change(ready);
   await twoFingers(g, at[3], at[0], at[2], async (move) => {
-    await move({ 1: at[2] });
     await settled("the first finger, lifted while the second stays down,");
-    await move({ 1: at[4] });
+    await move(at[4]);
     await g.ticks(6);
     if ((await g.change((s) => s.held)) != -1) fail("a second finger that stays down holds a tile");
   });

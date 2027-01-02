@@ -15,13 +15,16 @@ body { background: #2c3a5e }
 const NEWS = ['gust', 'cat', 'roll'];
 const ARROWS = { ArrowLeft: -1, ArrowRight: 1 };
 
+const mouse = matchMedia('(pointer: fine)').matches;
+const told = words => (mouse ? { ...words, how: `${words.how} ${words.keys}` } : words);
+
 const heard = voices(), hand = hands();
 const aim = { x: 0, cursor: -1 };
 let learned = false;
 
 const game = play({
   id: 'hung_mua_dot',
-  text: TEXT,
+  text: { en: told(TEXT.en), vi: told(TEXT.vi) },
   css: CSS,
   stage,
   keys: ['Space', ...Object.keys(ARROWS)],
