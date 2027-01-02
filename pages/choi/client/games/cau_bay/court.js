@@ -39,7 +39,7 @@ export function court(scene, calm) {
     ground.bags(state.columns, fresh && last?.why == 'bag' ? last.lane : -1, last?.winner ? -1 : 1, ticks);
     const held = s.mode == 'held', at = shown(s, state.ended ? 0 : part);
     if (held) at[2] += s.side ? 25 : -25;
-    ground.shuttle(place(at), calm ? 0 : time, s.mode == 'fly');
+    ground.shuttle(place(at), calm ? 0 : time, s.mode == 'fly', s.side == 0);
     const coming = s.mode == 'fly' && s.side == 0;
     ground.marks(coming ? ring(s) : null, coming && aiming && reaches(state, 0) ? forecast(state, 0) : null);
     kids.forEach((kid, i) => {

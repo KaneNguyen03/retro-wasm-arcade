@@ -106,7 +106,7 @@ function fly(state, bug) {
     go(bug, { x: beam.x + x, y: beam.y + y }, speed);
     if (--bug.keen <= 0) {
       bug.tired += 1;
-      Object.assign(aimless(state, bug), { mood: 'roam', lost: tick, bored: BORED, keen: KEEN >> bug.tired });
+      Object.assign(aimless(state, bug), { mood: 'roam', bored: BORED, keen: KEEN >> bug.tired });
     }
   } else if (bug.mood == 'roam') {
     if (go(bug, { x: bug.tx, y: bug.ty }, slow)) aimless(state, bug);

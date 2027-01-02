@@ -4,7 +4,7 @@ import { rival } from '../client/games/cau_bay/rival.js';
 import { DEEP, SIDE, create, step } from '../client/games/cau_bay/rules.js';
 import { steer } from '../client/games/cau_bay/steer.js';
 import { TEXT } from '../client/games/cau_bay/text.js';
-import { CAMERA, KICK, LESSON, NEWS, drag, fov, hint, pose, reason, ring, wind } from '../client/games/cau_bay/view.js';
+import { CAMERA, KICK, LESSON, NEWS, drag, fov, hint, plumb, pose, reason, ring, shade, wind } from '../client/games/cau_bay/view.js';
 import { SOUNDS, heard } from '../client/games/cau_bay/voices.js';
 
 const SCREENS = { upright: 390 / 844, small: 360 / 640, sideways: 844 / 390, desktop: 1280 / 800 };
@@ -24,6 +24,29 @@ test('the whole court, both children and a high shuttle are in the picture on ev
       assert.ok(Math.abs(x) <= 1 && y > -.95 && y < .8, `${name}: ${point} is at ${x.toFixed(2)}, ${y.toFixed(2)}`);
     }
   }
+});
+
+test('every toss of a match is in the picture on every screen, wherever the player stands', () => {
+  for (const x of [-300, -240, -120, 0, 120, 240, 300]) for (const z of [60, 200, 340, 440, 540]) {
+    const state = create(1, 1), rest = { x, z, kick: false };
+    for (let tosses = 0; !state.ended;) {
+      state.shuttle.wait = Math.min(state.shuttle.wait, 1);
+      Object.assign(state.people[0], { x, z });
+      step(state, [rest, IDLE[1]]);
+      const s = state.shuttle;
+      if (state.event == 'toss') tosses += 1;
+      if (s.mode != 'fly') continue;
+      for (const [name, aspect] of Object.entries(SCREENS)) {
+        const [across, up] = seen([(Math.abs(s.x) + 15) / 100, (s.y + 30) / 100, s.z / 100], aspect);
+        assert.ok(across <= 1 && up < .8, `${name}: toss ${tosses} from ${x}, ${z} is at ${across.toFixed(2)}, ${up.toFixed(2)}`);
+      }
+    }
+  }
+});
+
+test('the shadow under the shuttle grows as it comes down, and only a high shuttle of yours hangs on a line', () => {
+  assert.ok(shade(0) > shade(1) && shade(1) > shade(3.5));
+  assert.deepStrictEqual([plumb(3, true), plumb(3, false), plumb(.5, true)], [true, false, false]);
 });
 
 test('a tap does not move the player, and a drag moves them within their half', () => {

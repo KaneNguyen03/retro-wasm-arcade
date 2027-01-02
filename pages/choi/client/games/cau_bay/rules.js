@@ -66,6 +66,8 @@ export const shown = ({ mode, x, y, z, age, ...path }, part = 0) => {
   return [x + (next.x - x) * part, y + (next.y - y) * part, z + (next.z - z) * part];
 };
 
+const tossTop = (state, x, z) => Math.min(TOSS.top + TOSS.higher * state.idle, 1710 - 4 * Math.abs(x) - over(3 * Math.abs(z), 4));
+
 const person = z => ({ x: 0, z, tap: false, want: 0, rest: 0, misses: 0 });
 
 function toss(state, side) {
@@ -73,7 +75,7 @@ function toss(state, side) {
   for (const one of state.people) Object.assign(one, { tap: false, want: 0, rest: 0 });
   state.touches = 0;
   state.wind = state.round >= 3 ? 30 * (draw(state, 5) - 2) : 0;
-  state.shuttle = { mode: 'held', side, kind: 'toss', x, y: HAND, z, from: [x, HAND, z], to: [x, z], top: TOSS.top + TOSS.higher * state.idle, age: 0, span: TOSS.span + TOSS.longer * state.idle, crossed: -1, wait: PAUSE };
+  state.shuttle = { mode: 'held', side, kind: 'toss', x, y: HAND, z, from: [x, HAND, z], to: [x, z], top: tossTop(state, x, z), age: 0, span: TOSS.span + TOSS.longer * state.idle, crossed: -1, wait: PAUSE };
 }
 
 export function create(seed, round = 1) {
@@ -184,7 +186,7 @@ export function step(state, inputs) {
     }
   } else if (s.mode == 'held') {
     const { x, z } = state.people[s.side];
-    Object.assign(s, { x, z, from: [x, HAND, z], to: [x, z] });
+    Object.assign(s, { x, z, from: [x, HAND, z], to: [x, z], top: tossTop(state, x, z) });
   }
   if (state.ended) return state;
   state.people.forEach((one, side) => {
