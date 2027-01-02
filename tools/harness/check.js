@@ -54,6 +54,7 @@ const PAGE_FLIGHT = { game: "n=2&seed=1177", step: 9 };
 const PAGE_DUEL = { views: ["desktop", "phone-portrait"], games: ["n=2&seed=7", "n=2&seed=23", "n=2&seed=41"] };
 const PAGE_TURNS = { seed: 1450, room: 11, seconds: 45, card: 3500, walk: 2000, bought: 1200, scene: 400, thumb: 500, round: 10000, longest: 15000, left: 15, step: 14, games: { 7: "14,1850000,1250000", 23: "14,1000000,1110000" } };
 const PAGE_FIRST = { ready: 1000, slice: 200, slowdown: 4, fold: { width: 360, height: 640 }, views: { upright: { width: 390, height: 844 }, sideways: { width: 844, height: 390 }, desktop: { width: 1280, height: 800 } }, end: "n=2&seed=1177" };
+const PAGE_PANEL = [[740, 360, 0], [844, 390, 47], [844, 390, 0]];
 const PAGE_STILLS_BY = { card: 1, contest: 3, list: 5 };
 const XI_DACH_NATURAL = 4;
 const XI_DACH_FIVE = 100;
@@ -670,6 +671,51 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.close().catch(() => {});
         }
       }
+      if (viewport.name === PAGE_FULL) {
+        const tab = await context.newPage();
+        watch(tab);
+        try {
+          await tab.addInitScript(clock.CLOCK);
+          await tab.setViewportSize(PAGE_FIRST.views.sideways);
+          await tab.goto(`${baseUrl}${card}/?lang=en&go=1&${PAGE_STILLS_GAME}&perf=1`);
+          const { found } = await tab.evaluate(clock.IDLE, { state: "roll", press: String(clock.PRESSED) });
+          const beside = async (what) => {
+            const bad = [];
+            for (const [width, height, inset] of PAGE_PANEL) {
+              await tab.setViewportSize({ width, height });
+              const seen = await tab.evaluate(clock.BESIDE, inset);
+              if (!seen.ok) bad.push(seen.told);
+              else note(`${card}, ?perf=1, ${what}: ${seen.told}`);
+            }
+            check(`${card}, ?perf=1, sideways: the panel does not touch ${what}, and it and Copy are inside the window`, bad.length === 0, bad.join("; "));
+          };
+          await tab.evaluate(() => { window.undrawn = false; });
+          await beside("the card with the dice");
+          await fits(tab, `${card}, the measuring panel`);
+          await shot(`${card}-perf`, `${card}, the measuring panel of ?perf=1`, tab);
+          const { idle, play, choice } = await tab.evaluate(clock.PANEL, { press: String(clock.PRESSED) });
+          check(`${card}, ?perf=1: no frame is drawn while the dice wait for a tap`, found && idle.drawn === 0, idle.told);
+          check(`${card}, ?perf=1: in play the panel counts triangles and frames`, play.triangles > 0 && play.drawn > 0, play.told);
+          note(`${card}, ?perf=1, in play: ${play.told}`);
+          check(`${card}, ?perf=1: the game comes to a choice card`, choice, "none in 40 simulated seconds");
+          await tab.evaluate(() => { window.undrawn = false; });
+          await beside("a choice card");
+          await shot(`${card}-perf-choice`, `${card}, the measuring panel beside a choice card`, tab);
+        } finally {
+          await tab.close().catch(() => {});
+        }
+        const plain = await context.newPage();
+        watch(plain);
+        try {
+          const asked = [];
+          plain.on("request", (r) => asked.push(r.url()));
+          await plain.goto(`${baseUrl}${card}/?lang=en`);
+          await plain.waitForSelector(".leg img[src]", { timeout: 120000 });
+          check(`${card}: without ?perf=1 there is no panel and its file is not asked for`, asked.length > 0 && !asked.some((url) => url.includes("perf.js")) && (await plain.locator("#perf").count()) === 0, asked.join(", "));
+        } finally {
+          await plain.close().catch(() => {});
+        }
+      }
       if (viewport.name === PAGE_FULL && n === 0) {
         const first = PAGE_FIRST;
         const aside = async (work) => {
@@ -688,9 +734,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await cdp.send("Emulation.setCPUThrottlingRate", { rate: first.slowdown });
           await tab.goto(`${baseUrl}${card}/?lang=vi`);
           await tab.waitForFunction(() => [...document.querySelectorAll(".leg img")].length > 3 && [...document.querySelectorAll(".leg img")].every((i) => i.src), null, { timeout: 180000 });
-          const { ready, slices } = await tab.evaluate(() => window.first);
+          const { ready, slices, did } = await tab.evaluate(() => window.first);
           check(`${card}, a processor slowed ${first.slowdown} times: the start buttons are there and the page answers within ${first.ready} ms of its script starting`, ready > 0 && ready <= first.ready, `${ready.toFixed(0)} ms`);
           check(`${card}, a processor slowed ${first.slowdown} times: no piece of work on the portraits blocks for more than ${first.slice} ms`, slices.length > 0 && Math.max(...slices) <= first.slice, `${slices.length} pieces, longest ${Math.max(...slices).toFixed(0)} ms`);
+          note(`${card}, a processor slowed ${first.slowdown} times: pieces of work on the portraits and the start figure, in order: ${slices.map((ms, i) => `${ms.toFixed(0)} ${did[i]}`.trim()).join(", ")} ms`);
           const boxes = await tab.evaluate(() => {
             document.querySelector("#friends").hidden = false;
             return ["#go", "#friends"].map((q) => document.querySelector(q).getBoundingClientRect()).map((r) => ({ x: r.left, y: r.top, w: Math.round(r.width), h: Math.round(r.height), foot: r.bottom }));
@@ -699,6 +746,13 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const under = await tab.evaluate(() => Math.round(innerHeight - document.querySelector("#play").getBoundingClientRect().bottom));
           check(`${card}, ${first.fold.width}x${first.fold.height}: nothing of the page shows under the start buttons`, under <= 0, `${under} px`);
           check(`${card}, ${first.fold.width}x${first.fold.height}: the two start buttons are equal, side by side and in view`, bots.w === friends.w && bots.h === friends.h && bots.y === friends.y && friends.x > bots.x && friends.foot <= first.fold.height, JSON.stringify(boxes));
+        });
+        await aside(async (tab) => {
+          await tab.addInitScript(clock.HELD_IDLE);
+          await tab.goto(`${baseUrl}${card}/?lang=en`);
+          await tab.waitForFunction(() => window.heldIdle.figure > 0 && [...document.querySelectorAll(".leg img")].every((i) => i.src), null, { timeout: 180000 });
+          const seen = await tab.evaluate(clock.REPAINTED);
+          check(`${card}: a portrait drawn while the next figure is still being made is painted over by the figure on show`, seen.portraits > 0 && seen.figure > 0, JSON.stringify(seen));
         });
         await aside(async (tab) => {
           await tab.goto(`${baseUrl}${card}/?lang=en`);
@@ -727,7 +781,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.goto(`${baseUrl}${card}/?lang=en`);
           await tab.evaluate((key) => localStorage.removeItem(key), "retro-wasm-arcade:pho_nghe.quality");
           await tab.goto(`${baseUrl}${card}/?lang=en&go=1&${PAGE_STILLS_GAME}`);
-          const steps = await tab.evaluate(clock.SLOWER, { key: "retro-wasm-arcade:pho_nghe.quality", press: String(clock.PRESSED) });
+          const { portraits, steps } = await tab.evaluate(clock.SLOWER, { key: "retro-wasm-arcade:pho_nghe.quality", press: String(clock.PRESSED) });
+          check(`${card}: once the board is open, the portraits build no shader`, portraits === 0, `${portraits}`);
           check(`${card}: a slow device steps down to the lowest quality without building a shader again`, steps.length > 0 && steps.at(-1).includes("to 2") && steps.every((s) => s.endsWith(": 0")), steps.join(", "));
           await tab.evaluate((key) => localStorage.removeItem(key), "retro-wasm-arcade:pho_nghe.quality");
         });

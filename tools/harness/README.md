@@ -308,13 +308,32 @@ After a change of the rules or the bots, choose new seeds for both.
 `PAGE_FIRST`). With the processor slowed 4 times, the two start buttons must be
 there and the page must answer within a second of its script starting, and no
 piece of work on the portraits (they run in idle callbacks, which the check
-times) may take more than 200 ms. At 360x640 the two buttons are equal, side by
+times) may take more than 200 ms. Shapes and outlines are made in pieces of about 16
+ms (`inPieces` in `photo.js`); the start figure's renderer, each merged mesh and its
+shaders are a piece each. A note lists every piece in order, and which
+ones made the renderer, set up shaders or drew. Then another craft
+is chosen with the new figure's idle callback held back: the portrait drawn
+meanwhile must be painted over by the old figure. At 360x640 the two buttons are equal, side by
 side and in view. On the simulated clock, 3 idle seconds on the start page, at
 the dice and over lit squares must draw nothing, and a slow device must step down
-to the lowest quality without linking a shader. The stills `-first-chooser`,
+to the lowest quality without linking a shader; nor may the faces at the seats link
+one once the board is open. The stills `-first-chooser`,
 `-first-start`, `-first-code` and `-first-end` come in both languages, upright,
 sideways and at desktop size. The friends button is unhidden for them: this site
 has no server.
+
+**The measuring panel** (in `page-card`, run in the upright phone's pass but at
+sideways sizes, every mode). `?perf=1` opens a panel with the frame rate, the
+worst frame, the triangles and draw calls of the last frame (shadows included),
+the frames drawn in the last second, the pixel ratio, the canvas size, the
+quality level and the GPU's name. On the simulated clock it must tell 0 frames
+drawn while the dice wait and more than 0 triangles in play. At 740x360 and
+844x390, and with side insets of 47 px (`PAGE_PANEL`), it must stand clear of
+the dice card and of a choice card, with Copy inside the window (stills `-perf`
+and `-perf-choice`). Beside the card that draws the order of play there is no
+room, so it hides. Upright it is a strip under the seats, which no check opens.
+A page without `?perf=1` must not ask for its file. The check's notes hold its
+line in play.
 
 **Turn length** (in `page-card`, upright phone, the first mode; `PAGE_TURNS`).
 `lib/clock.js` gives the page a clock of its own (timers, frames,

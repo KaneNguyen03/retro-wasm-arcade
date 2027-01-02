@@ -141,12 +141,12 @@ test('a return the server refuses for good forgets the seat; one it may take lat
 });
 
 const opened = (search, act, { allowed = true, linked = null, listened = () => {} } = {}) => {
-  const calls = [], made = [], parts = new Map();
+  const calls = [], made = [], urls = [], parts = new Map();
   const element = (tag, name, text) => { const e = { tag, text, dataset: {}, append() {}, replaceChildren() {}, setAttribute() {}, querySelector: () => ({ focus() {} }), focus() {} }; made.push(e); return e; };
   const note = name => (...a) => { calls.push([name, ...a]); };
   let heard;
   const net = { listen: (...a) => { heard = a[0]; listened(...a); }, linked: () => linked, stored: () => ({ table: 'r-ABCDEFGH', mode: 'pho_nghe' }), join: note('join'), leave: note('leave'), send: note('send'), status: () => 3, prompt: () => 0 };
-  const fakes = { window: { arcadeTables: net, arcadeNet: { board: allowed } }, document: { body: element(), activeElement: null }, location: { pathname: '/', search: '' }, history: { replaceState() {} }, addEventListener() {}, setInterval: () => 0 };
+  const fakes = { window: { arcadeTables: net, arcadeNet: { board: allowed } }, document: { body: element(), activeElement: null }, location: { pathname: '/', search }, history: { replaceState: (a, b, url) => { urls.push(url); } }, addEventListener() {}, setInterval: () => 0 };
   const was = Object.keys(fakes).map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
   for (const k in fakes) Object.defineProperty(globalThis, k, { value: fakes[k], configurable: true, writable: true });
   try {
@@ -154,7 +154,7 @@ const opened = (search, act, { allowed = true, linked = null, listened = () => {
     room.open(new URLSearchParams(search));
     act?.(room, heard);
   } finally { for (const [k, old] of was) if (old) Object.defineProperty(globalThis, k, old); else delete globalThis[k]; }
-  return { calls: calls.map(([name, ...a]) => name == 'play' ? [name] : [name, ...a]), said: made.filter(e => e.tag == 'h1').map(e => e.text), buttons: made.filter(e => e.dataset.k).map(e => e.dataset.k) };
+  return { urls, calls: calls.map(([name, ...a]) => name == 'play' ? [name] : [name, ...a]), said: made.filter(e => e.tag == 'h1').map(e => e.text), buttons: made.filter(e => e.dataset.k).map(e => e.dataset.k) };
 };
 const JOIN = ['join', 4, 'r-ABCDEFGH'];
 
@@ -175,6 +175,12 @@ test('a player whose seat is gone is told whether the game goes on without them'
     const { calls, said } = opened('', (_, heard) => { heard(state); heard({ ...state, you: -1, seats, hand: null, record: undefined }); });
     assert.deepStrictEqual([calls, said], [[JOIN, ['play'], ['leave']], [TEXT.en[key][0]]]);
   }
+});
+
+test('the measuring panel stays asked for in the address of a room', () => {
+  const state = { t: 'state', game: 'board', rules: 2, mode: 'pho_nghe', phase: 'waiting', code: 'ABCDEFGH', you: 0, waiting: -1, seats: [], result: null, last: null, hand: null };
+  const address = search => opened(search, (_, heard) => heard(state)).urls;
+  assert.deepStrictEqual(['?perf=1&room=ABCDEFGH', '?perf=2', '?room=ABCDEFGH'].map(address), [['/?lang=en&perf=1'], ['/?lang=en'], ['/?lang=en']]);
 });
 
 test('with the rooms switched off the only way on is back to the modes', () => {

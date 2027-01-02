@@ -4,6 +4,7 @@ const GAME = "../../../pages/choi/client/games/hung_mua_dot";
 const SOON = 400;
 const SHARE = 0.7;
 const ROUND_MS = 300000;
+const POSE_MS = 30000;
 const STORM = (s) => {
   const order = ["bucket", "mat", "basin", "pot", "bowl"];
   s.floor.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
@@ -159,8 +160,12 @@ async function checks(g, fail) {
 
 const pose = (g, set, ticks) => g.page.evaluate(`(async () => {
   (${set})(window.choi.state);
-  const end = window.choi.state.tick + ${ticks};
-  while (window.choi.state.tick < end) await new Promise(requestAnimationFrame);
+  const from = window.choi.state.tick, until = performance.now() + ${POSE_MS};
+  while (window.choi.state.tick < from + ${ticks}) {
+    const { tick, ended } = window.choi.state;
+    if (ended || window.choi.paused || performance.now() > until) throw new Error("hung_mua_dot: a posed picture waited for ${ticks} ticks and got " + (tick - from) + " (ended: " + (ended || "no") + ", paused: " + window.choi.paused + ")");
+    await new Promise((done) => setTimeout(done, 5));
+  }
   window.choi.frozen = true;
 })()`);
 
@@ -192,6 +197,17 @@ async function pictures(first, open) {
       await page.size(width, height);
       await page.wait(1200);
       await page.shot("6-storm");
+    }
+    await page.close();
+  };
+  const tablet = async () => {
+    const page = await open(1024, 768);
+    await page.start();
+    await pose(page, STORM, 4);
+    for (const [width, height] of [[1024, 768], [768, 1024]]) {
+      await page.size(width, height);
+      await page.wait(1200);
+      await page.shot("10-tablet");
     }
     await page.close();
   };
@@ -227,7 +243,7 @@ async function pictures(first, open) {
   const lane = async (...steps) => {
     for (const step of steps) await step();
   };
-  await Promise.all([lane(opening, () => framed("vi")), lane(storm, () => framed("en"), posed)]);
+  await Promise.all([lane(opening, () => framed("vi"), tablet), lane(storm, () => framed("en"), posed)]);
 }
 
 module.exports = { pictures, play, far, card, score, still, free, lose, checks };
