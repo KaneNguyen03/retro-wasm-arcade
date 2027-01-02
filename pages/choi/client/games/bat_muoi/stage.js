@@ -5,7 +5,7 @@ import { settle } from '../../settle.js';
 import { gecko, mosquito, moth, rings, sleeper } from './beings.js';
 import { DAWN, NIGHT, fan, room, torchlight } from './room.js';
 import { BEAM, DAZZLE, FACE, NEWS, WARY, WIND, blowing, near } from './rules.js';
-import { ANGLE, SPREAD, WALL, behind, bites, crawl, daylight, eye, fov, hand, itch, middle, place, pointed, ripple, tongue, zeal } from './view.js';
+import { ANGLE, SPREAD, WALL, beats, behind, bites, crawl, daylight, eye, fov, hand, itch, middle, place, pointed, ripple, tongue, zeal } from './view.js';
 
 const LIGHT = { a: 0x8ea2e8, ai: .4, c: 0xa9bcff, ci: .42, p: [-5, 9, 8], r: 0xffc890, ri: .12, rp: [5, 2, 4] };
 const BRIGHT = { a: 1.5, sun: 2.3, warm: new T.Color(0xffe3c2) };
@@ -28,7 +28,7 @@ export function stage(canvas, calm, lost, best) {
   const wind = new T.InstancedMesh(new T.BoxGeometry(.7, .025, .01), new T.MeshBasicMaterial({ color: 0xcfe8ff, transparent: true, opacity: .45, depthWrite: false }), GUSTS), at = new T.Matrix4();
   wind.frustumCulled = false;
   scene.add(wind);
-  const goal = new T.Vector3();
+  const goal = new T.Vector3(), beat = beats();
   let spin = 0, push = 0;
 
   function shine(beam, aspect) {
@@ -57,7 +57,7 @@ export function stage(canvas, calm, lost, best) {
     lizard.lick.scale.y = out * Math.max(.14, Math.hypot(prey[0] - x, prey[1] - y) - SNOUT);
   }
 
-  function insects(state, beam, late, time) {
+  function insects(state, beam, late, time, seconds) {
     const moths = state.bugs.filter(bug => bug.kind == 'moth'), others = state.bugs.filter(bug => bug.kind != 'moth');
     const seen = bug => state.ended != 'awake' && (late > .6 || bug.mood == 'land' || (beam.on && near(beam, bug, BEAM)));
     const lean = bug => (calm ? .7 * (1 - zeal(bug)) : .35 * Math.sin(time * 5 + bug.id) + .6 * (1 - zeal(bug)) * Math.sin(time * 31));
@@ -83,7 +83,7 @@ export function stage(canvas, calm, lost, best) {
       const bug = state.ended ? null : heard[i];
       if (!bug) return ring(0, 0, { spread: 0, shown: 0 }, SOUND);
       const biting = bug.mood == 'land' || bug.mood == 'dive';
-      ring(...place(bug), ripple(bug, time, calm), biting ? ALARM : bug.kind == 'moth' ? MOTHS : SOUND);
+      ring(...place(bug), ripple(bug, calm ? null : beat(bug, seconds)), biting ? ALARM : bug.kind == 'moth' ? MOTHS : SOUND);
     });
   }
 
@@ -117,7 +117,7 @@ export function stage(canvas, calm, lost, best) {
       sky(late);
       shine(beam, aspect);
       crawler(state, aspect, time);
-      insects(state, beam, up, time);
+      insects(state, beam, up, time, seconds);
       breeze(state, seconds);
       kid.apply({ bitten: bites(state), itching: clamp(Math.max(0, ...state.bugs.map(itch))), awake: state.ended == 'awake', glare: beam.on && near(beam, FACE, DAZZLE) }, time, calm);
       shown.render(state.ended, seconds, whole);

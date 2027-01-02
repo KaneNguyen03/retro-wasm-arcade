@@ -43,10 +43,15 @@ export const closeness = bug => 1 - clamp(Math.hypot(bug.x - FACE.x, bug.y - FAC
 
 export const zeal = bug => (bug.bored ? 0 : clamp(2 * bug.keen / KEEN));
 
-export function ripple(bug, time, calm) {
-  const close = closeness(bug), beat = calm ? .45 : (time * (.7 + 1.5 * close * close) + bug.id * .37) % 1;
+export function beats() {
+  const gone = [];
+  return (bug, seconds) => (gone[bug.id] = ((gone[bug.id] ?? bug.id * .37) + seconds * (.7 + 1.5 * closeness(bug) ** 2)) % 1);
+}
+
+export function ripple(bug, beat) {
+  const close = closeness(bug), calm = beat === null;
   const faint = ['dive', 'land'].includes(bug.mood) ? 1 : .5 + .5 * zeal(bug);
-  return { spread: beat, shown: faint * (.3 + .65 * close * close) * (calm ? 1 : Math.sin(Math.PI * Math.min(1, .15 + .85 * beat))) };
+  return { spread: beat ?? .45, shown: faint * (.3 + .65 * close * close) * (calm ? 1 : Math.sin(Math.PI * Math.min(1, .15 + .85 * beat))) };
 }
 
 export const itch = bug => (bug.mood == 'land' ? 1 - bug.left / LAND : 0);

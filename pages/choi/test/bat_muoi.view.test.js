@@ -3,7 +3,7 @@ import test from 'node:test';
 import { breeze, whine } from '../client/games/bat_muoi/hear.js';
 import { BEAM, BITE, FACE, HEIGHT, KEEN, KINDS, NEWS, NIGHT, RUN, SLEEP, SPOTS, WIDTH, WIND, create, step } from '../client/games/bat_muoi/rules.js';
 import { ARROWS, torch } from '../client/games/bat_muoi/torch.js';
-import { FAN, bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue, zeal } from '../client/games/bat_muoi/view.js';
+import { FAN, beats, bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue, zeal } from '../client/games/bat_muoi/view.js';
 
 const SCREENS = [[390, 844], [360, 640], [844, 390], [1280, 800], [820, 1180]];
 const bug = (x, y, more) => ({ id: 1, kind: 'mosquito', mood: 'roam', x, y, left: 0, keen: KEEN, tired: 0, bored: 0, seen: 0, ...more });
@@ -37,9 +37,20 @@ test('a whine is louder near the sleeper and comes from its own side; a moth flu
 });
 
 test('with the sound off a ripple shows every insect, more clearly near the sleeper', () => {
-  const most = (one, calm) => Math.max(...Array.from({ length: 60 }, (_, i) => ripple(one, i / 20, calm).shown));
+  const most = (one, calm) => Math.max(...Array.from({ length: 60 }, (_, i) => ripple(one, calm ? null : i / 60).shown));
   for (const calm of [true, false]) assert.ok(most(bug(2900, 3700), calm) >= .25 && most(bug(800, 500), calm) > 2 * most(bug(2900, 3700), calm));
   assert.ok(closeness(bug(FACE.x, FACE.y)) == 1 && closeness(bug(WIDTH, HEIGHT)) < .2);
+});
+
+test('the ripple of a diving mosquito keeps an even pace, however long the page has been open', () => {
+  const beat = beats(), one = bug(700, 2400, { id: 2, mood: 'dive' });
+  let before = beat(one, 300);
+  for (let i = 0; i < 120; i++) {
+    one.y -= 16;
+    const now = beat(one, 1 / 60), moved = (now - before + 1) % 1;
+    assert.ok(moved > .01 && moved < .04, `${moved} of a ring in one frame`);
+    before = now;
+  }
 });
 
 test('the fan stands clear of every place of the gecko', () => {
@@ -124,7 +135,7 @@ test('a mosquito that tires of the light shows it and sounds it, and recovers', 
   state.bugs = [one];
   const cue = () => {
     const still = { ...one, ...at };
-    return [ripple(still, 0, true).shown, whine(state, { ...still, mood: 'follow' }).f, zeal(one)];
+    return [ripple(still, null).shown, whine(state, { ...still, mood: 'follow' }).f, zeal(one)];
   };
   const fresh = cue();
   let before = fresh, fell = 0;
@@ -138,7 +149,7 @@ test('a mosquito that tires of the light shows it and sounds it, and recovers', 
   assert.ok(fell > 200 && before[2] == 0 && before[0] <= .5 * fresh[0] && before[1] < .75 * fresh[1]);
   while (one.bored) step(state, { on: false, ...at });
   assert.deepStrictEqual(cue(), fresh);
-  assert.strictEqual(ripple({ ...one, mood: 'land', bored: 9 }, 0, true).shown, ripple({ ...one, mood: 'land' }, 0, true).shown);
+  assert.strictEqual(ripple({ ...one, mood: 'land', bored: 9 }, null).shown, ripple({ ...one, mood: 'land' }, null).shown);
 });
 
 test('a pause lets go of the keys and leaves the torch as it was', () => {

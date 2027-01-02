@@ -115,8 +115,8 @@ test('two known rounds end exactly as they did when they were written down', () 
 });
 
 test('nobody keeps Tí asleep by light alone: leading without feeding, blinking or not, ends in bites', () => {
-  const guard = () => () => ({ on: true, x: FACE.x + 420, y: FACE.y + 60 });
-  for (const [name, player] of Object.entries({ 'never off': herder(1e9), 'off for a tick every 4.5 s': herder(270), 'off for a tick every second': herder(60), 'off for a tick after each catch': herder(11), 'beside the face': guard, 'only just before a bite': rescuer, 'only at a diving or biting one': chaser })) {
+  const guard = lit => () => state => ({ on: state.tick % 14 < lit, x: FACE.x + 420, y: FACE.y + 60 });
+  for (const [name, player] of Object.entries({ 'never off': herder(1e9), 'off for a tick every 4.5 s': herder(270), 'off for a tick every second': herder(60), 'off for a tick after each catch': herder(11), 'beside the face': guard(14), 'beside the face, blinking': guard(12), 'only just before a bite': rescuer, 'only at a diving or biting one': chaser })) {
     for (const round of [1, 5]) for (const seed of SEEDS.slice(0, 6)) {
       const state = create(seed, round), choose = player();
       let bites = 0;
