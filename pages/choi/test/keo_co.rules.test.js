@@ -1,11 +1,13 @@
 import assert from 'node:assert';
+import { createRequire } from 'node:module';
 import test from 'node:test';
-import { DEAF, EARLY, HANDS, LATE, LINE, TIME, create, due, ground, open, step, tap, winner } from '../client/games/keo_co/rules.js';
+import { DEAF, EARLY, HANDS, LATE, LINE, REACH, create, due, ground, open, pace, ringing, step, tap, winner } from '../client/games/keo_co/rules.js';
 import { TEXT } from '../client/games/keo_co/text.js';
-import { bend, camera, count, lesson, pose, shown, verdict, whose, word } from '../client/games/keo_co/view.js';
+import { across, bend, camera, count, lesson, pose, shown, stake, verdict, whose, word } from '../client/games/keo_co/view.js';
 import { SOUNDS } from '../client/games/keo_co/voices.js';
 import { sameWords } from './words.js';
 
+const { far, waiting } = createRequire(import.meta.url)('../../../tools/harness/small/keo_co.js');
 const wave = (more = {}) => ({ at: 0, way: 1, pace: 68, force: 1400, over: 0, lead: -99, chick: false, ...more });
 const bare = (more = {}, options = {}) => Object.assign(create(7, { two: true, ...options }), { wait: 9999, ...more });
 const ready = (ticks, more = {}) => {
@@ -13,21 +15,60 @@ const ready = (ticks, more = {}) => {
   while (due(state, state.waves[0]) > ticks) step(state);
   return state;
 };
-const round = (seed, lead, two = false) => {
-  const state = create(seed, { two });
+const side = one => (one.way > 0 ? 0 : 1);
+const LEADS = [2, 0, 3, 1, 2, 4, 0, 1, 3, 2, 0, -5, 9, 1, 2, -99, 11, 0, 3, -6, 2];
+const round = (seed, two = false) => {
+  const state = create(seed, { two }), turn = [0, 9];
   while (!state.ended) {
     step(state);
-    for (const who of two ? [0, 1] : [0]) if (state.waves.some(one => !one.chick && (one.way > 0 ? 0 : 1) == who && due(state, one) <= lead)) tap(state, who);
+    for (const who of two ? [0, 1] : [0]) {
+      if (state.events.some(one => one.act == 'yank' && one.who == who)) turn[who] += 1;
+      const { act, since } = state.sides[who], lead = LEADS[turn[who] % LEADS.length];
+      if (since == 8 && (act == 'heave' || act == 'sharp')) tap(state, who);
+      if (!state.waves.some(one => !one.chick && side(one) == who && due(state, one) <= lead)) continue;
+      tap(state, who);
+      turn[who] += 1;
+    }
   }
-  return state;
+  const { ended, won, score, longest, slips, pos, rng } = state;
+  return { ended, won, score, longest, slips, pos, rng };
 };
 
-test('the same seed and the same taps give the same round', () => {
-  assert.deepStrictEqual(round(7, 2), round(7, 2));
-  assert.notDeepStrictEqual(round(7, 2).waves, round(8, 2).waves);
-  const { ended, won, score, longest, tick } = round(7, 2);
-  assert.deepStrictEqual({ ended, tick }, { ended: 'near', tick: TIME });
-  assert.ok(won[0] > won[1] && score > 50 && longest > 3);
+test('a seed and its taps always give the very same round, alone and for two', () => {
+  assert.deepStrictEqual(round(7), { ended: 'near', won: [4, 0], score: 99, longest: 13, slips: 1, pos: 1170, rng: 3527672939 });
+  assert.deepStrictEqual(round(7, true), { ended: 'near', won: [0, 0], score: 85, longest: 18, slips: 2, pos: 1930, rng: 3663131633 });
+});
+
+test('a long rally grows the wave up to a limit, and no further', () => {
+  const state = bare({ waves: [wave()] }), seen = [];
+  for (let i = 0; i < 12; i++) {
+    while (due(state, state.waves[0]) > 0) step(state);
+    tap(state, side(state.waves[0]));
+    seen.push([state.waves[0].pace, state.waves[0].force]);
+  }
+  assert.deepStrictEqual([seen[0], seen[1], seen[11]], [[94, 1520], [120, 1640], [190, 1800]]);
+});
+
+test('every wave can be returned: no slip and no yank takes the whole time it is in the ring', () => {
+  let missed = 0;
+  for (const bout of [3, 5, 6, 8]) for (let seed = 1; seed <= 36; seed++) {
+    const state = create(seed, { two: true, bout }), could = new Map();
+    while (!state.ended && state.bout == bout) {
+      const before = state.waves.map(one => [one, one.way]);
+      step(state);
+      if (state.events.some(one => one.act == 'yank')) for (const [one] of before) {
+        if (one.chick || one.over <= LATE) continue;
+        missed += 1;
+        assert.ok(could.get(one) == one.way, `bout ${bout}, seed ${seed}, tick ${state.tick}`);
+      }
+      for (const one of state.waves) if (!one.chick && !state.rest && !state.sides[side(one)].deaf && ringing(state, one)) could.set(one, one.way);
+      for (const who of [0, 1]) {
+        if (state.waves.some(one => !one.chick && side(one) == who && due(state, one) <= (one.pace + seed) % 15 - 10)) tap(state, who);
+        if ((state.tick + 11 * who) % (29 + seed) == 0) tap(state, who);
+      }
+    }
+  }
+  assert.ok(missed > 100, `${missed} missed waves`);
 });
 
 test('a tap as the wave is in the ring sends it back stronger and faster', () => {
@@ -36,6 +77,12 @@ test('a tap as the wave is in the ring sends it back stronger and faster', () =>
   const [{ way, pace, force }] = state.waves;
   assert.ok(way < 0 && pace > 68 && force > 1400);
   assert.deepStrictEqual([state.score, state.rally, state.sides[0].act, state.pos], [1, 1, 'heave', 0]);
+  const fast = bare({ waves: [wave({ pace: 190 })] });
+  while (!open(fast, 0)) step(fast);
+  const { at } = fast.waves[0];
+  assert.ok(HANDS - at <= REACH);
+  tap(fast, 0);
+  assert.strictEqual(fast.waves[0].at, at);
   const sharp = ready(0);
   tap(sharp, 0);
   assert.ok(sharp.score == 2 && sharp.sides[0].act == 'sharp' && sharp.waves[0].pace > pace);
@@ -56,7 +103,12 @@ test('only the side the wave runs to can return it, and a tap just after a heave
   assert.ok(state.pos > 0 && state.sides[1].act == 'slip' && state.waves[0].way > 0);
   tap(state, 0);
   tap(state, 0);
+  for (let i = 0; i < 9; i++) step(state);
+  tap(state, 0);
   assert.ok(state.slips == 0 && state.sides[0].act == 'sharp');
+  step(state);
+  tap(state, 0);
+  assert.strictEqual(state.slips, 1);
 });
 
 test('a missed wave yanks the team, and the knot over the line wins the bout', () => {
@@ -75,12 +127,42 @@ test('a missed wave yanks the team, and the knot over the line wins the bout', (
 
 test('mud slows a wave, and the mud lies still while the rope moves', () => {
   const ticks = (bout, pos = 0) => {
-    const state = bare({ bout, pos, waves: [wave({ at: -1500 })] });
+    const state = bare({ pos, waves: [wave({ at: -1500 })] }, { bout });
     return due(state, state.waves[0], 999);
   };
   assert.ok(ticks(2) > ticks(1) && ticks(5) > ticks(2));
   assert.strictEqual(ticks(1, 1900), ticks(1));
   assert.notStrictEqual(ticks(2, 1900), ticks(2));
+});
+
+test('the ground a team loses turns to mud until the bout ends, the newest three falls of it', () => {
+  const state = ready(-LATE, { force: 1000 });
+  step(state);
+  assert.deepStrictEqual([state.pos, state.mud], [-1000, [[2500, 3200]]]);
+  const into = wave({ at: 3700 }), dry = wave({ at: 1000 });
+  assert.deepStrictEqual([pace(state, into), pace(state, dry)], [34, 68]);
+  for (const way of [-1, 1, -1]) {
+    state.waves = [wave({ at: way * HANDS, way, force: 1000 })];
+    while (state.waves.length) step(state);
+  }
+  assert.deepStrictEqual(state.mud, [[-4200, -3500], [2500, 3200], [-4200, -3500]]);
+  state.waves = [wave({ at: HANDS, force: 1800 })];
+  while (!state.rest) {
+    if (!state.waves.length) state.waves = [wave({ at: HANDS, force: 1800 })];
+    step(state);
+  }
+  while (state.rest) step(state);
+  assert.deepStrictEqual(state.mud, ground(2).mud);
+});
+
+test('a line shows where the knot would end if the next wave is missed', () => {
+  const state = bare({ pos: 300, waves: [wave({ at: 1000, force: 1300 }), wave({ at: 2000, force: 1500 }), wave({ at: 3000, force: 0, chick: true }), wave({ way: -1, force: 1800 })] });
+  assert.deepStrictEqual([stake(state, 0), stake(state, 1)], [-1.2, 2]);
+  const { force } = state.waves[1];
+  state.waves = [state.waves[1]];
+  while (state.waves.length) step(state);
+  assert.strictEqual(state.pos, 300 - force);
+  assert.strictEqual(stake(state, 0), null);
 });
 
 test('a duckling is let past without harm and a tap at it slips', () => {
@@ -95,7 +177,10 @@ test('a duckling is let past without harm and a tap at it slips', () => {
 test('each of the first five bouts brings something new', () => {
   const grounds = [1, 2, 3, 4, 5].map(bout => JSON.stringify(ground(bout)));
   assert.strictEqual(new Set(grounds).size, 5);
-  for (const { lessons } of Object.values(TEXT)) assert.strictEqual(lessons.length, 5);
+  const told = bout => lesson(TEXT.en, create(7, { bout })).split(': ').slice(1).join(': ');
+  assert.strictEqual(new Set([1, 2, 3, 4, 5, 6, 7].map(told)).size, 7);
+  assert.match(told(8), /two waves/);
+  assert.match(told(9), /duckling/);
 });
 
 test('most rounds of an ordinary player reach the fifth bout, and hammering loses', () => {
@@ -119,9 +204,25 @@ test('most rounds of an ordinary player reach the fifth bout, and hammering lose
   }
 });
 
+test('the scripted player of the browser check presses only when the rules take it, at any frame rate', () => {
+  for (const mud of [[], [[3000, 4300]], [[3500, 3700]]]) for (let pace = 76; pace <= 190; pace++) for (let at = 2000; at <= 5000; at += 25) {
+    const state = bare({ mud, waves: [wave({ at, pace })] });
+    assert.ok(!waiting(state) || open(state, 0), `a wave of pace ${pace} at ${at}, mud ${mud}`);
+  }
+  for (const frame of [1, 3, 6]) for (const late of [0, 1]) {
+    const state = create(7);
+    for (let i = 0; i < late; i++) step(state);
+    while (!state.ended) {
+      for (let i = 0; i < frame && !state.ended; i++) step(state);
+      if (!waiting(state)) continue;
+      assert.ok(open(state, 0), `${frame} ticks a frame, tick ${state.tick}`);
+      tap(state, 0);
+    }
+    assert.ok(state.slips == 0 && far(state), `${frame} ticks a frame: ${state.won}, ${state.score} points, ${state.slips} slips`);
+  }
+});
+
 test('two people play the same rules, and bouts decide before the knot does', () => {
-  const both = round(7, 2, true);
-  assert.ok(both.longest > 20 && both.two);
   assert.deepStrictEqual([[2, 1, -900], [1, 1, 900], [1, 1, -900], [0, 0, 150]].map(([a, b, pos]) => winner({ won: [a, b], pos })), [0, 0, 1, 2]);
 });
 
@@ -138,6 +239,12 @@ test('the camera and the rope of the picture hold', () => {
     const { at, to } = camera(w, h, 120, h - 10);
     assert.ok([...at, ...to].every(Number.isFinite) && at[1] > 10 && at[1] < 72, `${w}x${h}: ${at}`);
   }
+  const shrink = two => {
+    const { at, to } = camera(390, 844, 160, 834, two), way = to.map((v, i) => v - at[i]), long = Math.hypot(...way);
+    const deep = z => [0, 0, z].reduce((sum, v, i) => sum + (v - at[i]) * way[i] / long, 0);
+    return deep(4.2) / deep(-4.2);
+  };
+  assert.ok(shrink(true) > .95 && shrink(false) < .85, `${shrink(true)}, ${shrink(false)}`);
   const state = bare({ waves: [wave({ at: 2000 })] }), waves = shown(state, .5);
   assert.ok(waves[0].at > 2 && bend(waves, 2.03, false)[0] > .5 && Math.abs(bend(waves, -2, false)[0]) < .01);
   assert.strictEqual(bend([{ at: 4.2, way: 1, size: 1 }], 4.2, false)[0], 0);
@@ -154,6 +261,9 @@ test('the page says what happens in both languages', () => {
   for (const i of [0, 1, 2]) assert.ok(Object.values(pose(state, 0, i, 1, false)).every(Number.isFinite));
   state.ended = 'far';
   assert.deepStrictEqual(verdict(t, state), { title: 'Blue wins', lines: [['Bouts', '0 : 0'], ['Longest rally', 1]] });
+  state.won = [1, 2];
+  assert.strictEqual(across(t, state, true), 'Blue wins\n2 : 1');
+  assert.match(count(state, 1), /^2 : 1 · /);
   state.two = false;
   assert.strictEqual(verdict(t, state).lines[2][1], state.score);
   for (const name of ['heave', 'sharp', 'slip', 'yank', 'quack', 'chick', 'bout', 'near', 'far', 'even']) assert.ok(SOUNDS.includes(name), name);

@@ -13,10 +13,10 @@ export function stage(canvas, calm, lost, best) {
   return {
     draw(state, { top, bottom, part, seconds, time, whole }) {
       if (picture.gone) return;
-      const w = canvas.clientWidth, h = canvas.clientHeight, now = [w, h, top, bottom].join();
+      const w = canvas.clientWidth, h = canvas.clientHeight, now = [w, h, top, bottom, state.two].join();
       if (now != size) {
         size = now;
-        const { at, to } = camera(w, h, top, bottom);
+        const { at, to } = camera(w, h, top, bottom, state.two);
         picture.cam.position.set(...at);
         picture.cam.lookAt(...to);
       }
