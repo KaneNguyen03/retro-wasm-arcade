@@ -79,13 +79,36 @@ const check = id => { if (id != run) throw new Stop(); };
 const held = () => document.hidden || !online && !$('#menu').hidden;
 let waiting = [];
 const resume = () => { if (!held()) for (const go of waiting.splice(0)) go(); };
+const TO_CHOOSE = 16, THUMB_MS = 500, naps = new Set();
+let rushing = false, away = false, sceneAt = Infinity, rushedAt = -THUMB_MS, landed = null;
+const nap = ms => new Promise(go => {
+  const end = () => { clearTimeout(timer); naps.delete(end); go(); }, timer = setTimeout(end, ms);
+  naps.add(end);
+});
+const calmly = (at = performance.now()) => {
+  if (rushing) rushedAt = performance.now();
+  rushing = false;
+  sceneAt = at;
+};
+const early = () => performance.now() - rushedAt < THUMB_MS;
+const rush = async () => {
+  if (rushing || !board) return;
+  rushing = true;
+  for (const id = run; rushing && id == run && !held();) {
+    for (const end of [...naps]) end();
+    board.skip();
+    tickTrays(9);
+    await new Promise(r => setTimeout(r));
+  }
+  rushing = false;
+};
 const pause = async (ms, id) => {
-  await new Promise(r => setTimeout(r, ms / speed));
+  if (!rushing) await nap(ms / speed);
   while (held()) await new Promise(r => waiting.push(r));
   check(id);
 };
 const still = async id => { for (let n = 0; n < 80 && !board.still(); n++) await pause(40, id); check(id); };
-const cue = (key, value) => sound.play(key, value);
+const cue = (key, value) => { if (!rushing) sound.play(key, value); };
 
 const kind = i => board.info[i].kind;
 const charmName = c => t('charmNames')[c];
@@ -237,8 +260,8 @@ const hud = () => {
       const d = P.cash - before, f = el('em', d > 0 ? 'up' : 'down', (d > 0 ? '+' : '−') + money(Math.abs(d)));
       e.querySelectorAll('em').forEach(x => x.remove());
       e.append(f);
-      f.style.animationDuration = 1.7 / speed + 's';
-      setTimeout(() => f.remove(), 1700 / speed);
+      f.style.animationDuration = 1.7 / chosen + 's';
+      setTimeout(() => f.remove(), 1700 / chosen);
     }
     shown[p] = P.cash;
   });
@@ -277,8 +300,8 @@ const pop = (i, text, tone = '#ffd23a') => {
   for (let n = 0; n < 40 && others.some(meets); n++) top += step;
   e.style.left = left + 'px';
   e.style.top = top + 'px';
-  e.style.animationDuration = 1.6 / speed + 's';
-  setTimeout(() => e.remove(), 1600 / speed);
+  e.style.animationDuration = 1.6 / chosen + 's';
+  setTimeout(() => e.remove(), 1600 / chosen);
 };
 const prices = (quiet, only) => {
   const s = cur();
@@ -312,7 +335,7 @@ const banner = (text, p, ms = 2600) => {
   void e.offsetWidth;
   e.classList.add('in');
   clearTimeout(e.timer);
-  e.timer = setTimeout(() => { e.hidden = true; }, ms / speed);
+  e.timer = setTimeout(() => { e.hidden = true; }, ms / chosen);
 };
 
 const HOUSE = '<path d="M2 12 12 3l10 9v10H2z" fill="currentColor" stroke="#07060c" stroke-width="2" stroke-linejoin="round"/>';
@@ -399,8 +422,9 @@ const settle = () => {
   board.mark(-1);
 };
 const ask = spec => new Promise((done, stop) => {
+  calmly();
   const c = show(spec), go = spec.confirm && c.querySelector('.rows > button.main');
-  const end = f => v => { asking = null; if (spec.stay && f == done) settle(); else hide(); cue('tap'); f(v); };
+  const end = f => v => { asking = null; sceneAt = performance.now(); if (spec.stay && f == done) settle(); else hide(); cue('tap'); f(v); };
   const pick = (v, keyed) => {
     const q = go && spec.tiles.find(q => q.v == v);
     if (!q) return end(done)(v);
@@ -420,7 +444,7 @@ const ask = spec => new Promise((done, stop) => {
   const opened = performance.now();
   asking = { done: pick, auto: () => end(stop)(new Auto()), tiles: spec.tiles || [], keys: spec.keys };
   for (const e of c.querySelectorAll('button')) e.onclick = press => {
-    if (!asking || press.detail > 1 && performance.now() - opened < 400) return;
+    if (!asking || early() || press.detail > 1 && performance.now() - opened < 400) return;
     if (e.getAttribute('aria-disabled') == 'true') cue('stop');
     else if (e.dataset.i) pick(+e.dataset.v, press.detail == 0);
     else end(done)(+e.dataset.v);
@@ -429,7 +453,7 @@ const ask = spec => new Promise((done, stop) => {
 });
 $('#card').onkeydown = e => {
   const v = asking?.keys?.(e);
-  if (v) asking.done(v);
+  if (v && !early()) asking.done(v);
 };
 const askPick = (s, seat, back) => {
   const foe = seat == s.turn ? s.duel : s.turn;
@@ -444,10 +468,10 @@ const watch = async (spec, choice, id) => {
   const c = show(spec);
   for (const e of c.querySelectorAll('button')) e.tabIndex = -1;
   c.classList.add('watch');
-  await pause(520, id);
+  await pause(160 * speed / chosen, id);
   c.querySelector(`button[data-v="${choice}"]`)?.classList.add('picked');
   cue('tap');
-  await pause(400, id);
+  await pause(240 * speed / chosen, id);
   hide();
 };
 
@@ -551,6 +575,7 @@ async function useCard(s) {
   return [1, target, ANY];
 }
 const selling = ({ seat: p, bill, short, pick }) => new Promise((done, stop) => {
+  calmly();
   const s = cur(), mine = s.T.map((_, i) => i).filter(i => s.T[i].owner == p).sort((a, b) => s.T[a].sale - s.T[b].sale || a - b);
   const chosen = new Set(), c = show({
     p, verb: t('sells'), title: t('sellwhich'), sub: (s.turn == p ? '' : t('byinvitation', name(s.turn), TEXT[lang].c[s.card][0]) + ' ') + t('owe', money(bill), money(s.P[p].cash)),
@@ -577,7 +602,7 @@ const selling = ({ seat: p, bill, short, pick }) => new Promise((done, stop) => 
   asking = { done: toggle, auto: () => end(stop, new Auto()), tiles: mine.map(i => ({ i, v: i })) };
   for (const e of c.querySelectorAll('[data-i]')) e.onclick = () => toggle(+e.dataset.i);
   c.querySelector('[data-v="auto"]').onclick = () => { chosen.clear(); for (const i of bits(pick)) chosen.add(i); cue('tap'); draw(); };
-  main.onclick = () => end(done, [...chosen].reduce((m, i) => m | 1 << i, 0));
+  main.onclick = () => early() || end(done, [...chosen].reduce((m, i) => m | 1 << i, 0));
   draw();
   c.querySelector('[data-i]').focus({ preventScroll: true });
 });
@@ -587,7 +612,7 @@ async function showChoice(s, L, c, id) {
     const [title, sub] = TEXT[lang].c[s.card];
     show({ p, verb: t('draws'), art: s.card, title, sub });
     cue('card');
-    await pause(1100, id);
+    await pause(450, id);
   } else if (at == 0 || at == 16) {
     const { title, sub } = places(s, L);
     await watch({ p, verb: t('stops'), title, sub, rows: [{ v: c, label: describe(s, o) }] }, c, id);
@@ -597,7 +622,7 @@ async function showChoice(s, L, c, id) {
   }
 }
 
-async function contest(p, o, win, prize, id, picks = []) {
+async function contest(p, o, win, prize, id, picks) {
   const box = $('#contest'), left = [100, 100], won = win > 0 ? p : o;
   const sides = [p, o].map(q => {
     const e = el('div', 'side'), face = el('img'), bar = el('i');
@@ -609,7 +634,7 @@ async function contest(p, o, win, prize, id, picks = []) {
     e.append(face, el('b', '', name(q)), bar);
     return e;
   });
-  picks.forEach((text, k) => sides[k].append(el('span', 'pick', text)));
+  picks?.forEach((text, k) => sides[k].append(el('span', 'pick', text)));
   $('#flash').hidden = true;
   box.className = '';
   box.replaceChildren(sides[0], el('strong', '', '&'), sides[1]);
@@ -632,16 +657,16 @@ async function contest(p, o, win, prize, id, picks = []) {
       sides[k].querySelector('u').style.width = left[k] + '%';
       sides[k].getAnimations().forEach(x => x.cancel());
       if (!motion.calm) sides[k].animate([{ translate: '-9px 0' }, { translate: '8px 0' }, { translate: '-4px 0' }, { translate: '0 0' }], { duration: 240 / speed });
-    });
+    }, picks ? 1 : .55);
     check(id);
     if (!win) judge();
     else if ([p, o].some(isMe) && !isMe(won)) cue('lost');
-    await pause(motion.calm || !win ? 1300 : 450, id);
+    await pause(motion.calm || !win ? 1300 : picks ? 450 : 250, id);
   } finally { if (id == run) { box.hidden = true; fit(); } }
 }
 
 const tell = (p, key, ...a) => banner(line(key, ...a), p);
-const point = async (i, id) => { board.offer([i], [i]); cue('aim'); await pause(700, id); board.offer([]); };
+const point = async (i, id) => { board.offer([i], [i]); cue('aim'); await pause(350, id); board.offer([]); };
 async function played(a, s, id) {
   const { card: n, target: o, hit, from, to, amount, lot } = s.D, p = s.R.seat, r = TEXT[lang].r;
   const result = hit == 0 ? r.miss(who(p))
@@ -660,17 +685,17 @@ async function played(a, s, id) {
     c.querySelector('.body').append(el('p', 'result', text));
   }
   cue(hit == 2 ? 'clash' : 'turn');
-  await pause(c.hidden ? 500 : 1400, id);
+  await pause(c.hidden ? 300 : 700, id);
   hide();
-  if (hit == 0) { coins(-1, p, amount || 15e4); hud(); await pause(500, id); return; }
+  if (hit == 0) { coins(-1, p, amount || 15e4); hud(); await pause(250, id); return; }
   if (hit == 2) return;
-  if (n == 0) { board.aim(o, p); cue('aim'); await pause(500, id); await board.fly(p, o); check(id); board.aim(-1); await board.arrive(o, p); board.out(); }
+  if (n == 0) { board.aim(o, p); cue('aim'); await pause(250, id); await board.fly(p, o); check(id); board.aim(-1); await board.arrive(o, p); board.out(); }
   else if (n == 1) { await point(o, id); await board.remake(o, a.T[o].owner, s.T[o].level - 1); board.out(); }
   else if (n == 2) { board.aim(8, o); cue('stop'); await board.fly(o, 8); check(id); board.aim(-1); await board.arrive(8, o); board.out(); }
   else if (n == 3) {
     board.aim(lot, o);
     cue('aim');
-    await pause(500, id);
+    await pause(250, id);
     await board.fly(o, lot);
     check(id);
     board.aim(-1);
@@ -686,7 +711,7 @@ async function played(a, s, id) {
     hud();
     board.out();
   } else if (n == 5) coins(from, to, amount);
-  else if (n == 6) { await point(o, id); board.look(o); await pause(500, id); cue('stop'); sync(); await pause(800, id); board.out(); }
+  else if (n == 6) { await point(o, id); board.look(o); await pause(300, id); cue('stop'); sync(); await pause(500, id); board.out(); }
   else if (n == 7) cue('crown');
   else if (n == 8) { await point(o, id); await board.build(o, p, s.T[o].level - 1); pop(o, levelName(o, s.T[o].level).toUpperCase()); board.out(); }
   check(id);
@@ -700,7 +725,7 @@ async function sellOff(a, s, id, p = s.R.seat) {
   await still(id);
   board.offer(a.T.map((_, i) => i).filter(i => a.T[i].owner == p), list);
   cue('aim');
-  await pause(isMe(p) ? 500 : 1100, id);
+  await pause(isMe(p) ? 300 : 600, id);
   board.offer([]);
   const one = async i => {
     await board.sell(i, t('sale'), near);
@@ -712,9 +737,9 @@ async function sellOff(a, s, id, p = s.R.seat) {
     coins([x * W, y * H], p, a.T[i].sale);
     seat(p).querySelector('.cash').textContent = money(shown[p] = cash);
   };
-  if (near) for (const i of list) { await one(i); await pause(450, id); }
-  else await Promise.all(list.map((i, n) => pause(n * 260, id).then(() => one(i))));
-  await pause(500, id);
+  if (near) for (const i of list) { await one(i); await pause(150, id); }
+  else await Promise.all(list.map((i, n) => pause(n * 130, id).then(() => one(i))));
+  await pause(250, id);
 }
 async function lose(a, s, id, p, owner, at, amount) {
   await contest(p, owner, -1, t('paid', money(amount)), id);
@@ -723,7 +748,7 @@ async function lose(a, s, id, p, owner, at, amount) {
   coins(p, owner, amount);
   hud();
   pop(at, '−' + money(amount), '#ff8f7a');
-  await pause(700, id);
+  await pause(250, id);
 }
 async function grouped(a, s, id) {
   const fresh = bits(s.sets & ~a.sets);
@@ -733,11 +758,11 @@ async function grouped(a, s, id) {
     tell(p, 'group', who(p), list.map(site).join(', '), s.P[p].groups);
     board.look(list[list.length >> 1], .85);
     board.offer(list);
-    await pause(450, id);
+    await pause(250, id);
     board.crownGroup(list, p);
     prices();
     cue('crown');
-    await pause(1500, id);
+    await pause(900, id);
     board.offer([]);
   }
 }
@@ -762,6 +787,8 @@ const owe = (p, ...lines) => { owed = lines.filter(Boolean).map(said => [line(..
 async function perform(a, s, id) {
   const R = s.R, p = R.seat, at = a.P[p].at, x = money(R.amount), said = saying(a, s);
   owe(p, said);
+  await landed;
+  check(id);
   if (s.D.card >= 0) await played(a, s, id);
   switch (R.act) {
     case ACT.buy:
@@ -774,11 +801,11 @@ async function perform(a, s, id) {
       check(id);
       prices(false, R.at);
       pop(R.at, `${l.toUpperCase()}\n${t('rent')} ${money(s.T[R.at].rent)}`);
-      await pause(450, id);
+      await pause(80, id);
       break;
     }
     case ACT.rent:
-      if (!R.amount && !a.T[at].rent) { cue('stop'); tell(p, ...said); await pause(900, id); break; }
+      if (!R.amount && !a.T[at].rent) { cue('stop'); tell(p, ...said); await pause(450, id); break; }
       await lose(a, s, id, p, R.other, at, R.amount);
       break;
     case ACT.take:
@@ -790,7 +817,7 @@ async function perform(a, s, id) {
       check(id);
       prices(false, R.at);
       pop(R.at, `${t('rent')} ${money(s.T[R.at].rent)}`);
-      await pause(700, id);
+      await pause(250, id);
       break;
     case ACT.duel: {
       const F = s.F, prize = F.won ? t('duelfree') : t('paid', x);
@@ -802,15 +829,15 @@ async function perform(a, s, id) {
       await pause(700, id);
       break;
     }
-    case ACT.tax: await sellOff(a, s, id); tell(p, ...said); coins(p, -1, R.amount); hud(); await pause(900, id); break;
-    case ACT.reward: tell(p, ...said); coins(-1, p, R.amount); hud(); await pause(900, id); break;
+    case ACT.tax: await sellOff(a, s, id); tell(p, ...said); coins(p, -1, R.amount); hud(); await pause(450, id); break;
+    case ACT.reward: tell(p, ...said); coins(-1, p, R.amount); hud(); await pause(450, id); break;
     case ACT.ferry:
       tell(p, ...said);
       coins(p, -1, R.amount);
       hud();
       board.aim(R.at, p);
       cue('aim');
-      await pause(900, id);
+      await pause(350, id);
       await walkTo(p, R.at - at, id);
       break;
     case ACT.host:
@@ -818,19 +845,19 @@ async function perform(a, s, id) {
       coins(p, -1, R.amount);
       hud();
       board.look(R.at);
-      await pause(600, id);
+      await pause(300, id);
       sync();
       cue('crown');
-      await pause(1300, id);
+      await pause(700, id);
       break;
     case ACT.flight:
       tell(p, ...said);
       coins(p, -1, R.amount);
       hud();
       cue('coinOut');
-      await pause(900, id);
+      await pause(450, id);
       break;
-    case ACT.skip: if (said) { tell(p, ...said); await pause(600, id); }
+    case ACT.skip: if (said) { tell(p, ...said); await pause(250, id); }
   }
   await grouped(a, s, id);
   board.out();
@@ -839,7 +866,7 @@ async function perform(a, s, id) {
   for (const [o, P] of s.P.entries()) if (a.P[o].alive && !P.alive) {
     board.gone(o);
     alarm(line('out', who(o)), o, 3000, 'out');
-    await pause(1500, id);
+    await pause(700, id);
   }
 }
 
@@ -849,8 +876,7 @@ async function walkTo(p, n, id) {
   check(id);
   cue('drop');
   board.aim(-1);
-  await board.arrive(to, p);
-  check(id);
+  landed = board.arrive(to, p);
 }
 const trayFor = (p, w, h, wide) => ({ color: colors[p], w, h, wide, sound: cue });
 const askFlight = s => {
@@ -872,14 +898,13 @@ async function depart(s, id) {
   if (!isMe(p)) show({ p, verb: t('flies'), title: spot(at) });
   board.aim(at, p);
   cue('aim');
-  await pause(isMe(p) ? 400 : 900, id);
+  await pause(isMe(p) ? 200 : 450, id);
   hide();
   tell(p, ...said);
   await board.fly(p, at);
   check(id);
   board.aim(-1);
-  await board.arrive(at, p);
-  check(id);
+  landed = board.arrive(at, p);
   board.out();
   return true;
 }
@@ -896,7 +921,7 @@ async function roll(s, id) {
   owe(p, said, stranded, salary, charm);
   sync();
   const c = $('#card');
-  if (c.hidden || !c.contains(dice.canvas)) { show(spec); await pause(200, id); }
+  if (c.hidden || !c.contains(dice.canvas)) { show(spec); await pause(100, id); }
   c.querySelector('header span').textContent = t('rolls');
   c.querySelector('.note')?.remove();
   const say = el('p', 'result', '…');
@@ -907,15 +932,15 @@ async function roll(s, id) {
   say.textContent = !moves ? t('nodouble', a, b) : (held ? t('freed') + ' ' : '') + t('total', a, b, site(R.at));
   say.classList.add('in');
   if (moves) { board.aim(R.at, p); cue('aim'); }
-  await pause(lucky ? 1000 : 620, id);
+  await pause(lucky ? 500 : 200, id);
   hide();
   if (moves) {
     tell(p, ...said);
     await walkTo(p, (R.at - R.from + 32) % 32, id);
-    if (stranded) { tell(p, ...stranded); await pause(700, id); }
-  } else { tell(p, ...said); await pause(500, id); }
+    if (stranded) { tell(p, ...stranded); await pause(350, id); }
+  } else { tell(p, ...said); await pause(300, id); }
   board.out();
-  if (salary) { tell(p, ...salary); coins(-1, p, R.amount); hud(); await pause(700, id); }
+  if (salary) { tell(p, ...salary); coins(-1, p, R.amount); hud(); if (!charm) await pause(250, id); }
   if (charm) { tell(p, ...charm); hud(); cue('crown'); await pause(900, id); }
 }
 
@@ -1012,10 +1037,11 @@ const ranked = order => order.forEach((p, k) => {
 async function turn(id) {
   const s = cur();
   playing = s.turn;
+  document.body.dataset.pieces = s.P.map((P, p) => P.alive ? `${P.at}:${board.standing(p)}` : '').join();
   board.turnTo(s.turn);
   region(s.P[s.turn].at);
   hud();
-  await still(id);
+  calmly();
   if (!s.rolled) await roll(s, id);
   region(cur().P[s.turn].at);
   for (;;) {
@@ -1046,6 +1072,7 @@ const region = i => {
 const stand = i => { here = i; feed(); };
 const finish = (id, again, { winner: w, how } = cur()) => {
   const s = cur(), e = $('#end');
+  calmly(Infinity);
   hud();
   hide();
   $('#alarm').hidden = true;
@@ -1150,6 +1177,8 @@ const place = () => {
 async function mount(id, again) {
   source = null;
   asking = null;
+  landed = null;
+  calmly(Infinity);
   tapped = -1;
   shown = { fest: -1, boost: 0, block: -1 };
   clear();
@@ -1204,11 +1233,11 @@ async function mount(id, again) {
   let last = performance.now(), drew = false;
   const loop = now => {
     if (id != run) return;
-    const gap = now - last, dt = Math.max(0, Math.min(.05, gap / 1000));
+    const gap = now - last, dt = Math.max(0, Math.min(1, gap / 1000 * speed));
     last = now;
     board.pace(gap, drew && !document.hidden);
-    drew = board.tick(Math.min(.5, dt * speed));
-    tickTrays(Math.min(.5, dt * speed));
+    drew = board.tick(dt);
+    tickTrays(dt);
     if (board.st.zoom < .01) center();
     requestAnimationFrame(loop);
   };
@@ -1241,10 +1270,16 @@ const peek = i => {
   e.replaceChildren(...about(i));
   e.timer = setTimeout(() => peek(-1), 5000);
 };
+const mineNow = () => !asking && !rushing && !away && playing == me && performance.now() - sceneAt > 250;
+const skips = e => mineNow() && !e.target.closest('button, a, input, label, #start, #room, #load, #menu, #end');
+addEventListener('keydown', e => { if ([' ', 'Enter'].includes(e.key) && !e.repeat && board && skips(e)) rush(); });
 document.addEventListener('click', e => {
-  if (!board || e.target.id != 'c') return;
+  if (!board) return;
+  if (e.detail < 2 && skips(e)) return rush();
+  if (e.target.id != 'c') return;
   const i = board.pick(e.clientX / W, e.clientY / H), choice = asking?.tiles.find(q => q.i == i);
-  if (choice) asking.done(choice.v); else peek(i);
+  if (!choice) peek(i);
+  else if (!early()) asking.done(choice.v);
 });
 
 const chips = (box, list, get, set) => {
@@ -1419,7 +1454,8 @@ const spread = text => [...text].reduce((n, c) => n * 31 + c.charCodeAt(0) >>> 0
 const meet = friends({
   $, el, mode: theme.mode, t, cue, lang: () => lang, nick: () => nick, version: () => X.rules_version(), front,
   interrupt: page.interrupt,
-  time(p, left) {
+  time(p, left, sent) {
+    away = sent;
     [...$('#seats').children].forEach((e, q) => {
       const box = e.querySelector('.time'), text = q == p ? String(left) : '';
       if (box.textContent != text) box.textContent = text;
@@ -1427,6 +1463,7 @@ const meet = friends({
     });
     const head = $('#card header');
     if (head) head.dataset.left = p == me && !$('#card').hidden ? left + ' s' : '';
+    if (p == me && left <= TO_CHOOSE && !asking && !sent && $('#contest').hidden && $('#load').hidden) rush();
   },
   play({ state, moves, ready }) {
     const first = spread(state.code ?? ''), lands = Object.keys(MAPS);
