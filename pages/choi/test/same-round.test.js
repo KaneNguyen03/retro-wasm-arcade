@@ -133,6 +133,9 @@ const ENDED_WELL = {
   rai_thoc: { ended: 'dusk', winner: 0, barn: [30, 5], score: 30 },
   bat_muoi: { ended: 'dawn', caught: 20, score: 60 },
   tron_ngu_trua: { ended: 'time', noon: 4, score: 300 },
+  hung_mua_dot: { ended: 'dawn', score: 60 },
+  quan_mi: { ended: 'closed', guest: 12, score: 200 },
+  thu_len_dieu: { ended: 'dusk', score: 200 },
 };
 const LONGEST = 60 * 60 * 10;
 const same = (one, two, what) => {

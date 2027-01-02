@@ -221,6 +221,7 @@ export function play(game) {
       toldAt = performance.now();
       return;
     }
+    sheetAt = -SHEET_MS;
     game.renew?.(state);
     if (!given) round += 1;
     state = fresh();
@@ -253,7 +254,7 @@ export function play(game) {
       try {
         return await navigator.share({ text: `${w.boast.replace('{score}', score).replace('{name}', t.title)} ${link}` });
       } catch (error) {
-        if (error?.name == 'AbortError') return;
+        if (error?.name == 'AbortError' || state !== asker) return;
       } finally {
         if (sheetAt == now) sheetAt = -SHEET_MS;
       }

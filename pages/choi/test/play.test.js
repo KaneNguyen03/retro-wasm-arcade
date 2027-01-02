@@ -37,7 +37,7 @@ Object.defineProperty(globalThis, 'performance', { value: { now: () => now } });
 Object.assign(globalThis, {
   window: globalThis,
   document: { documentElement: {}, head: node(), body: node(), hidden: false, createElement: node, querySelector: () => byId('main'), addEventListener: listen },
-  location: { origin: 'https://arcade.test', pathname: '/choi/demo/', search: '', reload() {} },
+  location: { origin: 'https://localhost', pathname: '/choi/demo/', search: '', reload() {} },
   localStorage: { getItem: key => stored[key] ?? null, setItem(key, value) { stored[key] = value; } },
   matchMedia: what => ({ matches: coarse && what.includes('coarse') }),
   requestAnimationFrame: fn => frames.push(fn),
@@ -777,10 +777,10 @@ test('the link of a free round has the seed and the round number the game got, b
   assert.strictEqual(byId('dare').textContent, 'Thách bạn');
   await press();
   assert.ok(dealt.every(({ seed }) => Number.isInteger(seed) && seed >= 0 && seed < 2 ** 32));
-  assert.deepStrictEqual(links, dealt.map(({ seed }, i) => `https://arcade.test/choi/demo/?thach=${seed}.${i + 1}.7`));
+  assert.deepStrictEqual(links, dealt.map(({ seed }, i) => `https://localhost/choi/demo/?thach=${seed}.${i + 1}.7`));
   deal('?lang=en&thach=5.9.3').finish();
   await press();
-  assert.strictEqual(links.at(-1), 'https://arcade.test/choi/demo/?thach=5.9.7&lang=en');
+  assert.strictEqual(links.at(-1), 'https://localhost/choi/demo/?thach=5.9.7&lang=en');
 });
 
 test('a round whose link the page would not read has no button: no score, too much of it, round 1000, two people', () => {
@@ -811,7 +811,7 @@ test('on a touch screen the share sheet gets one text that ends with the link; a
     open();
     pass(450);
     byId('dare').onclick();
-    assert.deepStrictEqual(shared, [{ text: 'Mình đạt 42 ở trò “Lấy Bên Nào?”. Bạn chơi thử đúng màn này xem! https://arcade.test/choi/demo/?thach=5.2.42' }], 'at once, in the press');
+    assert.deepStrictEqual(shared, [{ text: 'Mình đạt 42 ở trò “Lấy Bên Nào?”. Bạn chơi thử đúng màn này xem! https://localhost/choi/demo/?thach=5.2.42' }], 'at once, in the press');
     await settle();
     assert.deepStrictEqual([copied.length, byId('dare').textContent], [1, 'Thách bạn']);
     navigator.share = refuse('AbortError');
@@ -852,6 +852,10 @@ test('while the share sheet is open a second press does nothing, until it has be
     await settle();
     await press();
     assert.strictEqual(shared.length, 2, 'a closed sheet can be opened again');
+    pass(200);
+    finger('pointerdown', 1);
+    finger('pointerup', 1);
+    assert.ok(!byId('card').hidden, 'a tap beside the card right after the press leaves it open');
     pass(5000);
     byId('dare').onclick();
     await settle();
@@ -869,7 +873,7 @@ test('without a clipboard the link stands in a field in place of the button, sel
     finish();
     await press();
     const field = byId('dare-link');
-    assert.deepStrictEqual([byId('dare').hidden, field.hidden, field.readOnly, field.value], [true, false, true, `https://arcade.test/choi/demo/?thach=${dealt[0].seed}.1.7`]);
+    assert.deepStrictEqual([byId('dare').hidden, field.hidden, field.readOnly, field.value], [true, false, true, `https://localhost/choi/demo/?thach=${dealt[0].seed}.1.7`]);
     assert.ok(focused === field && selected === field);
     let stopped = 0;
     const more = on('#dare-link', { pointerId: 1, clientX: 0, clientY: 0, preventDefault: () => { stopped += 1; } });
@@ -900,6 +904,34 @@ test('an answer that comes after "play again" changes nothing on the next card',
   }
 });
 
+test('a sheet left open in one round neither blocks the button of the next card nor puts its old link on the clipboard', async () => {
+  const shared = [], copied = [], refuse = [];
+  navigator = {
+    share: what => new Promise((done, fail) => (shared.push(what), refuse.push(fail))),
+    clipboard: { writeText: async text => void copied.push(text) },
+  };
+  coarse = true;
+  try {
+    const { finish } = deal('');
+    finish();
+    await press();
+    byId('again').onclick();
+    refuse[0](new Error('late'));
+    await settle();
+    assert.deepStrictEqual(copied, []);
+    finish();
+    await press();
+    byId('again').onclick();
+    for (let i = 0; i < 3; i++) run();
+    pass(450);
+    finish();
+    await press();
+    assert.strictEqual(shared.length, 3);
+  } finally {
+    coarse = false;
+  }
+});
+
 test('a press on the button inside the guard time does nothing and starts the guard again', async () => {
   const links = [];
   navigator = { clipboard: { writeText: async text => void links.push(text) } };
@@ -924,6 +956,9 @@ test('a tap on the card beside its buttons does nothing, one beside the card pla
   const kept = [];
   for (const type of ['pointerdown', 'mousedown']) send(type, on('#card', { pointerId: 1, clientX: 0, clientY: 0, preventDefault: () => kept.push(type) }));
   assert.deepStrictEqual([byId('card').hidden, dealt.length, kept], [false, 1, ['pointerdown', 'mousedown']]);
+  const inCard = part => ({ target: { closest: wanted => (wanted.split(', ').some(one => ['#card', part].includes(one)) ? {} : null) } });
+  for (const where of [inCard('#dare-link'), inCard('button'), {}]) send('mousedown', { ...where, preventDefault: () => kept.push('more') });
+  assert.strictEqual(kept.length, 2, 'the field, a button and the page beside the card keep their mouse');
   finger('pointerdown', 2);
   assert.deepStrictEqual([byId('card').hidden, dealt.length], [true, 2]);
 });
