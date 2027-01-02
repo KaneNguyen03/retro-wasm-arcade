@@ -5,23 +5,23 @@ const SPOTS = [[500, 3450], [1600, 3500], [2550, 3250], [420, 2050], [1650, 2350
 const TOUR = [[750, 3350], [1850, 3400], [2350, 3050], [2400, 2200], [1850, 2200], [1450, 2200], [650, 2150], [1550, 1500], [1950, 1300], [2350, 1300]].map(([x, y]) => ({ x, y }));
 const NIGHT = 4500;
 const HUNT = (s) => {
-  const fly = (id, kind, x, y, mood) => ({ id, kind, x, y, tx: 1500, ty: 2500, mood, thirst: 900, seen: 0, keen: 400, tired: 0, drawn: 0, bored: 0, left: 40 });
+  const fly = (id, kind, x, y, mood) => ({ id, kind, x, y, tx: 1500, ty: 2500, mood, thirst: 900, seen: 0, keen: 400, tired: 0, drawn: 0, lost: 0, bored: 0, left: 40 });
   Object.assign(s, { tick: 2400, score: 23, caught: 9, sleep: 6000, made: 9, due: 1e6, mothDue: 1e6 });
   Object.assign(s.gecko, { at: 4, from: 4, run: 0, chew: 0, wary: 0, streak: 1, hot: 90 });
   s.bugs = [fly(0, "mosquito", 1080, 1960, "follow"), fly(1, "tiger", 1330, 1760, "follow"), fly(2, "mosquito", 2350, 3000, "roam"), fly(3, "moth", 900, 1700, "follow")];
 };
 const TIRING = (s) => {
-  const fly = (id, x, y, mood, keen, bored) => ({ id, kind: "mosquito", x, y, tx: 1500, ty: 2500, mood, thirst: 900, seen: 0, keen, tired: 0, drawn: 0, bored, left: 0 });
+  const fly = (id, x, y, mood, keen, bored) => ({ id, kind: "mosquito", x, y, tx: 1500, ty: 2500, mood, thirst: 900, seen: 0, keen, tired: 0, drawn: 0, lost: 0, bored, left: 0 });
   s.bugs = [fly(0, 1000, 1900, "follow", 480, 0), fly(1, 1340, 1900, "follow", 20, 0), fly(2, 500, 3200, "roam", 480, 0), fly(3, 2500, 3200, "roam", 240, 100)];
 };
 const EATING = (s) => {
-  const fly = (id, kind, x, y) => ({ id, kind, x, y, tx: 1500, ty: 2500, mood: "follow", thirst: 900, seen: 0, keen: 400, tired: 0, drawn: 0, bored: 0, left: 0 });
+  const fly = (id, kind, x, y) => ({ id, kind, x, y, tx: 1500, ty: 2500, mood: "follow", thirst: 900, seen: 0, keen: 400, tired: 0, drawn: 0, lost: 0, bored: 0, left: 0 });
   Object.assign(s, { score: 25, caught: 10 });
   Object.assign(s.gecko, { at: 4, from: 4, run: 0, chew: 29, whole: 36, x: 1390, y: 2130, streak: 2, hot: 139 });
   s.bugs = [fly(1, "tiger", 1100, 2150)];
 };
 const BITING = (s) => {
-  s.bugs = [{ id: 0, kind: "mosquito", x: 700, y: 330, tx: 700, ty: 330, mood: "land", thirst: 0, seen: 0, keen: 480, tired: 0, drawn: 0, bored: 0, left: 50 }, { id: 1, kind: "mosquito", x: 1700, y: 1400, tx: 700, ty: 330, mood: "dive", thirst: 0, seen: 0, keen: 480, tired: 0, drawn: 0, bored: 0, left: 0 }];
+  s.bugs = [{ id: 0, kind: "mosquito", x: 700, y: 330, tx: 700, ty: 330, mood: "land", thirst: 0, seen: 0, keen: 480, tired: 0, drawn: 0, lost: 0, bored: 0, left: 50 }, { id: 1, kind: "mosquito", x: 1700, y: 1400, tx: 700, ty: 330, mood: "dive", thirst: 0, seen: 0, keen: 480, tired: 0, drawn: 0, lost: 0, bored: 0, left: 0 }];
   Object.assign(s, { sleep: 3000, due: 1e6 });
 };
 const EARLY = (s) => Object.assign(s, { tick: 20 });
@@ -102,6 +102,7 @@ async function free(g) {
       now = await seen();
     }
     await light.off();
+    if (!now.over) throw new Error("the round without a seed did not end in time");
     if (now.score > 0) return;
     await g.page.click("#again");
     await g.page.waitForFunction(() => parseFloat(document.querySelectorAll("#meters .bar i")[1].style.width) > 90);
@@ -119,7 +120,7 @@ async function checks(g, fail) {
     s.gecko.at = s.gecko.from = 4;
     Object.assign(s, { due: 1e6, sleep: 9000 });
     Object.assign(s.gecko, { run: 0, chew: 0, hot: 0, wary: 0 });
-    s.bugs = [{ id: 0, kind: "mosquito", x: 1000, y: 2350, tx: 400, ty: 2350, mood: "roam", thirst: 9000, seen: 0, keen: 1e6, tired: 0, drawn: 0, bored: 0, left: 0 }];
+    s.bugs = [{ id: 0, kind: "mosquito", x: 1000, y: 2350, tx: 400, ty: 2350, mood: "roam", thirst: 9000, seen: 0, keen: 1e6, tired: 0, drawn: 0, lost: 0, bored: 0, left: 0 }];
   };
   await light.on({ x: 1000, y: 2350 });
   await g.change(alone);
@@ -179,7 +180,7 @@ async function pictures(first, open) {
     await page.change(EARLY);
     await page.shot("7-the-fan-is-new");
     await posed(page, (s) => {
-      const fly = (id, kind, x, y, mood) => ({ id, kind, x, y, tx: 1500, ty: 2500, mood, thirst: 900, seen: 0, keen: 400, tired: 0, drawn: 0, bored: 0, left: 40 });
+      const fly = (id, kind, x, y, mood) => ({ id, kind, x, y, tx: 1500, ty: 2500, mood, thirst: 900, seen: 0, keen: 400, tired: 0, drawn: 0, lost: 0, bored: 0, left: 40 });
       Object.assign(s, { tick: 2580, score: 23, caught: 9, sleep: 6000 });
       Object.assign(s.gecko, { at: 4, from: 4, run: 0, chew: 0 });
       s.bugs = [fly(0, "mosquito", 1080, 1960, "follow"), fly(1, "tiger", 1330, 1760, "follow"), fly(2, "mosquito", 2350, 3000, "roam"), fly(3, "moth", 900, 1700, "follow")];
