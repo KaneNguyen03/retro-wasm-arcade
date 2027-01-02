@@ -69,7 +69,7 @@ const game = play({
     write(time.name, [t.time, Math.ceil(state.timeLeft / TICKS)].join(' '));
     fill(wait, part, part > .35 ? '#4fa35a' : '#e07b2e');
     asks.dataset.gives = guest.gives;
-    write(asks, `${guest.gives ? t.takes : t.sells}: ${guest.count > 1 ? `${guest.count} ` : ''}${t[guest.good]}, ${guest.count * WEIGHT[guest.good]} kg${guest.hurry ? `, ${t.hurry}` : ''}`);
+    write(asks, `${guest.gives ? t.takes : t.sells}: ${guest.count > 1 ? t.two[guest.good] : t[guest.good]}, ${guest.count * WEIGHT[guest.good]} kg${guest.hurry ? `, ${t.hurry}` : ''}`);
     for (const side of [0, 1]) {
       const cell = cells[side], count = state.baskets[side].filter(good => good == guest.good).length;
       cell.box.dataset.is = able(state, side) ? 'yes' : 'no';
