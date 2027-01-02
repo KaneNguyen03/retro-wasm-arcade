@@ -3,10 +3,10 @@ import test from 'node:test';
 import { breeze, whine } from '../client/games/bat_muoi/hear.js';
 import { BEAM, BITE, FACE, HEIGHT, KEEN, KINDS, NEWS, NIGHT, RUN, SLEEP, SPOTS, WIDTH, WIND, create, step } from '../client/games/bat_muoi/rules.js';
 import { ARROWS, torch } from '../client/games/bat_muoi/torch.js';
-import { FAN, beats, bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue, zeal } from '../client/games/bat_muoi/view.js';
+import { FAN, beats, bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue, weary } from '../client/games/bat_muoi/view.js';
 
 const SCREENS = [[390, 844], [360, 640], [844, 390], [1280, 800], [820, 1180]];
-const bug = (x, y, more) => ({ id: 1, kind: 'mosquito', mood: 'roam', x, y, left: 0, keen: KEEN, tired: 0, bored: 0, seen: 0, ...more });
+const bug = (x, y, more) => ({ id: 1, kind: 'mosquito', mood: 'roam', x, y, left: 0, keen: KEEN, tired: 0, drawn: 0, bored: 0, seen: 0, ...more });
 
 test('a finger points at what is drawn under it on every screen', () => {
   for (const [width, height] of SCREENS) for (const point of [FACE, ...SPOTS, { x: 0, y: 0 }, { x: WIDTH, y: HEIGHT }]) {
@@ -135,7 +135,7 @@ test('a mosquito that tires of the light shows it and sounds it, and recovers', 
   state.bugs = [one];
   const cue = () => {
     const still = { ...one, ...at };
-    return [1 - ripple(still, null).tired, whine(state, { ...still, mood: 'follow' }).f, zeal(one)];
+    return [1 - ripple(still, null).tired, whine(state, { ...still, mood: 'follow' }).f, 1 - weary(one)];
   };
   const fresh = cue();
   let before = fresh, fell = 0;
@@ -147,9 +147,13 @@ test('a mosquito that tires of the light shows it and sounds it, and recovers', 
     before = now;
   }
   assert.ok(fell > 200 && before[2] == 0 && before[0] == 0 && fresh[0] == 1 && before[1] < .75 * fresh[1]);
+  assert.ok(ripple(one, null).broken && ripple(one, .01).broken, 'a tired one has a broken ring at any size');
+  const levels = who => new Set([0, .12, .23, .34].map(time => whine(state, who, time).level)).size;
+  assert.deepStrictEqual([levels(one), levels({ ...one, kind: 'tiger' }), levels({ ...one, bored: 0, keen: KEEN })], [2, 2, 1]);
   while (one.bored) step(state, { on: false, ...at });
   assert.deepStrictEqual(cue(), fresh);
-  for (const mood of ['dive', 'land']) assert.strictEqual(ripple({ ...one, mood, bored: 9 }, null).tired, 0);
+  assert.strictEqual(ripple(one, null).broken, false);
+  for (const mood of ['dive', 'land']) assert.ok(!ripple({ ...one, mood, bored: 9 }, null).broken && ripple({ ...one, mood, bored: 9 }, null).tired == 0);
   assert.strictEqual(ripple({ ...one, bored: 9 }, null).shown, ripple(one, null).shown, 'a tired one is as easy to find');
 });
 

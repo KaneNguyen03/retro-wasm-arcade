@@ -41,7 +41,7 @@ export function onPage(point, width, height) {
 export const daylight = tick => smooth(clamp((tick / NIGHT - .88) / .12));
 export const closeness = bug => 1 - clamp(Math.hypot(bug.x - FACE.x, bug.y - FACE.y) / HEIGHT);
 
-export const zeal = bug => (bug.bored ? 0 : clamp(2 * bug.keen / KEEN));
+export const weary = bug => (['dive', 'land'].includes(bug.mood) ? 0 : bug.bored ? 1 : 1 - clamp(2 * bug.keen / KEEN));
 
 export function beats() {
   const gone = [];
@@ -49,8 +49,8 @@ export function beats() {
 }
 
 export function ripple(bug, beat) {
-  const close = closeness(bug), calm = beat === null;
-  return { spread: beat ?? .45, shown: (.3 + .65 * close * close) * (calm ? 1 : Math.sin(Math.PI * Math.min(1, .15 + .85 * beat))), tired: ['dive', 'land'].includes(bug.mood) ? 0 : 1 - zeal(bug) };
+  const close = closeness(bug), calm = beat === null, tired = weary(bug);
+  return { spread: beat ?? .45, shown: (.3 + .65 * close * close) * (calm ? 1 : Math.sin(Math.PI * Math.min(1, .15 + .85 * beat))), tired, broken: tired >= .5 };
 }
 
 export const itch = bug => (bug.mood == 'land' ? 1 - bug.left / LAND : 0);

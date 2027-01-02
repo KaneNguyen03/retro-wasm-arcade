@@ -5,7 +5,7 @@ import { settle } from '../../settle.js';
 import { gecko, mosquito, moth, rings, sleeper } from './beings.js';
 import { DAWN, NIGHT, fan, room, torchlight } from './room.js';
 import { BEAM, DAZZLE, FACE, NEWS, WARY, WIND, blowing, near } from './rules.js';
-import { ANGLE, SPREAD, WALL, beats, behind, bites, crawl, daylight, eye, fov, hand, itch, middle, place, pointed, ripple, tongue, zeal } from './view.js';
+import { ANGLE, SPREAD, WALL, beats, behind, bites, crawl, daylight, eye, fov, hand, itch, middle, place, pointed, ripple, tongue, weary } from './view.js';
 
 const LIGHT = { a: 0x8ea2e8, ai: .4, c: 0xa9bcff, ci: .42, p: [-5, 9, 8], r: 0xffc890, ri: .12, rp: [5, 2, 4] };
 const BRIGHT = { a: 1.5, sun: 2.3, warm: new T.Color(0xffe3c2) };
@@ -60,7 +60,7 @@ export function stage(canvas, calm, lost, best) {
   function insects(state, beam, late, time, seconds) {
     const moths = state.bugs.filter(bug => bug.kind == 'moth'), others = state.bugs.filter(bug => bug.kind != 'moth');
     const seen = bug => state.ended != 'awake' && (late > .6 || bug.mood == 'land' || (beam.on && near(beam, bug, BEAM)));
-    const lean = bug => (calm ? .7 * (1 - zeal(bug)) : .35 * Math.sin(time * 5 + bug.id) + .6 * (1 - zeal(bug)) * Math.sin(time * 31));
+    const lean = bug => (calm ? .7 * weary(bug) : .35 * Math.sin(time * 5 + bug.id) + .6 * weary(bug) * Math.sin(time * 31));
     swarm.forEach((fly, i) => {
       const bug = others[i];
       fly.root.visible = !!bug && seen(bug);

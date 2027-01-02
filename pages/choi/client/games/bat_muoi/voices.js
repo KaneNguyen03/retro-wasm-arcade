@@ -55,10 +55,10 @@ export function voices() {
       made ??= build(audio);
       const now = audio.ctx.currentTime;
       made.voices.forEach((voice, i) => {
-        const { f, pan, level } = whine(state, state.bugs[i]);
+        const { f, pan, level } = whine(state, state.bugs[i], now);
         voice.f.setTargetAtTime(f + 9 * Math.sin(now * 23 + i), now, .03);
         voice.pan?.setTargetAtTime(pan, now, .05);
-        voice.level.setTargetAtTime(level, now, .06);
+        voice.level.setTargetAtTime(level, now, .03);
       });
       made.wind.setTargetAtTime(breeze(state), now, .25);
     },
