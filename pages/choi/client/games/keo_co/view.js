@@ -1,5 +1,5 @@
 import { clamp } from '../../ease.js';
-import { BREAK, HANDS, LINE, TICKS, open, pace, toward } from './rules.js';
+import { BREAK, HANDS, LINE, TICKS, able, open, pace, toward } from './rules.js';
 
 export const UNIT = 1000, GRIP = .66, KIDS = 3, TAIL = 7.1, FOV = 30;
 const TILTS = { wide: 1.02, tall: .8, pair: 1.48 }, WIDTH = .42, LESSON = 4 * TICKS, WORD = 42;
@@ -82,7 +82,7 @@ export function pose(state, who, i, time, calm) {
   return rest;
 }
 
-export const ringed = (state, who) => !state.ended && !state.rest && !state.sides[who].deaf && open(state, who);
+export const ringed = (state, who) => able(state, who) && open(state, who);
 export const word = (t, state, who) => {
   const { act, since } = state.sides[who];
   if (act && since < WORD) return t.acts[act];

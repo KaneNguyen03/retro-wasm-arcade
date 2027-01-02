@@ -151,13 +151,22 @@ const buildMergedMesh = ({ wear, castShadow, receiveShadow, lots: list }, invers
   return mesh;
 };
 
-export const bake = src => {
+export function* baking(src) {
   src.updateMatrixWorld(true);
   const inverse = src.matrixWorld.clone().invert(), out = new T.Group();
   const lots = collectLots(src);
   ensureWorn(lots);
   const together = groupByWear(lots);
   const M = new T.Matrix4(), Q = new T.Matrix3();
-  for (const entry of together.values()) out.add(buildMergedMesh(entry, inverse, M, Q));
+  for (const entry of together.values()) {
+    yield;
+    out.add(buildMergedMesh(entry, inverse, M, Q));
+  }
   return out;
+}
+export const bake = src => {
+  const work = baking(src);
+  let step;
+  do step = work.next(); while (!step.done);
+  return step.value;
 };
