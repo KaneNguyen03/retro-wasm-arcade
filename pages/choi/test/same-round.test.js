@@ -16,7 +16,9 @@ registerHooks({
   resolve(name, context, next) {
     if (name == './the-game.js') return { url: new URL(`../client/games/${wanted}/main.js?${++copies}`, import.meta.url).href, shortCircuit: true };
     const stub = /\/games\/\w+\/main\.js/.test(context.parentURL) && { '../../play.js': 'stub:play', './stage.js': 'stub:stage' }[name];
-    return stub ? { url: stub, shortCircuit: true } : next(name, context);
+    if (stub) return { url: stub, shortCircuit: true };
+    const found = next(name, context), copy = /\/client\/games\/.*(\?\d+)$/.exec(context.parentURL)?.[1];
+    return copy && found.url.includes('/client/games/') ? { ...found, url: found.url + copy } : found;
   },
   load: (url, context, next) => (STUBS[url] ? { format: 'module', source: STUBS[url], shortCircuit: true } : next(url, context)),
 });
@@ -126,6 +128,12 @@ function round(one, seed, number, { most = 2000, mark = print, player = presses 
 
 const SEED = 4011223344;
 const EARLIER = { cau_bay: { player: chase, won: 'near' } };
+const ENDED_WELL = {
+  keo_co: { ended: 'near', won: [3, 0], score: 50 },
+  rai_thoc: { ended: 'dusk', winner: 0, barn: [30, 5], score: 30 },
+  bat_muoi: { ended: 'dawn', caught: 20, score: 60 },
+  tron_ngu_trua: { ended: 'time', noon: 4, score: 300 },
+};
 const LONGEST = 60 * 60 * 10;
 const same = (one, two, what) => {
   const at = one.findIndex((mark, tick) => mark !== two[tick]);
@@ -147,6 +155,7 @@ for (const { id } of GAMES) {
       before = round(used, seed, 1, { most: LONGEST, mark: null, player }).state;
     }
     assert.ok(before.ended && before.ended == (won ?? before.ended), `${id}: the earlier round ended ${before.ended || 'never'}`);
+    Object.assign(before, ENDED_WELL[id]);
     used.game.renew?.(before);
     same(first.marks, round(used, SEED, 2).marks, `${id} after a round that ended ${before.ended}`);
   });
@@ -157,3 +166,15 @@ for (const { id } of GAMES) {
     for (const number of [1, 2, 999]) assert.ok(round(await phone(id), SEED, number, { most: 60 }).marks.length > 0, `${id} round ${number}`);
   });
 }
+
+test('cau_bay: the opponent of a late round is stronger than that of round 1, and two late rounds have the same', async () => {
+  const wait = async number => {
+    const { game } = await phone('cau_bay'), state = game.create(SEED, { round: number, two: false, query: null }), [, far] = state.people;
+    Object.assign(far, { x: 0, z: -340 });
+    Object.assign(state.shuttle, { mode: 'fly', side: 1, kind: 'kick', x: 0, y: 90, z: 340, from: [0, 90, 340], to: [0, -540], top: 285, age: 0, span: 90 });
+    while (far.z == -340) game.tick(state);
+    return state.shuttle.age;
+  };
+  const [first, late, later] = [await wait(1), await wait(8), await wait(999)];
+  assert.ok(late < first && later == late, `${first} ticks before the first step in round 1, ${late} in round 8, ${later} in round 999`);
+});

@@ -6,6 +6,7 @@ import { effects } from './effects.js';
 import { minis } from './minis.js';
 import { motion } from './motion.js';
 import { LEVELS, watcher } from './quality.js';
+import { compiled } from './photo.js';
 import { SIDE, COUNT, ahead, clockwise } from './ring.js';
 
 const SPECIAL = { 0: 'Start', 8: 'Isle', 16: 'Fair', 24: 'Flight', 7: 'Chance', 13: 'Chance', 19: 'Chance', 26: 'Chance', 10: 'Tax', 30: 'Tax' };
@@ -16,6 +17,7 @@ const EDGE = ((SIDE - 1) * (W + GAP) - GAP) / 2 + GAP + D / 2;
 const SWING = 1.05;
 const PIECE = .77;
 const CLOSE = 1.32;
+const LIT = .75 * PI;
 const STRIDE = 3.2, GAIT = 1.7, SLICE = .02;
 const RIM = EDGE + D / 2 + .18;
 const SHELF = [{ y: -2.10, out: .74, size: .49 }, { y: -.45, out: .92, size: .58 }, { y: .30, out: .74, size: .58 }, { y: -.45, out: .92, size: .58 }];
@@ -43,6 +45,8 @@ const STANDS = SQUARES.map(({ i, s, x, z }) => {
 });
 const HUDDLE = [[], [[0, 0, 1]], [[-.68, .1, .72], [.68, .1, .72]], [[-.68, .34, .70], [.68, .34, .70], [0, -.62, .70]], [[-.68, .40, .68], [.68, .40, .68], [-.68, -.66, .68], [.68, -.66, .68]]];
 
+const rest = ms => new Promise(go => setTimeout(go, ms));
+
 export async function start({ canvas, map, team, colors, w, h, level = 0, smooth = true, lang, theme }) {
   const { maps: MAPS, worlds: WORLD, specialVi: VI = {}, props, build, photo } = theme;
   const fallback = Object.keys(MAPS)[0];
@@ -64,11 +68,14 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
   const sunAt = sun.position.clone();
   const shade = () => {
     const { shadow } = LEVELS[quality.level];
+    sun.shadow.autoUpdate = shadow > 0;
+    sun.shadow.intensity = +sun.shadow.autoUpdate;
+    if (!shadow) return;
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
-    sun.castShadow = shadow > 0;
-    if (shadow) sun.shadow.mapSize.set(shadow, shadow);
+    sun.shadow.mapSize.set(shadow, shadow);
   };
+  sun.castShadow = true;
   shade();
   const camera = new T.PerspectiveCamera(30, 1, 10, 560);
   const fx = effects({ scene, bake });
@@ -190,7 +197,9 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
     info[i] = { name: names[i], world: lang == 'vi' ? worlds[s].name : WORLD[worlds[s].id][0], seat: -1, level: 0, kind: SPECIAL[i] ? 'special' : sea ? 'beach' : 'land' };
     if (SPECIAL[i]) draw(still, i);
   });
+  await rest();
   scene.add(bake(still));
+  await rest();
 
   const drop = o => {
     if (!o) return;
@@ -282,7 +291,10 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
   });
   const st = { turn: 0, yaw: 0, vy: 0, zoom: 0, vz: 0, focus: 0, f: V(0, 0, 0), run: null, look: -1, solo: null, aside: -1 };
   owners = minis({ scene, fx, people: men.map(m => m.q), colors: seatColor, stands: STANDS });
-  SQUARES.forEach(({ i }) => { if (!SPECIAL[i]) rebuild(i); });
+  for (const { i } of SQUARES) {
+    if (!SPECIAL[i]) rebuild(i);
+    if (i % 4 == 3) await rest();
+  }
 
   const slot = o => {
     const mover = men[st.turn];
@@ -627,22 +639,22 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       live = true;
     }
     if (picks.length || offers.dark) {
-      const goal = picks.length ? 1 : 0;
+      const goal = picks.length ? 1 : 0, was = offers.dark;
       offers.age += dt;
       offers.dark = motion.calm ? goal : goal ? Math.min(1, offers.dark + dt * 6) : Math.max(0, offers.dark - dt * 6);
       offers.veil.value = .62 * offers.dark;
       offers.layer.visible = offers.dark > 0;
       if (!goal && !offers.dark) for (const i of lifted.splice(0)) lift(i, 0);
-      const beat = motion.calm ? .6 : .5 + .5 * Math.sin(offers.age * 6.5), pool = offers.marks(0);
+      const age = Math.min(offers.age, LIT), beat = motion.calm ? .6 : .5 + .5 * Math.sin(age * 6.5), pool = offers.marks(0);
       offers.open.frame.opacity = .72 + .28 * beat;
       offers.open.wall.opacity = .45 + .55 * beat;
       offers.taken.wall.opacity = .85;
       for (let j = 0; j < picks.length; j++) {
-        const { sign, base, big } = pool[j], e = big * (picks[j] == offers.pinned ? 1.22 : 1) * (motion.calm ? 1 : fx.ease.back(Math.min(1, offers.age * 4 + .3)));
-        sign.position.y = base + (chosen.includes(picks[j]) || motion.calm ? 0 : .42 * Math.abs(Math.sin(offers.age * 4)));
+        const { sign, base, big } = pool[j], e = big * (picks[j] == offers.pinned ? 1.22 : 1) * (motion.calm ? 1 : fx.ease.back(Math.min(1, age * 4 + .3)));
+        sign.position.y = base + (chosen.includes(picks[j]) || motion.calm ? 0 : .42 * Math.abs(Math.sin(age * 4)));
         sign.scale.set(e, e, 1);
       }
-      if (!motion.calm) live = true;
+      if (!motion.calm && (picks.length && offers.age - dt < LIT || offers.dark != was)) live = true;
     }
     if (target.g.visible) {
       target.age += dt;
@@ -955,16 +967,14 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
       dirty = true;
     },
     pace: (ms, drew) => quality.frame(ms, drew),
-    photo(what, a, b) {
-      const url = photo(renderer, what, a, b);
-      dirty = true;
-      return url;
-    },
+    photo: (what, a, b, done) => photo(renderer, what, a, b, done, () => { dirty = true; }, () => st.run || fx.busy()),
     end() {
       ended = true;
       renderer.dispose();
       if (!renderer.getContext().isContextLost()) renderer.forceContextLoss();
     },
   };
+  view();
+  await compiled(renderer, scene, camera);
   return api;
 }

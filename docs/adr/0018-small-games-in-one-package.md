@@ -363,8 +363,9 @@ What differs between two players with the same link must come from the seed,
 the round number and the state, never from a variable beside them.
 `test/same-round.test.js` plays every game of `games.js` through its `main.js`
 with a fixed list of presses, on two fresh pages and after another round, and
-compares the state after every tick. One case is known and left: in Thạch Sùng
-Ơi the torch keeps its place between rounds when it is moved by keys.
+compares the state after every tick. Two cases are known and left, both with
+the keyboard only: in Thạch Sùng Ơi the torch keeps its place between rounds,
+and in Hứng Mưa Dột the key cursor keeps its column.
 
 The `pictures` job plays both for the first game of each part: today's round,
 its link copied from the card, and the round of that link in English. It is red

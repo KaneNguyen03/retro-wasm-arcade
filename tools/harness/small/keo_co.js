@@ -11,6 +11,11 @@ const MID_RALLY = (s) => {
   s.sides[1] = { act: "", since: 90, deaf: 0 };
   s.waves = [{ at: 1500, way: -1, pace: 100, force: 2000, over: 0, lead: -99, chick: false }];
 };
+const COVER = (s) => {
+  Object.assign(s, { pos: 500, rest: 0 });
+  s.sides[0] = { act: "sharp", since: 9, deaf: 0 };
+  s.waves = [{ at: 2600, way: -1, pace: 100, force: 2000, over: 0, lead: -99, chick: false }];
+};
 const DUCK_AND_WAVE = (s) => {
   Object.assign(s, { pos: -300, rest: 0, left: 2000, won: [1, 2] });
   s.sides = [0, 1].map(() => ({ act: "", since: 90, deaf: 0 }));
@@ -21,7 +26,7 @@ const DUCK_AND_WAVE = (s) => {
 };
 const TWO_WAVES = (s) => {
   Object.assign(s, { pos: -900, rest: 0, won: [1, 1] });
-  s.sides[0] = { act: "slip", since: 14, deaf: 14 };
+  s.sides[0] = { act: "slip", since: 9, deaf: 1 };
   s.sides[1] = { act: "", since: 90, deaf: 0 };
   s.waves = [1, -1].map((way) => ({ at: way * 2300, way, pace: 80, force: 1600, over: 0, lead: -99, chick: false }));
 };
@@ -31,20 +36,21 @@ const TAP_NOW = (s) => {
   s.waves = [{ at: 3650, way: 1, pace: 68, force: 1400, over: 0, lead: -99, chick: false }];
 };
 const YANKED = (s) => {
-  Object.assign(s, { pos: 900, rest: 0 });
+  Object.assign(s, { pos: 900, rest: 0, mud: [[-3300, -2600], [2600, 3300]] });
   s.sides[0] = { act: "heave", since: 50, deaf: 0 };
-  s.sides[1] = { act: "yank", since: 12, deaf: 16 };
+  s.sides[1] = { act: "yank", since: 9, deaf: 1 };
   s.waves = [];
 };
-const WAITING = (s) => !s.ended && !s.rest && !s.sides[0].deaf && s.waves.some((w) => !w.chick && w.way > 0 && (4200 - w.at) / w.pace < 10);
+const WAITING = (s) => !s.ended && !s.rest && !s.sides[0].deaf && s.waves.some((w) => !w.chick && w.way > 0 && 4200 - w.at <= Math.min(1000, 11 * (w.pace >> 1)));
 
 async function play(g) {
   const until = Date.now() + 400000;
   while (Date.now() < until) {
-    await g.page.waitForFunction(`window.choi.state.ended || (${WAITING})(window.choi.state)`, null, { timeout: 120000, polling: "raf" });
+    await g.page.waitForFunction(`window.choi.state.ended || ((${WAITING})(window.choi.state) && (window.choi.frozen = true))`, null, { timeout: 120000, polling: "raf" });
     if (await g.page.evaluate(() => window.choi.state.ended)) return;
     await g.page.keyboard.press("Space");
-    await g.ticks(12);
+    await g.freeze(false);
+    await g.ticks(1);
   }
   throw new Error("keo_co: the scripted round did not end in 400 seconds");
 }
@@ -62,8 +68,7 @@ async function free(g, key = "KeyF") {
 async function pictures(first, open) {
   const sizes = [[390, 844], [360, 640], [844, 390], [1280, 800]];
   const opening = async () => {
-    await first.until((s) => s.waves.some((w) => w.way > 0 && w.at > 3700) || s.sides[0].act || s.sides[1].act);
-    await first.freeze(true);
+    await first.until((s) => (s.waves.some((w) => w.way > 0 && w.at > 3700) || s.sides[0].act || s.sides[1].act) && (window.choi.frozen = true));
     await first.shot("2-first-wave");
     await first.change(TAP_NOW);
     await first.wait(500);
@@ -101,22 +106,35 @@ async function pictures(first, open) {
     }
     await g.close();
   };
+  const facingEnds = async () => {
+    const g = await open(390, 844, { bout: 5 });
+    await g.page.click("#pick button:nth-child(2)");
+    await g.ticks(4);
+    await g.change((s) => { s.won = [2, 3]; s.longest = 9; s.left = 3; });
+    await g.shown("#card");
+    for (const [width, height] of [[390, 844], [360, 640]]) {
+      await g.size(width, height);
+      await g.wait(600);
+      await g.shot("10-results-for-two");
+    }
+    await g.close();
+  };
   const posed = async () => {
-    const g = await open(1600, 800, { bout: 2 });
+    const g = await open(1600, 800, { bout: 5 });
     await g.start();
     await g.ticks(4);
     await g.freeze(true);
-    await g.change(MID_RALLY);
+    await g.change(COVER);
     await g.wait(900);
     await g.page.addStyleTag({ content: "main, #pause, #shouts { visibility: hidden !important }" });
-    await g.cover({ x: 0.06, y: 0.07, side: 0.9 });
+    await g.cover({ x: 0.024, y: 0.12, side: 0.8 });
     await g.close();
   };
   const lane = async (...steps) => {
     for (const step of steps) await step();
   };
   await Promise.all([
-    lane(opening, () => bouts(2, MID_RALLY, "5-mud", "vi"), () => bouts(3, TWO_WAVES, "6-two-people-two-waves", "vi", true), posed),
+    lane(opening, facingEnds, () => bouts(2, MID_RALLY, "5-mud", "vi"), () => bouts(3, TWO_WAVES, "6-two-people-two-waves", "vi", true), posed),
     lane(() => bouts(5, DUCK_AND_WAVE, "7-rain", "en"), () => bouts(4, DUCK_AND_WAVE, "8-duckling-two-people", "en", true), () => ends("vi"), () => ends("en")),
   ]);
 }
@@ -125,8 +143,11 @@ async function checks(g, fail, open) {
   await g.freeze(true);
   const both = await open(390, 844, {});
   await both.page.click("#pick button:nth-child(2)");
-  await both.ticks(3);
   await both.freeze(true);
+  await both.change((s) => {
+    s.sides = [0, 1].map(() => ({ act: "", since: 90, deaf: 0 }));
+    Object.assign(s, { waves: [], rest: 0, pos: 0 });
+  });
   await both.page.touchscreen.tap(195, 700);
   await both.page.touchscreen.tap(195, 260);
   const acts = await both.change((s) => s.sides.map((one) => one.act));
@@ -147,4 +168,4 @@ async function lose(g) {
   await g.until((s) => s.ended == "far");
 }
 
-module.exports = { pictures, play, far, card, score: 2, still, free, lose, checks };
+module.exports = { pictures, play, far, card, score: 2, still, free, lose, checks, waiting: WAITING };

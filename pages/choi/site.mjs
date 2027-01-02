@@ -65,7 +65,7 @@ a.tile:focus-visible, a.today:focus-visible, a.lobby:focus-visible { outline: 3p
 `;
 
 const band = `<a class="today" id="today-round"><span class="cover"></span><span class="text">${line('h2', 'today')}<b class="name"></b><span class="line"></span></span></a>`
-  + '<noscript><style>.today { display: none }</style></noscript>';
+  + '<noscript><style>a.today { display: none }</style></noscript>';
 
 const card = (tile, first) => {
   const { name, how, marks } = words(tile, 'vi');

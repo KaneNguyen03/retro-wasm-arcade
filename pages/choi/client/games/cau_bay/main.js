@@ -1,6 +1,6 @@
 import { el, play, write } from '../../play.js';
 import { rival } from './rival.js';
-import { TICKS, create, score, step } from './rules.js';
+import { TICKS, create, letGo, score, step } from './rules.js';
 import { stage } from './stage.js';
 import { KEYS, steer } from './steer.js';
 import { TEXT } from './text.js';
@@ -26,13 +26,16 @@ const game = play({
   keys: KEYS,
   stage,
   create(seed, { round }) {
-    bot = rival(seed, 1 + (round >> 1));
+    bot = rival(seed, 1 + Math.min(round >> 1, 2));
     return create(seed, round);
   },
   press: (state, at) => hand.press(at, state.people[0]),
   move: (state, at) => hand.move(at, innerWidth),
   release: (state, at) => hand.release(at),
-  drop: () => hand.drop(),
+  drop(state) {
+    hand.drop();
+    letGo(state, 0);
+  },
   renew: () => hand.drop(),
   tick(state) {
     step(state, [hand.next(state.people[0]), bot(state, 1)]);

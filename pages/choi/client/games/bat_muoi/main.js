@@ -13,7 +13,7 @@ body { background: #131a33 }
 `;
 const LIFT = matchMedia('(pointer: coarse)').matches ? 44 : 0;
 const READ = 5 * TICKS;
-const NOTES = ['bite', 'shy', 'chain', 'moth'];
+const NOTES = ['bite', 'shy', 'worn', 'chain', 'moth'];
 
 const heard = voices(), light = torch();
 const fill = (meter, share, color) => { meter.fill.style.cssText = `width: ${100 * share}%; background: ${color}`; };

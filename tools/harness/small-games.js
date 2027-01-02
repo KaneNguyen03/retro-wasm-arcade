@@ -61,6 +61,11 @@ const TIGHT = () => [...document.querySelectorAll("a")].map((a) => {
 async function homePage(browser, base, out, fail, say) {
   const { gameOfDay } = await client("daily.js"), { GAMES } = await client("games.js"), { TEXT } = await client("text.js");
   const listed = GAMES.filter((game) => game.listed), due = listed.find((game) => game.id == gameOfDay(listed.map((one) => one.id), DAY));
+  const still = await browser.newContext({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false }), plain = await still.newPage();
+  await plain.goto(`${base}choi/`, { timeout: WAIT_MS, waitUntil: "load" });
+  if (!(await plain.$("#today-round")) || !(await plain.isVisible(".tile"))) fail("the home page without a script: no band in its HTML or no tile on show, so the check of the band says nothing");
+  if (await plain.isVisible("#today-round")) fail("the home page without a script shows the empty band of today");
+  await still.close();
   for (const lang of ["vi", "en"]) {
     for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]]) {
       const where = `the home page ${lang} ${width}x${height}`;
@@ -405,9 +410,13 @@ const FULL_CARD = () => {
 async function daily(id, game, open, origin, out, fail, say) {
   if (game.best === false) return;
   const { WORDS } = await client("words.js"), { roundOfDay } = await client("daily.js");
-  const round = async (g, lang, news) => {
+  const round = async (g, lang, news, name) => {
     const before = await g.page.evaluate(() => ({ chips: [...document.querySelectorAll("#words p")].map((p) => p.textContent), pick: !!document.querySelector("#pick"), hook: "choi" in window }));
     if (!before.chips.includes(news) || before.pick || before.hook) fail(`${id}: a set round shows ${JSON.stringify(before)} before its start, not "${news}"`);
+    await g.size(360, 640);
+    await g.wait(600);
+    await g.look(name, { path: path.join(out, `${id}-${name}-360x640.png`) });
+    await g.size(390, 844);
     await g.start();
     await g.wait(300);
     await g.draw(false);
@@ -438,7 +447,7 @@ async function daily(id, game, open, origin, out, fail, say) {
   let first = null, seen = null, day = DAY;
   for (; day < DAY + 3; day++) {
     first = await open(390, 844, { ngay: "" }, false, day);
-    seen = await round(first, "vi", WORDS.vi.ofDay);
+    seen = await round(first, "vi", WORDS.vi.ofDay, "17-today-start");
     if (seen?.score > 0) break;
     await first.close();
   }
@@ -455,17 +464,25 @@ async function daily(id, game, open, origin, out, fail, say) {
   await first.close();
 
   const second = await open(390, 844, { ...Object.fromEntries(new URL(link).searchParams), lang: "en" }, false, day);
-  const answer = await round(second, "en", WORDS.en.dared.replace("{score}", score));
+  const answer = await round(second, "en", WORDS.en.dared.replace("{score}", score), "18-challenge-start");
   if (!answer) return fail(`${id}: the round of the copied link did not end`);
   const won = await second.page.isVisible("#card-won");
   say(`${id}: today's round of day ${day} scored ${score}, the round of its link ${answer.score}, ${won ? "with" : "without"} the badge`);
   if (String(answer.extra) != String([WORDS.en.toBeat, score])) fail(`${id}: the card of the challenge shows ${answer.extra}, not the ${score} to beat`);
   if (won != answer.score > score) fail(`${id}: a round of ${answer.score} against ${score} is ${won ? "" : "not "}marked as won`);
   await pictures(second, "18-challenge");
+  const focused = () => second.page.evaluate(() => document.activeElement.id);
+  await second.page.focus("#again");
+  await second.page.click("#card-rows");
+  if ((await focused()) != "again" || !(await second.page.isVisible("#card"))) fail(`${id}: a press on the card beside its buttons took the focus to "${await focused()}" or closed the card`);
   if (answer.score > 0) {
     await second.page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("refused")); });
     await second.page.click("#dare");
     await second.shown("#dare-link").catch(() => fail(`${id}: no field with the link when the clipboard refuses`));
+    const marked = () => second.page.$eval("#dare-link", (one) => document.activeElement == one && one.selectionStart == 0 && one.selectionEnd == one.value.length);
+    if (!(await marked())) fail(`${id}: the link in the field is not selected when it appears`);
+    await second.page.click("#card-rows");
+    if (!(await marked())) fail(`${id}: a press on the card beside the field took the selection away`);
     await second.page.click("#dare-link");
     const field = await second.page.$eval("#dare-link", (one) => {
       const look = getComputedStyle(one);

@@ -649,9 +649,33 @@ test('a challenge: its seed and round, the score to beat, and a badge only for m
       assert.deepStrictEqual(Object.keys(stored), [KEY], 'not the round of today');
     }
   }
-  const known = deal('?thach=5.1.3', { stored: { [KEY]: '{"v":1,"best":50}' } });
-  known.finish();
-  assert.deepStrictEqual([byId('card-best').hidden, byId('card-won').hidden, known.rows().at(-1)], [true, false, '50']);
+});
+
+test('a challenge won under the best score shows its badge alone, with one cheer; both badges cheer once, no badge not at all', () => {
+  let tones = 0;
+  const part = () => new Proxy(() => {}, { get: (_, name) => (name == Symbol.toPrimitive ? () => 1 : part()), set: () => true, apply: () => part() });
+  globalThis.AudioContext = class {
+    state = 'running';
+    sampleRate = 1;
+    currentTime = 0;
+    suspend = async () => {};
+    resume = async () => {};
+    createBuffer = () => ({ getChannelData: () => [] });
+    createGain = part;
+    createDynamicsCompressor = part;
+    createBiquadFilter = part;
+    createOscillator = () => (tones += 1, part());
+  };
+  try {
+    for (const [best, mark, marks, badges, notes] of [[50, 3, false, [true, false], 3], [2, 3, false, [false, false], 3], [50, 9, true, [true, true], 0]]) {
+      const { rows, finish } = deal(`?thach=5.1.${mark}`, { stored: { [KEY]: JSON.stringify({ v: 1, best }) } });
+      tones = 0;
+      finish();
+      assert.deepStrictEqual([byId('card-marks').hidden, [byId('card-best').hidden, byId('card-won').hidden], tones, rows().at(-1)], [marks, badges, notes, String(Math.max(best, 7))]);
+    }
+  } finally {
+    delete globalThis.AudioContext;
+  }
 });
 
 test('a malformed challenge opens the page as without it', () => {
@@ -805,6 +829,38 @@ test('on a touch screen the share sheet gets one text that ends with the link; a
   }
 });
 
+test('while the share sheet is open a second press does nothing, until it has been open for some seconds', async () => {
+  const shared = [], copied = [];
+  let close = null;
+  const busy = () => Promise.reject(Object.assign(new Error('open'), { name: 'InvalidStateError' }));
+  navigator = {
+    share: what => (shared.push(what), close ? busy() : new Promise(done => { close = done; })),
+    clipboard: { writeText: async text => void copied.push(text) },
+  };
+  coarse = true;
+  try {
+    deal('').finish();
+    await press();
+    for (const ms of [100, 450, 450, 2000]) {
+      pass(ms);
+      byId('dare').onclick();
+      await settle();
+    }
+    assert.deepStrictEqual([shared.length, copied.length, byId('dare').textContent], [1, 0, 'Thách bạn']);
+    close();
+    close = null;
+    await settle();
+    await press();
+    assert.strictEqual(shared.length, 2, 'a closed sheet can be opened again');
+    pass(5000);
+    byId('dare').onclick();
+    await settle();
+    assert.deepStrictEqual([shared.length, copied.length, byId('dare').textContent], [3, 1, 'Đã chép link'], 'a sheet that never answers does not take the button away');
+  } finally {
+    coarse = false;
+  }
+});
+
 test('without a clipboard the link stands in a field in place of the button, selected, and a press or a key on it is left alone', async () => {
   const broken = [{}, { clipboard: { writeText() { throw new Error('no'); } } }, { clipboard: { writeText: async () => { throw new Error('denied'); } } }];
   for (const given of broken) {
@@ -865,8 +921,9 @@ test('a tap on the card beside its buttons does nothing, one beside the card pla
   finish();
   assert.ok(focused === byId('again'));
   pass(450);
-  send('pointerdown', on('#card', { pointerId: 1, clientX: 0, clientY: 0 }));
-  assert.deepStrictEqual([byId('card').hidden, dealt.length], [false, 1]);
+  const kept = [];
+  for (const type of ['pointerdown', 'mousedown']) send(type, on('#card', { pointerId: 1, clientX: 0, clientY: 0, preventDefault: () => kept.push(type) }));
+  assert.deepStrictEqual([byId('card').hidden, dealt.length, kept], [false, 1, ['pointerdown', 'mousedown']]);
   finger('pointerdown', 2);
   assert.deepStrictEqual([byId('card').hidden, dealt.length], [true, 2]);
 });

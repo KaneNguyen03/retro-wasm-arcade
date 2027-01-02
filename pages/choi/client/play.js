@@ -12,6 +12,7 @@ const GUARD_MS = 400;
 const NOTE_MS = 1400;
 const HOLD_MS = 400;
 const CLICK_MS = 500;
+const SHEET_MS = 4000;
 const CSS = `
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
 body { color: #07060c }
@@ -124,7 +125,7 @@ export function play(game) {
   }
 
   let round = seed === null ? given?.round ?? 1 : Math.max(asked.get('round') | 0, 1);
-  let two = false, dealt = 0, high = 0;
+  let two = false, dealt = 0, high = 0, sheetAt = -SHEET_MS;
   const fresh = () => {
     dealt = seed ?? given?.seed ?? Date.now() >>> 0;
     return game.create(dealt, { round, two, query: seed === null ? null : asked });
@@ -242,17 +243,19 @@ export function play(game) {
   }
 
   async function share() {
-    if (performance.now() - toldAt < GUARD_MS) {
-      toldAt = performance.now();
-      return;
-    }
+    const now = performance.now();
+    if (now - toldAt < GUARD_MS) toldAt = now;
+    if (toldAt == now || now - sheetAt < SHEET_MS) return;
     const asker = state, score = scored();
     const link = `${location.origin}${location.pathname}?thach=${dareText({ seed: dealt, round }, score)}${lang == 'en' ? '&lang=en' : ''}`;
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      toldAt = sheetAt = now;
       try {
         return await navigator.share({ text: `${w.boast.replace('{score}', score).replace('{name}', t.title)} ${link}` });
       } catch (error) {
         if (error?.name == 'AbortError') return;
+      } finally {
+        if (sheetAt == now) sheetAt = -SHEET_MS;
       }
     }
     try {
@@ -305,9 +308,9 @@ export function play(game) {
     if (key && event.repeat && event.code == 'Enter') event.preventDefault();
     if (key && event.code == 'Space' && (event.repeat || (told && performance.now() - toldAt < GUARD_MS))) event.preventDefault();
     const onPause = event.pointerType == 'touch' && shared() && !!event.target.closest?.('#pause');
-    if ((!onPause && event.target.closest?.('a, button, #card')) || (key && event.code != 'Space' && !keys.includes(event.code))) return;
+    if ((!onPause && event.target.closest?.('a, button')) || (key && event.code != 'Space' && !keys.includes(event.code))) return;
     event.preventDefault();
-    if (event.repeat || !gone.hidden || ui.paused) return;
+    if (event.repeat || !gone.hidden || ui.paused || event.target.closest?.('#card')) return;
     const [held, id] = key ? [down, event.code] : [fingers, event.pointerId];
     if (state.ended) {
       if (started && (!key || id == 'Space')) again();
@@ -348,6 +351,7 @@ export function play(game) {
   }
 
   addEventListener('pointerdown', press);
+  addEventListener('mousedown', event => { if (event.target.closest?.('#card') && !event.target.closest('button, #dare-link')) event.preventDefault(); });
   addEventListener('keydown', press);
   addEventListener('pointermove', event => {
     if (event.pointerId === hold?.id && !ui.near(event.clientX, event.clientY)) holding(null);
