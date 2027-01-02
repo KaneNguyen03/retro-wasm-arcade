@@ -1,3 +1,4 @@
+const ROLL = 10;
 const CSS = `
 #pause { grid-column: 3; grid-row: 1; display: grid; place-content: center; grid-auto-flow: column; gap: 5px; width: 46px; height: 46px; padding: 0; border: 2.5px solid #07060c; border-radius: 10px; background: #efe3c6 }
 #pause i { display: block; width: 5px; height: 16px; border-radius: 2px; background: #07060c }
@@ -77,6 +78,11 @@ export function frame({ bar, root, back, words: t, pause, resume, sound, again }
   root.tabIndex = -1;
 
   return {
+    holding(on) { button.className = on ? 'held' : ''; },
+    near(x, y) {
+      const { left, top, right, bottom } = button.getBoundingClientRect();
+      return x >= left - ROLL && x <= right + ROLL && y >= top - ROLL && y <= bottom + ROLL;
+    },
     open(on) {
       loud = on;
       label();

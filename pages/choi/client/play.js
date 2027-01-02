@@ -9,6 +9,8 @@ const TICKS = 60;
 const BEAT_MS = 600;
 const GUARD_MS = 400;
 const NOTE_MS = 1400;
+const HOLD_MS = 400;
+const CLICK_MS = 500;
 const CSS = `
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
 body { color: #07060c }
@@ -34,6 +36,9 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block }
 #gone p { color: #07060c; font-size: 16px }
 #gone a { margin: 0 }
 #gone button { min-height: 46px; padding: 0 18px; border: 2.5px solid #07060c; border-radius: 10px; background: #efe3c6; color: #07060c; font: inherit }
+#pause.held { background: linear-gradient(#ffb02e, #ffb02e) bottom / 100% 100% no-repeat #efe3c6; box-shadow: 0 0 0 8px #ffb02e; animation: hold ${HOLD_MS}ms linear }
+@keyframes hold { from { background-size: 100% 0; box-shadow: 0 0 0 0 #ffb02e } }
+@media (prefers-reduced-motion: reduce) { #pause.held { box-shadow: none; animation: none } }
 @media (min-aspect-ratio: 1/1) {
   main { width: 100vw }
   #top { grid-template-columns: auto auto 1fr auto }
@@ -62,7 +67,8 @@ export function play(game) {
   canvas.setAttribute('aria-hidden', 'true');
   const top = el('div', main, '', 'top');
   const back = lang == 'en' ? '../?lang=en' : '../';
-  el('a', top, w.hub).href = back;
+  const link = el('a', top, w.hub);
+  link.href = back;
   const count = el('div', top);
   count.className = 'chip';
   const lines = el('div', top, '', 'words');
@@ -87,7 +93,7 @@ export function play(game) {
     root: main,
     back,
     words: { pause: w.pause, paused: w.paused, resume: w.resume, soundOn: w.soundOn, soundOff: w.soundOff, lobby: w.hub, again: w.playAgain, fresh: w.newBest },
-    pause: () => pause(),
+    pause: event => { if (!shared() || !event.detail || !touched(event)) pause(); },
     resume: () => resume(),
     sound(on) {
       keepSound(on);
@@ -119,7 +125,7 @@ export function play(game) {
   if (!pick) mark();
   let started = false, told = false, frozen = false;
   const fingers = new Set(), down = new Set();
-  let toldAt = 0, endedAt = 0, notedAt = 0;
+  let hold = null, liftedAt = -CLICK_MS, toldAt = 0, endedAt = 0, notedAt = 0;
   let clock = 0, owed = 0, last = performance.now();
 
   for (const [pair, name] of pick ? [[false, t.alone], [true, t.pair]] : []) {
@@ -161,9 +167,17 @@ export function play(game) {
   function letGo() {
     fingers.clear();
     down.clear();
+    holding(null);
+  }
+
+  function holding(touch) {
+    hold = touch;
+    ui.holding(!!touch);
   }
 
   const live = () => started && !state.ended;
+  const shared = () => two && started && !told && !ui.paused && gone.hidden;
+  const touched = click => (click.pointerType ?? (click.timeStamp - liftedAt < CLICK_MS ? 'touch' : '')) == 'touch';
   const at = event => ({ x: event.clientX ?? 0, y: event.clientY ?? 0, key: event.type.startsWith('key') ? event.code : '' });
 
   function keep() {
@@ -224,6 +238,7 @@ export function play(game) {
     requestAnimationFrame(frame);
     const whole = Math.max(0, now - last), ms = Math.min(whole, 100);
     last = now;
+    if (hold && !frozen && (hold.ms += ms) >= HOLD_MS) pause();
     const running = started && !frozen && !ui.paused && gone.hidden && !document.hidden;
     if (running || !started) clock += ms;
     if (running && !state.ended) owed = Math.min(owed + ms * TICKS / 1000, 6);
@@ -236,6 +251,7 @@ export function play(game) {
     if (state.ended) {
       if (!told && now - endedAt >= BEAT_MS) tell();
     } else if (now - notedAt >= NOTE_MS) write(said, '');
+    link.style.visibility = shared() ? 'hidden' : '';
     game.draw(state, { running, part: owed, ms: ui.paused ? 0 : ms, time: clock / 1000, whole });
   }
 
@@ -245,7 +261,8 @@ export function play(game) {
     if (key && !event.repeat && (event.code == 'Escape' || event.code == 'KeyP')) return ui.paused ? resume() : pause();
     if (key && event.repeat && event.code == 'Enter') event.preventDefault();
     if (key && event.code == 'Space' && (event.repeat || (told && performance.now() - toldAt < GUARD_MS))) event.preventDefault();
-    if (event.target.closest?.('a, button') || (key && event.code != 'Space' && !keys.includes(event.code))) return;
+    const onPause = event.pointerType == 'touch' && shared() && !!event.target.closest?.('#pause');
+    if ((!onPause && event.target.closest?.('a, button')) || (key && event.code != 'Space' && !keys.includes(event.code))) return;
     event.preventDefault();
     if (event.repeat || !gone.hidden || ui.paused) return;
     const [held, id] = key ? [down, event.code] : [fingers, event.pointerId];
@@ -254,6 +271,7 @@ export function play(game) {
       return;
     }
     if (pick && !started) return;
+    if (onPause && !hold) holding({ id: event.pointerId, ms: 0 });
     if (key ? keys.includes(id) && !held.has(id) : !follows || !held.size) {
       if (started || game.move || !game.release) held.add(id);
       if (started || game.move) game.press?.(state, at(event));
@@ -264,6 +282,11 @@ export function play(game) {
 
   function release(event) {
     const key = event.type == 'keyup';
+    if (event.type == 'pointerup' && event.pointerType == 'touch' && event.target.closest?.('#pause')) liftedAt = event.timeStamp;
+    if (hold && event.pointerId === hold.id) {
+      holding(null);
+      if (event.type == 'pointerup') shell.note(w.holdPause);
+    }
     if (!(key ? down.delete(event.code) : fingers.delete(event.pointerId))) return;
     if (event.type == 'pointercancel') game.drop?.(state, false);
     else game.release?.(state, at(event));
@@ -280,7 +303,10 @@ export function play(game) {
 
   addEventListener('pointerdown', press);
   addEventListener('keydown', press);
-  addEventListener('pointermove', event => { if (fingers.has(event.pointerId)) game.move?.(state, at(event)); });
+  addEventListener('pointermove', event => {
+    if (event.pointerId === hold?.id && !ui.near(event.clientX, event.clientY)) holding(null);
+    if (fingers.has(event.pointerId)) game.move?.(state, at(event));
+  });
   for (const type of ['pointerup', 'pointercancel', 'keyup']) addEventListener(type, release);
   addEventListener('blur', away);
   document.addEventListener('visibilitychange', away);

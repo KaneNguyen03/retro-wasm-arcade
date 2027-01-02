@@ -1,6 +1,7 @@
 # 0018. Small games live in one package at `/choi/`
 
-- Status: Accepted; amended 2027-01-01 (the home page and its covers, below)
+- Status: Accepted; amended 2027-01-01 (the home page and its covers, and the
+  bar in a round for two, below)
 - Date: 2026-12-31
 - Source: the owner's approval of the small-games plan on 2026-12-31; the pull request that adds `pages/choi/`
 
@@ -75,7 +76,8 @@ of its rules); `score` (a number, or null for a round without a best score);
 `hud` and `draw`; `renew` (optional, just before "play again" makes the next
 round); and its presses, `press`, `move`, `release` and `drop`, with `keys`
 for the keyboard. A press reaches the game only when it counts: the
-round runs, no panel is up, it is not on a button. A game that gives `move`
+round runs, no panel is up, it is not on a button (but for the pause button
+in a round for two, see the amendment on the bar). A game that gives `move`
 or `release` follows one finger, and one that gives `move` also gets the
 touch that starts the round; a game that gives neither gets every finger.
 Every key of `keys` has its own press and release. `drop` tells the game to
@@ -137,7 +139,12 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   the results card, when the pause button does not open before the first press
   or under the card, when the card with a new best does not fit 844 by 390,
   when the hub's account key changes or the game keeps a key that is not its
-  own, and when the hold does not end at the gate.
+  own, and when the hold does not end at the gate. For a game with two buttons
+  before the round it starts a round for two upright and on its side, taps once
+  on the middle of everything in the bar, and is red when a tap leaves the
+  page, pauses or stops the round, when the link back is on show or takes the
+  focus, when a held pause button or a click of a mouse on it does not open
+  the panel, or when a finger that slides off it does.
 - An automatic pause (a hidden tab, a lost focus) forgives a loose tile under
   the child and the mynah's count, so that a phone call costs nothing. It does
   so without limit, which is fine while the best score stays on the device;
@@ -209,3 +216,37 @@ every cover loads, nothing scrolls sideways, every link inside `/choi/`
 answers, the first tile opens its game and its way back returns. The hub
 games' links are followed in the full check (`choi-links`), where the hub is
 built.
+
+## Amendment (2027-01-01): the bar in a round for two
+
+On an upright phone the bar at the top lies under the far player's thumbs. In
+every `pair` game, without an option, while a round of two people runs and no
+panel is up:
+
+- The link back is hidden, out of the tab order and not pressable; the bar
+  keeps its layout. It stays away until the results card is up, so also in the
+  beat between the end and the card. The pause panel has the same link.
+- The pause button needs a finger for 400 ms and fills while it
+  is held; with "reduce motion" it changes its colour at once. Letting go
+  earlier, sliding off it or a cancelled touch opens nothing. Escape, P, Enter
+  or Space on the focused button, a mouse, a screen reader's press, a hidden
+  tab and a lost focus pause at once. The time is the sum of the
+  frames' time, at most 100 ms a frame, so a tap in a picture that stutters
+  never becomes a hold.
+- The hold is asked only of a real touch, and the click decides: one whose
+  `pointerType` is "touch" opens nothing, any other pauses at once. `detail`
+  does not tell: browsers send a screen reader's press as a click with detail
+  1, some after a mouse press, WebKit on iOS after a touch it makes up. That
+  touch counts as a press of the game and may bring the line about holding;
+  the panel opens all the same. A browser whose click has no `pointerType`
+  counts as a touch for 500 ms after a finger left the button.
+- A touch on the pause button is also a press of the game at its place, once,
+  on the way down, so the far player loses nothing to it. That includes the
+  first touch of a hold that opens the panel: nobody can know yet that it will
+  be a hold. `drop` follows with the pause as always.
+- After a short tap the status line says to hold the button.
+
+One person, and every game without `pair`, pauses with one tap as before. Not
+done: the button in the middle of a long edge (in Rải Thóc it would lie on the
+board) and a results card turned to the far player in the shell (Giật Dây
+turns its own words).
