@@ -17,7 +17,7 @@ const SAYS = {
   vi: { wait: "Đang chờ người chơi kia…", turn: /^Lượt (của bạn|đối thủ) · \d+ giây \|/, row: ["Bạn thắng! | Năm quân liền một hàng", "Bạn thua | Năm quân liền một hàng"], late: ["Bạn thắng! | Đối thủ hết giờ", "Bạn thua | Bạn đã hết giờ"], up: "Bạn thua | Bạn đã xin thua", again: "Đối thủ muốn chơi lại" },
 };
 
-module.exports = async function runCaro(browser, site, api, opts, Driver) {
+module.exports = async function runCaro(browser, site, api, opts, Driver, seeded) {
   wire.scenario("caro-online");
   const rec = { viewport: "desktop+phone", screen: "online-caro", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
   const started = Date.now();
@@ -69,8 +69,11 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
       await p.d.frames(2);
     }
   };
-  const open = async (view, lang) => {
-    const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr, hasTouch: view.touch, isMobile: view.touch });
+  const open = async (view, lang, name) => {
+    const { id, key, recovery } = seeded.find((x) => x.name === name);
+    const kept = { "net.account": JSON.stringify({ id, key, recovery }), "profile.nickname": name };
+    const storageState = { cookies: [], origins: [{ origin: new URL(site.url).origin, localStorage: Object.entries(kept).map(([k, value]) => ({ name: `retro-wasm-arcade:${k}`, value })) }] };
+    const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr, hasTouch: view.touch, isMobile: view.touch, storageState });
     const page = await context.newPage();
     const p = { context, page, view, d: new Driver(page, await context.newCDPSession(page), view), refused: [], acts: [], states: 0, says: SAYS[lang] };
     players.push(p);
@@ -128,12 +131,6 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
       await still(p, label);
     }
   };
-  const named = async (p, name) => {
-    await p.page.waitForSelector("#arcade-sheet input", { timeout: WAIT });
-    await p.page.fill("#arcade-sheet input", name);
-    await p.page.click("#arcade-sheet-ok");
-    await p.page.waitForSelector("#arcade-sheet", { state: "detached", timeout: WAIT });
-  };
   const spot = async (p, mv, dx = 0.5, dy = 0.5) => {
     const b = await p.d.target("board");
     const c = b.w / SIDE;
@@ -150,7 +147,7 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
   };
 
   try {
-    const [a, b] = [await open(DESKTOP, "en"), await open(PHONE, "vi")];
+    const [a, b] = [await open(DESKTOP, "en", "Lan"), await open(PHONE, "vi", "Bảo")];
     const query = { seed: 1, step: 33, api: api.url };
     await a.d.open(site.url, query);
     check("the hub has a row for caro beside the card tables", await a.d.reveal("caro"));
@@ -159,16 +156,14 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
     await until(a, "the entry screen", (v) => v.screen === "entry");
     await still(a, "entry");
     await a.d.press("create");
-    await named(a, "Lan");
     const room = await seated(a, "a room", (v) => v.screen === "waiting" && v.code.length === 8);
     check("one button opens the room, which says that it waits for the friend", room.words.startsWith(a.says.wait), room.words);
     await still(a, "waiting");
     const link = new URL(await a.page.evaluate(() => window.arcadeTables.link()));
     check("the link names the game and the code", link.searchParams.get("g") === "caro" && link.searchParams.get("room") === room.code, link.href);
 
-    await b.d.open(site.url, { ...query, room: room.code.toLowerCase(), g: "caro" });
     await b.page.route(JOIN, (route) => route.abort());
-    await named(b, "Bảo");
+    await b.d.open(site.url, { ...query, room: room.code.toLowerCase(), g: "caro" });
     for (const end = Date.now() + WAIT; !(await b.d.state()).targets.retry && Date.now() < end; ) await b.d.frames(1);
     await everywhere(b, "try-again");
     await b.page.unroute(JOIN);
@@ -290,6 +285,7 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
       await still(b, "hub");
     }
 
+    check("both pages play as the guests the suite made at its start, and make no new account", !calls.some((c) => c.includes("/v1/accounts")), calls.filter((c) => c.includes("/v1/accounts")).join("; "));
     check("the table refused no message of either page", players.every((p) => p.refused.length === 0), players.map((p) => p.refused.join("+") || "none").join(", "));
   } catch (e) {
     rec.issues.push({ kind: "harness", text: String(e.stack || e) });

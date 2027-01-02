@@ -250,7 +250,10 @@ the hub's row, the entry, "Try again" (the phone's first request to join is
 dropped on purpose), the waiting room, both players' views, the loupe (also over
 a corner and an edge), the aim, the win and the time-out; the phone's also at 360x640 and on its side (the
 loupe at 360x640 only). Whoever begins, the phone's second move is the loupe's
-and its third the aim's. A request for a room that gets no answer is tried again
+and its third the aim's. Both pages start as two of the suite's first guests
+(`SEEDED` in `online.js`), as players who have been here before: the screens
+before caro make 20 accounts, all that one address may make in a clock hour
+(`accountsPerIpHour`). A request for a room that gets no answer is tried again
 once in a run; the run still fails unless the server's log shows that it
 answered later than the page waits (10 s).
 `--table-only` runs it too. The local server runs with `TABLE_DUEL:on`.

@@ -1629,7 +1629,7 @@ async function main() {
       records.push(...(await runTable(browser, site, api, opts)));
       records.push(...(await runPoker(browser, site, api, opts, Driver)));
       records.push(...(await runBoard(browser, site, api, opts)));
-      records.push(...(await runCaro(browser, site, api, opts, Driver)));
+      records.push(...(await runCaro(browser, site, api, opts, Driver, players)));
     }
     if (!opts.tableOnly) records.push(...(await withArena(browser, site, opts)));
     if (!opts.arenaOnly) {
