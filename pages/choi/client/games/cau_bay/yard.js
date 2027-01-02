@@ -2,7 +2,7 @@ import { LANES, MOST, laneX } from './rules.js';
 import { settle } from '../../settle.js';
 import { C, PI, S2, T, ball, box, cyl, ext, kit, tor } from '../../../../shared/client/parts.js';
 import { part } from './people.js';
-import { UNIT, bagAt, dropped, fallen } from './view.js';
+import { UNIT, bagAt, dropped, fallen, plumb, shade } from './view.js';
 
 const GROUND = 0xe6c9a0, COURT = 0xd98f63, CHALK = 0xfff8ea, WALL = 0xf4cf6b, TRIM = 0xfff3d6, DOOR = 0x3f8a77, PANE = 0xbfe3ee, ROOF = 0xc2553d;
 const BARK = 0x7a5238, LEAF = 0x5f9e4a, BLOOM = 0xe2452f, STONE = 0xcdbfae, RUBBER = 0x2b2431, QUILL = 0xfff8ea, LEATHER = 0x8a5a3a;
@@ -86,7 +86,8 @@ export function yard(scene) {
   }));
   const loose = BAGS.map(color => bag(root, color)), shown = Array(LANES).fill(-1), since = Array(LANES).fill(99);
   const cock = shuttlecock(root);
-  const shade = flat(root, g => k.N(g, cyl(.16, .16, .01, 16), 0x6d4634));
+  const spot = flat(root, g => k.N(g, cyl(.16, .16, .01, 16), 0x6d4634));
+  const line = flat(root, g => k.N(g, cyl(.03, .03, 1, 6), CHALK, [0, .5, 0], { e: 1 }));
   const target = flat(root, g => k.N(g, tor(1, .07), CHALK, [0, 0, 0], { r: [PI / 2, 0, 0], e: 1 }));
   const close = flat(root, g => k.N(g, tor(1, .1), 0xffd23f, [0, 0, 0], { r: [PI / 2, 0, 0], e: 1 }));
   const good = flat(root, g => {
@@ -125,12 +126,15 @@ export function yard(scene) {
       falling.one.rotation.x = falling.way * turn;
       if (falling.age >= 70) falling = null;
     },
-    shuttle([x, y, z], time, flying) {
+    shuttle([x, y, z], time, flying, mine) {
       cock.position.set(x, y + .04, z);
       cock.rotation.set(flying ? .25 * Math.sin(time * 9) : 0, time * (flying ? 9 : 0), 0);
       if (!flying && y < .05) cock.rotation.z = 1.35;
-      shade.position.set(x, .05, z);
-      shade.scale.setScalar(1 / (1 + .25 * y));
+      spot.position.set(x, .05, z);
+      spot.scale.setScalar(shade(y));
+      line.visible = flying && plumb(y, mine);
+      line.position.set(x, .05, z);
+      line.scale.y = y;
     },
     marks(landing, kick) {
       target.visible = !!landing && !landing.near;

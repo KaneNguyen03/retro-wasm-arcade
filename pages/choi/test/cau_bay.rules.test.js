@@ -179,16 +179,29 @@ test('a rhythm no slower than a toss meets every toss of a match', () => {
   }
 });
 
-test('an untouched toss makes the next one hang longer, and a kick ends that', () => {
-  const state = create(3, 1), spans = [];
-  while (spans.length < 3) {
+test('an untouched toss makes the next one hang longer and go higher, and a kick ends that', () => {
+  const state = create(3, 1), tosses = [];
+  while (!state.ended) {
     step(state, [still(state), IDLE]);
-    if (state.event == 'toss') spans.push(state.shuttle.span);
+    if (state.event == 'toss') tosses.push([state.shuttle.span, state.shuttle.top]);
   }
-  assert.ok(spans[0] < spans[1] && spans[1] < spans[2]);
-  while (!state.kicks) step(state, [{ ...still(state), kick: true }, IDLE]);
-  finish(state);
-  assert.strictEqual(state.idle, 0);
+  assert.deepStrictEqual(tosses, [[84, 210], [108, 240], [132, 270], [156, 300], [180, 330]]);
+  const again = create(3, 1);
+  while (!again.last) step(again, [still(again), IDLE]);
+  while (!again.kicks) step(again, [{ ...still(again), kick: true }, IDLE]);
+  finish(again);
+  assert.strictEqual(again.idle, 0);
+});
+
+test('a tap during the rival\'s toss does not wait for anything: it misses', () => {
+  const state = create(3, 1);
+  state.last = { winner: 0, why: 'ground', lane: 2 };
+  Object.assign(state.shuttle, { mode: 'down', wait: 1 });
+  while (state.shuttle.mode != 'fly') step(state, [still(state), IDLE]);
+  assert.deepStrictEqual([state.shuttle.side, state.shuttle.kind], [1, 'toss']);
+  step(state, [{ ...still(state), kick: true }, IDLE]);
+  while (state.shuttle.mode == 'fly') step(state, [still(state), IDLE]);
+  assert.strictEqual(state.people[0].misses, 1);
 });
 
 test('a kick far too early costs a rest and counts as a miss, and a tap in that rest is kept', () => {
