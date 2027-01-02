@@ -263,10 +263,12 @@ module.exports = async function runCaro(browser, site, api, opts, Driver, seeded
     await b.d.press("again", 1);
     const third = await until(b, "the third game", (v) => v.screen === "playing" && v.n === 3);
     const giver = third.myTurn ? b : a;
+    await until(giver, "its turn in the third game", (v) => v.screen === "playing" && v.n === 3 && v.myTurn);
     await giver.d.press("giveup", 1);
     await giver.d.press("giveup", 1);
     const gaveUp = await until(giver, "the end", (v) => v.screen === "results");
     check("giving up takes two taps and ends the game", gaveUp.words === giver.says.up, gaveUp.words);
+    for (const p of [a, b]) await until(p, "the end", (v) => v.screen === "results");
     await b.d.press("leave", 1);
     await until(b, "the entry screen", (v) => v.screen === "entry");
     await a.d.press("again", 1);
