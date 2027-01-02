@@ -326,7 +326,7 @@ strings! {
     BfDailyLimit BfIdle BfRoomGone BfFull BfBusy BfClosed BfOtherTab BfSignedOut BfSeatClosed BfNoRounds BfBadCode BfTooMany BfLeftRoom BfNoName BfDropped BfLeave BfLeaveAsk BfLeaveBody BfReconnecting BfPlayers BfResult BfNewHost BfHostTag BfNeedTwo BfOldPage BfPing
     CaLine CaRules CaHow CaWait CaSend CaShare CaBoth CaHost CaAway CaReadyStart CaMine
     CaTheirs CaOffline CaSending CaBack CaAim CaAimed CaClick CaAhead CaYouAre CaPlace CaPick CaGiveUp
-    CaSure CaWon CaLost CaDraw CaStopped CaWhyRow CaWhyFull CaThemUp CaYouUp CaThemLate CaYouLate CaThemLeft
+    CaSure CaWon CaLost CaDraw CaStopped CaWhyRow CaWhyFull CaThemUp CaYouUp CaThemLate CaYouLate CaThemLeft CaYouLeft
     CaLong CaVoid CaAgain CaAsked CaWants CaNewFriend CaTaken CaRefused CaOld CaLeaveAsk CaLeaveBody
 }
 

@@ -188,7 +188,7 @@
       listener(obj);
       return;
     }
-    queue.push(window.arcadeNet.flatten(obj, "", []).join("\n"));
+    queue.push({ text: window.arcadeNet.flatten(obj, "", []).join("\n"), at: clock() });
     // A page that stopped reading (hidden tab) does not grow without end:
     // keep the newest messages, the state messages are complete each time.
     var most = arena ? 3000 : 200;
@@ -196,6 +196,13 @@
       queue.splice(0, queue.length - most);
     }
     wake();
+  }
+
+  function oldest() {
+    var age = clock() - queue[0].at;
+    return queue[0].text.replace(/^hand\.turnLeft=(\d+)$/m, function (_, left) {
+      return "hand.turnLeft=" + Math.max(0, Math.round(left - age));
+    });
   }
 
   function clock() {
@@ -489,6 +496,7 @@
       window.clearTimeout(retryTimer);
       retryTimer = 0;
       status = 3;
+      wake();
       if (arena) {
         typed = "";
       }
@@ -530,6 +538,7 @@
       drop();
       if (leaving) {
         status = 6;
+        wake();
         return;
       }
       if (arena && e.code === ARCADE_PROTO.CLOSE_SIGNED_OUT && !sitAgain) {
@@ -565,6 +574,7 @@
       return;
     }
     status = 4;
+    wake();
     retries += 1;
     window.clearTimeout(retryTimer);
     retryTimer = 0;
@@ -609,6 +619,7 @@
     queue = [];
     store(null);
     status = 6;
+    wake();
   }
 
   function say(lang, en, vi) {
@@ -693,9 +704,9 @@
       }
       if (cap === 0) {
         // Asked only whether there is a message, and how long.
-        return new TextEncoder().encode(queue[0]).length;
+        return new TextEncoder().encode(oldest()).length;
       }
-      var n = writeString(queue[0], ptr, cap);
+      var n = writeString(oldest(), ptr, cap);
       if (n <= cap) {
         queue.shift();
       }

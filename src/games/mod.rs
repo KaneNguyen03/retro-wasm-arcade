@@ -108,6 +108,8 @@ pub struct Input {
     pub pointer_down: bool,
     /// The direction comes from the touch pad's stick.
     pub stick: bool,
+    /// A finger has touched the screen, now or before.
+    pub touch: bool,
 }
 
 pub trait ArcadeGame {

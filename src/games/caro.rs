@@ -37,21 +37,19 @@ const PENS: [Color; 2] = [hex(0xc23a33), hex(0x2456a8)];
 
 const PORT: Vec2 = Vec2::new(390.0, 760.0);
 const LAND: Vec2 = Vec2::new(844.0, 390.0);
-/// A new stone is drawn in this long, in seconds.
 const INK: f32 = 0.12;
-/// The page draws every frame for this long after something happened.
 const LIVELY: f32 = 0.6;
-/// The second tap on Give up must come within this.
 const SURE: f32 = 3.0;
-/// The host's page starts the first game this long after both are there.
 const START_AFTER: f32 = 1.0;
-/// A move the table never answered may be made again after this.
 const ANSWER: f32 = 6.0;
-/// A move that came too soon after the last one goes again after this.
 const AGAIN: f32 = 0.35;
 const NOTE: f32 = 3.0;
-const LOUPE: f32 = 132.0;
-const LOUPE_SQUARES: i32 = 5;
+const HINT: f32 = 13.0;
+const SECONDS: &str = " · ";
+const LOUPE: f32 = 56.0;
+const LOUPE_SQUARES: i32 = 3;
+const FINGER: f32 = 36.0;
+const EDGE: f32 = 6.0;
 
 thread_local! {
     static START: RefCell<Option<Start>> = const { RefCell::new(None) };
@@ -66,7 +64,7 @@ enum Act {
     Create,
     Code,
     Back,
-    SitAgain,
+    Retry,
     Share,
     Leave,
     Start,
@@ -81,7 +79,7 @@ impl Act {
             Act::Create => "create",
             Act::Code => "code",
             Act::Back => "back",
-            Act::SitAgain => "sit",
+            Act::Retry => "retry",
             Act::Share => "share",
             Act::Leave => "leave",
             Act::Start => "start",
@@ -100,17 +98,14 @@ struct Button {
     on: bool,
 }
 
-/// Where everything is, in dp, in a window of `size`.
 #[derive(Clone, Copy, Debug)]
 struct Lay {
     size: Vec2,
-    /// What the app bar and the safe area leave.
     area: Rect,
     upright: bool,
     board: Rect,
     seats: [Rect; 2],
     words: Rect,
-    /// The left and the right button.
     side: Rect,
     main: Rect,
 }
@@ -127,14 +122,15 @@ impl Lay {
         };
         let (board, seats, words, [side, main]);
         if upright {
-            let edge = (area.w).min(area.h - 44.0 - 44.0 - 52.0 - 18.0).min(760.0);
-            let spare = (area.h - edge - 158.0).max(0.0);
-            let y = top + (spare * 0.3).min(48.0);
-            let (x, gap) = (area.center().x - edge / 2.0, 4.0 + (spare * 0.1).min(12.0));
-            seats = two(Rect::new(x, y, edge, 44.0), 0.5);
-            words = Rect::new(x, y + 44.0 + 2.0, edge, 42.0);
-            board = Rect::new(x, words.bottom() + gap, edge, edge);
-            [side, main] = two(Rect::new(x, (board.bottom() + 10.0 + gap).min(bottom - 52.0), edge, 52.0), 0.34);
+            let edge = area.w.min(area.h - 44.0 - 134.0).min(760.0);
+            let spare = (area.h - edge - 44.0 - 134.0).max(0.0);
+            let grow = (spare / 80.0).min(1.0);
+            let rest = (spare - 60.0 * grow).min(280.0);
+            let (x, seat) = (area.center().x - edge / 2.0, 44.0 + 12.0 * grow);
+            seats = two(Rect::new(x, top + rest * 0.4, edge, seat), 0.5);
+            board = Rect::new(x, seats[0].bottom() + 6.0 + rest * 0.05, edge, edge);
+            words = Rect::new(x, board.bottom() + 8.0 + rest * 0.15, edge, 60.0 + 36.0 * grow);
+            [side, main] = two(Rect::new(x, words.bottom() + 8.0 + rest * 0.15, edge, 52.0 + 12.0 * grow), 0.34);
         } else {
             let edge = area.h.min(area.w - 236.0);
             let w = (area.w - edge - 16.0).min(340.0);
@@ -142,8 +138,10 @@ impl Lay {
             board = Rect::new(x, top + (area.h - edge) / 2.0, edge, edge);
             let px = board.right() + 16.0;
             seats = [Rect::new(px, board.y, w, 40.0), Rect::new(px, board.y + 44.0, w, 40.0)];
-            words = Rect::new(px, board.y + 88.0, w, 44.0);
             [side, main] = two(Rect::new(px, board.bottom() - 52.0, w, 52.0), 0.38);
+            let (from, to) = (seats[1].bottom() + 8.0, side.y - 8.0);
+            let h = (to - from).min(200.0);
+            words = Rect::new(px, (from + to - h) / 2.0, w, h);
         }
         Lay { size, area, upright, board, seats, words, side, main }
     }
@@ -157,7 +155,6 @@ impl Lay {
         Rect::new(self.board.x + (i % n) as f32 * c, self.board.y + (i / n) as f32 * c, c, c)
     }
 
-    /// The square nearest to `p`, or none when `p` is off the board by more than a third of a square.
     fn at(&self, p: Vec2) -> Option<i32> {
         let (c, last) = (self.cell(), SIDE as f32 - 1.0);
         let (x, y) = ((p.x - self.board.x) / c, (p.y - self.board.y) / c);
@@ -165,20 +162,29 @@ impl Lay {
         (on(x) && on(y)).then(|| clampf(y.floor(), 0.0, last) as i32 * SIDE as i32 + clampf(x.floor(), 0.0, last) as i32)
     }
 
-    /// The loupe over a finger at `p`: above it, or beside it near the top, always inside the window.
-    fn loupe(&self, p: Vec2) -> Rect {
-        let mut c = p - vec2(0.0, 40.0 + LOUPE / 2.0);
-        if c.y - LOUPE / 2.0 < self.area.y {
-            c.y = self.area.y + LOUPE / 2.0;
-            let away = 48.0 + LOUPE / 2.0;
-            c.x += if p.x > self.area.center().x { -away } else { away };
+    fn clock_and_text(&self) -> (Rect, Rect) {
+        let w = self.words;
+        if w.h >= 130.0 {
+            return (Rect::new(w.x, w.y, w.w, w.h * 0.5), Rect::new(w.x, w.y + w.h * 0.5, w.w, w.h * 0.5));
         }
-        let half = LOUPE / 2.0;
-        c.x = clampf(c.x, self.area.x + half, self.area.right() - half);
-        Rect::new(c.x - half, c.y - half, LOUPE, LOUPE)
+        (Rect::new(self.side.x, w.y, self.side.w, w.h), Rect::new(self.main.x, w.y, self.main.w, w.h))
     }
 
-    /// The card of the entry screen and of a waiting room.
+    fn loupe(&self, p: Vec2, mv: i32) -> Rect {
+        let (aimed, n) = (self.square(mv), LOUPE_SQUARES as f32);
+        let side = (self.cell() * 2.0).max(LOUPE) * n;
+        let over = (p.y - FINGER).min(aimed.y - EDGE) - side;
+        if over >= EDGE {
+            return Rect::new(clampf(p.x - side / 2.0, EDGE, self.size.x - EDGE - side), over, side, side);
+        }
+        let clear = clampf(self.size.x / 2.0 - EDGE - MIN_TARGET * n, 22.0, FINGER);
+        let (left, right) = ((p.x - clear).min(aimed.x - EDGE), (p.x + clear).max(aimed.right() + EDGE));
+        let on_left = left > self.size.x - right;
+        let side = side.min(if on_left { left } else { self.size.x - right } - EDGE);
+        let y = clampf(p.y - side / 2.0, EDGE, self.size.y - EDGE - side);
+        Rect::new(if on_left { left - side } else { right }, y, side, side)
+    }
+
     fn card(&self) -> Rect {
         let (w, h) = (self.area.w.min(440.0), 216.0f32.min(self.area.h));
         let c = self.area.center();
@@ -186,14 +192,12 @@ impl Lay {
     }
 }
 
-/// The player's move on its way to the table.
 #[derive(Clone, Copy)]
 struct Sent {
     n: u32,
     ply: usize,
     mv: i32,
     at: f32,
-    /// When it goes again, after the table found it too soon.
     again: Option<f32>,
 }
 
@@ -202,27 +206,23 @@ pub struct Caro {
     conn: Option<Box<dyn Conn>>,
     asked: Option<(Asked, f32)>,
     view: Option<DuelView>,
-    /// The game on the board, played again from the table's moves.
     duel: Option<Duel>,
     won: Vec<i32>,
     clock: f32,
-    /// When the last state came: its seconds count down from then.
     heard: f32,
-    /// When something last happened on the screen.
     stirred: f32,
     aim: Option<i32>,
-    /// A finger is down on the board, here.
     finger: Option<Vec2>,
     hover: Option<i32>,
     sent: Option<Sent>,
     note: Option<(S, f32)>,
     giving: Option<f32>,
-    /// The game this player asked to play again after.
     again: Option<u32>,
     flying: InFlight,
     together: Option<f32>,
     started: bool,
     code: String,
+    tried: Option<(Join, String)>,
     sat_again: bool,
     old_page: bool,
     touch: bool,
@@ -254,7 +254,6 @@ fn grid(r: Rect, n: usize) {
     }
 }
 
-/// A stone as the pen draws it, a cross for seat 0 and a ring for seat 1; `k` of it is drawn.
 fn stone(r: Rect, seat: u8, k: f32, a: f32) {
     let (c, s) = (r.center(), r.w * 0.29);
     let (ink, t) = (alpha(PENS[usize::from(seat.min(1))], a), (r.w * 0.13).max(1.8));
@@ -295,7 +294,6 @@ fn say(s: &str, r: Rect, y: f32, size: f32, c: Color) {
     kit::label(s, r.center().x, y, size, r.w - 8.0, 12.0f32.min(size), c, 0.5);
 }
 
-/// `s` in at most two lines of `size` centred in `r` from the baseline `y`; the next baseline.
 fn lines(s: &str, r: Rect, y: f32, size: f32, c: Color) -> f32 {
     let starts = crate::ui::wrap(s, r.w - 32.0, |t| text_width(t, size));
     for (i, &from) in starts.iter().enumerate().take(2) {
@@ -328,6 +326,7 @@ impl Caro {
             together: None,
             started: false,
             code: String::new(),
+            tried: None,
             sat_again: false,
             old_page: false,
             touch: device::coarse_pointer(),
@@ -340,13 +339,27 @@ impl Caro {
 
     fn join(&mut self, how: Join, arg: &str) {
         let (lay, touch, clock) = (self.lay, self.touch, self.clock);
-        let code = std::mem::take(&mut self.code);
         let mut conn = self.conn.take().unwrap_or_else(|| Box::new(JsConn::new()));
         conn.join(how, arg);
-        *self = Self { lay, touch, clock, stirred: clock, conn: Some(conn), ..Self::new() };
-        if how == Join::Resume || how == Join::Code {
-            self.code = code;
+        let code = if how == Join::Code { arg.strip_prefix("caro:").unwrap_or(arg).to_string() } else { String::new() };
+        *self = Self { lay, touch, clock, stirred: clock, conn: Some(conn), code, tried: Some((how, arg.to_string())), ..Self::new() };
+    }
+
+    fn join_code(&mut self) {
+        let arg = format!("caro:{}", self.code);
+        self.join(Join::Code, &arg);
+    }
+
+    fn retry(&mut self) {
+        if !self.code.is_empty() {
+            return self.join_code();
         }
+        let (how, arg) = self.tried.take().unwrap_or((Join::Again, String::new()));
+        self.join(how, &arg);
+    }
+
+    fn failed(&self) -> Option<String> {
+        self.conn.as_ref().filter(|c| c.status() == tables::Status::Failed && self.asked.is_none() && !self.old_page).map(|c| c.error())
     }
 
     fn ask(&mut self) {
@@ -355,7 +368,6 @@ impl Caro {
         self.conn = Some(conn);
     }
 
-    /// Back to the entry screen; the table is told.
     fn quit(&mut self) {
         if let Some(c) = self.conn.as_mut().filter(|c| c.current()) {
             c.leave();
@@ -376,7 +388,6 @@ impl Caro {
         self.conn.as_ref().is_some_and(|c| c.status() == tables::Status::Connected)
     }
 
-    /// In a room, whatever the connection does now.
     fn in_room(&self) -> bool {
         self.view.is_some() && self.asked.is_none() && self.conn.as_ref().is_some_and(|c| c.status().active()) && !self.old_page
     }
@@ -393,7 +404,6 @@ impl Caro {
         self.duel.as_ref().is_some_and(|d| mv != RESIGN && d.legal(mv)) && self.sent.is_none_or(|s| s.mv != mv)
     }
 
-    /// Whether a tap only aims here.
     fn aims(&self) -> bool {
         self.touch && self.lay.cell() < MIN_TARGET
     }
@@ -408,7 +418,6 @@ impl Caro {
         self.view.as_ref()?.table.seats.get(usize::from(1 - you.min(1)))
     }
 
-    /// Both players sit in the room and are connected.
     fn both(&self) -> bool {
         self.view.as_ref().is_some_and(|v| v.table.seats.iter().all(|s| s.kind == SeatKind::Human && s.connected))
     }
@@ -440,11 +449,7 @@ impl Caro {
             Act::Create => self.join(Join::Create, "caro:beginner"),
             Act::Code => self.ask(),
             Act::Back => self.quit(),
-            Act::SitAgain => {
-                let code = self.code.clone();
-                self.join(Join::Code, &format!("caro:{code}"));
-                self.code = code;
-            }
+            Act::Retry => self.retry(),
             Act::Share => {
                 if let Some(c) = &mut self.conn {
                     c.share();
@@ -481,17 +486,19 @@ impl Caro {
         let half = (row.w - 8.0) / 2.0;
         let (left, right) = (Rect::new(row.x, row.y, half, row.h), Rect::new(row.x + half + 8.0, row.y, half, row.h));
         if !self.in_room() {
-            let Some(c) = &self.conn else {
+            if self.conn.is_none() {
                 let on = tables::duel_rooms();
                 add(Act::Code, left, S::LbCode, Kind::Secondary, on);
                 add(Act::Create, right, S::LbCreate, Kind::Primary, on);
                 return out;
-            };
-            if c.status() == tables::Status::Failed && self.asked.is_none() && !self.old_page && !self.code.is_empty() {
-                add(Act::Back, left, S::LbBack, Kind::Secondary, true);
-                add(Act::SitAgain, right, S::TlSitDown, Kind::Primary, true);
-            } else {
-                add(Act::Back, row, S::LbBack, Kind::Secondary, true);
+            }
+            match self.failed().as_deref() {
+                None | Some("unknown_room" | "not_found" | "wrong_game") => add(Act::Back, row, S::LbBack, Kind::Secondary, true),
+                Some(why) => {
+                    let sit = why != "unreachable" && !self.code.is_empty();
+                    add(Act::Back, left, S::LbBack, Kind::Secondary, true);
+                    add(Act::Retry, right, if sit { S::TlSitDown } else { S::LoadRetry }, Kind::Primary, true);
+                }
             }
             return out;
         }
@@ -522,7 +529,6 @@ impl Caro {
         out
     }
 
-    /// What is happening, in words: a line to read first, one under it, and the colour of the first.
     fn words(&self) -> (String, String, Color) {
         let p = pal();
         let Some(v) = &self.view else { return (String::new(), String::new(), p.text_hi) };
@@ -580,7 +586,8 @@ impl Caro {
             (Ok(2), false) => S::CaYouUp,
             (Ok(proto::DUEL_LATE), true) => S::CaThemLate,
             (Ok(proto::DUEL_LATE), false) => S::CaYouLate,
-            (Ok(proto::DUEL_LEFT), _) => S::CaThemLeft,
+            (Ok(proto::DUEL_LEFT), true) => S::CaThemLeft,
+            (Ok(proto::DUEL_LEFT), false) => S::CaYouLeft,
             (Ok(proto::DUEL_LONG), _) => S::CaLong,
             _ => S::CaVoid,
         };
@@ -617,13 +624,16 @@ impl Caro {
         }
     }
 
+    fn outdated(&mut self) {
+        self.old_page = true;
+        if let Some(c) = &mut self.conn {
+            c.leave();
+        }
+    }
+
     fn take(&mut self, view: Option<DuelView>) {
         let Some(view) = view.filter(|v| v.rules == i64::from(boards::VERSION)) else {
-            self.old_page = true;
-            if let Some(c) = &mut self.conn {
-                c.leave();
-            }
-            return;
+            return self.outdated();
         };
         let (was, turned) = (self.view.take(), self.duel.as_ref().map_or(0, |d| d.moves().len()));
         let same = was.as_ref().and_then(|v| v.hand.as_ref()).zip(view.hand.as_ref()).is_some_and(|(a, b)| a.n == b.n);
@@ -634,8 +644,7 @@ impl Caro {
         }
         if let Some(h) = &view.hand {
             let Some(duel) = replay(self.duel.take().filter(|_| same), h.first, &h.moves) else {
-                self.old_page = true;
-                return;
+                return self.outdated();
             };
             let fresh = !same || duel.moves().len() > turned;
             let answered = self.sent.is_some_and(|s| s.n != h.n || s.ply != h.moves.len());
@@ -679,7 +688,6 @@ impl Caro {
         }
     }
 
-    /// The connection: a code typed, a seat given up while the page was away, a room left.
     fn follow(&mut self) {
         let Some(c) = &self.conn else { return };
         if let Some((asked, at)) = &self.asked {
@@ -689,6 +697,8 @@ impl Caro {
                     self.view = None;
                     self.duel = None;
                     self.started = false;
+                    self.code.clear();
+                    self.tried = None;
                 }
                 Some(Answer::Cancelled) => {
                     self.asked = None;
@@ -705,14 +715,11 @@ impl Caro {
             self.again = None;
         }
         if c.status() == tables::Status::Failed && c.error() == "seat_lost" && !self.code.is_empty() && !self.sat_again {
-            let code = self.code.clone();
-            self.join(Join::Code, &format!("caro:{code}"));
-            self.code = code;
+            self.join_code();
             self.sat_again = true;
         }
     }
 
-    /// The host's page starts the first game by itself once both are there.
     fn begin(&mut self) {
         if !(self.in_room() && self.connected() && self.phase() == Some(Phase::Waiting) && self.host() && self.both()) {
             self.together = None;
@@ -739,11 +746,11 @@ impl Caro {
         if self.aims() {
             if self.finger.is_some() {
                 self.finger = input.pointer_down.then_some(input.pointer);
-                if input.pointer_down || input.pointer_pressed {
-                    if at.is_none() && self.lay.at(input.pointer).is_some() && input.pointer_pressed {
-                        self.note = Some((S::CaTaken, self.clock));
-                    } else if at.is_some() {
+                if (input.pointer_down || input.pointer_pressed) && self.lay.at(input.pointer).is_some() {
+                    if at.is_some() {
                         self.note = None;
+                    } else if input.pointer_pressed {
+                        self.note = Some((S::CaTaken, self.clock));
                     }
                     self.aim = at;
                 }
@@ -761,7 +768,6 @@ impl Caro {
         }
     }
 
-    /// The arrows move the aim a square at a time; Space plays it.
     fn keys(&mut self, input: &Input) {
         let was = std::mem::replace(&mut self.steer, (input.dx, input.dy));
         if !self.playing() {
@@ -821,11 +827,9 @@ impl Caro {
                 self.draw_square(self.lay.square(i), i);
             }
         }
-        if let (Some(from), Some(to)) = (self.won.iter().min(), self.won.iter().max()) {
-            if self.won.len() < 2 * 5 - 1 {
-                let (a, z) = (self.lay.square(*from).center(), self.lay.square(*to).center());
-                art::capsule(a, z, (self.lay.cell() * 0.16).max(3.0), alpha(hex(0x2f7d32), 0.75));
-            }
+        if let Some((from, to)) = one_row(&self.won) {
+            let (a, z) = (self.lay.square(from).center(), self.lay.square(to).center());
+            art::capsule(a, z, (self.lay.cell() * 0.16).max(3.0), alpha(hex(0x2f7d32), 0.75));
         }
         let you = self.you().unwrap_or(0);
         for (mv, a) in [(self.hover, 0.35), (self.aim, 0.6)] {
@@ -844,8 +848,8 @@ impl Caro {
     }
 
     fn draw_loupe(&self) {
-        let (Some(p), Some(mid), true) = (self.finger, self.finger.and_then(|p| self.lay.at(p)), self.aims()) else { return };
-        let (r, n) = (self.lay.loupe(p), SIDE as i32);
+        let (Some(p), Some(mid), true) = (self.finger, self.finger.and_then(|p| self.lay.at(p)).or(self.aim), self.aims()) else { return };
+        let (r, n) = (self.lay.loupe(p, mid), SIDE as i32);
         art::rrect(Rect::new(r.x - 5.0, r.y - 3.0, r.w + 10.0, r.h + 12.0), 16.0, alpha(BLACK, 0.35));
         art::rrect(Rect::new(r.x - 5.0, r.y - 5.0, r.w + 10.0, r.h + 10.0), 16.0, pal().accent);
         art::rect(r.x, r.y, r.w, r.h, hex(0x8d8468));
@@ -902,7 +906,7 @@ impl Caro {
         let (p, r) = (pal(), self.lay.card());
         kit::surface(r, 18.0, p.s1, p.line);
         say(self.title(), r, r.y + 38.0, ty::TITLE, p.text_hi);
-        let failed = self.conn.as_ref().filter(|c| c.status() == tables::Status::Failed && self.asked.is_none()).map(|c| tables::error_text(&c.error()));
+        let failed = self.failed().map(|e| tables::error_text(&e));
         let invalid = self.asked.as_ref().zip(self.conn.as_ref()).is_some_and(|((a, at), c)| a.answer(c.as_ref(), self.clock - at) == Some(Answer::Invalid));
         let y = r.y + 66.0;
         match () {
@@ -930,12 +934,32 @@ impl Caro {
         kit::label(&spaced, spot.center().x, spot.center().y + 13.0, 36.0, spot.w - 24.0, 20.0, p.gold, 0.5);
     }
 
+    fn ticking(&self) -> bool {
+        self.playing() && self.connected() && self.note.is_none() && self.sent.is_none()
+    }
+
+    fn draw_words(&self) {
+        let (p, (first, second, c), (clock, text)) = (pal(), self.words(), self.lay.clock_and_text());
+        let (title, r) = match first.split_once(SECONDS).filter(|_| self.ticking()) {
+            Some((title, _)) => {
+                let size = (clock.h * 0.72).min(64.0);
+                kit::label(&self.seconds().to_string(), clock.center().x, clock.center().y + size * 0.36, size, clock.w, 20.0, c, 0.5);
+                (title, text)
+            }
+            None => (first.as_str(), self.lay.words),
+        };
+        let size = if r.h >= 70.0 { 24.0 } else { 20.0 };
+        let hint = if second.is_empty() { 0.0 } else { HINT + 5.0 };
+        let y = r.y + (r.h - size - 2.0 * hint).max(0.0) / 2.0 + size * 0.85;
+        say(title, r, y, size, c);
+        lines(&second, r, y + HINT + 7.0, HINT, p.text_mid);
+    }
+
     fn code_spot(&self) -> Rect {
         let r = self.lay.card();
         Rect::new(r.x + 16.0, r.y + 70.0, r.w - 32.0, r.h - 70.0 - 80.0)
     }
 
-    /// The seats of a waiting room, over its card.
     fn waiting_seats(&self) -> Option<[Rect; 2]> {
         let r = self.lay.card();
         let w = (r.w - 8.0) / 2.0;
@@ -954,7 +978,13 @@ impl Caro {
     }
 }
 
-/// `moves` played from `first`, going on from `duel` where it is their beginning; none when the rules refuse one.
+fn one_row(won: &[i32]) -> Option<(i32, i32)> {
+    let (from, to) = (*won.iter().min()?, *won.iter().max()?);
+    let n = won.len() as i32 - 1;
+    let step = (to - from) / n.max(1);
+    (n > 0 && from + step * n == to && won.iter().all(|i| (i - from) % step == 0)).then_some((from, to))
+}
+
 fn replay(duel: Option<Duel>, first: u8, moves: &[i32]) -> Option<Duel> {
     let mut duel = duel.filter(|d| moves.starts_with(d.moves())).or_else(|| Duel::new(Game::Caro, first))?;
     for &mv in &moves[duel.moves().len()..] {
@@ -1013,6 +1043,7 @@ impl ArcadeGame for Caro {
     fn update(&mut self, dt: f32, input: &Input) {
         let dt = dt.max(real_dt());
         self.clock += dt;
+        self.touch |= input.touch;
         let status = self.conn.as_ref().map(|c| c.status());
         self.taps.feed(dt, input.pointer, input.pointer_pressed, input.pointer_down);
         self.receive();
@@ -1063,9 +1094,7 @@ impl ArcadeGame for Caro {
                     self.draw_seat(r, seat);
                 }
                 self.draw_board();
-                let (first, second, c) = self.words();
-                say(&first, l.words, l.words.y + 19.0, 18.0, c);
-                say(&second, l.words, l.words.y + 37.0, 13.0, p.text_mid);
+                self.draw_words();
             }
             Some(_) => {
                 for (r, seat) in self.waiting_seats().into_iter().flatten().zip([0, 1]) {
@@ -1314,11 +1343,14 @@ mod tests {
                 for (x, y) in [(0.5, 0.5), (0.05, 0.05), (0.95, 0.05), (0.05, 0.95), (0.95, 0.95)] {
                     let p = vec2(r.x + r.w * x, r.y + r.h * y);
                     assert_eq!(l.at(p), Some(i));
-                    let loupe = l.loupe(p);
-                    assert!(!loupe.contains(p) && loupe.x >= 0.0 && loupe.right() <= w && loupe.y >= 0.0 && loupe.bottom() <= h, "{w}x{h}: {loupe:?} at {p}");
+                    let loupe = l.loupe(p, i);
+                    let finger = Rect::new(p.x - 20.0, p.y - 20.0, 40.0, 40.0);
+                    assert!(!loupe.overlaps(&r) && !loupe.overlaps(&finger), "{w}x{h}: {loupe:?} hides square {i} or is under {p}");
+                    assert!(loupe.x >= 5.0 && loupe.right() <= w - 5.0 && loupe.y >= 5.0 && loupe.bottom() <= h - 5.0, "{w}x{h}: {loupe:?} at {p}");
+                    let square = loupe.w / LOUPE_SQUARES as f32;
+                    assert!(square >= MIN_TARGET - 0.01 && square >= 1.95 * l.cell(), "{w}x{h}: squares of {square} over {}", l.cell());
                 }
             }
-            assert!(LOUPE / LOUPE_SQUARES as f32 >= l.cell().min(26.0), "the loupe makes squares larger");
             assert_eq!(l.at(l.main.center()), None);
         }
     }
@@ -1332,6 +1364,8 @@ mod tests {
         g.update(DT, &Input { pointer: first, pointer_pressed: true, pointer_down: true, ..Input::default() });
         assert!(g.finger.is_some() && g.aim == Some(112), "the loupe is up");
         g.update(DT, &Input { pointer: second, pointer_down: true, ..Input::default() });
+        g.update(DT, &Input { pointer: second - vec2(0.0, 2000.0), pointer_down: true, ..Input::default() });
+        assert!(g.aim == Some(113) && g.finger.is_some(), "off the board the last aim stays");
         g.update(DT, &Input { pointer: second, ..Input::default() });
         assert_eq!((g.aim, g.finger, acts(&fake).len()), (Some(113), None, 0), "dragged on, and nothing is played yet");
         push(&mut g, Act::Place);
@@ -1426,7 +1460,7 @@ mod tests {
             (-1, 1, "A draw | The board is full", "A draw | The board is full"),
             (0, 2, "You win! | They gave up", "You lose | You gave up"),
             (0, 16, "You win! | Their time ran out", "You lose | Your time ran out"),
-            (0, 17, "You win! | They left the room", "You lose | They left the room"),
+            (0, 17, "You win! | They left the room", "You lose | You left the room"),
             (-1, 18, "A draw | 20 minutes are up", "A draw | 20 minutes are up"),
         ] {
             for (you, want) in [(0, mine), (1, theirs)] {
@@ -1487,7 +1521,8 @@ mod tests {
         lose(&fake);
         wait(&mut g, 1.0);
         assert_eq!(fake.borrow().joins.len(), 1);
-        push(&mut g, Act::SitAgain);
+        assert_eq!(button(&g, Act::Retry).map(|b| b.label), Some(S::TlSitDown));
+        push(&mut g, Act::Retry);
         assert_eq!(fake.borrow().joins.len(), 2);
     }
 
@@ -1497,6 +1532,65 @@ mod tests {
             let (mut g, fake) = room((390.0, 844.0), true);
             hear(&mut g, &fake, bad);
             assert!(g.old_page && g.screen() != "playing" && g.buttons().iter().all(|b| b.act == Act::Back));
+            assert!(fake.borrow().left, "the seat is given up");
+        }
+    }
+
+    #[test]
+    fn what_failed_is_tried_again_and_a_link_keeps_its_code() {
+        let code = (Join::Code, "caro:ABCDEFGH".to_string());
+        for (how, arg, error, label, again) in [
+            (Join::Create, "caro:beginner", "unreachable", S::LoadRetry, (Join::Create, "caro:beginner".to_string())),
+            (Join::Resume, "r-1", "unreachable", S::LoadRetry, (Join::Resume, "r-1".to_string())),
+            (Join::Code, "caro:ABCDEFGH", "unreachable", S::LoadRetry, code.clone()),
+            (Join::Code, "caro:ABCDEFGH", "table_full", S::TlSitDown, code.clone()),
+        ] {
+            let (mut g, fake) = room((390.0, 844.0), true);
+            g.join(how, arg);
+            assert!(button(&g, Act::Retry).is_none(), "still joining");
+            for tries in 1..3 {
+                fake.borrow_mut().status = Some(Net::Failed);
+                fake.borrow_mut().error = error.into();
+                g.update(DT, &Input::default());
+                assert_eq!(button(&g, Act::Retry).map(|b| b.label), Some(label), "{error}");
+                push(&mut g, Act::Retry);
+                assert_eq!((fake.borrow().joins.len(), fake.borrow().joins.last()), (tries + 1, Some(&again)));
+            }
+            fake.borrow_mut().status = Some(Net::Failed);
+            fake.borrow_mut().error = "unknown_room".into();
+            g.update(DT, &Input::default());
+            assert!(button(&g, Act::Retry).is_none(), "no such room: nothing to try again");
+        }
+        let (mut g, fake) = room((390.0, 844.0), true);
+        fake.borrow_mut().code = Some("ABCDEFGH".into());
+        g.ask();
+        wait(&mut g, 0.1);
+        fake.borrow_mut().status = Some(Net::Failed);
+        fake.borrow_mut().error = "unreachable".into();
+        g.update(DT, &Input::default());
+        push(&mut g, Act::Retry);
+        assert_eq!(fake.borrow().joins.last().map(|j| j.0), Some(Join::Again), "a typed code: the page knows it");
+    }
+
+    #[test]
+    fn a_finger_on_a_laptop_s_screen_aims_from_its_first_touch() {
+        let (mut g, fake) = game((568.0, 320.0), false, 0);
+        let p = g.lay.square(7).center();
+        g.update(DT, &Input { pointer: p, pointer_pressed: true, pointer_down: true, touch: true, ..Input::default() });
+        g.update(DT, &Input { pointer: p, touch: true, ..Input::default() });
+        assert!(g.aims() && g.aim == Some(7) && acts(&fake).is_empty());
+    }
+
+    #[test]
+    fn one_row_is_struck_through_however_long_and_two_are_not() {
+        for (won, want) in [
+            (vec![114, 112, 113, 116, 115], Some((112, 116))),
+            ((0..9).map(|i| 16 * i).collect(), Some((0, 128))),
+            ((0..9).collect(), Some((0, 8))),
+            (vec![112, 111, 110, 113, 114, 97, 82, 127, 142], None),
+            (vec![], None),
+        ] {
+            assert_eq!(one_row(&won), want, "{won:?}");
         }
     }
 
@@ -1550,11 +1644,16 @@ mod tests {
             for s in [S::LbCreate, S::LbCode, S::CaShare, S::TlStart, S::TlSitDown] {
                 assert!(fits(s, half - 12.0), "{lang:?} {s:?}");
             }
-            for s in [S::CaAim, S::CaAimed, S::CaClick, S::CaAhead, S::CaSend, S::CaWants, S::CaLong, S::CaRefused, S::CaBack, S::CaAway, S::CaReadyStart] {
+            let (_, text) = l.clock_and_text();
+            for s in [S::CaAim, S::CaAimed, S::CaClick, S::CaAhead] {
+                assert!(crate::ui::wrap(tr(s), text.w - 32.0, |t| font_width(t, HINT)).len() <= 2, "{lang:?} {s:?}");
+            }
+            for s in [S::CaSend, S::CaWants, S::CaLong, S::CaRefused, S::CaBack, S::CaAway, S::CaReadyStart, S::CaYouLeft] {
                 assert!(font_width(tr(s), 12.0) <= l.words.w - 8.0, "{lang:?} {s:?}");
             }
             for s in [S::CaMine, S::CaTheirs, S::CaOffline] {
-                assert!(font_width(&i18n::filled(s, &[30]), 14.0) <= l.words.w - 8.0, "{lang:?} {s:?}");
+                let title = tr(s).split_once(SECONDS).expect("the seconds come last").0;
+                assert!(font_width(title, 14.0) <= text.w - 8.0, "{lang:?} {s:?}");
             }
         }
         set_lang(Lang::En);

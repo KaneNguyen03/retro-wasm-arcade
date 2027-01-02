@@ -501,6 +501,7 @@ impl Hub {
             pointer_pressed: taps.pressed && on_field,
             pointer_down: held_this_frame(taps.down, taps.pressed) && on_field,
             stick: steered,
+            touch: self.touch_seen,
         };
 
         session.online |= game.live_while_paused();

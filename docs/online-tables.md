@@ -432,9 +432,13 @@ not list the game. Its page:
 - **Draws the player's stone at once** and takes it back when the table refuses
   it or the line drops.
 - **Aims on a small board.** With a finger on squares under 44 px a tap only aims;
-  a loupe shows the squares round the finger while it is down, and Place plays.
+  a loupe shows the aimed square and its eight neighbours, each 44 px or more,
+  while the finger is down, and Place plays.
   A mouse, or a finger on larger squares, plays at once.
 - **Sends a move again** by itself when the table found it `too_fast`.
+- **Tries again what failed:** opening a room, or joining one by its link or code.
+- **Counts the time a state waited unread** (a hidden tab draws no frames):
+  `web/arcade_tables.js` takes it off `hand.turnLeft`, at every table.
 - **Gives up after two taps,** and asks before it leaves a game, as leaving loses.
 - **Takes its seat again by the room's code,** once, when the table gave it up
   while the page was away (`seat_lost`), such as in a messenger.

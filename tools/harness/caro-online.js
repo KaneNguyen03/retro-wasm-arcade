@@ -10,9 +10,11 @@ const LYING = { name: "phone-landscape", width: 844, height: 390, dpr: 2, touch:
 const SIDE = 15;
 const MIN_TARGET = 44;
 const WAIT = 90000;
+const PAGE_WAITS_MS = 10000;
+const JOIN = "**/v1/tables/join";
 const SAYS = {
   en: { wait: "Waiting for your friend…", turn: /^(Your|Their) turn · \d+ s \|/, row: ["You win! | Five in a row", "You lose | Five in a row"], late: ["You win! | Their time ran out", "You lose | Your time ran out"], up: "You lose | You gave up", again: "They want to play again" },
-  vi: { wait: "Đang chờ bạn của bạn…", turn: /^Lượt (của bạn|đối thủ) · \d+ giây \|/, row: ["Bạn thắng! | Năm quân liền một hàng", "Bạn thua | Năm quân liền một hàng"], late: ["Bạn thắng! | Đối thủ hết giờ", "Bạn thua | Bạn đã hết giờ"], up: "Bạn thua | Bạn đã xin thua", again: "Đối thủ muốn chơi lại" },
+  vi: { wait: "Đang chờ người chơi kia…", turn: /^Lượt (của bạn|đối thủ) · \d+ giây \|/, row: ["Bạn thắng! | Năm quân liền một hàng", "Bạn thua | Năm quân liền một hàng"], late: ["Bạn thắng! | Đối thủ hết giờ", "Bạn thua | Bạn đã hết giờ"], up: "Bạn thua | Bạn đã xin thua", again: "Đối thủ muốn chơi lại" },
 };
 
 module.exports = async function runCaro(browser, site, api, opts, Driver) {
@@ -21,6 +23,15 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
   const started = Date.now();
   const players = [];
   const calls = [];
+  const retries = [];
+  let slowest = { ms: 0, call: "none" };
+  const heard = (f) => {
+    try {
+      return JSON.parse(String(f.payload)) || {};
+    } catch (_) {
+      return {};
+    }
+  };
   const check = (name, ok, detail = "") => rec.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
   const probe = async (p) => {
     try {
@@ -37,7 +48,8 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
     throw new Error(`${p.view.name}: waited in vain for ${what}: ${JSON.stringify(await probe(p))}`);
   };
   const seated = async (p, what, test) => {
-    for (let tries = 0; ; tries++) {
+    for (;;) {
+      const from = api.log.length;
       const end = Date.now() + WAIT;
       let error = "";
       while (!error && Date.now() < end) {
@@ -46,38 +58,47 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
         error = await p.page.evaluate(() => (window.arcadeTables.status() === 5 ? window.arcadeTables.error() : ""));
         await p.d.frames(1);
       }
-      if (error !== "unreachable" || tries > 0) throw new Error(`${p.view.name}: waited in vain for ${what}: ${error || "no answer"}`);
-      rec.notes.push(`${p.view.name}: no answer came while it waited for ${what}, so it tried once more, as a player would; the calls before: ${calls.slice(-8).join("; ")}`);
-      await still(p, "unreachable");
-      if ((await p.d.state()).targets.sit) await p.d.press("sit", 1);
-      else {
-        await p.d.press("back", 1);
-        await until(p, "the entry screen", (v) => v.screen === "entry");
-        await p.d.press("create", 1);
+      if (error !== "unreachable" || retries.length > 0) throw new Error(`${p.view.name}: waited in vain for ${what}${retries.length > 0 ? ", after a retry in this run" : ""}: ${error || "no answer"}`);
+      let longest = 0;
+      for (const end = Date.now() + 15000; longest < PAGE_WAITS_MS && Date.now() < end; await p.d.frames(1)) {
+        longest = Math.max(0, ...[...api.log.slice(from).join("").matchAll(/\] POST \/v1\/\S+ .*?\((\d+)ms\)/g)].map((m) => Number(m[1])));
       }
+      retries.push({ cold: longest >= PAGE_WAITS_MS, said: `${p.view.name}, ${what}: the server's slowest answer took ${longest} ms; the calls before: ${calls.slice(-8).join("; ")}` });
+      await still(p, "unreachable");
+      await p.d.press("retry", 1);
+      await p.d.frames(2);
     }
   };
   const open = async (view, lang) => {
     const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr, hasTouch: view.touch, isMobile: view.touch });
     const page = await context.newPage();
-    const p = { context, page, view, d: new Driver(page, await context.newCDPSession(page), view), refused: [], acts: [], says: SAYS[lang] };
+    const p = { context, page, view, d: new Driver(page, await context.newCDPSession(page), view), refused: [], acts: [], states: 0, says: SAYS[lang] };
     players.push(p);
     const said = (r, how) => {
       if (!r.url().startsWith(api.url)) return;
       calls.push(`${((Date.now() - started) / 1000).toFixed(1)} s, ${view.name}: ${r.method()} ${new URL(r.url()).pathname} ${how}`);
     };
-    page.on("request", (r) => said(r, "sent"));
-    page.on("response", (r) => said(r.request(), `HTTP ${r.status()}`));
+    const sent = new Map();
+    page.on("request", (r) => {
+      sent.set(r, Date.now());
+      said(r, "sent");
+    });
+    page.on("response", (r) => {
+      const ms = Date.now() - sent.get(r.request());
+      if (r.url().startsWith(api.url) && ms > slowest.ms) slowest = { ms, call: `${view.name}: ${new URL(r.url()).pathname}` };
+      said(r.request(), `HTTP ${r.status()} after ${ms} ms`);
+    });
     page.on("requestfailed", (r) => said(r, r.failure() ? r.failure().errorText : "failed"));
     page.on("pageerror", (e) => rec.issues.push({ kind: "page error", text: `${view.name}: ${e}` }));
     page.on("dialog", (d) => rec.issues.push({ kind: "native dialog", text: `${view.name}: ${d.message()}` }) && d.dismiss());
     page.on("websocket", (ws) => {
       ws.on("framesent", (f) => {
-        const m = JSON.parse(String(f.payload));
+        const m = heard(f);
         if (m.t === "act") p.acts.push(m);
       });
       ws.on("framereceived", (f) => {
-        const m = JSON.parse(String(f.payload));
+        const m = heard(f);
+        if (m.t === "state") p.states += 1;
         if (m.t === "refused" && m.reason !== "too_fast") p.refused.push(m.reason);
       });
     });
@@ -146,7 +167,13 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
     check("the link names the game and the code", link.searchParams.get("g") === "caro" && link.searchParams.get("room") === room.code, link.href);
 
     await b.d.open(site.url, { ...query, room: room.code.toLowerCase(), g: "caro" });
+    await b.page.route(JOIN, (route) => route.abort());
     await named(b, "Bảo");
+    for (const end = Date.now() + WAIT; !(await b.d.state()).targets.retry && Date.now() < end; ) await b.d.frames(1);
+    await everywhere(b, "try-again");
+    await b.page.unroute(JOIN);
+    await b.d.press("retry", 1);
+    await b.d.frames(2);
     await seated(b, "its seat", (v) => v.screen === "playing" || v.screen === "waiting");
     const [va, vb] = [await until(a, "the game", (v) => v.screen === "playing"), await until(b, "the game", (v) => v.screen === "playing")];
     check("the friend's link is enough: the game begins by itself, and each page says whose turn it is, a link's page in Vietnamese", va.myTurn !== vb.myTurn && a.says.turn.test(va.words) && b.says.turn.test(vb.words), `${va.words} / ${vb.words}`);
@@ -167,6 +194,21 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
       await b.d.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 0 }] });
       await until(b, "the loupe", (v) => v.loupe);
       await still(b, "loupe");
+      const drag = async (to, rows = 0) => {
+        const [x, y] = await spot(b, to, 0.5, 0.5 + rows);
+        await b.d.cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y, id: 0 }] });
+        await b.d.frames(2);
+      };
+      for (const [to, label] of [[0, "loupe-corner"], [7, "loupe-edge"]]) {
+        await drag(to);
+        await until(b, `the aim at ${to}`, (v) => v.aim === to && v.loupe);
+        await still(b, label);
+      }
+      await drag(7, -2);
+      const off = await probe(b);
+      check("a finger that slides off the board keeps the last aim and its loupe", off.aim === 7 && off.loupe, JSON.stringify(off));
+      await drag(mv);
+      await until(b, `the aim at ${mv}`, (v) => v.aim === mv);
       await b.d.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await until(b, "the loupe to go", (v) => !v.loupe && v.aim === mv);
       await b.d.press("place", 1);
@@ -204,6 +246,7 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
     const [slow, quick] = next.myTurn ? [a, b] : [b, a];
     await slow.page.evaluate(() => (window.arcade.rest = true));
     await new Promise((r) => setTimeout(r, 3000));
+    const before = slow.states;
     const drawn = await slow.page.evaluate(
       () =>
         new Promise((done) => {
@@ -211,7 +254,8 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
           setTimeout(() => done(window.arcade.frame - from), 5000);
         })
     );
-    check("while nothing happens the page draws about once a second", drawn >= 1 && drawn <= 12, `${drawn} frames in 5 s`);
+    const states = slow.states - before;
+    check("while nothing happens the page draws about once a second", drawn >= 1 && drawn <= 12 + 40 * states, `${drawn} frames in 5 s, ${states} states came`);
     await slow.page.evaluate(() => (window.arcade.rest = false));
     const late = await until(slow, "the time to run out", (v) => v.screen === "results");
     const won = await until(quick, "the time to run out", (v) => v.screen === "results");
@@ -237,6 +281,14 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
     await b.d.press("create", 1);
     await seated(b, "a room of its own", (v) => v.screen === "waiting" && v.code.length === 8);
     await everywhere(b, "waiting");
+    await b.d.press("leave", 1);
+    await until(b, "the entry screen", (v) => v.screen === "entry");
+    await b.d.open(site.url, query);
+    for (const view of [SMALL, PHONE, LYING]) {
+      await turnTo(b, view);
+      check(`${view.name}: the hub has the row for caro`, await b.d.reveal("caro"));
+      await still(b, "hub");
+    }
 
     check("the table refused no message of either page", players.every((p) => p.refused.length === 0), players.map((p) => p.refused.join("+") || "none").join(", "));
   } catch (e) {
@@ -247,7 +299,8 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
     for (const p of players) await p.context.close().catch(() => {});
   }
   rec.seconds = (Date.now() - started) / 1000;
-  rec.notes.push(`the caro room took ${rec.seconds.toFixed(0)} s`);
+  rec.notes.push(`the caro room took ${rec.seconds.toFixed(0)} s; the slowest call ${slowest.ms} ms (${slowest.call})`);
+  check("every request for a room was answered at the first try, or the server's log shows that it answered later than the page waits", retries.every((r) => r.cold), retries.map((r) => r.said).join(" | "));
   check("no page errors, native dialogs or harness issues", rec.issues.length === 0, rec.issues.map((i) => `${i.kind}: ${String(i.text).split("\n").slice(0, 3).join(" ")}`).join(" | "));
   rec.ok = rec.checks.length >= 15 && rec.checks.every((c) => c.ok);
   printRecord(rec);
