@@ -195,18 +195,20 @@ test('a player who only holds the gas lasts eight seconds on the deepest road th
   assert.ok(state.tick >= 8 * TICKS, `${state.tick} ticks`);
 });
 
-test('no pothole lies inside the wave of a truck, however fast the rider goes', () => {
+test('no pothole and no walker lies inside the wave of a truck, however fast the rider goes', () => {
   const far = (WARN + WAVE) * TOP;
   for (let seed = 1; seed <= 3000; seed++) {
     const { things } = create(seed);
     things.forEach(({ kind, at }, i) => {
-      if (kind != 'hole') return;
+      if (kind == 'truck') return;
       for (const before of things.slice(Math.max(i - 3, 0), i)) assert.ok(before.kind != 'truck' || at - before.at >= far, `seed ${seed}: ${at - before.at}`);
     });
   }
-  const state = flat(50, TOP, [{ kind: 'truck', at: 1 }, { kind: 'hole', at: 1 + far }]);
-  while (state.event != 'hole') step(state, true);
-  assert.strictEqual(state.swell, 0);
+  for (const [kind, event] of [['hole', 'hole'], ['walker', 'splash']]) {
+    const state = flat(50, TOP, [{ kind: 'truck', at: 1 }, { kind, at: 1 + far }]);
+    while (state.event != event) step(state, true);
+    assert.strictEqual(state.swell, 0);
+  }
 });
 
 test('a pothole that fills the water meter drowns the engine, even when the stall meter fills in the same tick', () => {

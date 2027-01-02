@@ -42,7 +42,7 @@ const stretches = (state, street) => {
 
 const mixed = (state, list) => {
   const kinds = shuffled(state, list);
-  return kinds.some((kind, i) => kind == 'hole' && kinds[i - 1] == 'truck') ? mixed(state, list) : kinds;
+  return [...kinds.filter(kind => kind != 'truck'), ...kinds.filter(kind => kind == 'truck')];
 };
 
 const kindsIn = (state, street, order) => {

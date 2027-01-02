@@ -11,13 +11,19 @@ const SUN = [2, 8, 3];
 const SKY = 0xbfdce6, HAZE = [30, 62];
 const SPARES = 4, AHEAD = 60, BEHIND = 6, NEAR = 14, GONE = -12;
 
+const outlined = thing => {
+  const lines = [];
+  thing.root.traverse(mesh => { if (mesh.material?.isShaderMaterial) lines.push(mesh); });
+  return Object.assign(thing, { show(ahead) { for (const line of lines) line.visible = ahead < HAZE[0]; } });
+};
+
 export function stage(canvas, calm, lost, best) {
   const shown = screen({ canvas, calm, lost, best, sky: SKY, reach: 9, light: { a: 0xdfe8f2, ai: 1.6, c: 0xfff3dc, ci: 2.4, r: 0xbfe0ff, ri: .4, p: SUN, rp: [-4, 3, 6] }, fov: () => 58 });
   const { scene, cam, sun } = shown;
   cam.far = 100;
   scene.fog = new T.Fog(SKY, ...HAZE);
-  const rows = [0, 1, 2].map(i => row(scene, i)), flood = water(scene), bike = rider(scene), lorry = truck(scene);
-  const spare = make => Array.from({ length: SPARES }, () => make(scene));
+  const rows = [0, 1, 2].map(i => row(scene, i)), flood = water(scene), bike = rider(scene), lorry = outlined(truck(scene));
+  const spare = make => Array.from({ length: SPARES }, () => outlined(make(scene)));
   const spares = { hole: spare(branch), walker: spare(walker) };
   let back = 0;
 
@@ -37,6 +43,7 @@ export function stage(canvas, calm, lost, best) {
       if (kind == 'truck' || ahead > AHEAD || ahead < -BEHIND) continue;
       const thing = spares[kind][i % SPARES];
       thing.root.visible = true;
+      thing.show(ahead);
       thing.root.position.set(LANE[kind], kind == 'hole' ? waterY(state) + swellAhead(state, part, ahead) * RISE : roadY(state, spot), along(spot));
       if (kind == 'hole') thing.apply(time, calm);
       else thing.apply({ cross: met == 'splash', glad: met == 'thanks' }, time, calm);
@@ -58,6 +65,7 @@ export function stage(canvas, calm, lost, best) {
 
       const ahead = truckAhead(state, between), spot = Math.max(pos + ahead * METRE, 0);
       lorry.root.visible = state.wave > 0 && ahead > GONE;
+      lorry.show(ahead);
       lorry.root.position.set(LANE.truck, roadY(state, spot), along(spot));
       lorry.apply(waterY(state) - roadY(state, spot), time, calm);
 
