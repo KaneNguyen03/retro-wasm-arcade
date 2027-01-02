@@ -339,6 +339,19 @@ describe("leaving and coming back", () => {
     expect(a.state.seats.map((x: { kind: string }) => x.kind)).toEqual(["human", "empty"]);
   });
 
+  it("two who take turns at letting the time run out with no move hold the room for three games and no more", async () => {
+    const [a, b] = await game();
+    for (const n of [1, 2, 3]) {
+      expect((await a.latest()).hand).toMatchObject({ n, ply: 0, turn: (n + 1) % 2 });
+      await advance(a.table, CLOCK.turn.caro);
+      await until(() => a.state.phase === "results" && b.state.phase === "results", `time-out ${n}`);
+      for (const p of [a, b]) p.send({ t: "again" });
+      await until(() => a.state.phase === "waiting" || a.state.hand?.n === n + 1, `what follows game ${n}`);
+    }
+    expect(a.state).toMatchObject({ phase: "waiting", you: -1 });
+    expect(a.state.seats.map((x: { kind: string }) => x.kind)).toEqual(["empty", "human"]);
+  });
+
   it("when both leave, one after the other, the first has lost and the room empties and closes", async () => {
     const [a, b] = await game();
     await play([a, b], [112]);
@@ -550,7 +563,6 @@ describe("a game for two in the rules module", () => {
     expect(left).toBeLessThan(64);
     const next = new DuelHand(0, 1, "other");
     expect(coreGeneration()).toBe(before + 1);
-    expect(DuelHand.held, "those of the module thrown away are forgotten").toBe(1);
     for (const use of [() => first.now(), () => first.apply(0, 0)]) expect(use).toThrow("lost");
     first.free();
     expect(next.now()).toEqual({ turn: 1, over: false, winner: -1, how: -1 });

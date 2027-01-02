@@ -17,13 +17,19 @@ const node = () => {
     replaceChildren() {
       one.children = [];
     },
-    focus() {},
+    focus() {
+      focused = one;
+    },
+    select() {
+      selected = one;
+    },
     getBoundingClientRect: () => ({ left: 300, top: 0, right: 346, bottom: 46 }),
   };
   made.push(one);
   return one;
 };
 const byId = id => made.findLast(one => one.id == id);
+let focused = null, selected = null, coarse = false;
 let heard = {}, frames = [], now = 1000, stored = {}, returned = false;
 const listen = (type, fn) => (heard[type] ??= []).push(fn);
 
@@ -31,13 +37,16 @@ Object.defineProperty(globalThis, 'performance', { value: { now: () => now } });
 Object.assign(globalThis, {
   window: globalThis,
   document: { documentElement: {}, head: node(), body: node(), hidden: false, createElement: node, querySelector: () => byId('main'), addEventListener: listen },
-  location: { search: '', reload() {} },
+  location: { origin: 'https://localhost', pathname: '/choi/demo/', search: '', reload() {} },
   localStorage: { getItem: key => stored[key] ?? null, setItem(key, value) { stored[key] = value; } },
-  matchMedia: () => ({ matches: false }),
+  matchMedia: what => ({ matches: coarse && what.includes('coarse') }),
   requestAnimationFrame: fn => frames.push(fn),
   addEventListener: listen,
 });
+Object.defineProperty(globalThis, 'navigator', { value: {}, writable: true });
 const { play } = await import('../client/play.js');
+const { dayOf, roundOfDay } = await import('../client/daily.js');
+const { WORDS } = await import('../client/words.js');
 
 const TEXT = { en: { title: 'Demo', how: 'Do this', alone: 'One', pair: 'Two' }, vi: { title: 'Thử', how: 'Làm thế này', alone: 'Một', pair: 'Hai' } };
 const send = (type, more = {}) => {
@@ -574,4 +583,382 @@ test('one person pauses with one tap, in a game for two as well, and that tap is
     assert.ok(!byId('panel').hidden);
     assert.deepStrictEqual(log, ['drop false']);
   }
+});
+
+const KEY = 'retro-wasm-arcade:choi.demo';
+const NOON = Date.UTC(2027, 0, 2, 5), DAY = dayOf(NOON), TODAY = roundOfDay('demo', DAY);
+const on = (what, more = {}) => ({ target: { closest: wanted => (wanted.split(', ').includes(what) ? {} : null) }, ...more });
+const at = async (ms, work) => {
+  const real = Date.now;
+  Date.now = () => ms;
+  try {
+    return await work();
+  } finally {
+    Date.now = real;
+  }
+};
+function deal(search, give = {}) {
+  const dealt = [], stages = [];
+  const opened = open(search, { end: 3, ...give, game: {
+    create: (seed, { round, two, query }) => (dealt.push({ seed, round, two, query }), { ticks: 0, ended: '' }),
+    stage: (...all) => (stages.push(all[3]), { free() {} }),
+    ...give.game,
+  } });
+  const finish = () => {
+    finger('pointerdown', 1);
+    finger('pointerup', 1);
+    for (let i = 0; i < 40 && byId('card').hidden; i++) run();
+    assert.ok(!byId('card').hidden);
+  };
+  return { ...opened, dealt, stages, finish, chips: () => opened.shell.lines.children.map(line => line.textContent) };
+}
+const settle = () => new Promise(done => setImmediate(done));
+const press = async () => {
+  pass(450);
+  byId('dare').onclick();
+  await settle();
+};
+
+test('today\'s round: the seed of the day, round 2, the same again, and a free round for the game', () => at(NOON, () => {
+  for (const search of ['?ngay', '?ngay=', '?fbclid=x.1&ngay&utm_source=zalo', '?ngay=0&zarsrc=30', '?ngay&thach=5.1', '?thach=&ngay']) {
+    const { dealt, stages, chips, rows, finish } = deal(search);
+    run();
+    assert.deepStrictEqual(chips(), ['', WORDS.vi.ofDay, WORDS.vi.start, 'Làm thế này'], search);
+    finish();
+    assert.deepStrictEqual(chips().slice(0, 2), ['', '']);
+    assert.deepStrictEqual(rows(), ['Points', '7', 'Hôm nay', '7', 'Kỷ lục', '7']);
+    byId('again').onclick();
+    assert.deepStrictEqual([dealt, stages, globalThis.choi], [[1, 2].map(() => ({ ...TODAY, two: false, query: null })), [false], undefined], search);
+    assert.deepStrictEqual(JSON.parse(stored[`${KEY}.ngay`]), { v: 1, day: DAY, best: 7 });
+    assert.deepStrictEqual(JSON.parse(stored[KEY]), { v: 1, best: 7 });
+  }
+}));
+
+test('a challenge: its seed and round, the score to beat, and a badge only for more', () => {
+  for (const [score, topped, won] of [[41, true, false], [42, true, false], [43, true, true]]) {
+    for (const search of ['?thach=4294967295.7.42', '?gclid=1&thach=4294967295%2E7%2E42&utm_medium=a.b', '?thach=4294967295.7.42&ngay']) {
+      const { dealt, chips, rows, finish } = deal(search, { score });
+      run();
+      assert.deepStrictEqual(chips(), ['', 'Bạn được thách: vượt mốc 42', WORDS.vi.start, 'Làm thế này']);
+      finish();
+      assert.deepStrictEqual(rows(), ['Points', '7', 'Cần vượt', '42', 'Kỷ lục', String(score)]);
+      assert.deepStrictEqual([!byId('card-best').hidden, !byId('card-won').hidden], [topped, won]);
+      assert.strictEqual(byId('card').attrs['aria-describedby'], won ? 'card-best card-won card-rows' : 'card-best card-rows');
+      byId('again').onclick();
+      assert.deepStrictEqual(dealt, [1, 2].map(() => ({ seed: 4294967295, round: 7, two: false, query: null })));
+      assert.deepStrictEqual(Object.keys(stored), [KEY], 'not the round of today');
+    }
+  }
+});
+
+test('a challenge won under the best score shows its badge alone, with one cheer; both badges cheer once, no badge not at all', () => {
+  let tones = 0;
+  const part = () => new Proxy(() => {}, { get: (_, name) => (name == Symbol.toPrimitive ? () => 1 : part()), set: () => true, apply: () => part() });
+  globalThis.AudioContext = class {
+    state = 'running';
+    sampleRate = 1;
+    currentTime = 0;
+    suspend = async () => {};
+    resume = async () => {};
+    createBuffer = () => ({ getChannelData: () => [] });
+    createGain = part;
+    createDynamicsCompressor = part;
+    createBiquadFilter = part;
+    createOscillator = () => (tones += 1, part());
+  };
+  try {
+    for (const [best, mark, marks, badges, notes] of [[50, 3, false, [true, false], 3], [2, 3, false, [false, false], 3], [50, 9, true, [true, true], 0]]) {
+      const { rows, finish } = deal(`?thach=5.1.${mark}`, { stored: { [KEY]: JSON.stringify({ v: 1, best }) } });
+      tones = 0;
+      finish();
+      assert.deepStrictEqual([byId('card-marks').hidden, [byId('card-best').hidden, byId('card-won').hidden], tones, rows().at(-1)], [marks, badges, notes, String(Math.max(best, 7))]);
+    }
+  } finally {
+    delete globalThis.AudioContext;
+  }
+});
+
+test('a malformed challenge opens the page as without it', () => {
+  for (const bad of ['', '5', '5.1', '5.1.', '.1.4', '5..4', '5.1.4.', '5.1.4.2', '5.0.4', '5.1000.4', '5.1.0', '5.1.10000000', '4294967296.1.4', '99999999999.1.4', '-5.1.4', '5.-1.4', '5.1.-4', '5.1.4e3', '0x5.1.4', '5,1,4', '5.1.4 ', ' 5.1.4', '+5.1.4', '5.1.4%0A', '٥.1.4', 'a.b.c', '1.5.1.4']) {
+    const { dealt, chips, rows, finish } = deal(`?thach=${bad}`);
+    run();
+    assert.deepStrictEqual(chips(), ['', WORDS.vi.start, 'Làm thế này'], bad);
+    finish();
+    byId('again').onclick();
+    assert.deepStrictEqual(dealt.map(one => one.round), [1, 2], bad);
+    assert.strictEqual(rows().length, 4);
+  }
+});
+
+test('a challenge passes nothing else of the address to the game, and the round of today in a link counts as today', () => at(NOON, () => {
+  const foreign = deal('?thach=5.1.40&guest=20&round=9');
+  assert.deepStrictEqual(foreign.dealt, [{ seed: 5, round: 1, two: false, query: null }]);
+  const { chips, rows, finish } = deal(`?thach=${TODAY.seed}.2.5`);
+  assert.strictEqual(chips()[1], 'Bạn được thách: vượt mốc 5');
+  finish();
+  assert.deepStrictEqual(rows(), ['Points', '7', 'Cần vượt', '5', 'Kỷ lục', '7']);
+  assert.strictEqual(JSON.parse(stored[`${KEY}.ngay`]).best, 7);
+  deal(`?thach=${TODAY.seed}.3.5`).finish();
+  assert.ok(!stored[`${KEY}.ngay`]);
+}));
+
+test('with ?seed= a challenge adds only its score to beat, and ?ngay nothing', () => {
+  const both = deal('?seed=9&round=3&thach=5.1.6&ngay', { game: { pair: true } });
+  run();
+  assert.deepStrictEqual(both.chips(), ['', 'Bạn được thách: vượt mốc 6', WORDS.vi.start, 'Làm thế này']);
+  both.finish();
+  assert.deepStrictEqual(both.rows(), ['Points', '7', 'Cần vượt', '6', 'Kỷ lục', '0']);
+  assert.deepStrictEqual([byId('card-best').hidden, byId('card-won').hidden, byId('dare').hidden, both.stages], [true, false, true, [true]]);
+  byId('again').onclick();
+  assert.deepStrictEqual(both.dealt.map(({ seed, round, query }) => [seed, round, query.get('thach')]), [[9, 3, '5.1.6'], [9, 4, '5.1.6']]);
+  assert.deepStrictEqual(stored, {});
+  const day = deal('?seed=9&ngay', { game: { pair: true } });
+  assert.ok(day.shell.lines.children.some(line => line.id == 'pick'));
+  assert.deepStrictEqual(day.dealt.map(({ seed, round }) => [seed, round]), [[9, 1]]);
+});
+
+test('the day is the one in Vietnam, read once when the page opens', async () => {
+  const zone = process.env.TZ;
+  try {
+    for (const name of ['America/Los_Angeles', 'Pacific/Kiritimati', 'UTC']) {
+      process.env.TZ = name;
+      const midnight = Date.UTC(2027, 0, 2, 17);
+      for (const [ms, day] of [[midnight - 1000, DAY], [midnight, DAY + 1]]) await at(ms, () => {
+        const { dealt, finish } = deal('?ngay');
+        Date.now = () => midnight + 86400000;
+        finish();
+        assert.strictEqual(dealt[0].seed, roundOfDay('demo', day).seed, name);
+        assert.strictEqual(JSON.parse(stored[`${KEY}.ngay`]).day, day);
+      });
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test('the record of the day is kept at a pause too, and a page from yesterday leaves today\'s alone', () => at(NOON, () => {
+  const paused = deal('?ngay', { end: 50 });
+  finger('pointerdown', 1);
+  run();
+  paused.shell.letGo();
+  send('keydown', { code: 'Escape' });
+  assert.strictEqual(JSON.parse(stored[`${KEY}.ngay`]).best, 7);
+  const today = JSON.stringify({ v: 1, day: DAY + 1, best: 3 });
+  const old = deal('?ngay', { stored: { [`${KEY}.ngay`]: today } });
+  old.finish();
+  assert.strictEqual(stored[`${KEY}.ngay`], today);
+  assert.deepStrictEqual(old.rows().slice(2, 4), ['Hôm nay', '7']);
+  const more = deal('?ngay', { stored: { [`${KEY}.ngay`]: JSON.stringify({ v: 1, day: DAY, best: 90 }) } });
+  more.finish();
+  assert.deepStrictEqual(more.rows().slice(2, 4), ['Hôm nay', '90']);
+  deal('').finish();
+  assert.deepStrictEqual(Object.keys(stored), [KEY], 'a free round writes no record of the day');
+}));
+
+test('a set round is for one person: no two buttons, and a tap starts it', () => {
+  for (const search of ['?ngay', '?thach=5.1.4']) {
+    const { shell, finish } = deal(search, { game: { pair: true } });
+    assert.ok(!shell.lines.children.some(line => line.id == 'pick'));
+    finish();
+    assert.ok(!byId('dare').hidden);
+  }
+});
+
+test('the link of a free round has the seed and the round number the game got, below 2^32', async () => {
+  const links = [];
+  navigator = { clipboard: { writeText: async text => void links.push(text) } };
+  const { dealt, finish, shell } = deal('?fbclid=abc');
+  finish();
+  await press();
+  assert.deepStrictEqual([shell.lines.children[0].textContent, byId('dare').textContent, byId('dare-link').hidden], ['Đã chép link', 'Đã chép link', true]);
+  byId('again').onclick();
+  finish();
+  assert.strictEqual(byId('dare').textContent, 'Thách bạn');
+  await press();
+  assert.ok(dealt.every(({ seed }) => Number.isInteger(seed) && seed >= 0 && seed < 2 ** 32));
+  assert.deepStrictEqual(links, dealt.map(({ seed }, i) => `https://localhost/choi/demo/?thach=${seed}.${i + 1}.7`));
+  deal('?lang=en&thach=5.9.3').finish();
+  await press();
+  assert.strictEqual(links.at(-1), 'https://localhost/choi/demo/?thach=5.9.7&lang=en');
+});
+
+test('a round whose link the page would not read has no button: no score, too much of it, round 1000, two people', () => {
+  for (const [search, give] of [['', { score: 0 }], ['', { score: null }], ['', { score: 10000000 }], ['', { score: 2.5 }], ['?seed=5', {}]]) {
+    deal(search, give).finish();
+    assert.ok(byId('dare').hidden && !byId('again').hidden, JSON.stringify([search, give]));
+  }
+  const late = deal('?thach=5.999.3');
+  late.finish();
+  assert.ok(!byId('dare').hidden);
+  deal('', { game: { pair: true } });
+  byId('pick').children[1].onclick();
+  for (let i = 0; i < 40 && byId('card').hidden; i++) run();
+  assert.ok(!byId('card').hidden && byId('dare').hidden);
+});
+
+test('on a touch screen the share sheet gets one text that ends with the link; a cancelled sheet says nothing, a refused one goes on to the clipboard', async () => {
+  const { TEXT: BASKET } = await import('../client/games/ganh_hang/text.js');
+  const shared = [], copied = [];
+  const refuse = name => async () => { throw Object.assign(new Error(name), { name }); };
+  navigator = { share: async what => void shared.push(what), clipboard: { writeText: async text => void copied.push(text) } };
+  const open = () => deal('?thach=5.2.3', { score: 42, game: { text: BASKET } }).finish();
+  open();
+  await press();
+  assert.deepStrictEqual([shared, copied.length], [[], 1], 'a mouse copies');
+  coarse = true;
+  try {
+    open();
+    pass(450);
+    byId('dare').onclick();
+    assert.deepStrictEqual(shared, [{ text: 'Mình đạt 42 ở trò “Lấy Bên Nào?”. Bạn chơi thử đúng màn này xem! https://localhost/choi/demo/?thach=5.2.42' }], 'at once, in the press');
+    await settle();
+    assert.deepStrictEqual([copied.length, byId('dare').textContent], [1, 'Thách bạn']);
+    navigator.share = refuse('AbortError');
+    await press();
+    assert.deepStrictEqual([copied.length, byId('dare').textContent, byId('dare-link').hidden], [1, 'Thách bạn', true]);
+    navigator.share = refuse('NotAllowedError');
+    await press();
+    assert.deepStrictEqual([copied.length, byId('dare').textContent], [2, 'Đã chép link']);
+    delete navigator.share;
+    open();
+    await press();
+    assert.strictEqual(copied.length, 3);
+  } finally {
+    coarse = false;
+  }
+});
+
+test('while the share sheet is open a second press does nothing, until it has been open for some seconds', async () => {
+  const shared = [], copied = [];
+  let close = null;
+  const busy = () => Promise.reject(Object.assign(new Error('open'), { name: 'InvalidStateError' }));
+  navigator = {
+    share: what => (shared.push(what), close ? busy() : new Promise(done => { close = done; })),
+    clipboard: { writeText: async text => void copied.push(text) },
+  };
+  coarse = true;
+  try {
+    deal('').finish();
+    await press();
+    for (const ms of [100, 450, 450, 2000]) {
+      pass(ms);
+      byId('dare').onclick();
+      await settle();
+    }
+    assert.deepStrictEqual([shared.length, copied.length, byId('dare').textContent], [1, 0, 'Thách bạn']);
+    close();
+    close = null;
+    await settle();
+    await press();
+    assert.strictEqual(shared.length, 2, 'a closed sheet can be opened again');
+    pass(200);
+    finger('pointerdown', 1);
+    finger('pointerup', 1);
+    assert.ok(!byId('card').hidden, 'a tap beside the card right after the press leaves it open');
+    pass(5000);
+    byId('dare').onclick();
+    await settle();
+    assert.deepStrictEqual([shared.length, copied.length, byId('dare').textContent], [3, 1, 'Đã chép link'], 'a sheet that never answers does not take the button away');
+  } finally {
+    coarse = false;
+  }
+});
+
+test('without a clipboard the link stands in a field in place of the button, selected, and a press or a key on it is left alone', async () => {
+  const broken = [{}, { clipboard: { writeText() { throw new Error('no'); } } }, { clipboard: { writeText: async () => { throw new Error('denied'); } } }];
+  for (const given of broken) {
+    navigator = given;
+    const { dealt, finish } = deal('');
+    finish();
+    await press();
+    const field = byId('dare-link');
+    assert.deepStrictEqual([byId('dare').hidden, field.hidden, field.readOnly, field.value], [true, false, true, `https://localhost/choi/demo/?thach=${dealt[0].seed}.1.7`]);
+    assert.ok(focused === field && selected === field);
+    let stopped = 0;
+    const more = on('#dare-link', { pointerId: 1, clientX: 0, clientY: 0, preventDefault: () => { stopped += 1; } });
+    pass(450);
+    for (const type of ['pointerdown', 'pointerup', 'contextmenu', 'selectstart', 'touchmove']) send(type, more);
+    for (const code of ['Space', 'Enter', 'Escape', 'KeyC']) send('keydown', { ...more, code });
+    assert.deepStrictEqual([stopped, byId('card').hidden, byId('panel').hidden, dealt.length], [0, false, true, 1]);
+    for (const type of ['contextmenu', 'selectstart', 'touchmove']) send(type, { preventDefault: () => { stopped += 1; } });
+    assert.strictEqual(stopped, 3, 'elsewhere as before');
+    byId('again').onclick();
+    finish();
+    assert.deepStrictEqual([byId('dare').hidden, byId('dare-link').hidden], [false, true]);
+  }
+});
+
+test('an answer that comes after "play again" changes nothing on the next card', async () => {
+  for (const good of [true, false]) {
+    let answer = null;
+    navigator = { clipboard: { writeText: () => new Promise((done, fail) => { answer = good ? done : fail; }) } };
+    const { finish, shell } = deal('');
+    finish();
+    await press();
+    byId('again').onclick();
+    finish();
+    answer();
+    await settle();
+    assert.deepStrictEqual([byId('dare').hidden, byId('dare-link').hidden, byId('dare').textContent, shell.lines.children[0].textContent], [false, true, 'Thách bạn', '']);
+  }
+});
+
+test('a sheet left open in one round neither blocks the button of the next card nor puts its old link on the clipboard', async () => {
+  const shared = [], copied = [], refuse = [];
+  navigator = {
+    share: what => new Promise((done, fail) => (shared.push(what), refuse.push(fail))),
+    clipboard: { writeText: async text => void copied.push(text) },
+  };
+  coarse = true;
+  try {
+    const { finish } = deal('');
+    finish();
+    await press();
+    byId('again').onclick();
+    refuse[0](new Error('late'));
+    await settle();
+    assert.deepStrictEqual(copied, []);
+    finish();
+    await press();
+    byId('again').onclick();
+    for (let i = 0; i < 3; i++) run();
+    pass(450);
+    finish();
+    await press();
+    assert.strictEqual(shared.length, 3);
+  } finally {
+    coarse = false;
+  }
+});
+
+test('a press on the button inside the guard time does nothing and starts the guard again', async () => {
+  const links = [];
+  navigator = { clipboard: { writeText: async text => void links.push(text) } };
+  deal('').finish();
+  for (let i = 0; i < 4; i++) {
+    pass(250);
+    byId('dare').onclick();
+  }
+  finger('pointerdown', 1);
+  finger('pointerup', 1);
+  await settle();
+  assert.deepStrictEqual([links.length, byId('card').hidden], [0, false]);
+  await press();
+  assert.strictEqual(links.length, 1);
+});
+
+test('a tap on the card beside its buttons does nothing, one beside the card plays again, and the focus starts on "play again"', () => {
+  const { dealt, finish } = deal('');
+  finish();
+  assert.ok(focused === byId('again'));
+  pass(450);
+  const kept = [];
+  for (const type of ['pointerdown', 'mousedown']) send(type, on('#card', { pointerId: 1, clientX: 0, clientY: 0, preventDefault: () => kept.push(type) }));
+  assert.deepStrictEqual([byId('card').hidden, dealt.length, kept], [false, 1, ['pointerdown', 'mousedown']]);
+  const inCard = part => ({ target: { closest: wanted => (wanted.split(', ').some(one => ['#card', part].includes(one)) ? {} : null) } });
+  for (const where of [inCard('#dare-link'), inCard('button'), {}]) send('mousedown', { ...where, preventDefault: () => kept.push('more') });
+  assert.strictEqual(kept.length, 2, 'the field, a button and the page beside the card keep their mouse');
+  finger('pointerdown', 2);
+  assert.deepStrictEqual([byId('card').hidden, dealt.length], [true, 2]);
 });

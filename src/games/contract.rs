@@ -21,6 +21,7 @@ fn input(step: usize, field: macroquad::prelude::Vec2) -> Input {
         pointer_pressed: step % 3 == 0,
         pointer_down: step % 3 < 2,
         stick: k % 2 == 0,
+        touch: k % 3 == 0,
     }
 }
 

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { hands } from '../client/games/hung_mua_dot/hands.js';
 import { landings, rainLevel, slosh } from '../client/games/hung_mua_dot/hear.js';
 import { AWAY, COLS, FLOOD, NIGHT, POTS, WARN, create, step } from '../client/games/hung_mua_dot/rules.js';
-import { FALL, above, columnAt, columnX, daylight, fallen, fill, fingerX, fov, landing, shake, trip } from '../client/games/hung_mua_dot/view.js';
+import { CAMERA, EAVE, FALL, above, columnAt, columnX, daylight, fallen, fill, fingerX, fov, landing, shake, trip } from '../client/games/hung_mua_dot/view.js';
 
 const SCREENS = [[390, 844], [360, 640], [844, 390], [1280, 800], [820, 1180]];
 
@@ -114,5 +114,17 @@ test('while a finger drags, the keys do not take the tile, and the other way rou
     assert.deepStrictEqual([hand.busy(first), hand.busy(second)], [false, true]);
     hand.release();
     assert.strictEqual(hand.busy(second), false);
+  }
+});
+
+test('on an upright screen the ridge stands below the bars and the line on how to play, and the jar above the edge', () => {
+  const page = (width, height, y, z) => {
+    const [, high, back] = CAMERA.at, [, middle] = CAMERA.to, up = above(width / height), long = Math.hypot(middle - high, back);
+    const [down, away] = [(middle - high) / long, -back / long], [dy, dz] = [y - high - up, z - back];
+    return height / 2 * (1 - (dz * down - dy * away) / (dy * down + dz * away) / Math.tan(fov(width / height) * Math.PI / 360));
+  };
+  for (const [width, height] of [[820, 1180], [834, 1194], [1024, 1366], [390, 844]]) {
+    assert.ok(page(width, height, EAVE + 1.19, -1.52) >= 126, `${width}x${height}: the ridge`);
+    assert.ok(page(width, height, -1.2, 2.3) <= height, `${width}x${height}: the jar`);
   }
 });

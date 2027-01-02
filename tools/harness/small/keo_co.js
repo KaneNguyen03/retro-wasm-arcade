@@ -7,18 +7,18 @@ const still = (s) => [s.slips, s.score];
 
 const MID_RALLY = (s) => {
   Object.assign(s, { pos: 500, rest: 0, took: -1, left: 2600, won: [2, 1], rally: 5, score: 31 });
-  s.sides[0] = { act: "sharp", since: 9, deaf: 0 };
-  s.sides[1] = { act: "", since: 90, deaf: 0 };
+  Object.assign(s.sides[0], { act: "sharp", since: 9, deaf: 0 });
+  Object.assign(s.sides[1], { act: "", since: 90, deaf: 0 });
   s.waves = [{ at: 1500, way: -1, pace: 100, force: 2000, over: 0, lead: -99, chick: false }];
 };
 const COVER = (s) => {
   Object.assign(s, { pos: 500, rest: 0 });
-  s.sides[0] = { act: "sharp", since: 9, deaf: 0 };
+  Object.assign(s.sides[0], { act: "sharp", since: 9, deaf: 0 });
   s.waves = [{ at: 2600, way: -1, pace: 100, force: 2000, over: 0, lead: -99, chick: false }];
 };
 const DUCK_AND_WAVE = (s) => {
   Object.assign(s, { pos: -300, rest: 0, left: 2000, won: [1, 2] });
-  s.sides = [0, 1].map(() => ({ act: "", since: 90, deaf: 0 }));
+  for (const one of s.sides) Object.assign(one, { act: "", since: 90, deaf: 0 });
   s.waves = [
     { at: 2100, way: 1, pace: 48, force: 0, over: 0, lead: -99, chick: true },
     { at: -1800, way: -1, pace: 90, force: 1800, over: 0, lead: -99, chick: false },
@@ -26,22 +26,22 @@ const DUCK_AND_WAVE = (s) => {
 };
 const TWO_WAVES = (s) => {
   Object.assign(s, { pos: -900, rest: 0, won: [1, 1] });
-  s.sides[0] = { act: "slip", since: 9, deaf: 1 };
-  s.sides[1] = { act: "", since: 90, deaf: 0 };
+  Object.assign(s.sides[0], { act: "slip", since: 9, deaf: 1 });
+  Object.assign(s.sides[1], { act: "", since: 90, deaf: 0 });
   s.waves = [1, -1].map((way) => ({ at: way * 2300, way, pace: 80, force: 1600, over: 0, lead: -99, chick: false }));
 };
 const TAP_NOW = (s) => {
   Object.assign(s, { pos: 0, rest: 0 });
-  s.sides = [0, 1].map(() => ({ act: "", since: 90, deaf: 0 }));
+  for (const one of s.sides) Object.assign(one, { act: "", since: 90, deaf: 0 });
   s.waves = [{ at: 3650, way: 1, pace: 68, force: 1400, over: 0, lead: -99, chick: false }];
 };
 const YANKED = (s) => {
   Object.assign(s, { pos: 900, rest: 0, mud: [[-3300, -2600], [2600, 3300]] });
-  s.sides[0] = { act: "heave", since: 50, deaf: 0 };
-  s.sides[1] = { act: "yank", since: 9, deaf: 1 };
+  Object.assign(s.sides[0], { act: "heave", since: 50, deaf: 0 });
+  Object.assign(s.sides[1], { act: "yank", since: 9, deaf: 1 });
   s.waves = [];
 };
-const WAITING = (s) => !s.ended && !s.rest && !s.sides[0].deaf && s.waves.some((w) => !w.chick && w.way > 0 && 4200 - w.at <= Math.min(1000, 11 * (w.pace >> 1)));
+const WAITING = (s) => !s.ended && !s.rest && !s.sides[0].deaf && !(/heave|sharp/.test(s.sides[0].act) && s.sides[0].since < 10) && s.waves.some((w) => !w.chick && w.way > 0 && 4200 - w.at <= Math.min(1000, 11 * (w.pace >> 1)));
 
 async function play(g) {
   const until = Date.now() + 400000;
@@ -55,14 +55,31 @@ async function play(g) {
   throw new Error("keo_co: the scripted round did not end in 400 seconds");
 }
 
-async function free(g, key = "KeyF") {
-  const until = Date.now() + 400000;
-  while (Date.now() < until) {
-    if (await g.page.evaluate(() => !document.querySelector("#card").hidden)) return;
-    await g.page.keyboard.press(key);
-    await g.wait(560);
+const FINISH = async (most) => {
+  const ask = window.requestAnimationFrame.bind(window), time = performance.now.bind(performance);
+  const over = () => !document.querySelector("#card").hidden, words = [...document.querySelectorAll("#shouts b:not(.who):not(.far)")];
+  let skipped = 0, kept = [];
+  performance.now = () => time() + skipped;
+  window.requestAnimationFrame = (one) => (kept ? kept.push(one) : ask((at) => one(at + skipped)));
+  await new Promise((done) => ask(() => ask(done)));
+  for (let frame = 0; frame < most && !over(); frame++) {
+    ["KeyF", "KeyJ"].forEach((code, who) => {
+      if (!["Chạm!", "Tap!"].includes(words[who].textContent)) return;
+      for (const type of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
+    });
+    const due = kept;
+    kept = [];
+    skipped += 50;
+    for (const one of due) one(performance.now());
   }
-  throw new Error("keo_co: the round without a seed did not end in 400 seconds");
+  const due = kept;
+  kept = null;
+  for (const one of due) window.requestAnimationFrame(one);
+  return over();
+};
+
+async function free(g) {
+  if (!(await g.page.evaluate(FINISH, 2400))) throw new Error("keo_co: the round without a seed did not end within 2400 frames of 50 ms");
 }
 
 async function pictures(first, open) {
@@ -145,17 +162,18 @@ async function checks(g, fail, open) {
   await both.page.click("#pick button:nth-child(2)");
   await both.freeze(true);
   await both.change((s) => {
-    s.sides = [0, 1].map(() => ({ act: "", since: 90, deaf: 0 }));
+    for (const one of s.sides) Object.assign(one, { act: "", since: 90, deaf: 0 });
     Object.assign(s, { waves: [], rest: 0, pos: 0 });
   });
-  await both.page.touchscreen.tap(195, 700);
-  await both.page.touchscreen.tap(195, 260);
+  const fingers = await both.page.context().newCDPSession(both.page), thumbs = [{ x: 195, y: 700, id: 0 }, { x: 195, y: 260, id: 1 }];
+  for (const touchPoints of [thumbs.slice(0, 1), thumbs]) await fingers.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
   const acts = await both.change((s) => s.sides.map((one) => one.act));
-  if (String(acts) != "slip,slip") fail(`early taps of two people at the two short edges gave ${acts}, not a slip on each side`);
+  await fingers.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  if (String(acts) != "slip,slip") fail(`two thumbs held down together at the two short edges gave ${acts}, not a slip on each side`);
   await both.close();
   const pair = await open(390, 844, {}, false);
   await pair.page.click("#pick button:nth-child(2)");
-  await free(pair, "KeyJ");
+  await free(pair);
   const rows = await pair.card(), kept = await pair.kept("keo_co");
   if (rows.length != 2) fail(`the card of a two-person round has ${rows.length} rows, not 2: ${rows.join(", ")}`);
   if (kept !== null || (await pair.page.isVisible("#card .fresh"))) fail(`a two-person round kept or marked a best score (${kept})`);

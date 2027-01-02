@@ -1,7 +1,8 @@
 # 0018. Small games live in one package at `/choi/`
 
 - Status: Accepted; amended 2027-01-01 (the home page and its covers, one shared
-  file, and the bar in a round for two, below)
+  file, and the bar in a round for two, below) and 2027-01-02 (link previews,
+  set rounds)
 - Date: 2026-12-31
 - Source: the owner's approval of the small-games plan on 2026-12-31; the pull request that adds `pages/choi/`
 
@@ -101,8 +102,12 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
 - A new small game adds: its folder `client/games/<id>/`, its entry at the top
   of `games.js`, its rules test `test/<id>.rules.test.js` (which also compares
   its words in both languages through `test/words.js`; a test fails when the
-  call is missing), its file `tools/harness/small/<id>.js` and its cover with
-  the entry in `covers/manifest.json`. Nothing else needs an edit: no new
+  call is missing), its file `tools/harness/small/<id>.js`, its cover with
+  the entry in `covers/manifest.json` and its link preview with the entry in
+  `previews/manifest.json`. That takes two pushes: the first with
+  `listed: false`, whose `pictures` job makes the cover and the preview; the
+  second commits both with their entries and `listed: true` (the amendment on
+  link previews). Nothing else needs an edit: no new
   package, no change in `src/`, `crates/` or `server/`, in the shell, in
   another game or in the check.
 - The browser check plays any game. A game's file in `tools/harness/small/`
@@ -318,3 +323,109 @@ One person, and every game without `pair`, pauses with one tap as before. Not
 done: the button in the middle of a long edge (in Rải Thóc it would lie on the
 board) and a results card turned to the far player in the shell (Giật Dây
 turns its own words).
+
+## Amendment (2027-01-02): link previews
+
+Players send links by Zalo and Messenger, which showed a bare address. Every
+game's page and `/choi/` now carry Open Graph tags and `twitter:card` in the
+HTML as sent, written by `site.mjs` from `games.js` (the Vietnamese name and
+`how`); `404.html` has none. The tags are Vietnamese also for a link with
+`lang=en`, because the page is one static file. Width and height of the
+picture are given: without them the first person who sends an address sees no
+picture, and a link that carries a round is a new address each time.
+
+**No page under `/choi/` names its own address**: no `og:url`, no
+`rel=canonical`. A static page could only name it without the query, and
+Facebook, Safari and Chrome would pass that one on and lose the round.
+
+**The pictures are the second exception for picture files in `pages/`.** A
+link preview is a JPEG of 1200 by 630, at most 120,000 bytes, in
+`pages/choi/previews/` and nowhere else, `<id>.jpg` for a listed game and
+`choi.jpg` for the home page, named in the folder's `manifest.json` with the
+same fields as a cover. `preview()` in `tools/harness/lib/cover.js` composes
+it from covers in the check's Chromium: the paper and the checkered strip of
+`/choi/`, one cover in the middle square, or for `choi.jpg` eight in two rows
+of four, of which a square cut keeps the four in the middle.
+It has no text. The rules for covers did not change.
+
+- The part of the `pictures` job that plays a game makes its cover and, from
+  that very file, its preview, also for a draft: `covers/<id>.webp` and
+  `previews/<id>.jpg` in one artifact. Commit the two together. A cover made
+  again is seldom the same byte for byte, so a pair from two runs does not fit:
+  the preview's entry records the sha256 of its cover (`cover`), and a test
+  fails when `covers/<id>.webp` is another. A draft's page shows the picture of
+  `/choi/`; a listed game without its preview fails a test that names the file.
+- The last part also composes every preview from the committed covers, in
+  `committed/previews/` of its artifact: what the committed pictures come to
+  after a change to `preview()`.
+- `choi.jpg` shows the eight ids that its manifest entry lists (`covers`),
+  whatever the order of `games.js`, and is not held against their covers. A new
+  game leaves it alone. For a fresh one, change the list, push, and commit
+  `committed/previews/choi.jpg` of that run. Removing a listed game that is in
+  the list needs the same: another id in its place and the new `choi.jpg`.
+- The tag names the picture by its public address, one constant in `site.mjs`,
+  with `?v=` and the first 8 characters of its sha256, because Facebook keeps
+  a picture by its address. A trial deployment names the live picture too.
+- The guards are those of the covers: `scripts/guardrails.sh` (folder, real
+  file, plain lower-case name, type, size, a name in the manifest) and
+  `checkPages` (the sha256). `scripts/pages-check.sh` holds every built page to
+  its tags, to `noindex`, to having no address of its own, and to a picture
+  that is in the build at the right size (`pages/choi/previews.mjs`).
+- What Zalo and Facebook show cannot be checked here; it is looked at by hand
+  after a deploy. The score is not in the preview: that would need a server
+  call for each link.
+
+## Amendment (2027-01-02): set rounds, the round of the day and a challenge
+
+Players send links, and had no reason to come back. A **set round** is a round
+whose start is given by the address. Every game has it, without an option:
+
+- `?ngay` is today's round of the game, the same for everyone. The day is the
+  number of days since 1970 in Vietnam (UTC+7), read once when the page opens.
+  Its seed is a hash of the game's id and the day, its round number is 2 (in
+  round 1 the court of Cầu Bay is the same for every seed).
+- `?thach=<seed>.<round>.<score>` is a friend's round with the score to beat:
+  three whole numbers in plain digits, the seed below 2^32, the round 1 to 999,
+  the score 1 to 9,999,999. Any other value is ignored as a whole.
+- `seed` goes before `thach`, `thach` before `ngay`; other parameters change
+  nothing. With `?seed=` a challenge adds only its score to beat and takes the
+  two buttons of a `pair` game away.
+
+For the game a set round is a free round: `query` is null, there is no
+`window.choi`, and the best score is kept. "Play again" plays the same seed and
+round number again. It is for one person. Every round, also a free one, has a
+seed below 2^32, cut before `create`, so that the link on the results card
+("Thách bạn") holds exactly what the game got. `client/daily.js` has the day,
+the hash, the game of the day and the reader of `thach`.
+
+The best score of the day is one key per game, `choi.<id>.ngay`, with
+`{ v, day, best }`, so nothing piles up. It counts only on its own day, and an
+earlier day never overwrites a later one. A device whose clock once ran ahead
+therefore keeps no record of the day until that day has come.
+
+`/choi/` shows the game of the day in a band above the tiles. The listed games
+are split in two halves by a hash of their id, for even and for odd days; of
+the half whose day it is, the one with the highest hash of id and day is
+chosen. So no game comes two days in a row, and a new game changes a day only
+by being chosen. Day modulo the length of the list, and the highest hash
+alone, each fail one of the two.
+
+**A score in a link can be forged, and that is accepted**: nothing is counted
+from it, it is only the number a friend tries to beat. There is still no
+server, no account, no leaderboard and no name in a link. A link made before
+the rules of a game change opens another round afterwards.
+
+What differs between two players with the same link must come from the seed,
+the round number and the state, never from a variable beside them.
+`test/same-round.test.js` plays every game of `games.js` through its `main.js`
+with a fixed list of presses, on two fresh pages and after another round, and
+compares the state after every tick. Two cases were found, both with the
+keyboard only: until #322 the torch of Thạch Sùng Ơi kept its place between
+rounds, and until #320 the key cursor of Hứng Mưa Dột kept its column.
+
+The `pictures` job plays both for the first game of each part: today's round,
+its link copied from the card, and the round of that link in English. It is red
+when the link, the rows, the badge or what is stored is wrong, when the card
+with five rows and both badges does not fit 360 by 640 or 844 by 390, when the
+link does not stand in a field after the clipboard refused, or when the band on
+`/choi/` changes its size with the name of a game.

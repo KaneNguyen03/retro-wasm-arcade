@@ -1,3 +1,9 @@
+export const LINK = {
+  how: 'Mỗi trò một hai phút, chạm là chơi, không cần đăng nhập',
+  alt: 'Hình bìa của các trò chơi nhỏ',
+  cover: 'Hình bìa trò {}',
+};
+
 export const TEXT = {
   en: {
     title: 'Small games',
@@ -9,6 +15,9 @@ export const TEXT = {
     minutes: '{} min',
     ages: 'all ages',
     best: 'Best {}',
+    today: 'Today\'s round',
+    gotToday: 'You got {} today',
+    forAll: 'The same round for everyone',
     lost: 'There is no page here',
     back: 'Small games',
   },
@@ -22,6 +31,9 @@ export const TEXT = {
     minutes: '{} phút',
     ages: 'mọi lứa tuổi',
     best: 'Kỷ lục {}',
+    today: 'Màn hôm nay',
+    gotToday: 'Hôm nay bạn được {}',
+    forAll: 'Ai cũng chơi màn này',
     lost: 'Không có trang này',
     back: 'Trò chơi nhỏ',
   },

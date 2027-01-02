@@ -6,7 +6,7 @@ import { effects } from './effects.js';
 import { minis } from './minis.js';
 import { motion } from './motion.js';
 import { LEVELS, watcher } from './quality.js';
-import { compiled } from './photo.js';
+import { compiled, warmed } from './photo.js';
 import { SIDE, COUNT, ahead, clockwise } from './ring.js';
 
 const SPECIAL = { 0: 'Start', 8: 'Isle', 16: 'Fair', 24: 'Flight', 7: 'Chance', 13: 'Chance', 19: 'Chance', 26: 'Chance', 10: 'Tax', 30: 'Tax' };
@@ -682,7 +682,7 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
 
   const look = (i, zoom = CLOSE) => { st.look = i; st.focus = i < 0 ? 0 : zoom; dirty = true; };
   const api = {
-    st, cfg, men, team, size, tick, names, info, look, cue: () => {}, graded: () => {}, passed: () => {}, lost: () => {}, back: () => {},
+    renderer, quality, st, cfg, men, team, size, tick, names, info, look, cue: () => {}, graded: () => {}, passed: () => {}, lost: () => {}, back: () => {},
     draw() { dirty = true; tick(0); },
     world: i => { const [name, , color] = WORLD[cityOf(i).id]; return { name: lang == 'vi' ? cityOf(i).name : name, color }; },
     snap(turn, zoom = 0) {
@@ -976,5 +976,6 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
   };
   view();
   await compiled(renderer, scene, camera);
+  await warmed(renderer);
   return api;
 }

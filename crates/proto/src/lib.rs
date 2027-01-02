@@ -5,7 +5,8 @@
 //! message the client sends to a table ([`ClientMsg`]) with its one writer,
 //! the one reader of what the page hands over from a table ([`Fields`]), and
 //! a table's `state` read from it: what every game says ([`TableView`]),
-//! then Tiến lên's part ([`TienLenView`]) or Poker's ([`PokerView`]); and
+//! then Tiến lên's part ([`TienLenView`]), Poker's ([`PokerView`]) or that
+//! of a game for two ([`DuelView`]); and
 //! the bomb arena online: its registered values, what a client and a room
 //! send each other ([`ArenaInput`], [`ArenaTick`], the host's
 //! [`ArenaStart`] and [`ArenaPick`], and the room's other messages,
@@ -25,6 +26,8 @@ mod arena;
 pub use arena::*;
 mod client_msg;
 pub use client_msg::{json_string, ClientMsg};
+mod duel;
+pub use duel::{DuelHand, DuelResult, DuelView, DUEL_SEATS};
 mod fields;
 pub use fields::Fields;
 mod poker;
@@ -74,6 +77,9 @@ pub const BOARD_RANK_CAP: u32 = 1000;
 /// The games that earn points, by `ArcadeGame::id`: the server keeps limits
 /// for exactly these and refuses a run of any other.
 pub const GAME_IDS: [&str; 8] = ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "bomb_factory", "solitaire", "xi_dach"];
+
+/// The hub's games that earn nothing, by `ArcadeGame::id`: the server takes no run of them.
+pub const UNSCORED_GAMES: [&str; 1] = ["caro"];
 
 /// Bomb Factory against bots: points for a bot by its level, Easy then
 /// Normal. A bot gives them once when the player's own beam knocks it out
@@ -577,7 +583,7 @@ mod tests {
     #[test]
     fn game_ids_and_poker_moves_are_distinct() {
         for (i, id) in GAME_IDS.iter().enumerate() {
-            assert!(!GAME_IDS[..i].contains(id), "{id}");
+            assert!(!GAME_IDS[..i].contains(id) && !UNSCORED_GAMES.contains(id), "{id}");
         }
         let moves = [POKER_FOLD, POKER_CHECK, POKER_CALL];
         for (i, m) in moves.iter().enumerate() {

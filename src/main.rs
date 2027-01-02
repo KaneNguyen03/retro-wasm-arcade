@@ -200,7 +200,7 @@ impl Hub {
             }
         }
         let lobby = Lobby::new();
-        let ids: Vec<&'static str> = games[..listed].iter().map(|g| g.id()).collect();
+        let ids: Vec<&'static str> = games[..listed].iter().map(|g| g.id()).filter(|id| proto::GAME_IDS.contains(id)).collect();
         Self {
             games,
             listed,
@@ -371,6 +371,9 @@ impl Hub {
         }
         let live = matches!(&self.screen, Screen::Playing(s) if !s.paused && s.outcome.is_none()) && self.transition.is_none();
         chat::end_frame(live);
+        if let (true, Screen::Playing(s)) = (live, &self.screen) {
+            device::rest(self.games[s.game].rest());
+        }
 
         // History entries stand between a run (or the open settings sheet)
         // and the page before, so Back comes to us instead of leaving: two
@@ -498,6 +501,7 @@ impl Hub {
             pointer_pressed: taps.pressed && on_field,
             pointer_down: held_this_frame(taps.down, taps.pressed) && on_field,
             stick: steered,
+            touch: self.touch_seen,
         };
 
         session.online |= game.live_while_paused();
@@ -999,8 +1003,9 @@ mod tests {
     #[test]
     fn every_game_is_listed_and_its_runs_take_a_ticket_and_are_reported() {
         let mut games = games::all();
-        assert_eq!(games::listed(&games), games.len(), "every game is listed today; one that is not must come last, where the lobby's slice leaves it out");
-        assert!(["bomb_factory", "solitaire", "xi_dach"].iter().all(|id| !games::CARD_GAMES.contains(id)), "the card hub holds the games with online rooms");
+        assert_eq!(games.iter().skip(games::listed(&games)).map(|g| g.id()).collect::<Vec<_>>(), ["caro"], "listed only where the server has rooms for two; one that is not must come last, where the lobby's slice leaves it out");
+        games.truncate(games.len() - 1);
+        assert!(["bomb_factory", "solitaire", "xi_dach"].iter().all(|id| !games::ROOM_GAMES.contains(id)), "the card hub holds the games with online rooms");
         let mut ledger = Counting::default();
         for game in &mut games {
             let (id, is_listed) = (game.id(), game.listed());

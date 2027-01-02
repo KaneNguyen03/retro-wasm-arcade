@@ -1340,7 +1340,8 @@ const wake = async () => {
   waking = false;
   if (stage || $('#start').hidden) return;
   setStage();
-  people();
+  await idle();
+  if (!$('#start').hidden) people();
 };
 const people = () => {
   const craft = craftOf(mine), pick = id => { mine = id; keep('person', id); people(); };
@@ -1510,6 +1511,7 @@ setCalm((Q.get('motion') || keep('motion')) == 'less');
 layout();
 front();
 meet.open(Q);
+if (Q.get('perf') == '1') import('./perf.js').then(({ panel }) => panel(() => board ?? stage));
 if (Q.get('go') == '1') {
   if (Object.hasOwn(MAPS, Q.get('map'))) map = Q.get('map');
   if ([2, 3, 4].includes(+Q.get('n'))) count = +Q.get('n');

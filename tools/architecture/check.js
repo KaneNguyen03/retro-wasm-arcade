@@ -6,7 +6,7 @@ const { execFileSync } = require("child_process");
 const crypto = require("crypto");
 
 const CRATES = {
-  "retro-wasm-arcade": { workspace: ["arena", "cards", "proto"] },
+  "retro-wasm-arcade": { workspace: ["arena", "boards", "cards", "proto"] },
   arena: { workspace: ["rng"], external: false },
   boards: { workspace: [], external: false },
   cards: { workspace: ["rng"], external: false },
@@ -884,8 +884,10 @@ const PAGE_FLAG = /^(\? ?)?\. board\b/;
 const PAGE_TABLES = /^arcade(Net|NetNickname|Tables)$/;
 const SMALL_GAMES = "choi";
 const SMALL_STORE = "client/store.js";
-const COVERS = "choi/covers";
-const COVER_BYTES = 40000;
+const PICTURES = [
+  { home: "choi/covers", key: "covers", what: "cover", ending: ".webp", most: 40000 },
+  { home: "choi/previews", key: "previews", what: "link preview", ending: ".jpg", most: 120000 },
+];
 const PAGE_FILE = /\.(js|mjs|json|html)$/;
 const KEPT = /localStorage|sessionStorage|indexedDB|cookie|net\.account/;
 const SHARED_KIT = ["client/kit.js", "client/parts.js", "client/quality.js", "client/bake.js"];
@@ -900,12 +902,12 @@ function pagePackageLists(pages) {
   };
 }
 
-function coverList(file) {
+function pictureList(file, key) {
   if (!fs.existsSync(file)) return { named: [] };
   try {
-    const { covers } = JSON.parse(fs.readFileSync(file, "utf8")) ?? {};
-    if (Array.isArray(covers) && covers.every((c) => typeof c?.file === "string")) return { named: covers };
-    return { named: [], broken: "its covers are no list of entries with a file" };
+    const list = (JSON.parse(fs.readFileSync(file, "utf8")) ?? {})[key];
+    if (Array.isArray(list) && list.every((c) => typeof c?.file === "string")) return { named: list };
+    return { named: [], broken: `its ${key} are no list of entries with a file` };
   } catch (e) {
     return { named: [], broken: `it cannot be read as JSON (${String(e.message).split("\n")[0]})` };
   }
@@ -913,36 +915,36 @@ function coverList(file) {
 
 function pagePictures(pages) {
   const errors = [];
-  const { named, broken } = coverList(path.join(pages, COVERS, "manifest.json"));
-  if (broken) errors.push(`pages/${COVERS}/manifest.json: ${broken}, so no cover was held against it (docs/adr/0018)`);
-  const seen = new Set();
+  const shelves = PICTURES.map((shelf) => ({ ...shelf, ...pictureList(path.join(pages, shelf.home, "manifest.json"), shelf.key), seen: new Set() }));
+  for (const { home, what, broken } of shelves) if (broken) errors.push(`pages/${home}/manifest.json: ${broken}, so no ${what} was held against it (docs/adr/0018)`);
   const look = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
       const rel = posix(path.relative(pages, p));
+      const shelf = shelves.find((s) => s.home === posix(path.dirname(rel)));
       if (e.isSymbolicLink()) {
-        if (posix(path.dirname(rel)) === COVERS) seen.add(e.name);
+        shelf?.seen.add(e.name);
       } else if (e.isDirectory()) {
         if (e.name !== "node_modules") look(p);
       } else if (PAGE_FILE.test(e.name)) {
         if (fs.readFileSync(p).includes(0)) errors.push(`pages/${rel}: a NUL byte; a page's .js, .mjs, .json and .html files are text (docs/adr/0018)`);
       } else {
-        const entry = named.find((c) => c.file === e.name);
+        const entry = shelf?.named.find((c) => c.file === e.name);
         const bytes = fs.readFileSync(p);
-        const why = posix(path.dirname(rel)) !== COVERS ? `a page holds .js, .mjs, .json and .html files, and only pages/${COVERS}/ holds pictures`
-          : !e.name.endsWith(".webp") ? "a cover is a .webp file"
-          : bytes.length > COVER_BYTES ? `${bytes.length} bytes, over the ${COVER_BYTES} of a cover`
-          : broken ? null
+        const why = !shelf ? `a page holds .js, .mjs, .json and .html files, and only ${PICTURES.map((s) => `pages/${s.home}/`).join(" and ")} hold pictures`
+          : !e.name.endsWith(shelf.ending) ? `a ${shelf.what} is a ${shelf.ending} file`
+          : bytes.length > shelf.most ? `${bytes.length} bytes, over the ${shelf.most} of a ${shelf.what}`
+          : shelf.broken ? null
           : !entry ? "its manifest.json does not name it"
           : entry.sha256 !== crypto.createHash("sha256").update(bytes).digest("hex") ? "its bytes are not the ones its manifest.json records"
           : null;
-        if (entry && posix(path.dirname(rel)) === COVERS) seen.add(e.name);
+        if (entry) shelf.seen.add(e.name);
         if (why) errors.push(`pages/${rel}: ${why} (docs/adr/0018)`);
       }
     }
   };
   look(pages);
-  for (const c of named) if (!seen.has(c.file)) errors.push(`pages/${COVERS}/manifest.json names ${c.file}, which is not there`);
+  for (const { home, named, seen } of shelves) for (const c of named) if (!seen.has(c.file)) errors.push(`pages/${home}/manifest.json names ${c.file}, which is not there`);
   return errors;
 }
 

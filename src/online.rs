@@ -1714,7 +1714,7 @@ mod tests {
     #[test]
     fn the_games_that_earn_points_are_the_games_in_the_hub() {
         let hub: Vec<&str> = crate::games::all().iter().map(|g| g.id()).collect();
-        assert_eq!(hub, proto::GAME_IDS);
+        assert_eq!(hub, [&proto::GAME_IDS[..], &proto::UNSCORED_GAMES[..]].concat());
     }
 
     #[test]

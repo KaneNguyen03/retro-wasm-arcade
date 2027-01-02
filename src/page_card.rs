@@ -121,7 +121,7 @@ mod tests {
     #[test]
     fn the_page_is_no_listed_game_and_opens_its_own_folder() {
         assert!(all().iter().all(|g| g.id() != BOARD.id));
-        assert!(all().len() < 9, "the lobby has nine number keys and the card takes the one after the games'");
+        assert!(crate::games::listed(&all()) < 9, "the lobby has nine number keys and the card takes the one after the games'");
         assert_eq!(BOARD.path, format!("{}/", BOARD.id));
     }
 

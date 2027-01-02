@@ -12,3 +12,5 @@ const whole = n => Number.isInteger(n) && n >= 1;
 export const countable = players => whole(players) || (Array.isArray(players) && players.length == 2 && players.every(whole) && players[0] < players[1]);
 
 export const sameWords = ({ en, vi }, name) => same(en, vi, name);
+
+export const plain = html => html.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code));
