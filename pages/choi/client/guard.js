@@ -10,14 +10,18 @@ const CSS = `
 #unloaded button:focus-visible, #unloaded a:focus-visible { outline: 3px solid #1f6fb0; outline-offset: 2px }
 `;
 
-function unloaded() {
-  if (document.querySelector('canvas, #unloaded')) return;
-  const lang = new URLSearchParams(location.search).get('lang') == 'en' ? 'en' : 'vi', w = WORDS[lang];
+function tell(why) {
+  if (document.querySelector('canvas')) return;
+  const lang = new URLSearchParams(location.search).get('lang') == 'en' ? 'en' : 'vi', w = WORDS[lang], told = document.querySelector('#unloaded p');
+  if (told) {
+    told.textContent = w[why];
+    return;
+  }
   document.documentElement.lang = lang;
   el('style', document.head, CSS);
   const panel = el('div', document.querySelector('main'), '', 'unloaded');
   panel.setAttribute('role', 'alert');
-  el('p', panel, w.unloaded);
+  el('p', panel, w[why]);
   el('button', panel, w.reload).onclick = () => location.reload();
   el('a', panel, w.hub).href = lang == 'en' ? '../?lang=en' : '../';
   const wait = new MutationObserver(() => {
@@ -28,5 +32,8 @@ function unloaded() {
   wait.observe(document.body, { childList: true });
 }
 
-addEventListener('load', unloaded);
-setTimeout(unloaded, SLOW_MS);
+const slow = setTimeout(() => tell('slow'), SLOW_MS);
+addEventListener('load', () => {
+  clearTimeout(slow);
+  tell('unloaded');
+});

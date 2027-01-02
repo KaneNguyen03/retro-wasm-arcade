@@ -10,6 +10,7 @@ import { HUB } from '../client/hub.js';
 import { TEXT } from '../client/text.js';
 import { TILES, link, words } from '../client/tiles.js';
 import { buildSite, cards } from '../site.mjs';
+import { countable } from './words.js';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const covers = fileURLToPath(new URL('../covers/', import.meta.url));
@@ -26,7 +27,7 @@ test('the tiles are the listed small games first, then the hub games one person 
       const { name, how, marks } = words(tile, lang);
       assert.ok(name && how && how.length <= 60 && marks.length == 3 && marks.every(mark => mark && !mark.includes('{}')), `${tile.id} ${lang}`);
     }
-    assert.ok([tile.players].flat()[0] >= 1 && tile.minutes >= 1);
+    assert.ok(countable(tile.players) && tile.minutes >= 1, tile.id);
   }
 });
 

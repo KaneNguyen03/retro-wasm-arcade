@@ -156,7 +156,7 @@ async function sharedFile(browser, server, ids, out, fail, say) {
       return answer(route);
     });
     await page.goto(`${server.url}choi/${ids[0]}/?lang=${lang}`, { timeout: WAIT_MS, waitUntil: "load" });
-    await page.waitForSelector("#unloaded button", { state: "visible", timeout: 20000 }).catch(() => fail(`${where}: no panel`));
+    await page.waitForSelector("#unloaded button", { state: "visible", timeout: 5000 }).catch(() => fail(`${where}: no panel`));
     const seen = await page.evaluate(() => ({
       lang: document.documentElement.lang,
       line: document.querySelector("#unloaded p")?.textContent,
@@ -173,6 +173,24 @@ async function sharedFile(browser, server, ids, out, fail, say) {
     say(`${where}: "${seen.line}", and the press ${again ? "loaded the game" : "did nothing"}`);
     await closed.close();
   }
+
+  const where = "the shared file held back", held = await undrawn(), page = await held.newPage();
+  await page.addInitScript(() => {
+    const later = window.setTimeout;
+    window.setTimeout = (run, ms, ...more) => later(run, ms == 15000 ? 300 : ms, ...more);
+  });
+  let letGo = null;
+  const gate = new Promise((done) => (letGo = done));
+  await page.route("**/choi/shared-*", (route) => gate.then(() => route.continue()));
+  await page.goto(`${server.url}choi/${ids[0]}/`, { timeout: WAIT_MS, waitUntil: "commit" });
+  const slow = await page.waitForFunction((line) => document.querySelector("#unloaded p")?.textContent == line, WORDS.vi.slow, { timeout: 5000 }).then(() => true, () => false);
+  if (!slow) fail(`${where}: the panel does not say "${WORDS.vi.slow}"`);
+  await page.screenshot({ path: path.join(out, "unloaded-slow-vi-360x640.png") });
+  letGo();
+  const came = await page.waitForFunction(() => document.querySelector("#pause") && !document.querySelector("#unloaded"), null, { timeout: WAIT_MS }).then(() => true, () => false);
+  if (!came) fail(`${where}: the game came and the panel stayed, or the game did not come`);
+  say(`${where}: the panel ${slow ? "says that the network is slow" : "is missing"}, and ${came ? "goes when the game comes" : "stays"}`);
+  await held.close();
 }
 
 async function played(id, game, open, fail, say) {

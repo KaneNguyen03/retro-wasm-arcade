@@ -8,11 +8,9 @@ import { GAMES } from '../client/games.js';
 import { TEXT } from '../client/text.js';
 import { WORDS } from '../client/words.js';
 import { buildSite } from '../site.mjs';
-import { sameWords } from './words.js';
+import { countable, sameWords } from './words.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-const whole = n => Number.isInteger(n) && n >= 1;
-const countable = players => whole(players) || (Array.isArray(players) && players.length == 2 && players.every(whole) && players[0] < players[1]);
 const untested = (games, dir) => games.map(game => game.id).filter(id => !existsSync(join(dir, `${id}.rules.test.js`)));
 const USED = ['../shared/client/kit.js', 'client/play.js', 'node_modules/three/build/three.core.js'];
 const bundler = (dir, files = ['shared-AAAA1111.js'], alone = files) => async ({ entryPoints, bundle, format, nodePaths, outdir, metafile, splitting, ignoreAnnotations, plugins }) => {
@@ -116,7 +114,7 @@ test('the games share exactly one file, and a new build takes the old one away',
 }));
 
 test('the build stops when a game alone changes the name of the shared file', fixture(async (dir, out) => {
-  await assert.rejects(buildSite({ dir, out, games: [DEMO], build: bundler(dir, ['shared-BBBB2222.js'], ['shared-AAAA1111.js']) }), /a game alone changes the shared file \(shared-AAAA1111\.js without the games, shared-BBBB2222\.js with them\)/);
+  await assert.rejects(buildSite({ dir, out, games: [DEMO], build: bundler(dir, ['shared-BBBB2222.js'], ['shared-AAAA1111.js']) }), /a game alone changes the shared file \(shared-AAAA1111\.js without the games, shared-BBBB2222\.js with them\).* from a package by itself .*import \* as x.* export the same name/);
 }));
 
 test('the build stops when an entry has no folder, or a folder has no entry', fixture(async (dir, out) => {

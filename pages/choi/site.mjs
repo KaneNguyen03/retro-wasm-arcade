@@ -92,7 +92,7 @@ async function bundleGames({ dir, out, ids, build }) {
     return { name: shared[0], text: built.get(shared[0]), own: id => built.get(`${id}/index.js`) };
   };
   const games = await split(ids), alone = await split(['no-game']);
-  if (games.name != alone.name) throw new Error(`pages/choi: a game alone changes the shared file (${alone.name} without the games, ${games.name} with them), so every player would download it again; let a file in client/ export what the game imports from a package`);
+  if (games.name != alone.name) throw new Error(`pages/choi: a game alone changes the shared file (${alone.name} without the games, ${games.name} with them), so every player would download it again. One of three things does this: the game imports more from a package by itself (let a file in client/ export it); a game passes on a whole module, import * as x, as a value (import its names, or let the module export one object); two files in client/ or the kit export the same name (rename one)`);
   return games;
 }
 

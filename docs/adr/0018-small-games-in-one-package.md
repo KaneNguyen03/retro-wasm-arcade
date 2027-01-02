@@ -221,8 +221,9 @@ limit has a failing self-test case. A test in `pages/choi/test/` holds the
 manifest to the tiles, one cover a tile and nothing else in the folder.
 
 The `pictures` job opens `/choi/` at four window sizes in both languages:
-every cover loads, nothing scrolls sideways, every link inside `/choi/`
-answers, the first tile opens its game and its way back returns. The hub
+every cover loads, nothing scrolls sideways, every link is at least 44 px high
+and its text keeps 4 px to its box (the lobby link also at 160 px wide), every
+link inside `/choi/` answers, the first tile opens its game and its way back returns. The hub
 games' links are followed in the full check (`choi-links`), where the hub is
 built.
 
@@ -240,8 +241,11 @@ A new game alone does not give the file a new name, so returning players keep
 the one they have. For that the empty entry exports everything of our own
 common files, used or not, and the files are imported in the order of their
 names. The build makes the shared file a second time without the games and
-stops when the two names differ: a game that needs something more from a
-package gets it through a file in `client/`. The name changes with an edit to
+stops when the two names differ. Three things do that, each with its cure: a
+game imports more from a package by itself (a file in `client/` exports it for
+the game); a game passes on a whole module, `import * as x`, its own or a
+common one, as a value (it imports the names, or the module exports one
+object); two common files export the same name (one is renamed). The name changes with an edit to
 the shell, the kit, three.js or esbuild, or when a game is the first to use a
 common file; the games of today use them all.
 
@@ -250,8 +254,8 @@ files, because a helper that only some games use gets a file of its own, and
 none at all with one game. One shared entry gives one file, 0.8 KB larger than
 the largest of those three, and 1.7 KB more with every export kept. Three.js is
 whole in it either way, because the shape kit hands it on as a namespace. With
-ten games a first game (Trốn Ngủ Trưa) is 219,963 bytes in two files where it
-was 216,075 in one; all ten are 316,599 bytes where they were 2,136,242.
+ten games a first game (Trốn Ngủ Trưa) is 220,193 bytes in two files where it
+was 216,579 in one; all ten are 317,985 bytes where they were 2,141,136.
 
 - The first picture needs two round trips one after the other: the page, then
   the shared file, which the page names first thing in its body
@@ -262,16 +266,20 @@ was 216,075 in one; all ten are 316,599 bytes where they were 2,136,242.
 - When the shared file does not load, the page shows one line, "Tải lại" and
   the way back, in its language. `client/guard.js` does it, inline in every
   game's page and without an import at run time: when the page has loaded and
-  the shell has made no canvas, the game did not start. On a network that
-  neither answers nor fails the same panel comes after 15 seconds, and goes
-  away when the game starts after all.
+  the shell has made no canvas, the game did not start. When the page is still
+  loading after 15 seconds, the same panel says that the network is slow and
+  the game is still on its way, since a first game needs longer than that under
+  about 117 kbit/s. Its line changes when the load ends without a game, and the
+  panel goes when the game comes.
 - `/choi/` and its 404 page do not use the shared file.
 - Limits, compressed (`scripts/pages-check.sh`): the shared file 230,000 bytes,
   a game's own part 40,000, both together `PAGE_GZIP_BUDGET_BYTES`.
 - The `pictures` job serves the site with the rules of `cloudflare/_headers`
   (`tools/harness/lib/headers.js`) and fails when the second game asks the
   server for the shared file again, or when, with that file blocked, the panel
-  does not appear or its button does not load the game.
+  does not appear at the load or its button does not load the game, or when,
+  with that file held back, the panel does not say that the network is slow or
+  stays after the game has come.
 - A change to the shell or the kit gives the file a new name, and every player
   downloads it once more.
 
