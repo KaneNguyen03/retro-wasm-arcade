@@ -1,6 +1,8 @@
 # Cloudflare Pages headers; scripts/deploy.sh copies this file into dist/.
-# No Cache-Control rule: Pages sends "public, max-age=0, must-revalidate"
-# with ETags on every file
+# One Cache-Control rule, for the file the small games share: its name holds a
+# hash of its content, so a browser may keep it for a year. Pages keeps
+# "no-store" on a 404, so a missing one is not kept. Every other file gets
+# Pages' own "public, max-age=0, must-revalidate" with ETags
 # (https://developers.cloudflare.com/pages/configuration/serving-pages/).
 # On the custom domain the zone raises a lower max-age to its Browser Cache
 # TTL (4 h) on the file types it caches, .js among them, but not .wasm,
@@ -11,3 +13,6 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
+
+/choi/shared-*
+  Cache-Control: public, max-age=31536000, immutable

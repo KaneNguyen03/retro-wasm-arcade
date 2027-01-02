@@ -6,6 +6,7 @@ const { chromium } = require("playwright");
 const { serve } = require("./lib/server");
 const { cover } = require("./lib/cover");
 const { ONE, readPart, share } = require("./lib/parts");
+const { headersOf } = require("./lib/headers");
 const { DRAWING } = require("./lib/drawing");
 
 const [site, out] = process.argv.slice(2, 4).map((p) => path.resolve(p || ""));
@@ -38,6 +39,19 @@ const READ = async () => {
 
 const WIDE = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
 
+const SPARE_PX = 4;
+const TIGHT = () => [...document.querySelectorAll("a")].map((a) => {
+  const box = a.getBoundingClientRect(), left = box.left + a.clientLeft, top = box.top + a.clientTop, rects = [];
+  const texts = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const range = document.createRange();
+    range.selectNodeContents(texts.currentNode);
+    rects.push(...range.getClientRects());
+  }
+  const spare = Math.min(...rects.flatMap((r) => [r.left - left, r.top - top, left + a.clientWidth - r.right, top + a.clientHeight - r.bottom]));
+  return { link: a.textContent.slice(0, 30), spare: Math.round(spare * 10) / 10, lobby: a.className == "lobby" };
+});
+
 async function homePage(browser, base, out, fail, say) {
   for (const lang of ["vi", "en"]) {
     for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]]) {
@@ -69,6 +83,17 @@ async function homePage(browser, base, out, fail, say) {
       const noticed = await page.evaluate(WIDE);
       await page.evaluate(() => document.querySelector("#proof").remove());
       if (noticed < 500) fail(`${where}: the check would not notice a page that scrolls sideways (a bar 500 px too wide measured ${noticed})`);
+      for (const { link, spare } of await page.evaluate(TIGHT)) if (!(spare >= SPARE_PX && spare < 1000)) fail(`${where}: the text of "${link}" has ${spare} px to spare in its box, under ${SPARE_PX}`);
+      const narrow = async (style) => {
+        const tag = await page.addStyleTag({ content: `.tiles .more a.lobby { width: 160px; ${style} }` });
+        const { spare } = (await page.evaluate(TIGHT)).find((a) => a.lobby);
+        await tag.evaluate((node) => node.remove());
+        return spare;
+      };
+      const roomy = await narrow(""), old = await narrow("padding: 0 16px; line-height: 1.35");
+      say(`${where}: the lobby link at 160 px wide has ${roomy} px to spare, ${old} without its room above and below`);
+      if (!(roomy >= SPARE_PX)) fail(`${where}: the lobby link does not grow with its text (${roomy} px to spare at 160 px wide)`);
+      if (!(old < SPARE_PX)) fail(`${where}: the check would not notice a link that is too tight for its text (${old} px to spare)`);
       if (!loaded) fail(`${where}: a cover did not load (${seen.covers.join(" ")})`);
       if (seen.wide > 0) fail(`${where}: the page scrolls sideways by ${seen.wide} px`);
       if (seen.lang != lang) fail(`${where}: the page is in ${seen.lang}`);
@@ -90,6 +115,82 @@ async function homePage(browser, base, out, fail, say) {
       await context.close();
     }
   }
+}
+
+async function sharedFile(browser, server, ids, out, fail, say) {
+  const { WORDS } = await import(pathToFileURL(path.join(__dirname, "../../pages/choi/client/words.js")));
+  const look = { viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, locale: "vi-VN" };
+  const asked = () => server.requests.filter((r) => /^\/choi\/shared-[^/]+$/.test(r.path)).map((r) => `${r.path} ${r.status}`);
+  const undrawn = async () => {
+    const context = await browser.newContext(look);
+    await context.addInitScript({ content: `(${DRAWING})(); window.__seen.draw(false);` });
+    return context;
+  };
+  const context = await undrawn(), counts = [];
+  for (const id of [ids[0], ids[1] ?? ids[0]]) {
+    const before = asked().length, page = await context.newPage();
+    await page.goto(`${server.url}choi/${id}/`, { timeout: WAIT_MS, waitUntil: "load" });
+    await page.waitForSelector("#pause", { timeout: WAIT_MS });
+    if (await page.$("#unloaded")) fail(`${id}: the panel for a game that did not load is up in a game that did`);
+    counts.push(asked().slice(before));
+    await page.close();
+  }
+  await context.close();
+  say(`the shared file: ${counts[0].join(", ")} for the first game, ${counts[1].join(", ") || "no request"} for the second`);
+  if (counts[0].length != 1 || !counts[0][0].endsWith(" 200")) fail(`the first game asked for the shared file ${counts[0].length} times (${counts[0].join(", ")})`);
+  if (counts[1].length) fail(`the second game asked the server for the shared file again (${counts[1].join(", ")})`);
+
+  const lost = [
+    ["vi", "no network", (route) => route.abort()],
+    ["en", "a 404 page", (route) => route.fulfill({ status: 404, contentType: "text/html", body: "<!doctype html>" })],
+  ];
+  for (const [lang, what, answer] of lost) {
+    const where = `the shared file blocked (${what}, ${lang})`, closed = await undrawn(), page = await closed.newPage();
+    page.on("dialog", (dialog) => {
+      fail(`${where}: a native dialog`);
+      dialog.dismiss();
+    });
+    let blocked = 0;
+    await page.route("**/choi/shared-*", (route) => {
+      blocked += 1;
+      return answer(route);
+    });
+    await page.goto(`${server.url}choi/${ids[0]}/?lang=${lang}`, { timeout: WAIT_MS, waitUntil: "load" });
+    await page.waitForSelector("#unloaded button", { state: "visible", timeout: 5000 }).catch(() => fail(`${where}: no panel`));
+    const seen = await page.evaluate(() => ({
+      lang: document.documentElement.lang,
+      line: document.querySelector("#unloaded p")?.textContent,
+      button: document.querySelector("#unloaded button")?.textContent,
+      low: [...document.querySelectorAll("#unloaded button, #unloaded a")].filter((one) => one.getBoundingClientRect().height < 44).length,
+    }));
+    if (!blocked) fail(`${where}: the page never asked for the shared file, so nothing was blocked`);
+    if (seen.lang != lang || seen.line !== WORDS[lang].unloaded || seen.button !== WORDS[lang].reload || seen.low) fail(`${where}: the panel shows ${JSON.stringify(seen)}`);
+    await page.screenshot({ path: path.join(out, `unloaded-${lang}-360x640.png`) });
+    await page.unroute("**/choi/shared-*");
+    await page.click("#unloaded button");
+    const again = await page.waitForFunction(() => document.querySelector("#pause") && !document.querySelector("#unloaded"), null, { timeout: WAIT_MS }).then(() => true, () => false);
+    if (!again) fail(`${where}: the press on "${seen.button}" did not load the game`);
+    say(`${where}: "${seen.line}", and the press ${again ? "loaded the game" : "did nothing"}`);
+    await closed.close();
+  }
+
+  const where = "the shared file held back", held = await undrawn(), page = await held.newPage();
+  await page.addInitScript(() => {
+    const later = window.setTimeout;
+    window.setTimeout = (run, ms, ...more) => later(run, ms == 15000 ? 300 : ms, ...more);
+  });
+  let letGo = null;
+  const gate = new Promise((done) => (letGo = done));
+  await page.route("**/choi/shared-*", (route) => gate.then(() => route.continue()));
+  await page.goto(`${server.url}choi/${ids[0]}/`, { timeout: WAIT_MS, waitUntil: "commit" });
+  const slow = await page.waitForFunction((line) => document.querySelector("#unloaded p")?.textContent == line, WORDS.vi.slow, { timeout: 5000 }).then(() => true, () => false);
+  if (!slow) fail(`${where}: the panel does not say "${WORDS.vi.slow}"`);
+  await page.screenshot({ path: path.join(out, "unloaded-slow-vi-360x640.png") });
+  letGo();
+  const came = await page.waitForFunction(() => document.querySelector("#pause") && !document.querySelector("#unloaded"), null, { timeout: WAIT_MS }).then(() => true, () => false);
+  if (!came) fail(`${where}: the game came and the panel stayed, or the game did not come`);
+  say(`${where}: the panel ${slow ? "says that the network is slow" : "is missing"}, and ${came ? "goes when the game comes" : "stays"}`);
+  await held.close();
 }
 
 async function played(id, game, open, fail, say) {
@@ -353,9 +454,9 @@ async function main() {
     process.exit(1);
   }
   const { games, home } = share(GAMES, part);
-  console.log(`small games, part ${part.part}/${part.parts}: ${[...games.map((g) => g.id), ...(home ? ["the home page"] : [])].join(", ") || "no game in this part, nothing to check"}`);
+  console.log(`small games, part ${part.part}/${part.parts}: ${[...games.map((g) => g.id), ...(home ? ["the shared file", "the home page"] : [])].join(", ") || "no game in this part, nothing to check"}`);
   if (!games.length && !home) process.exit(0);
-  const server = await serve(site);
+  const server = await serve(site, headersOf(fs.readFileSync(path.join(__dirname, "../../cloudflare/_headers"), "utf8")));
   const browser = await chromium.launch({ args: ARGS });
   const began = Date.now();
   const say = (...words) => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s`, ...words);
@@ -464,6 +565,7 @@ async function main() {
     }
     say(`${id}: checked in ${Math.round((Date.now() - opened) / 1000)} s`);
   }
+  if (home) await sharedFile(browser, server, GAMES.map((g) => g.id), out, fail, say).catch((e) => fail(`the shared file: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   if (home) await homePage(browser, server.url, out, fail, say).catch((e) => fail(`the home page: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   await browser.close();
   await server.close();
