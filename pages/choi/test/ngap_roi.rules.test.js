@@ -244,13 +244,13 @@ test('a pothole that fills the water meter drowns the engine, even when the stal
 });
 
 test('a scripted rider who sees 15 ticks late reaches street 5 on every seed, in a round of 60 to 90 seconds', t => {
-  const runs = SEEDS.map(seed => play(seed, scripted));
+  const runs = Array.from({ length: 400 }, (_, i) => play(i + 1, scripted));
   const sorted = pick => runs.map(pick).sort((a, b) => a - b);
-  const line = list => `${list[0]} / ${list[100]} / ${list.at(-1)}`;
-  const seconds = sorted(r => Math.round(r.state.tick / TICKS));
-  t.diagnostic(`lowest / middle / highest of 200: seconds ${line(seconds)}; street ${line(sorted(r => r.state.street))}; score ${line(sorted(r => r.state.score))}; presses ${line(sorted(r => r.changes.length))}`);
+  const line = list => `${list[0]} / ${list[list.length >> 1]} / ${list.at(-1)}`;
+  const ticks = sorted(r => r.state.tick);
+  t.diagnostic(`lowest / middle / highest of ${runs.length}: seconds ${line(ticks.map(tick => (tick / TICKS).toFixed(2)))}; street ${line(sorted(r => r.state.street))}; score ${line(sorted(r => r.state.score))}; presses ${line(sorted(r => r.changes.length))}`);
   assert.ok(sorted(r => r.state.street)[0] >= 5);
-  assert.ok(seconds[0] >= 60 && seconds.at(-1) <= 90, line(seconds));
+  for (const [i, { state: { tick } }] of runs.entries()) assert.ok(tick >= 60 * TICKS && tick <= 90 * TICKS, `seed ${i + 1}: ${tick} ticks`);
 });
 
 test('no constant speed, in steps of 20, scores more than four fifths of a scripted rider who reads the water', t => {

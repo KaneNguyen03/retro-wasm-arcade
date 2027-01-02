@@ -231,13 +231,16 @@ file in `tools/harness/small/` asks for (artifacts `small-games-pictures-1`
 to `-8`, kept 7 days), and fails on a page or console error, a lost picture, a page
 that scrolls, a game that does not start at the first tap or a frame in which
 nothing was drawn. It also plays each game: a scripted run to the results
-card, pause, the best score and the sound switch; the last part also checks
+card, pause, the best score and the sound switch, and for the first game of
+each part today's round and the challenge link of its card; the last part also checks
 that a second game does not download the shared file again and that a page
 without it shows its panel
 ([ADR 0018](adr/0018-small-games-in-one-package.md) lists every reason it fails). It runs as eight parts side by side, `pictures
 (1)` to `pictures (8)`, each with a limit of 25 minutes: `--part 2/8` plays
 the games of that part only, dealt out by their place in `games.js`
-(`tools/harness/lib/parts.js`), and the last part also checks the home page.
+(`tools/harness/lib/parts.js`), and the last part also checks the home page
+and makes the link previews of the committed covers (`committed/previews/` in
+its artifact). A game's part makes its cover and its link preview (`covers/`, `previews/`).
 Without `--part` the script plays everything. `check` runs the full `scripts/check.sh` (lint,
 security, test, server, build, browser, online; no step skipped). Both run on every
 pull request to `main`: when it is opened, reopened, marked ready for review

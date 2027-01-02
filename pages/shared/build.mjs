@@ -22,6 +22,7 @@ export async function buildPage({ dir, wasm, out, build, title }) {
   const { outputFiles: [script] } = await build({
     entryPoints: [at('client/play.js')],
     bundle: true,
+    external: ['./perf.js'],
     format: 'esm',
     target: 'es2022',
     minify: true,
@@ -37,5 +38,6 @@ export async function buildPage({ dir, wasm, out, build, title }) {
 
   await mkdir(out, { recursive: true });
   await writeFile(`${out}/index.html`, page);
+  await writeFile(`${out}/perf.js`, await smaller(await readFile(new URL('client/perf.js', import.meta.url), 'utf8')));
   await writeFile(`${out}/licences.txt`, `three.js\n\n${await readFile(at('node_modules/three/LICENSE'), 'utf8')}`);
 }

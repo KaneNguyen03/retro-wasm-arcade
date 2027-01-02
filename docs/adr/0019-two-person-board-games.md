@@ -1,6 +1,6 @@
 # 0019. Two-person board games run on the card tables, in the hub, and award nothing
 
-- Status: Accepted (the rules of cờ caro and the tables' side; no screen plays them yet)
+- Status: Accepted (cờ caro, on the trial site)
 - Date: 2027-01-02
 - Source: the pull request that adds `crates/boards`
 
@@ -52,6 +52,8 @@ nothing. A full board without such a row is a draw.
 - A player can ask a chess program for moves, and nothing here stops that.
   Points or a ranking for these games would need a new record and a security
   review.
+- The client links `crates/boards` to play a game again from its moves and to
+  know which squares are open. The table still decides every move.
 - A room is private, for two people, with no bots, and behind `TABLE_DUEL`. A
   move that is late loses, as does leaving; the table, not the rules, decides
   both. When nobody is there to win, or the table was away, nobody loses.

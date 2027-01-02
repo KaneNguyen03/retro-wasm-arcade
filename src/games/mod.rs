@@ -10,6 +10,7 @@ pub mod star_flock;
 pub mod tien_len;
 pub mod poker;
 pub mod bomb_factory;
+pub mod caro;
 pub mod solitaire;
 pub mod xi_dach;
 
@@ -107,6 +108,8 @@ pub struct Input {
     pub pointer_down: bool,
     /// The direction comes from the touch pad's stick.
     pub stick: bool,
+    /// A finger has touched the screen, now or before.
+    pub touch: bool,
 }
 
 pub trait ArcadeGame {
@@ -218,6 +221,12 @@ pub trait ArcadeGame {
     /// is up: an online table goes on being read.
     fn live_while_paused(&self) -> bool {
         false
+    }
+
+    /// Seconds the game can go without another frame, as nothing on it moves
+    /// (`device::rest`); 0 while something does.
+    fn rest(&self) -> f32 {
+        0.0
     }
 
     /// Leaving now gives up a hand in play (a bot plays it on): the hub asks
@@ -355,8 +364,8 @@ pub fn write_line(stats: &[Stat], out: &mut String) {
     }
 }
 
-/// The card games: the hub gives them a section of their own.
-pub const CARD_GAMES: [&str; 2] = ["tien_len", "poker"];
+/// The games the hub opens rooms of: the card games, then the games for two.
+pub const ROOM_GAMES: [&str; 3] = ["tien_len", "poker", "caro"];
 
 /// Selects the game named in a link or saved table and strips its prefix.
 pub fn card_start(start: crate::tables::Start) -> (&'static str, crate::tables::Start) {
@@ -366,6 +375,8 @@ pub fn card_start(start: crate::tables::Start) -> (&'static str, crate::tables::
             ("bomb_factory", code.to_string())
         } else if let Some(code) = s.strip_prefix("poker:") {
             ("poker", code.to_string())
+        } else if let Some(code) = s.strip_prefix("caro:") {
+            ("caro", code.to_string())
         } else {
             ("tien_len", s)
         }
@@ -388,6 +399,7 @@ pub fn open_online(id: &str, start: crate::tables::Start) {
     match id {
         "poker" => poker::open_online(start),
         "bomb_factory" => bomb_factory::open_online(start),
+        "caro" => caro::open_online(start),
         _ => tien_len::open_online(start),
     }
 }
@@ -413,5 +425,6 @@ pub fn all() -> Vec<Box<dyn ArcadeGame>> {
         Box::new(bomb_factory::BombFactory::new()),
         Box::new(solitaire::Solitaire::new()),
         Box::new(xi_dach::XiDach::new()),
+        Box::new(caro::Caro::new()),
     ]
 }

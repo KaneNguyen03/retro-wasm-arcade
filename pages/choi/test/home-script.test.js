@@ -1,5 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
+import { dayOf, gameOfDay } from '../client/daily.js';
 import { TEXT } from '../client/text.js';
 import { TILES, link, words } from '../client/tiles.js';
 
@@ -13,6 +14,9 @@ function page(search, storage) {
     card.querySelector = what => ({ '.name': card.name, '.how': card.how, '.best': card.best })[what];
     card.querySelectorAll = what => (what == '.marks i' ? card.marks : []);
   }
+  const cover = { ...node(), children: [], appendChild: child => (cover.children.push(child), child) };
+  const band = { ...node(), name: node(), line: node(), cover };
+  band.querySelector = what => ({ '.name': band.name, '.line': band.line, '.cover': cover, img: cover.children[0] ?? null })[what];
   const shown = {};
   globalThis.location = { search };
   globalThis.localStorage = storage;
@@ -20,11 +24,14 @@ function page(search, storage) {
   globalThis.document = {
     documentElement: {},
     title: '',
+    hidden: false,
+    addEventListener: (type, run) => { shown[type] = run; },
+    createElement: node,
     querySelectorAll: what => (what == '[data-t]' ? [title, lobby] : []),
     querySelector: what => (what == 'h1' ? title : null),
-    getElementById: id => cards.get(id) ?? null,
+    getElementById: id => (id == 'today-round' ? band : cards.get(id) ?? null),
   };
-  return { cards, title, lobby, shown };
+  return { cards, title, lobby, shown, band };
 }
 
 const shelf = start => {
@@ -83,4 +90,33 @@ test('a page without the tiles, as the 404 page is, gets its words and nothing e
   document.getElementById = () => null;
   await import('../client/home.js?bare');
   assert.deepStrictEqual([document.title, seen.lobby.textContent, seen.cards.get(small.id).name.textContent], [TEXT.en.title, TEXT.en.lobby, '']);
+});
+
+test('the band shows the game of today, its link and the record of today, and reads the day anew when the page comes back', async () => {
+  const noon = Date.UTC(2027, 0, 2, 5), day = dayOf(noon), ids = TILES.filter(tile => tile.small).map(tile => tile.id);
+  const [id, next] = [gameOfDay(ids, day), gameOfDay(ids, day + 1)], real = Date.now;
+  const named = (one, lang) => TILES.find(tile => tile.id == one)[lang];
+  const storage = shelf({ [`${KEY}${id}.ngay`]: JSON.stringify({ v: 1, day: day - 1, best: 80 }), [`${KEY}${id}`]: '{"v":1,"best":99}' });
+  try {
+    Date.now = () => noon;
+    const { band, shown } = page('', storage), seen = () => [band.href, band.name.textContent, band.line.textContent, band.cover.children.map(one => [one.src, one.alt])];
+    await import('../client/home.js?band-vi');
+    assert.deepStrictEqual(seen(), [`${id}/?ngay`, named(id, 'vi'), TEXT.vi.forAll, [[`covers/${id}.webp`, '']]]);
+    storage.kept.set(`${KEY}${id}.ngay`, JSON.stringify({ v: 1, day, best: 42 }));
+    shown.pageshow({ persisted: true });
+    assert.strictEqual(band.line.textContent, 'Hôm nay bạn được 42');
+    Date.now = () => noon + 86400000;
+    document.hidden = true;
+    shown.visibilitychange();
+    assert.strictEqual(band.name.textContent, named(id, 'vi'));
+    document.hidden = false;
+    shown.visibilitychange();
+    assert.deepStrictEqual(seen(), [`${next}/?ngay`, named(next, 'vi'), TEXT.vi.forAll, [[`covers/${next}.webp`, '']]]);
+    Date.now = () => noon;
+    const english = page('?lang=en', storage);
+    await import('../client/home.js?band-en');
+    assert.deepStrictEqual([english.band.href, english.band.name.textContent, english.band.line.textContent], [`${id}/?ngay&lang=en`, named(id, 'en'), 'You got 42 today']);
+  } finally {
+    Date.now = real;
+  }
 });

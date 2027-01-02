@@ -1,6 +1,11 @@
 // miniquad plugin: what the lobby needs to know about the browser and the
 // player, beyond integer storage. Rust side: src/device.rs.
 //
+//   arcade_device_rest(ms)          lets the frame loop (web/gl.js, through
+//                                   arcadeRest) wait `ms` for its next frame;
+//                                   input or a table's message (arcadeWake)
+//                                   ends the wait. A test run (?seed=) never
+//                                   waits unless window.arcade.rest is true
 //   arcade_device_lang()            1 when the page should start in Vietnamese
 //   arcade_device_page_lang(vi)     <html lang> to "vi" (1) or "en" (0)
 //   arcade_device_load_failed(text, text_len, button, button_len)
@@ -69,6 +74,10 @@
   var probe = null;
   var locked = false;
   var entered = false;
+  var seeded = /[?&]seed=/.test(window.location.search);
+  var resting = 0;
+  var waiting = null;
+  var restTimer = 0;
   var phoneSide = 0;
   var fullScale = dpi_scale;
   var GUARD = "neon-arcade-guard";
@@ -293,6 +302,9 @@
     importObject.env.arcade_device_nickname_changes = function () {
       return changes;
     };
+    importObject.env.arcade_device_rest = function (ms) {
+      resting = seeded && !(window.arcade && window.arcade.rest) ? 0 : ms;
+    };
     importObject.env.arcade_device_back_presses = function () {
       return backs;
     };
@@ -339,6 +351,28 @@
     },
   };
 
+  window.arcadeRest = function (frame) {
+    var ms = resting;
+    resting = 0;
+    if (ms <= 0) {
+      return window.requestAnimationFrame(frame);
+    }
+    waiting = frame;
+    restTimer = window.setTimeout(window.arcadeWake, ms);
+    return 0;
+  };
+  window.arcadeWake = function () {
+    var frame = waiting;
+    if (frame) {
+      waiting = null;
+      window.clearTimeout(restTimer);
+      window.requestAnimationFrame(frame);
+    }
+  };
+  ["pointerdown", "pointermove", "pointerup", "touchstart", "touchmove", "touchend", "touchcancel", "keydown", "keyup", "wheel", "resize", "focus", "blur", "popstate", "storage"].forEach(function (name) {
+    window.addEventListener(name, window.arcadeWake, { capture: true, passive: true });
+  });
+
   window.addEventListener("resize", readInsets);
   // iOS can update env() a moment after orientationchange: read again then.
   window.addEventListener("orientationchange", function () {
@@ -354,5 +388,5 @@
 
   // `name` and `version` let gl.js check this file against the crate: the wasm
   // exports `arcade_device_crate_version` (src/device.rs) with the same number.
-  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 8 });
+  miniquad_add_plugin({ register_plugin: register_plugin, name: "arcade_device", version: 9 });
 })();

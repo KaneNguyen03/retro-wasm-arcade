@@ -1,12 +1,27 @@
-import { best } from './store.js';
+import { dayOf, gameOfDay } from './daily.js';
+import { best, bestOfDay } from './store.js';
 import { TEXT } from './text.js';
 import { TILES, link, words } from './tiles.js';
 
 const lang = new URLSearchParams(location.search).get('lang') == 'en' ? 'en' : 'vi';
 const t = TEXT[lang];
 
+const small = TILES.filter(tile => tile.small);
+
+function today() {
+  const band = document.getElementById('today-round');
+  if (!band) return;
+  const day = dayOf(Date.now()), id = gameOfDay(small.map(tile => tile.id), day), score = bestOfDay(id, day);
+  const picture = band.querySelector('img') ?? band.querySelector('.cover').appendChild(document.createElement('img'));
+  Object.assign(picture, { alt: '', src: `covers/${id}.webp` });
+  band.querySelector('.name').textContent = small.find(tile => tile.id == id)[lang];
+  band.querySelector('.line').textContent = score ? t.gotToday.replace('{}', score) : t.forAll;
+  band.href = `${id}/?ngay${lang == 'en' ? '&lang=en' : ''}`;
+}
+
 function scores() {
-  for (const tile of TILES.filter(tile => tile.small)) {
+  today();
+  for (const tile of small) {
     const record = document.getElementById(tile.id)?.querySelector('.best'), score = best(tile.id);
     if (!record) continue;
     record.textContent = score ? t.best.replace('{}', score) : '';
@@ -28,3 +43,4 @@ for (const tile of TILES) {
 }
 scores();
 addEventListener('pageshow', event => { if (event.persisted) scores(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) scores(); });

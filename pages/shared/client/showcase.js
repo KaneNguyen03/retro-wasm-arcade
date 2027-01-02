@@ -74,6 +74,8 @@ export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { bu
     back();
   });
   return {
+    renderer: re,
+    quality,
     async show(id) {
       const mine = ++order, wanted = () => !gone && mine == order;
       const next = await figure(id, wanted);
