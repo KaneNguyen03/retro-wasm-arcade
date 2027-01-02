@@ -201,6 +201,35 @@ test('a burst of taps counts as one early tap, and early taps in a row cost more
   }
 });
 
+test('a double touch that is a little early does not cost the wave, a longer burst does', () => {
+  const played = taps => {
+    const state = ready(13);
+    while (state.waves.length && state.waves[0].way > 0) {
+      for (const at of taps) if (due(state, state.waves[0], 20) == at) tap(state, 0);
+      step(state);
+    }
+    return [state.sides[0].act, state.slips, state.pos];
+  };
+  for (const apart of [1, 2, 3]) assert.deepStrictEqual(played([13, 13 - apart, 2]), ['sharp', 1, -130], `${apart} ticks apart`);
+  for (const burst of [[13, 11, 9, 2], [13, 10, 7, 4, 2]]) assert.deepStrictEqual(played(burst), ['yank', 1, -130 - 1400], `${burst}`);
+});
+
+test('the bot never taps while it cannot', () => {
+  let paused = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const state = create(seed, { bout: seed % 2 ? 4 : 7 });
+    while (!state.ended) {
+      const { deaf, since } = state.sides[1];
+      step(state);
+      const team = state.sides[1];
+      if (!deaf || state.rest || team.since <= since) continue;
+      paused += 1;
+      assert.strictEqual(team.deaf, deaf - 1, `seed ${seed}, tick ${state.tick}`);
+    }
+  }
+  assert.ok(paused > 1000, `${paused} ticks of a pause`);
+});
+
 test('one miss costs one yank, also with two waves close together', () => {
   const state = bare({ waves: [wave({ at: HANDS, force: 600 }), wave({ at: HANDS, force: 600 }), wave({ at: HANDS - 5 * 68, force: 600 }), wave({ at: HANDS - 1500, force: 600 })] });
   let yanks = 0;

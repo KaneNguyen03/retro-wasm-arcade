@@ -68,7 +68,7 @@ export const able = (state, who) => {
 export function tap(state, who) {
   const team = state.sides[who];
   if (state.ended || state.rest) return;
-  if (team.deaf) team.deaf = DEAF;
+  if (team.deaf && team.since > 3) team.deaf = DEAF;
   if (!able(state, who)) return;
   const waves = near(state, who, false);
   if (waves.length) return heave(state, who, waves);
@@ -160,7 +160,7 @@ export function step(state) {
     state.chick = between(state, ...CHICK_EVERY);
   }
   run(state);
-  if (!state.two && state.waves.some(wave => wave.way < 0 && ringing(state, wave) && due(state, wave) <= wave.lead)) tap(state, 1);
+  if (!state.two && able(state, 1) && state.waves.some(wave => wave.way < 0 && ringing(state, wave) && due(state, wave) <= wave.lead)) tap(state, 1);
 }
 
 export function winner({ won, pos }) {
