@@ -239,6 +239,25 @@ dozen steps, for the richest. Both pages must then show the same steps and the
 same money. The stills are the waiting room, the game and the end. `--table-only`
 runs it too, and its note gives the seconds it took.
 
+**Caro with a friend** (`online-caro`, in `caro-online.js`). A desktop page opens
+caro from the hub and makes a room with one button; a phone page opens the room's
+link, and the game begins by itself. The desktop plays by clicks; the phone taps
+in the corner of a square, which must only aim at it, and plays with Place. The
+check then reads the marked row and the words on both pages, plays again, lets
+30 seconds run out, gives up with two taps and leaves. With `window.arcade.rest`
+set, a page where nothing happens must draw about once a second. The stills are
+the hub's row, the entry, "Try again" (the phone's first request to join is
+dropped on purpose), the waiting room, both players' views, the loupe (also over
+a corner and an edge), the aim, the win and the time-out; the phone's also at 360x640 and on its side (the
+loupe at 360x640 only). Whoever begins, the phone's second move is the loupe's
+and its third the aim's. Both pages start as two of the suite's first guests
+(`SEEDED` in `online.js`), as players who have been here before: the screens
+before caro make 20 accounts, all that one address may make in a clock hour
+(`accountsPerIpHour`). A request for a room that gets no answer is tried again
+once in a run; the run still fails unless the server's log shows that it
+answered later than the page waits (10 s).
+`--table-only` runs it too. The local server runs with `TABLE_DUEL:on`.
+
 **A page game** (`page-card`: the property board game in `pages/`). The lobby
 must have one card for it (`board`) and none for a mode. The card opens the
 mode chooser (`pages/board/`), which must show every property-board page
@@ -769,6 +788,7 @@ random seeds and runs on the real clock ([backend.md](../../docs/backend.md),
 ```
 check.js          the run: viewports, checks, report
 online.js         the online check against a local wrangler dev
+caro-online.js    a game of caro between a desktop and a phone (online-caro)
 arena-online.js   two pages in one real Bomb Factory room (online-arena, online-arena-drop)
 reconnect.js      reconnects against a running local server (--api)
 end-of-hand.js    the end of a hand on two pages, against a running local server (--api)

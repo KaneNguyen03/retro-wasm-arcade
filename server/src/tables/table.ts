@@ -2222,10 +2222,13 @@ export class CardTable extends DurableObject<Env> {
 
   private async endDuel(winner: number, how: number): Promise<void> {
     this.dropGame();
-    this.state!.seats.forEach((x, i) => {
-      if (winner < 0 || i === winner) x.acted = true;
-    });
-    await this.endUnpaid(this.state!.hand!, winner, how);
+    const h = this.state!.hand!;
+    if (how === DUEL_LEFT || h.moves.length > 0) {
+      this.state!.seats.forEach((x, i) => {
+        if (winner < 0 || i === winner) x.acted = true;
+      });
+    }
+    await this.endUnpaid(h, winner, how);
   }
 
   private async endUnpaid(h: HandState, winner: number, how: number): Promise<void> {

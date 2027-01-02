@@ -43,8 +43,7 @@ export function stage(canvas, calm, lost, best) {
     sign.rotation.x = -.3;
     signs.hurry.position.z = -.06;
     scene.add(root);
-    const shown = [0, 1].map(() => shelf(sign, made)), held = shelf(root, made);
-    held.root.position.set(0, 1.08, .5);
+    const shown = [0, 1].map(() => shelf(sign, made)), held = [0, 1].map(() => shelf(root, made));
     return { root, looks, sign, signs, shown, held };
   });
   const flying = [0, 1].map(() => shelf(scene, made));
@@ -64,7 +63,10 @@ export function stage(canvas, calm, lost, best) {
       icon.show(i < guest.count ? guest.good : '');
       icon.root.position.set(guest.count > 1 ? (i - .5) * .3 : 0, guest.good == 'pineapple' ? -.05 : 0, .16);
     }
-    one.held.show(guest.gives && waits ? guest.good : '');
+    for (const [i, good] of one.held.entries()) {
+      good.show(guest.gives && waits && i < guest.count ? guest.good : '');
+      good.root.position.set(guest.count > 1 ? (i - .5) * .3 : 0, 1.08, .5);
+    }
   }
 
   function queue(state, far, time) {

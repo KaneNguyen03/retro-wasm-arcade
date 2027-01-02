@@ -104,7 +104,7 @@ reviews:
         known cycles: docs/architecture.md ("Client modules", "Allowed dependencies", "Known debts"). Flag a new
         edge that makes a listed debt worse (a game using the Lobby or another game, Shared using a group
         above it) and any new cycle.
-        May depend on: the cards and proto crates and third-party crates (today only macroquad); a new crate
+        May depend on: the arena, boards, cards and proto crates and third-party crates (today only macroquad); a new crate
         needs a reason in the PR. Never core-wasm, arcade-core (crates/core) or server code.
         Flag a value the server or the page also needs that is defined here instead of in crates/proto.
         Flag card-game rule, settlement or move-legality logic re-implemented here (it belongs in
@@ -127,13 +127,15 @@ reviews:
         and packages declared by every game page, never a game page. Neither imports src/, web/ or crates/,
         and neither calls a server: flag a fetch, a WebSocket or an address outside its own site. Rooms with friends
         go through the hub's client, which the build puts into the page and only pages/shared/client/room.js
-        may name. No picture files but the covers in pages/choi/covers/, no data: URIs, no native dialogs (beforeunload included). One WebGL context alive at a time.
+        may name. No picture files but the covers in pages/choi/covers/ and the link previews in pages/choi/previews/, no data: URIs, no native dialogs (beforeunload included). One WebGL context alive at a time.
         pages/board/ is the mode chooser: no package, no WebGL; a mode is one entry in its client/modes.js
         and one game page folder, never a change in pages/shared/.
         pages/choi/ is the package of small games at /choi/ (docs/adr/0018): one package.json for all of
         them, client/games.js the only list, one folder client/games/<id>/ and one test/<id>.rules.test.js
-        per game. pages/choi/covers/ holds the home page's covers, the only picture files in pages/: 480 px
-        WebP screenshots of our own games, each named in manifest.json with its sha256. A review never sees
+        per game. pages/choi/covers/ holds the home page's covers, 480 px
+        WebP screenshots of our own games, and pages/choi/previews/ the link previews, 1200 by 630 JPEG made
+        from those covers: the only picture files in pages/, each named in its manifest.json with its sha256.
+        No page names its own address (og:url, canonical): a link may carry a round in its query. A review never sees
         picture files, so scripts/guardrails.sh and checkPages refuse any other picture in pages/: flag a
         change that loosens either, or a manifest entry without its game, commit, source and sha256.
         Rules are plain JavaScript in fixed ticks on whole numbers from a seed: flag Math.random,

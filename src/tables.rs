@@ -104,6 +104,13 @@ impl Asked {
         asked
     }
 
+    /// Asks for the code of a room for two.
+    pub fn duel(conn: &mut dyn Conn) -> Asked {
+        let asked = Asked(conn.prompt());
+        conn.enter_duel_code();
+        asked
+    }
+
     /// How the prompt ended, or `None` while it is still open or not yet
     /// opened. `age`: seconds since asking. A page older than bridge 2
     /// reports no prompts; after the settle time this answers `Joined`, so
@@ -155,6 +162,8 @@ pub trait Conn {
     fn enter_code(&mut self, poker: bool);
     /// Asks for a Bomb Factory room's code, then joins it.
     fn enter_arena_code(&mut self);
+    /// Asks for the code of a room for two (caro), then joins it.
+    fn enter_duel_code(&mut self);
     /// Code prompts closed so far, times 4, plus how the last ended (0
     /// cancelled, 1 a join began, 2 not a room code), or 3 while one is open.
     fn prompt(&self) -> u32;
@@ -169,12 +178,13 @@ mod js {
     /// `web/arcade_tables.js` registers; bump both together.
     #[no_mangle]
     pub extern "C" fn arcade_tables_crate_version() -> u32 {
-        3
+        4
     }
 
     #[link(wasm_import_module = "env")]
     extern "C" {
         pub fn arcade_tables_available() -> u32;
+        pub fn arcade_tables_duel() -> u32;
         pub fn arcade_tables_join(kind: u32, ptr: *const u8, len: u32);
         pub fn arcade_tables_status() -> i32;
         pub fn arcade_tables_error(ptr: *mut u8, cap: u32) -> u32;
@@ -249,6 +259,15 @@ impl Default for JsConn {
 /// A server is set (else the online rooms stay locked).
 pub fn available() -> bool {
     JsConn(0).available()
+}
+
+/// The server has rooms for two (caro): the trial site's, until production's is switched on.
+pub fn duel_rooms() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: no arguments; the JS side returns a number.
+    return unsafe { js::arcade_tables_duel() } == 1;
+    #[cfg(not(target_arch = "wasm32"))]
+    false
 }
 
 fn settle((owner, asking): (u32, Option<(u32, u32)>), prompts: u32) -> (u32, Option<(u32, u32)>) {
@@ -347,6 +366,10 @@ impl Conn for JsConn {
 
     fn enter_arena_code(&mut self) {
         self.prompt_game(8);
+    }
+
+    fn enter_duel_code(&mut self) {
+        self.prompt_game(16);
     }
 
     fn prompt(&self) -> u32 {
@@ -910,6 +933,9 @@ pub mod fake {
         }
         fn enter_arena_code(&mut self) {
             ask(&mut self.borrow_mut(), "bomb_factory:");
+        }
+        fn enter_duel_code(&mut self) {
+            ask(&mut self.borrow_mut(), "caro:");
         }
     }
 

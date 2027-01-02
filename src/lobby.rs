@@ -163,10 +163,12 @@ pub struct CardHub {
     pub code: Rect,
     pub tiles: [Rect; 2],
     pub room: Rect,
+    /// The row of the game for two, where the server has rooms for it.
+    pub duel: Option<Rect>,
     pub bottom: f32,
 }
 
-pub fn card_hub(width: f32, height: f32, resume: bool) -> CardHub {
+pub fn card_hub(width: f32, height: f32, resume: bool, duel: bool) -> CardHub {
     let (p, w) = column(width);
     let resume = resume.then(|| Rect::new(p, 12.0, w, 60.0));
     let top = if resume.is_some() { 84.0 } else { 12.0 };
@@ -182,7 +184,9 @@ pub fn card_hub(width: f32, height: f32, resume: bool) -> CardHub {
         let tw = (w - 16.0) / 2.0;
         ([Rect::new(p, y, tw, th), Rect::new(p + tw + 16.0, y, tw, th)], Rect::new(p, y + th + 12.0, w, 52.0))
     };
-    CardHub { resume, head: top + 30.0, code: Rect::new(p + w - 110.0, top + 2.0, 110.0, 44.0), tiles, room, bottom: room.bottom().max(y + th) }
+    let end = room.bottom().max(y + th);
+    let duel = duel.then(|| Rect::new(p, end + 12.0, w, 72.0));
+    CardHub { resume, head: top + 30.0, code: Rect::new(p + w - 110.0, top + 2.0, 110.0, 44.0), tiles, room, duel, bottom: duel.map_or(end, |r| r.bottom()) }
 }
 
 fn card_tile(r: Rect, poker: bool, title: &str, meta: [S; 2], held: bool) {
@@ -515,8 +519,8 @@ impl Lobby {
     fn content_height(&self, cx: &Ctx, area: Rect) -> f32 {
         match self.section {
             Section::Games => {
-                let (f, _) = featured(area.w, area.h, card_hub(area.w, area.h, self.table.1.is_some()).bottom);
-                let listed = cx.games.len().saturating_sub(games::CARD_GAMES.len());
+                let (f, _) = featured(area.w, area.h, card_hub(area.w, area.h, self.table.1.is_some(), duel_at(cx.games).is_some()).bottom);
+                let listed = cx.games.iter().filter(|g| !games::ROOM_GAMES.contains(&g.id())).count();
                 let cards = grid(listed, area.w, f.bottom() + heading_gap(area.h));
                 cards.last().map_or(f.bottom(), |c| c.bottom()) + 24.0
             }
@@ -524,7 +528,7 @@ impl Lobby {
                 Board::Ready { rows, .. } => online::board_height(area.w, rows.len()),
                 _ => ranking_layout(area.w).height,
             },
-            Section::Profile => profile_height(area.w, cx.games.len(), profile_note_height(cx.ledger)),
+            Section::Profile => profile_height(area.w, cx.games.iter().filter(|g| scored(g.as_ref())).count(), profile_note_height(cx.ledger)),
         }
     }
 
@@ -619,15 +623,16 @@ impl Lobby {
 
     fn pick_sheet(&mut self, cx: &Ctx, taps: &Taps) -> Option<usize> {
         let (create, p) = (self.pick?, theme::CHROME);
-        let s = kit::Sheet::new(cx.w, cx.h, cx.inset.bottom, 72.0, 2);
+        let rooms: Vec<usize> = (0..cx.games.len()).filter(|&i| games::ROOM_GAMES.contains(&cx.games[i].id())).collect();
+        let s = kit::Sheet::new(cx.w, cx.h, cx.inset.bottom, 72.0, rooms.len());
         s.draw(cx.w, cx.h, 1.0);
         text(tr(if create { S::CardsRoomShort } else { S::LbCode }), s.panel.x + 20.0, s.panel.y + 34.0, 20.0, p.text_hi);
         text(tr(S::CardsPick), s.panel.x + 20.0, s.panel.y + 58.0, ty::LABEL, p.text_mid);
         let mut chosen = None;
-        for (k, (i, game)) in cx.games.iter().enumerate().filter(|(_, g)| games::CARD_GAMES.contains(&g.id())).enumerate() {
-            let r = s.row(k);
-            kit::row(r, if game.id() == "poker" { Icon::Table } else { Icon::Cards }, game.title(), p.text_hi, taps.held(r));
-            harness::target(["pick_tien_len", "pick_poker"][k.min(1)], r, cx.ui.scale);
+        for (k, i) in rooms.into_iter().enumerate() {
+            let (r, game) = (s.row(k), &cx.games[i]);
+            kit::row(r, [Icon::Cards, Icon::Table, Icon::Games][k.min(2)], game.title(), p.text_hi, taps.held(r));
+            harness::target(["pick_tien_len", "pick_poker", "pick_caro"][k.min(2)], r, cx.ui.scale);
             if taps.tapped(r) {
                 games::open_online(game.id(), if create { tables::Start::Create } else { tables::Start::Ask });
                 chosen = Some(i);
@@ -659,8 +664,9 @@ impl Lobby {
         let preview_t = |i: usize| if reduced { 2.0 + i as f32 * 1.7 } else { cx.clock + i as f32 * 1.7 };
         let today = (crate::device::local_now() / 86_400.0) as u32;
 
-        let card = |i: &usize| games::CARD_GAMES.contains(&cx.games[*i].id());
-        let hub = card_hub(area.w, area.h, self.table.1.is_some());
+        let card = |i: &usize| games::ROOM_GAMES.contains(&cx.games[*i].id());
+        let duel = duel_at(cx.games);
+        let hub = card_hub(area.w, area.h, self.table.1.is_some(), duel.is_some());
         let (cx0, cw) = column(area.w);
         if let (Some(r), Some((id, t))) = (hub.resume.map(at), &self.table.1) {
             let held = taps.held(r);
@@ -731,6 +737,15 @@ impl Lobby {
         }
         if taps.tapped(room) && online {
             self.pick = Some(true);
+        }
+        if let (Some(r), Some(i)) = (hub.duel.map(at), duel) {
+            games::caro::tile(r, cx.games[i].title(), taps.held(r));
+            if let Some(v) = shown(r) {
+                harness::target(cx.games[i].id(), v, cx.ui.scale);
+            }
+            if taps.tapped(r) {
+                chosen = Some(i);
+            }
         }
 
         // Featured.
@@ -1031,7 +1046,7 @@ impl Lobby {
         let mut y = note_r.bottom() + 36.0;
         text(tr(S::BestScores), x, y, ty::HEAD, p.text_hi);
         y += 12.0;
-        for (i, game) in cx.games.iter().enumerate() {
+        for (i, game) in cx.games.iter().enumerate().filter(|(_, g)| scored(g.as_ref())) {
             let r = Rect::new(x, y, w, 56.0);
             kit::surface(r, 14.0, p.s1, p.line);
             let best = cx.best[i].best();
@@ -1390,7 +1405,19 @@ fn draw_scene(ui: &View, screen: Rect, area: Rect, units: f32, scene: impl FnOnc
     clip(Some(area));
 }
 
+/// Where the game for two is among `games`, if it is listed.
+fn duel_at(games: &[Box<dyn ArcadeGame>]) -> Option<usize> {
+    games.iter().position(|g| proto::UNSCORED_GAMES.contains(&g.id()))
+}
+
+fn scored(game: &dyn ArcadeGame) -> bool {
+    proto::GAME_IDS.contains(&game.id())
+}
+
 fn key_number(screen: Rect, n: usize) {
+    if n > 9 {
+        return;
+    }
     let p = theme::CHROME;
     let key = vec2(screen.right() - 15.0, screen.y + 15.0);
     art::disc(key, 11.0, alpha(p.bg, 0.8));
@@ -1500,7 +1527,7 @@ mod tests {
         for (sw, sh) in [(390.0, 844.0), (844.0, 390.0), (667.0, 375.0), (740.0, 300.0), (1100.0, 700.0)] {
             let (w, h) = view_size(sw, sh);
             let content = shell(w, h, Insets::default()).content;
-            let hub = card_hub(content.w, content.h, false);
+            let hub = card_hub(content.w, content.h, false, false);
             for t in hub.tiles {
                 assert!(t.bottom() <= content.h, "{sw}x{sh}: a card game's tile ends at {} of {}", t.bottom(), content.h);
             }
@@ -1518,9 +1545,11 @@ mod tests {
             let (w, h) = view_size(sw, sh);
             let content = shell(w, h, Insets::default()).content;
             let (x, cw) = column(content.w);
-            for resume in [false, true] {
-                let hub = card_hub(content.w, content.h, resume);
+            for (resume, duel) in [(false, false), (true, false), (false, true), (true, true)] {
+                let hub = card_hub(content.w, content.h, resume, duel);
                 let mut all = vec![hub.code, hub.room];
+                all.extend(hub.duel);
+                assert!(all.iter().all(|r| r.bottom() <= hub.bottom), "{sw}x{sh}");
                 all.extend(hub.tiles);
                 all.extend(hub.resume);
                 for (i, a) in all.iter().enumerate() {
@@ -1578,6 +1607,7 @@ mod tests {
         assert_eq!(games::card_start(Start::Table("poker:t-1".into())), ("poker", Start::Table("t-1".into())));
         assert_eq!(games::card_start(Start::Room("ABCDEFGH".into())), ("tien_len", Start::Room("ABCDEFGH".into())));
         assert_eq!(games::card_start(Start::Create), ("tien_len", Start::Create));
+        assert_eq!(games::card_start(Start::Table("caro:r-ABCDEFGH".into())), ("caro", Start::Table("r-ABCDEFGH".into())));
         assert_eq!(games::card_start(Start::Room("bomb_factory:ABCDEFGH".into())), ("bomb_factory", Start::Room("ABCDEFGH".into())));
     }
 

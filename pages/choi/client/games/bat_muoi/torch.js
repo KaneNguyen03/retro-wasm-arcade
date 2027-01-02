@@ -1,11 +1,11 @@
 import { clamp } from '../../ease.js';
 import { HEIGHT, WIDTH } from './rules.js';
 
-const PACE = 16, RUSH = 36, SOON = 40;
+const PACE = 16, RUSH = 36, SOON = 40, START = { on: false, x: WIDTH / 2, y: HEIGHT / 2 };
 export const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 
 export function torch() {
-  const beam = { on: false, x: WIDTH / 2, y: HEIGHT / 2 }, down = new Set();
+  const beam = { ...START }, down = new Set();
   let long = 0, touched = false;
   return {
     beam,
@@ -33,6 +33,10 @@ export function torch() {
     drop() {
       this.off();
       down.clear();
+    },
+    renew() {
+      this.drop();
+      Object.assign(beam, START);
     },
     next() {
       const pace = ++long > SOON ? RUSH : PACE;

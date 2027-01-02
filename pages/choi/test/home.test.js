@@ -10,7 +10,7 @@ import { HUB } from '../client/hub.js';
 import { TEXT } from '../client/text.js';
 import { TILES, link, words } from '../client/tiles.js';
 import { buildSite, cards } from '../site.mjs';
-import { countable } from './words.js';
+import { countable, plain } from './words.js';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const covers = fileURLToPath(new URL('../covers/', import.meta.url));
@@ -87,7 +87,7 @@ test('the home page reads Vietnamese without a script: one link a tile, fixed pi
     assert.deepStrictEqual(tiles.map(m => [Boolean(m[1]), Boolean(m[5])]), TILES.map((_, i) => [i == 0, i > 0]));
     for (const tile of TILES) {
       const { name, how, marks } = words(tile, 'vi');
-      for (const text of [name, how, ...marks]) assert.ok(page.includes(`>${text}<`), `${tile.id}: ${text}`);
+      for (const text of [name, how, ...marks]) assert.ok(plain(page).includes(`>${text}<`), `${tile.id}: ${text}`);
       assert.deepStrictEqual(readFileSync(join(built, 'covers', `${tile.id}.webp`)), readFileSync(join(covers, `${tile.id}.webp`)));
     }
     assert.ok(page.includes('<ul class="tiles" role="list">') && page.includes('<li class="more"><a class="lobby" href="../"'));

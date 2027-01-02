@@ -79,6 +79,7 @@
     probe: "",
     speed: 1,
     hold: null,
+    rest: false,
     targets: {},
   };
   var ids = [];

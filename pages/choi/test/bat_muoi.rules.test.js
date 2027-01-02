@@ -203,6 +203,21 @@ test('a biter is drawn off for nothing once; later the time it was out of the li
   assert.deepStrictEqual([draw(0, 900), draw(1, 40), draw(1, 900)], [[0, []], [40, ['worn']], [WORN, ['worn']]]);
 });
 
+test('a biter that really loses the light is charged for the ticks it was lost, and no more than the limit', () => {
+  const charge = lost => {
+    const state = quiet();
+    Object.assign(state, { tick: 1000 }).gecko.at = 0;
+    state.bugs = [bug({ x: 2400, y: 2600 }, { mood: 'follow', drawn: 1, thirst: 0 })];
+    const [one] = state.bugs;
+    while (one.mood == 'follow') step(state, OFF);
+    const { keen } = one;
+    go(state, OFF, lost - NOTICE);
+    while (one.mood != 'follow') step(state, { on: true, x: one.x, y: one.y });
+    return keen - 1 - one.keen;
+  };
+  assert.deepStrictEqual([charge(40), charge(90), charge(150)], [40, 90, WORN]);
+});
+
 test('careless play wakes the sleeper; careful play, even slow, often reaches dawn', t => {
   for (const round of [1, 5]) {
     const runs = Object.fromEntries(Object.keys(PLAYERS).map(name => [name, SEEDS.map(seed => play(seed, name, round).state)]));

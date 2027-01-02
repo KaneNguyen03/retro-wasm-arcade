@@ -440,7 +440,7 @@ function animation() {
         if (animation_frame_timeout) {
             window.cancelAnimationFrame(animation_frame_timeout);
         }
-        animation_frame_timeout = window.requestAnimationFrame(animation);
+        animation_frame_timeout = window.arcadeRest ? window.arcadeRest(animation) : window.requestAnimationFrame(animation);
     }
 }
 

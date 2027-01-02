@@ -89,6 +89,68 @@ expect pass "a cover that is built" "covers of the small games: 6 bytes" 1000
 for n in $(seq 21); do head -c 39000 /dev/zero >"$TMP/pages/choi/covers/big$n.webp"; put "dist/choi/covers/big$n.webp" cover; done
 expect fail "covers over their ceiling together" "over 800000" 1000
 rm "$TMP"/pages/choi/covers/big*.webp
+picture() {
+  mkdir -p "$TMP/dist/choi/previews"
+  { printf "\\xff\\xd8\\xff\\xc0\\x00\\x11\\x08$1"; head -c "${2:-10}" /dev/zero; } >"$TMP/dist/choi/previews/demo.jpg"
+  mark="$(node -p 'require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex").slice(0, 8)' "$TMP/dist/choi/previews/demo.jpg")"
+}
+tagged() {
+  sed -e "${2:-}" >"$TMP/dist/choi/$1" <<HTML
+<head>
+<meta name="robots" content="noindex">
+<meta property="og:title" content="Demo">
+<meta property="og:description" content="A line">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Neon Arcade">
+<meta property="og:locale" content="vi_VN">
+<meta property="og:image" content="https://arcade.example/choi/previews/demo.jpg?v=$mark">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A picture">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+HTML
+}
+SIZE='\x02\x76\x04\xb0'
+mkdir -p "$TMP/pages/choi/previews"
+picture "$SIZE"
+tagged index.html
+tagged demo/index.html
+expect pass "pages with every tag and their picture" "link previews of the small games: 2 pages" 1000
+for key in robots og:title og:description og:type og:site_name og:locale og:image og:image:type og:image:width og:image:height og:image:alt twitter:card; do
+  tagged demo/index.html "/\"$key\"/d"
+  expect fail "a game's page without $key" "dist/choi/demo/index.html has no ${key/robots/noindex}" 1000
+done
+tagged demo/index.html 's/"1200"/"600"/'
+expect fail "a page with another width" 'og:image:width is "600"' 1000
+tagged demo/index.html 's|</head>|<meta property="og:url" content="x"></head>|'
+expect fail "a page with og:url" "dist/choi/demo/index.html has og:url" 1000
+tagged demo/index.html 's|</head>|<link rel="canonical" href="x"></head>|'
+expect fail "a page with canonical" "dist/choi/demo/index.html has canonical" 1000
+tagged demo/index.html 's/demo\.jpg/gone.jpg/'
+expect fail "a page whose picture is not built" "previews/gone.jpg, which is not in the build" 1000
+tagged demo/index.html "s/v=$mark/v=00000000/"
+expect fail "a page whose picture has an old address" "with v=00000000, which is not its sha256" 1000
+tagged demo/index.html
+tagged index.html '/og:title/d'
+expect fail "the small games' home page without a tag" "dist/choi/index.html has no og:title" 1000
+tagged index.html
+tagged 404.html
+expect fail "a 404 page with preview tags" "404.html has preview tags" 1000
+put dist/choi/404.html '<link rel="canonical" href="x">'
+expect fail "a 404 page with canonical" "404.html has canonical" 1000
+put dist/choi/404.html page
+picture '\x04\xb0\x02\x76'
+tagged index.html
+tagged demo/index.html
+expect fail "a picture of another size" "is 630 by 1200, not 1200 by 630" 1000
+picture "$SIZE" 120000
+tagged index.html
+tagged demo/index.html
+expect fail "a picture over its limit" "bytes, over 120000" 1000
+rmdir "$TMP/pages/choi/previews"
+put dist/choi/index.html page
 rm "$TMP/dist/choi/demo/index.html"
 expect fail "a small game with no page" "dist/choi/demo/index.html is missing or empty" 1000
 put dist/choi/demo/index.html page
