@@ -35,15 +35,26 @@ function write(name, value) {
   return true;
 }
 
-export const best = id => {
-  const score = read(id)?.best;
-  return Number.isSafeInteger(score) && score > 0 ? score : 0;
-};
+const points = score => (Number.isSafeInteger(score) && score > 0 ? score : 0);
+const ofDay = id => `${id}.ngay`;
+
+export const best = id => points(read(id)?.best);
 
 export const keepBest = (id, score) => {
   if (!Number.isSafeInteger(score) || score <= best(id)) return false;
   write(id, { best: score });
   return true;
+};
+
+export const bestOfDay = (id, day) => {
+  const kept = read(ofDay(id));
+  return kept?.day === day ? points(kept.best) : 0;
+};
+
+export const keepBestOfDay = (id, day, score) => {
+  const kept = read(ofDay(id))?.day;
+  if (!Number.isSafeInteger(score) || score <= bestOfDay(id, day) || (Number.isSafeInteger(kept) && kept > day)) return;
+  write(ofDay(id), { day, best: score });
 };
 
 export const soundOn = () => read('sound')?.on !== false;

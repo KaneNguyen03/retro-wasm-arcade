@@ -15,9 +15,17 @@ const CSS = `
 #card dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; font-size: 15px; text-align: left }
 #card dd { margin: 0; text-align: right }
 #card .fresh { margin: 0; padding: 4px 8px; border: 2px solid #07060c; border-radius: 8px; background: #ffd76a; color: #07060c; font-size: 14px }
-#card .fresh[hidden] { display: none }
+#card-marks { display: flex; flex-wrap: wrap; gap: 6px }
+#card-marks .fresh { flex: 1 1 auto }
+#card-ends { display: grid; gap: 10px }
+#card #dare { min-height: 46px; background: #efe3c6; color: #07060c; font-size: 15px }
+#card input { width: 100%; min-width: 0; min-height: 46px; padding: 0 10px; border: 2.5px solid #07060c; border-radius: 10px; background: #fff; color: #07060c; font: inherit; font-size: 16px; user-select: text; -webkit-user-select: text; -webkit-touch-callout: default }
+#card input:focus-visible { outline: 3px solid #3f97d6; outline-offset: 2px }
+#card [hidden] { display: none }
 @media (min-aspect-ratio: 1/1) {
   #card { left: auto; right: calc(10px + env(safe-area-inset-right, 0px)); width: 340px; padding: 0 }
+  #card-ends { grid-auto-flow: column; grid-auto-columns: 1fr }
+  #card-ends button { padding: 0 8px }
 }
 `;
 
@@ -28,7 +36,7 @@ export const el = (tag, parent, text = '', id = '') => {
   return node;
 };
 
-export function frame({ bar, root, back, words: t, pause, resume, sound, again }) {
+export function frame({ bar, root, back, words: t, pause, resume, sound, again, dare }) {
   el('style', document.head, CSS);
   const button = el('button', bar, '', 'pause');
   button.type = 'button';
@@ -68,13 +76,16 @@ export function frame({ bar, root, back, words: t, pause, resume, sound, again }
   const card = el('div', document.body, '', 'card'), slip = el('div', card);
   card.hidden = true;
   card.setAttribute('role', 'dialog');
-  const reason = el('h2', slip), fresh = el('p', slip, t.fresh), rows = el('dl', slip), more = el('button', slip, t.again, 'again');
-  fresh.className = 'fresh';
-  fresh.id = 'card-best';
+  const reason = el('h2', slip), marks = el('div', slip, '', 'card-marks'), fresh = el('p', marks, t.fresh, 'card-best'), won = el('p', marks, t.won, 'card-won');
+  const rows = el('dl', slip), ends = el('div', slip, '', 'card-ends'), more = el('button', ends, t.again, 'again'), ask = el('button', ends, t.dare, 'dare'), link = el('input', ends, '', 'dare-link');
+  fresh.className = won.className = 'fresh';
   rows.id = 'card-rows';
 
-  more.type = 'button';
+  more.type = ask.type = 'button';
   more.onclick = again;
+  ask.onclick = dare;
+  link.readOnly = true;
+  link.setAttribute('aria-label', t.dare);
   root.tabIndex = -1;
 
   return {
@@ -94,11 +105,24 @@ export function frame({ bar, root, back, words: t, pause, resume, sound, again }
       (card.hidden ? root : more).focus();
     },
     get paused() { return !panel.hidden; },
-    result({ title, lines, best }) {
+    copied() { ask.textContent = t.copied; },
+    link(address) {
+      ask.hidden = true;
+      link.hidden = false;
+      link.value = address;
+      link.focus();
+      link.select();
+    },
+    result({ title, lines, best, beaten, dares }) {
       reason.textContent = title;
       card.setAttribute('aria-label', title);
       fresh.hidden = !best;
-      card.setAttribute('aria-describedby', best ? 'card-best card-rows' : 'card-rows');
+      won.hidden = !beaten;
+      marks.hidden = !best && !beaten;
+      card.setAttribute('aria-describedby', [best && 'card-best', beaten && 'card-won', 'card-rows'].filter(Boolean).join(' '));
+      ask.textContent = t.dare;
+      ask.hidden = !dares;
+      link.hidden = true;
       rows.replaceChildren();
       for (const [name, value] of lines) {
         el('dt', rows, name);

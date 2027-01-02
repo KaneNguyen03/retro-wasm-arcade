@@ -1,7 +1,7 @@
 # 0018. Small games live in one package at `/choi/`
 
 - Status: Accepted; amended 2027-01-01 (the home page and its covers, one shared
-  file, and the bar in a round for two, below)
+  file, and the bar in a round for two, below) and 2027-01-02 (set rounds)
 - Date: 2026-12-31
 - Source: the owner's approval of the small-games plan on 2026-12-31; the pull request that adds `pages/choi/`
 
@@ -318,3 +318,57 @@ One person, and every game without `pair`, pauses with one tap as before. Not
 done: the button in the middle of a long edge (in Rải Thóc it would lie on the
 board) and a results card turned to the far player in the shell (Giật Dây
 turns its own words).
+
+## Amendment (2027-01-02): set rounds, the round of the day and a challenge
+
+Players send links, and had no reason to come back. A **set round** is a round
+whose start is given by the address. Every game has it, without an option:
+
+- `?ngay` is today's round of the game, the same for everyone. The day is the
+  number of days since 1970 in Vietnam (UTC+7), read once when the page opens.
+  Its seed is a hash of the game's id and the day, its round number is 2 (in
+  round 1 the court of Cầu Bay is the same for every seed).
+- `?thach=<seed>.<round>.<score>` is a friend's round with the score to beat:
+  three whole numbers in plain digits, the seed below 2^32, the round 1 to 999,
+  the score 1 to 9,999,999. Any other value is ignored as a whole.
+- `seed` goes before `thach`, `thach` before `ngay`; other parameters change
+  nothing. With `?seed=` a challenge adds only its score to beat and takes the
+  two buttons of a `pair` game away.
+
+For the game a set round is a free round: `query` is null, there is no
+`window.choi`, and the best score is kept. "Play again" plays the same seed and
+round number again. It is for one person. Every round, also a free one, has a
+seed below 2^32, cut before `create`, so that the link on the results card
+("Thách bạn") holds exactly what the game got. `client/daily.js` has the day,
+the hash, the game of the day and the reader of `thach`.
+
+The best score of the day is one key per game, `choi.<id>.ngay`, with
+`{ v, day, best }`, so nothing piles up. It counts only on its own day, and an
+earlier day never overwrites a later one. A device whose clock once ran ahead
+therefore keeps no record of the day until that day has come.
+
+`/choi/` shows the game of the day in a band above the tiles. The listed games
+are split in two halves by a hash of their id, for even and for odd days; of
+the half whose day it is, the one with the highest hash of id and day is
+chosen. So no game comes two days in a row, and a new game changes a day only
+by being chosen. Day modulo the length of the list, and the highest hash
+alone, each fail one of the two.
+
+**A score in a link can be forged, and that is accepted**: nothing is counted
+from it, it is only the number a friend tries to beat. There is still no
+server, no account, no leaderboard and no name in a link. A link made before
+the rules of a game change opens another round afterwards.
+
+What differs between two players with the same link must come from the seed,
+the round number and the state, never from a variable beside them.
+`test/same-round.test.js` plays every game of `games.js` through its `main.js`
+with a fixed list of presses, on two fresh pages and after another round, and
+compares the state after every tick. One case is known and left: in Thạch Sùng
+Ơi the torch keeps its place between rounds when it is moved by keys.
+
+The `pictures` job plays both for the first game of each part: today's round,
+its link copied from the card, and the round of that link in English. It is red
+when the link, the rows, the badge or what is stored is wrong, when the card
+with five rows and both badges does not fit 360 by 640 or 844 by 390, when the
+link does not stand in a field after the clipboard refused, or when the band on
+`/choi/` changes its size with the name of a game.

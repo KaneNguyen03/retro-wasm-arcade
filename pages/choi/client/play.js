@@ -1,6 +1,7 @@
+import { dareText, dayOf, readDare, roundOfDay } from './daily.js';
 import { el, frame as around } from './frame.js';
 import { cheer, rest, sound, wake } from './sound.js';
-import { best, keepBest, keepSound, soundOn } from './store.js';
+import { best, bestOfDay, keepBest, keepBestOfDay, keepSound, soundOn } from './store.js';
 import { WORDS } from './words.js';
 
 export { el };
@@ -55,6 +56,9 @@ export function play(game) {
   const asked = new URLSearchParams(location.search);
   const lang = asked.get('lang') == 'en' ? 'en' : 'vi';
   const seed = asked.has('seed') ? Number(asked.get('seed')) >>> 0 : null;
+  const day = dayOf(Date.now()), ofDay = roundOfDay(game.id, day), dare = readDare(asked.get('thach'));
+  const given = seed === null ? dare ?? (asked.has('ngay') ? ofDay : null) : null;
+  const today = given?.seed === ofDay.seed && given.round === ofDay.round;
   const w = WORDS[lang], t = game.text[lang];
   const keys = game.keys ?? ['Space'];
   const follows = !!(game.move || game.release);
@@ -76,9 +80,12 @@ export function play(game) {
   said.className = 'chip';
   said.setAttribute('role', 'status');
   said.setAttribute('aria-live', 'polite');
-  const hint = el('p', lines, game.pair ? '' : w.start);
+  const pairs = game.pair && !dare && !given;
+  const news = dare || given ? el('p', lines, dare ? w.dared.replace('{score}', dare.score) : w.ofDay) : null;
+  if (news) news.className = 'chip';
+  const hint = el('p', lines, pairs ? '' : w.start);
   hint.className = 'chip';
-  const pick = game.pair ? el('div', lines, '', 'pick') : null;
+  const pick = pairs ? el('div', lines, '', 'pick') : null;
   const how = el('p', lines, t.how ?? '');
   how.className = 'chip';
   const gone = el('div', main, '', 'gone');
@@ -92,7 +99,7 @@ export function play(game) {
     bar: top,
     root: main,
     back,
-    words: { pause: w.pause, paused: w.paused, resume: w.resume, soundOn: w.soundOn, soundOff: w.soundOff, lobby: w.hub, again: w.playAgain, fresh: w.newBest },
+    words: { pause: w.pause, paused: w.paused, resume: w.resume, soundOn: w.soundOn, soundOff: w.soundOff, lobby: w.hub, again: w.playAgain, fresh: w.newBest, won: w.dareWon, dare: w.dare, copied: w.copied },
     pause: event => { if (!shared() || !event.detail || !touched(event)) pause(); },
     resume: () => resume(),
     sound(on) {
@@ -100,6 +107,7 @@ export function play(game) {
       sound(on);
     },
     again: () => again(true),
+    dare: () => share(),
   });
   sound(soundOn());
 
@@ -115,9 +123,12 @@ export function play(game) {
     lost();
   }
 
-  let round = seed === null ? 1 : Math.max(asked.get('round') | 0, 1);
-  let two = false;
-  const fresh = () => game.create(seed ?? Date.now(), { round, two, query: seed === null ? null : asked });
+  let round = seed === null ? given?.round ?? 1 : Math.max(asked.get('round') | 0, 1);
+  let two = false, dealt = 0, high = 0;
+  const fresh = () => {
+    dealt = seed ?? given?.seed ?? Date.now() >>> 0;
+    return game.create(dealt, { round, two, query: seed === null ? null : asked });
+  };
   const scored = () => (two ? null : game.score(state));
   let state = fresh();
   let before = 0;
@@ -182,7 +193,9 @@ export function play(game) {
 
   function keep() {
     const score = scored();
-    if (seed === null && started && score !== null) keepBest(game.id, score);
+    if (seed !== null || !started || score === null) return;
+    keepBest(game.id, score);
+    if (today) keepBestOfDay(game.id, day, score);
   }
 
   function pause(away) {
@@ -208,7 +221,7 @@ export function play(game) {
       return;
     }
     game.renew?.(state);
-    round += 1;
+    if (!given) round += 1;
     state = fresh();
     mark();
     told = false;
@@ -219,11 +232,38 @@ export function play(game) {
   function tell() {
     told = true;
     toldAt = performance.now();
-    const score = scored(), topped = score !== null && seed === null && score > before;
+    const score = scored(), topped = score !== null && seed === null && score > before, beaten = score !== null && !!dare && score > dare.score;
+    if (today) high = Math.max(high, bestOfDay(game.id, day), score);
+    const extra = dare ? [[w.toBeat, dare.score]] : today ? [[w.today, high]] : [];
     const { title, lines: rows } = game.result(state);
     write(said, '');
-    ui.result({ title, best: topped, lines: score === null ? rows : [...rows, [w.best, topped ? score : before]] });
-    if (topped) cheer();
+    ui.result({ title, best: topped, beaten, dares: seed === null && !!readDare(dareText({ seed: dealt, round }, score)), lines: score === null ? rows : [...rows, ...extra, [w.best, topped ? score : before]] });
+    if (topped || beaten) cheer();
+  }
+
+  async function share() {
+    if (performance.now() - toldAt < GUARD_MS) {
+      toldAt = performance.now();
+      return;
+    }
+    const asker = state, score = scored();
+    const link = `${location.origin}${location.pathname}?thach=${dareText({ seed: dealt, round }, score)}${lang == 'en' ? '&lang=en' : ''}`;
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try {
+        return await navigator.share({ text: `${w.boast.replace('{score}', score).replace('{name}', t.title)} ${link}` });
+      } catch (error) {
+        if (error?.name == 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      if (state === asker) ui.link(link);
+      return;
+    }
+    if (state !== asker) return;
+    shell.note(w.copied);
+    ui.copied();
   }
 
   function tick() {
@@ -255,14 +295,17 @@ export function play(game) {
     game.draw(state, { running, part: owed, ms: ui.paused ? 0 : ms, time: clock / 1000, whole });
   }
 
+  const onLink = event => !!event.target.closest?.('#dare-link');
+
   function press(event) {
+    if (onLink(event)) return;
     const key = event.type == 'keydown';
     wake();
     if (key && !event.repeat && (event.code == 'Escape' || event.code == 'KeyP')) return ui.paused ? resume() : pause();
     if (key && event.repeat && event.code == 'Enter') event.preventDefault();
     if (key && event.code == 'Space' && (event.repeat || (told && performance.now() - toldAt < GUARD_MS))) event.preventDefault();
     const onPause = event.pointerType == 'touch' && shared() && !!event.target.closest?.('#pause');
-    if ((!onPause && event.target.closest?.('a, button')) || (key && event.code != 'Space' && !keys.includes(event.code))) return;
+    if ((!onPause && event.target.closest?.('a, button, #card')) || (key && event.code != 'Space' && !keys.includes(event.code))) return;
     event.preventDefault();
     if (event.repeat || !gone.hidden || ui.paused) return;
     const [held, id] = key ? [down, event.code] : [fingers, event.pointerId];
@@ -276,7 +319,10 @@ export function play(game) {
       if (started || game.move || !game.release) held.add(id);
       if (started || game.move) game.press?.(state, at(event));
     }
-    if (!started) write(how, '');
+    if (!started) {
+      write(how, '');
+      if (news) write(news, '');
+    }
     started = true;
   }
 
@@ -311,8 +357,8 @@ export function play(game) {
   addEventListener('blur', away);
   document.addEventListener('visibilitychange', away);
   for (const type of ['pointerup', 'touchend']) addEventListener(type, wake);
-  for (const type of ['contextmenu', 'dblclick', 'gesturestart', 'selectstart']) addEventListener(type, event => event.preventDefault());
-  addEventListener('touchmove', event => event.preventDefault(), { passive: false });
+  for (const type of ['contextmenu', 'dblclick', 'gesturestart', 'selectstart']) addEventListener(type, event => { if (!onLink(event)) event.preventDefault(); });
+  addEventListener('touchmove', event => { if (!onLink(event)) event.preventDefault(); }, { passive: false });
   addEventListener('pagehide', () => view?.free());
   addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   if (seed !== null) window.choi = { get state() { return state; }, get started() { return started; }, get lost() { return !gone.hidden; }, get paused() { return ui.paused; }, set frozen(still) { frozen = still; } };

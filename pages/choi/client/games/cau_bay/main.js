@@ -18,7 +18,6 @@ body { background: #ffd89a }
 
 const hand = steer();
 let bot = null;
-let wins = 0;
 
 const game = play({
   id: 'cau_bay',
@@ -27,17 +26,14 @@ const game = play({
   keys: KEYS,
   stage,
   create(seed, { round }) {
-    bot = rival(seed, 1 + wins);
+    bot = rival(seed, 1 + (round >> 1));
     return create(seed, round);
   },
   press: (state, at) => hand.press(at, state.people[0]),
   move: (state, at) => hand.move(at, innerWidth),
   release: (state, at) => hand.release(at),
   drop: () => hand.drop(),
-  renew(state) {
-    if (state.ended == 'near') wins += 1;
-    hand.drop();
-  },
+  renew: () => hand.drop(),
   tick(state) {
     step(state, [hand.next(state.people[0]), bot(state, 1)]);
     for (const [name, how] of heard(state)) voice(name, how);
