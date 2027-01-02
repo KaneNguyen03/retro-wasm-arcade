@@ -1,4 +1,4 @@
-import { draw } from '../../rng.js';
+import { between, draw } from '../../rng.js';
 
 export const TICKS = 60;
 export const RECESS = 75 * TICKS;
@@ -14,21 +14,27 @@ export const INVITE = 4;
 
 const HOPS = { kid: { half: 28, lap: 100 }, dog: { half: 17, lap: 50 } };
 const SWITCH = 8;
+const SPREAD = 4;
+const DOG = 4;
 
-export const level = at => {
-  const late = Math.min(4 + 2 * at, 14);
-  return {
-    places: Math.min(1 + at, 4),
-    dog: at >= 5,
-    late: [0, late, -late, late / 2, 4],
-    period: Math.max(73 - 3 * at, 50),
-    sway: at < 3 ? 0 : 4,
-  };
-};
+export const level = at => ({
+  places: Math.min(1 + at, 4),
+  dog: at >= 5,
+  late: Math.min(4 + 2 * at, 14),
+  period: Math.max(73 - 3 * at, 50),
+  sway: at < 3 ? 0 : 4,
+});
 
 export const now = state => level(state.round + state.verse - 1);
 export const friends = state => state.line.filter(friend => friend.in);
 export const natural = state => (TURN - TURN % state.period) / state.period;
+
+const timings = state => {
+  const left = [-SPREAD, SPREAD, between(state, 1 - SPREAD, 0), between(state, 0, SPREAD - 1)];
+  const kids = [0, 1, 2, 3].map(() => left.splice(draw(state, left.length), 1)[0]);
+  return [...kids, between(state, -DOG, DOG)];
+};
+export const late = (state, { id, kind }) => (kind == 'dog' ? state.timing[id] : Math.trunc(now(state).late * state.timing[id] / SPREAD));
 
 const wrap = (x, lap) => {
   const over = ((x % lap) + lap) % lap;
@@ -36,17 +42,17 @@ const wrap = (x, lap) => {
 };
 export const hop = (state, friend) => {
   const { half, lap } = HOPS[friend.kind], { period } = state;
-  return { off: wrap(state.beat * 100 - (50 + now(state).late[friend.id]) * period, lap * period), half: half * period };
+  return { off: wrap(state.beat * 100 - (50 + late(state, friend)) * period, lap * period), half: half * period };
 };
 export const aloft = (state, friend) => {
   const { off, half } = hop(state, friend);
   return Math.abs(off) <= half;
 };
 export const gap = state => {
-  const { late } = now(state), inside = friends(state);
+  const inside = friends(state);
   return {
-    from: Math.max(...inside.map(({ id, kind }) => late[id] - HOPS[kind].half)),
-    to: Math.min(...inside.map(({ id, kind }) => late[id] + HOPS[kind].half)),
+    from: Math.max(...inside.map(friend => late(state, friend) - HOPS[friend.kind].half)),
+    to: Math.min(...inside.map(friend => late(state, friend) + HOPS[friend.kind].half)),
   };
 };
 export const aside = state => {
@@ -57,11 +63,12 @@ export const aside = state => {
 export function create(seed, round = 1) {
   const state = {
     seed: seed >>> 0, rng: (seed + Math.imul(round, 0x9e3779b1)) >>> 0, round, tick: 0, verse: 1,
-    angle: LOW, speed: 0, rest: LIFT, beat: 0, beats: 0, period: 0,
+    angle: LOW, speed: 0, rest: LIFT, beat: 0, beats: 0, period: 0, timing: [],
     line: [0, 1, 2, 3].map(id => ({ id, kind: 'kid', in: id == 0 })),
     score: 0, chain: 0, longest: 0, trips: 0, neats: 0, events: [], ended: '',
   };
   state.period = now(state).period;
+  state.timing = timings(state);
   return state;
 }
 
@@ -98,10 +105,8 @@ function pass(state) {
   if (state.chain % INVITE == 0) invite(state);
 }
 
-function turnVerse(state) {
-  state.verse += 1;
-  const { dog } = now(state);
-  if (dog && !state.line.some(friend => friend.kind == 'dog')) {
+function callDog(state) {
+  if (now(state).dog && !state.line.some(friend => friend.kind == 'dog')) {
     state.line.unshift({ id: 4, kind: 'dog', in: false });
     state.events.push('dogWaits');
   }
@@ -125,7 +130,8 @@ export function step(state, holding) {
     state.ended = 'drum';
     return state;
   }
-  if (state.tick % VERSE == 0) turnVerse(state);
+  if (state.tick % VERSE == 0) state.verse += 1;
+  if (state.tick == 1 || state.tick % VERSE == 0) callDog(state);
   if (state.rest > 0) {
     state.rest -= 1;
     state.angle = state.rest < LIFT ? LOW / LIFT * state.rest : LOW;

@@ -9,7 +9,7 @@ const CSS = `
 :root { --wall: #bde8f5 }
 body { background: #bde8f5 }
 `;
-const percent = share => `${Math.round(1000 * share) / 10}%`;
+const fill = (meter, share, color) => { meter.fill.style.cssText = `width: calc(100% * ${share.toFixed(3)}); background: ${color}`; };
 let up = [];
 
 const game = play({
@@ -31,8 +31,8 @@ const game = play({
     if (news) game.note(t[news]);
   },
   hud(state) {
-    time.fill.style.cssText = `width: ${percent(left(state))}; background: #3f97d6`;
-    next.fill.style.cssText = `width: ${percent(invited(state))}; background: #e0a010`;
+    fill(time, left(state), '#3f97d6');
+    fill(next, invited(state), '#e0a010');
     write(time.name, `${t.time} ${Math.ceil((RECESS - state.tick) / TICKS)}`);
     return { count: `${t.points} ${state.score} · ${state.chain} ${t.chain}`, hint: game.noted ? '' : t[hint(state)] ?? '' };
   },
