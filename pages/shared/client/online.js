@@ -36,7 +36,7 @@ export const online = ({ game, send, sending }) => ({ rules, page }) => {
     }
     const forced = game.forced.delete(game.done);
     if (forced) page.late(s.turn);
-    page.hurry(Math.min(4, game.behind()));
+    page.hurry(Math.min(4, game.behind() + (page.isMe(s.turn) ? 0 : 1)));
     return { ...opened(game.steps[game.done]), forced };
   };
 

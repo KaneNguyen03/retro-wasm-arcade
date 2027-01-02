@@ -6,7 +6,7 @@ const mix = (a, b, u) => a + (b - a) * u;
 const INK = '#07060c', RED = '#d8262a', GOLD = '#ffd23a';
 const TURN = { 1: [0, 0, 0], 6: [PI, 0, 0], 2: [PI / 2, 0, 0], 5: [-PI / 2, 0, 0], 3: [0, 0, -PI / 2], 4: [0, 0, PI / 2] };
 const SPOTS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
-const SIZE = 1.45, THROW = .95, LAG = .08, SHAKE = .26, DEEP = 3.5, PITCH = 56 * PI / 180, UP = Math.cos(PITCH), IN = Math.sin(PITCH);
+const SIZE = 1.45, THROW = .72, LAG = .05, SHAKE = .12, SETTLE = .16, DEEP = 3.5, PITCH = 56 * PI / 180, UP = Math.cos(PITCH), IN = Math.sin(PITCH);
 const LANDINGS = [.40, .66, .83, .94];
 const FACES = [1, 2, 3, 4, 5, 6].map(n => {
   const q = new T.Quaternion().setFromEuler(new T.Euler(...TURN[n]));
@@ -98,9 +98,9 @@ const make = () => {
     d.q.setFromEuler(new T.Euler(.5 + t * (i ? 1.1 : .9), t * (i ? -1.3 : 1.2) + i, .4 + i));
     d.at.set(d.side * 1.12, 1.35 + Math.sin(t * 3 + i * 2) * .14, 0);
   });
-  const finish = () => {
+  const finish = (over = 0) => {
     mode = 'rest';
-    t = 0;
+    t = over;
     for (const d of dice) {
       d.q.copy(d.goal);
       d.at.copy(d.to).setY(.05 + SIZE / 2);
@@ -153,20 +153,22 @@ const make = () => {
           d.at.set(d.side * .75 + Math.sin(t * 61 + i * 2) * .20, 1.2 + Math.abs(Math.sin(t * 27 + i)) * .55, .1 + Math.cos(t * 53 + i) * .16);
         });
         cue('rattle');
-        if (t >= SHAKE) { mode = 'throw'; t = 0; }
+        if (t >= SHAKE) { mode = 'throw'; t -= SHAKE; }
       } else if (mode == 'throw') {
         dice.forEach((d, i) => {
           const u = Math.min(1, Math.max(0, (t - i * LAG) / THROW)), e = 1 - (1 - u) ** 2;
           d.q.setFromAxisAngle(d.axis, d.spin * (1 - u) ** 1.9).multiply(d.goal);
           d.at.lerpVectors(d.from, d.to, e);
           d.at.y = .05 + reach(d.q) + height(u);
-          while (d.beat < LANDINGS.length && u >= LANDINGS[d.beat]) if (d.beat++ < 3) cue(d.beat > 1 ? 'rattle' : 'dice');
+          const was = d.beat;
+          while (d.beat < LANDINGS.length && u >= LANDINGS[d.beat]) d.beat++;
+          if (d.beat > was && was < 3) cue(was ? 'rattle' : 'dice');
         });
-        if (t >= THROW + LAG) finish();
+        if (t >= THROW + LAG) finish(t - THROW - LAG);
       } else {
         if (!done) return;
-        squash = motion.calm ? 0 : Math.sin(Math.min(1, t / .24) * PI) * .16;
-        if (t >= .24) { squash = 0; done(); done = null; }
+        squash = motion.calm ? 0 : Math.sin(Math.min(1, t / SETTLE) * PI) * .16;
+        if (t >= SETTLE) { squash = 0; done(); done = null; }
       }
       draw();
     },

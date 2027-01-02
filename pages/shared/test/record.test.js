@@ -41,10 +41,10 @@ test('the pace counts from the last step as the server timed it, and from a refu
   assert.strictEqual(r.wait(), PACE);
 });
 
-const table = (r, sent, answers = [], turn = 0) => {
+const table = (r, sent, answers = [], turn = 0, hurry = () => {}) => {
   const X = { step: (c, target, lot, sell) => c + (target == 99 ? 0 : (target + 1) * 64) + sell * 2 ** 18, replay: step => (step == 0 ? 2 : 1) };
   const page = {
-    isMe: p => p == 0, check() {}, hurry() {}, late: p => answers.push(['late', p]), showChoice: async () => answers.push('shown'),
+    isMe: p => p == 0, check() {}, hurry, late: p => answers.push(['late', p]), showChoice: async () => answers.push('shown'),
     unless: q => q.catch(() => undefined), choose: async () => answers.shift(), end: how => { throw how; },
   };
   return [online({ game: r, send: msg => sent.push(msg), sending() {} })({ rules: { X, dues: () => null }, page }), { turn, card: -1 }];
@@ -98,6 +98,16 @@ test('the end of the game stops a wait for a step that will not come', async () 
   const choice = source.choice(s, [], 1);
   r.take(state(1, [0], [7], { hand: { n: 1, turn: -1, turnLeft: 0, turnTotal: 0 }, result: { winner: 2, how: 5, aborted: null } }));
   await assert.rejects(choice, e => e.winner == 2 && e.how == 5);
+});
+
+test('another player’s step is replayed at twice the pace from the first one behind, the player’s own at theirs', async () => {
+  const paces = [];
+  for (const turn of [1, 0]) {
+    const r = record(), [source, s] = table(r, [], [], turn, n => paces.push(n));
+    r.take(state(1, [0], [7], { hand: { n: 1, turn, turnLeft: 20_000, turnTotal: 20_000 } }));
+    await source.toss(s, 1, async () => {});
+  }
+  assert.deepStrictEqual(paces, [2, 1]);
 });
 
 test('far behind, the steps are played at once', () => {
