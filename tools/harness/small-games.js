@@ -4,7 +4,7 @@ const path = require("path");
 const { pathToFileURL } = require("url");
 const { chromium } = require("playwright");
 const { serve } = require("./lib/server");
-const { cover } = require("./lib/cover");
+const { cover, preview } = require("./lib/cover");
 const { ONE, readPart, share } = require("./lib/parts");
 const { headersOf } = require("./lib/headers");
 const { DRAWING } = require("./lib/drawing");
@@ -115,6 +115,17 @@ async function homePage(browser, base, out, fail, say) {
       await context.close();
     }
   }
+}
+
+async function linkPreviews(browser, out, say) {
+  const { TILES } = await import(pathToFileURL(path.join(__dirname, "../../pages/choi/client/tiles.js")));
+  const context = await browser.newContext(), page = await context.newPage();
+  const pictures = [...TILES.filter((tile) => tile.small).map(({ id }) => [id, [id]]), ["choi", TILES.slice(0, 8).map(({ id }) => id)]];
+  for (const [id, covers] of pictures) {
+    const { bytes, quality } = await preview(page, covers.map((name) => path.join(site, "choi/covers", `${name}.webp`)), out, id);
+    say(`${id}: link preview of ${bytes} bytes at quality ${quality}`);
+  }
+  await context.close();
 }
 
 async function sharedFile(browser, server, ids, out, fail, say) {
@@ -454,7 +465,7 @@ async function main() {
     process.exit(1);
   }
   const { games, home } = share(GAMES, part);
-  console.log(`small games, part ${part.part}/${part.parts}: ${[...games.map((g) => g.id), ...(home ? ["the shared file", "the home page"] : [])].join(", ") || "no game in this part, nothing to check"}`);
+  console.log(`small games, part ${part.part}/${part.parts}: ${[...games.map((g) => g.id), ...(home ? ["the shared file", "the home page", "the link previews"] : [])].join(", ") || "no game in this part, nothing to check"}`);
   if (!games.length && !home) process.exit(0);
   const server = await serve(site, headersOf(fs.readFileSync(path.join(__dirname, "../../cloudflare/_headers"), "utf8")));
   const browser = await chromium.launch({ args: ARGS });
@@ -567,6 +578,7 @@ async function main() {
   }
   if (home) await sharedFile(browser, server, GAMES.map((g) => g.id), out, fail, say).catch((e) => fail(`the shared file: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   if (home) await homePage(browser, server.url, out, fail, say).catch((e) => fail(`the home page: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
+  if (home) await linkPreviews(browser, out, say).catch((e) => fail(`the link previews: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   await browser.close();
   await server.close();
   fs.writeFileSync(path.join(out, "problems.txt"), problems.join("\n") + (problems.length ? "\n" : ""));
