@@ -1,0 +1,113 @@
+{
+ "note": "What a chat app shows for a link to a small game: the covers of our own games, composed by the checks themselves (docs/adr/0018). No picture from elsewhere.",
+ "previews": [
+  {
+   "file": "choi.jpg",
+   "game": "choi",
+   "commit": "c34420e1",
+   "from": "the covers of the first eight tiles in pages/choi/covers/, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 119792,
+   "sha256": "0ede56dd1b8462d59ef197b32fa4e37a8ce065332bd3fbc077baaea22b9d7a73"
+  },
+  {
+   "file": "bat_muoi.jpg",
+   "game": "bat_muoi",
+   "commit": "c34420e1",
+   "from": "pages/choi/covers/bat_muoi.webp, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 63738,
+   "sha256": "937aa69212401cb84859f4764fab5a39cb64c772d01a3e3c50375486270adc28"
+  },
+  {
+   "file": "cau_bay.jpg",
+   "game": "cau_bay",
+   "commit": "c34420e1",
+   "from": "pages/choi/covers/cau_bay.webp, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 75758,
+   "sha256": "38d4a61e15b9c58b666f697b69b364c9056fa2cb20291d08046eb2c1730fc4e2"
+  },
+  {
+   "file": "ganh_hang.jpg",
+   "game": "ganh_hang",
+   "commit": "c34420e1",
+   "from": "pages/choi/covers/ganh_hang.webp, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 113864,
+   "sha256": "048c4a46cd67532f705f929ae17a840f3cdaa2df4acc3eb0d891e65a17988934"
+  },
+  {
+   "file": "hung_mua_dot.jpg",
+   "game": "hung_mua_dot",
+   "commit": "c34420e1",
+   "from": "pages/choi/covers/hung_mua_dot.webp, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 82597,
+   "sha256": "8461d464d3da620bab6a9009c2a2db403214185dca9797410405aa31ea73eb31"
+  },
+  {
+   "file": "keo_co.jpg",
+   "game": "keo_co",
+   "commit": "c34420e1",
+   "from": "pages/choi/covers/keo_co.webp, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 66351,
+   "sha256": "277cc27b94182e806f30125d8421c8d377878106d0c9bd52ac7385ea7d625039"
+  },
+  {
+   "file": "ngap_roi.jpg",
+   "game": "ngap_roi",
+   "commit": "c34420e1",
+   "from": "pages/choi/covers/ngap_roi.webp, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 112398,
+   "sha256": "b0cc6490f6fa59f307479c6d61a083d4049649424167af5e24e86534a89fc47b"
+  },
+  {
+   "file": "nhay_day.jpg",
+   "game": "nhay_day",
+   "commit": "c34420e1",
+   "from": "pages/choi/covers/nhay_day.webp, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 109838,
+   "sha256": "279a13de67708a6398eab5874e89c4fa1c286b1221484813e218b5ab5465e35d"
+  },
+  {
+   "file": "quan_mi.jpg",
+   "game": "quan_mi",
+   "commit": "c34420e1",
+   "from": "pages/choi/covers/quan_mi.webp, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 107868,
+   "sha256": "e0ae9ba78a561f555de869797f90f5fa652746f9eef068a5a14269a8b8f50ade"
+  },
+  {
+   "file": "rai_thoc.jpg",
+   "game": "rai_thoc",
+   "commit": "c34420e1",
+   "from": "pages/choi/covers/rai_thoc.webp, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 86630,
+   "sha256": "546d3f7d6acac4a4d84121cc88f6e2d67e581d03e411e2fbd7e3e48ef9418c87"
+  },
+  {
+   "file": "thu_len_dieu.jpg",
+   "game": "thu_len_dieu",
+   "commit": "c34420e1",
+   "from": "pages/choi/covers/thu_len_dieu.webp, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 104878,
+   "sha256": "fef092dffcee8f89c469a20bad5e8a6e6f48104ec00b1b769c47955ee80554f1"
+  },
+  {
+   "file": "tron_ngu_trua.jpg",
+   "game": "tron_ngu_trua",
+   "commit": "c34420e1",
+   "from": "pages/choi/covers/tron_ngu_trua.webp, in the pictures job, run 53260370509",
+   "made": "tools/harness/lib/cover.js: composed at 1200 by 630 on the paper and the strip of /choi/, JPEG encoded by the check's Chromium at the best quality under 120,000 bytes",
+   "bytes": 105704,
+   "sha256": "22d592b82ab29e90bc3d11b08a7ccbf4d1a2a290dd3be2d5845e31738fe38fac"
+  }
+ ]
+}

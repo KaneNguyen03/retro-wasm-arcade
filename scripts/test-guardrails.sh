@@ -86,6 +86,20 @@ case_run fail "a cover of another type" "pages/choi/covers/demo.png::x" 'pages/c
 case_run fail "a cover in a folder below" "pages/choi/covers/old/demo.webp::x" "$COVER_LIST"
 case_run fail "a cover in another page" "pages/board/covers/demo.webp::x" 'pages/board/covers/manifest.json::{ "covers": [{ "file": "demo.webp" }] }'
 case_run fail "a cover over its size limit" "pages/choi/covers/demo.webp::$(head -c 40001 /dev/zero | tr '\0' x)" "$COVER_LIST"
+PREVIEW_LIST='pages/choi/previews/manifest.json::{ "previews": [{ "file": "demo.jpg" }] }'
+case_run pass "a small game's link preview that its manifest names" "pages/choi/previews/demo.jpg::x" "$PREVIEW_LIST"
+case_run fail "a link preview that the manifest does not name" "pages/choi/previews/other.jpg::x" "$PREVIEW_LIST"
+case_run fail "a link preview that is a link to a picture elsewhere" "docs/big.jpg::x" "pages/choi/previews/demo.jpg::link to ../../../docs/big.jpg" "$PREVIEW_LIST"
+case_run fail "a link preview whose name holds a newline" $'pages/choi/previews/de\nmo.jpg::x' $'pages/choi/previews/manifest.json::{ "previews": [{ "file": "de\nmo.jpg" }] }'
+case_run fail "a link preview with an upper-case name" "pages/choi/previews/Demo.jpg::x" 'pages/choi/previews/manifest.json::{ "previews": [{ "file": "Demo.jpg" }] }'
+case_run fail "a link preview with no manifest" "pages/choi/previews/demo.jpg::x"
+case_run fail "a link preview that only the covers' manifest names" "pages/choi/previews/demo.jpg::x" 'pages/choi/covers/manifest.json::{ "covers": [{ "file": "demo.jpg" }] }'
+case_run fail "a link preview of a cover's type" "pages/choi/previews/demo.webp::x" 'pages/choi/previews/manifest.json::{ "previews": [{ "file": "demo.webp" }] }'
+case_run fail "a cover of a link preview's type" "pages/choi/covers/demo.jpg::x" 'pages/choi/covers/manifest.json::{ "covers": [{ "file": "demo.jpg" }] }'
+case_run fail "a link preview that ends in .jpeg" "pages/choi/previews/demo.jpeg::x" 'pages/choi/previews/manifest.json::{ "previews": [{ "file": "demo.jpeg" }] }'
+case_run fail "a link preview in a folder below" "pages/choi/previews/old/demo.jpg::x" "$PREVIEW_LIST"
+case_run fail "a link preview in another page" "pages/board/previews/demo.jpg::x" 'pages/board/previews/manifest.json::{ "previews": [{ "file": "demo.jpg" }] }'
+case_run fail "a link preview over its size limit" "pages/choi/previews/demo.jpg::$(head -c 120001 /dev/zero | tr '\0' x)" "$PREVIEW_LIST"
 case_run pass "include_bytes! of a licensed font" "assets/fonts/Face.ttf" "assets/fonts/OFL.txt::licence" \
   'src/common.rs::const F: &[u8] = include_bytes!("../assets/fonts/Face.ttf");'
 case_run fail "include_bytes! of a docs/ image" "docs/pic.png" \

@@ -1,7 +1,7 @@
 # 0018. Small games live in one package at `/choi/`
 
 - Status: Accepted; amended 2027-01-01 (the home page and its covers, one shared
-  file, and the bar in a round for two, below)
+  file, and the bar in a round for two, below) and 2027-01-02 (link previews)
 - Date: 2026-12-31
 - Source: the owner's approval of the small-games plan on 2026-12-31; the pull request that adds `pages/choi/`
 
@@ -318,3 +318,45 @@ One person, and every game without `pair`, pauses with one tap as before. Not
 done: the button in the middle of a long edge (in Rải Thóc it would lie on the
 board) and a results card turned to the far player in the shell (Giật Dây
 turns its own words).
+
+## Amendment (2027-01-02): link previews
+
+Players send links by Zalo and Messenger, which showed a bare address. Every
+game's page and `/choi/` now carry Open Graph tags and `twitter:card` in the
+HTML as sent, written by `site.mjs` from `games.js` (the Vietnamese name and
+`how`); `404.html` has none. The tags are Vietnamese also for a link with
+`lang=en`, because the page is one static file. Width and height of the
+picture are given: without them the first person who sends an address sees no
+picture, and a link that carries a round is a new address each time.
+
+**No page under `/choi/` names its own address**: no `og:url`, no
+`rel=canonical`. A static page could only name it without the query, and
+Facebook, Safari and Chrome would pass that one on and lose the round.
+
+**The pictures are the second exception for picture files in `pages/`.** A
+link preview is a JPEG of 1200 by 630, at most 120,000 bytes, in
+`pages/choi/previews/` and nowhere else, `<id>.jpg` for a listed game and
+`choi.jpg` for the home page, named in the folder's `manifest.json` with the
+same fields as a cover. `preview()` in `tools/harness/lib/cover.js` composes
+it from the committed covers in the check's Chromium: the paper and the
+checkered strip of `/choi/`, one cover in the middle square, or the first eight
+tiles in two rows of four, of which a square cut keeps the four in the middle.
+It has no text. The rules for covers did not change.
+
+- The last part of the `pictures` job writes the pictures to `previews/` in
+  its artifact. A new game therefore commits its cover first and its preview,
+  from the run after it, second. Until then its page shows the picture of
+  `/choi/`, and a test names the missing file; a draft shows that picture for
+  as long as it is one. A changed cover needs its preview made again, and no
+  check notices when that is forgotten.
+- The tag names the picture by its public address, one constant in `site.mjs`,
+  with `?v=` and the first 8 characters of its sha256, because Facebook keeps
+  a picture by its address. A trial deployment names the live picture too.
+- The guards are those of the covers: `scripts/guardrails.sh` (folder, real
+  file, plain lower-case name, type, size, a name in the manifest) and
+  `checkPages` (the sha256). `scripts/pages-check.sh` holds every built page to
+  its tags, to `noindex`, to having no address of its own, and to a picture
+  that is in the build at the right size (`pages/choi/previews.mjs`).
+- What Zalo and Facebook show cannot be checked here; it is looked at by hand
+  after a deploy. The score is not in the preview: that would need a server
+  call for each link.

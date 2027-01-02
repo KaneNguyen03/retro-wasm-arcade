@@ -237,7 +237,8 @@ without it shows its panel
 ([ADR 0018](adr/0018-small-games-in-one-package.md) lists every reason it fails). It runs as eight parts side by side, `pictures
 (1)` to `pictures (8)`, each with a limit of 25 minutes: `--part 2/8` plays
 the games of that part only, dealt out by their place in `games.js`
-(`tools/harness/lib/parts.js`), and the last part also checks the home page.
+(`tools/harness/lib/parts.js`), and the last part also checks the home page
+and makes the link previews (`previews/` in its artifact).
 Without `--part` the script plays everything. `check` runs the full `scripts/check.sh` (lint,
 security, test, server, build, browser, online; no step skipped). Both run on every
 pull request to `main`: when it is opened, reopened, marked ready for review
