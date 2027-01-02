@@ -15,6 +15,7 @@
 #            the online check's own-play rule (tools/harness/lib/table.test.js),
 #            the page's account rules (tools/harness/lib/net.test.js),
 #            the page's Bomb Factory rooms (tools/harness/lib/arena-page.test.js),
+#            the keys the page passes on (tools/harness/lib/gl.test.js),
 #            the browser check's socket hook (tools/harness/lib/sockets.test.js),
 #            its frame and motion figures (tools/harness/lib/pace.test.js),
 #            the parts of the small games' pictures (tools/harness/lib/parts.test.js)
@@ -166,6 +167,7 @@ step_lint() {
     node --test --test-reporter=dot tools/harness/lib/table.test.js || { fail "the online check's own-play rule (tools/harness/lib/table.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/net.test.js || { fail "the page's account rules (tools/harness/lib/net.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/arena-page.test.js || { fail "the page's Bomb Factory rooms (tools/harness/lib/arena-page.test.js, above)"; bad=1; }
+    node --test --test-reporter=dot tools/harness/lib/gl.test.js || { fail "the keys the page passes on (tools/harness/lib/gl.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/sockets.test.js || { fail "the browser check's socket hook (tools/harness/lib/sockets.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/pace.test.js || { fail "the browser check's frame and motion figures (tools/harness/lib/pace.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/parts.test.js || { fail "the parts of the small games' pictures (tools/harness/lib/parts.test.js, above)"; bad=1; }

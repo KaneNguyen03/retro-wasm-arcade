@@ -25,7 +25,8 @@ The README's table lists the games.
 - **English and Vietnamese,** with layouts for phone portrait, phone landscape, tablet
   and desktop, and keyboard, mouse and touch input.
 - **Keyboard shortcuts:** in a game, Esc goes back to the lobby and P pauses (play
-  again is on the pause sheet); in the lobby, 1-9 start a game; anywhere, M cycles the sound.
+  again is on the pause sheet); in the lobby, 1 to 9 and then 0 open the card
+  with that number; anywhere, M cycles the sound.
 
 The games are original designs that use familiar mechanics.
 

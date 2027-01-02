@@ -144,11 +144,13 @@ strings! {
     LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em, chơi bằng chip tập";
     TitleBoard => "Board game", "Cờ mua đất";
     LineBoard => "Buy land, build houses · several modes", "Mua đất, dựng nhà · nhiều chế độ chơi";
+    TitleSmall => "Small games", "Nhiều trò nhỏ";
+    LineSmall => "Short games, tap to play", "Trò ngắn, chạm là chơi";
     LineBombFactory => "Outlast your rivals on the beach", "Trụ lại sau cùng trên bãi biển";
     LineSolitaire => "Build four suits from ace to king", "Xếp bốn chất từ át đến K";
     LineXiDach => "Twenty-one against the dealer, practice chips", "Xì dách với nhà cái, chơi bằng chip tập";
     ComingSoon => "COMING SOON", "SẮP RA MẮT";
-    HintKeys => "Click a card or press 1-9", "Nhấn vào thẻ hoặc phím 1-9";
+    HintKeys => "Click a card or press its number", "Nhấn vào thẻ hoặc phím số của thẻ";
 
     // Ranking (no backend yet)
     RankTitle => "Weekly ranking", "Bảng xếp hạng tuần";

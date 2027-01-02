@@ -89,7 +89,7 @@ rules, and the turn goes on from there.
 - Revisit when Lantern Quays is removed, or when online rooms are added.
 - Since then Lantern Quays was removed. The card is no longer drawn in a
   listed game's place: the lobby gives it a place of its own among the
-  arcade games (`page_card::PLACE`).
+  arcade games (`place` in `page_card::CARDS`).
 
 ## Amendment (2026-12-31)
 
@@ -105,8 +105,9 @@ page. `pages/dac_nhiem/` is the second such page: its own figures, names and
 lead, the rest shared. `scripts/build-pages.sh` compiles `crates/street-page` (over `crates/street`) once and builds each
 game page folder beside `pages/shared/`.
 
-Since 31 December 2026 the lobby has one card for the property board game. It
-opens `pages/board/`, a chooser of about 3 KB compressed with no package of its
+Since 31 December 2026 the lobby has one card for the property board game
+(since 2 January 2027 a second page card opens the small games,
+[ADR 0018](0018-small-games-in-one-package.md)). It opens `pages/board/`, a chooser of about 3 KB compressed with no package of its
 own, that lists the game pages as modes (`client/modes.js`) and links to them.
 Each mode stays a page of its own, with its own address and storage prefix, so
 no saved game moves and every page stays under its size ceiling. A new set is

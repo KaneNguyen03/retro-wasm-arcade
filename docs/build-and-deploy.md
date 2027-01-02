@@ -100,9 +100,12 @@ Consequences worth knowing:
 
 - The wasm is always built with the release profile, also under `trunk serve`.
   A debug macroquad build is too slow for 60 FPS.
-- `web/gl.js` is miniquad's loader, copied unchanged from the `miniquad`
-  0.4.11 crate (`js/gl.js`, MIT/Apache-2.0). It must match the miniquad
-  version in `Cargo.lock`; copy it again after upgrading macroquad.
+- `web/gl.js` is miniquad's loader, copied from the `miniquad` 0.4.11 crate
+  (`js/gl.js`, MIT/Apache-2.0) with two changes: a `touchcancel` that cannot
+  be cancelled is left alone, and a digit with Ctrl or Cmd held (the browser's
+  zoom and tab keys) is not passed to the wasm
+  (`tools/harness/lib/gl.test.js`). It must match the miniquad version in
+  `Cargo.lock`; after upgrading macroquad copy it again and make both changes.
 - `web/arcade_storage.js` is a miniquad plugin that gives the wasm two
   functions for integer values in localStorage. Native builds keep scores in
   memory only.
@@ -497,7 +500,7 @@ pages/choi/              the small games at /choi/: one package, its list in cli
 crates/street/           its rules and bots, for the page and the server
 crates/street-page/      their interface for the pages, built to wasm
 crates/boards/           the rules of the two-person board games, cờ caro first (docs/adr/0019)
-src/page_card.rs         the lobby's card for a game that is a page of its own
+src/page_card.rs         the lobby's cards for what is a page of its own: the board game, the small games
 src/harness.rs           Rust side of the test hooks
 src/games/mod.rs         trait ArcadeGame and all(), the one list of the hub's games
 src/games/contract.rs    tests every game in all() must pass

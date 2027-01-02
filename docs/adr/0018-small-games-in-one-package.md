@@ -2,7 +2,7 @@
 
 - Status: Accepted; amended 2027-01-01 (the home page and its covers, one shared
   file, and the bar in a round for two, below) and 2027-01-02 (link previews,
-  set rounds)
+  set rounds, the card in the lobby)
 - Date: 2026-12-31
 - Source: the owner's approval of the small-games plan on 2026-12-31; the pull request that adds `pages/choi/`
 
@@ -92,7 +92,8 @@ read and ask: its words `t`, `calm`, `top`, `lines`, `view`, `held`,
 `letGo()`. `pages/choi/test/play.test.js` holds each of these rules.
 
 Every page under `/choi/` carries `<meta name="robots" content="noindex">`:
-the site is not promoted for now. `dist/choi/404.html` answers unknown paths
+search engines are asked to leave it out, and the way in is a link from a player
+or the card in the lobby (see the amendment on the card). `dist/choi/404.html` answers unknown paths
 under `/choi/` only, because Cloudflare Pages serves the closest `404.html` up
 the tree; there is no top-level one, so the lobby keeps its behaviour
 (`docs/build-and-deploy.md`).
@@ -429,3 +430,17 @@ when the link, the rows, the badge or what is stored is wrong, when the card
 with five rows and both badges does not fit 360 by 640 or 844 by 390, when the
 link does not stand in a field after the clipboard refused, or when the band on
 `/choi/` changes its size with the name of a game.
+
+## Amendment (2027-01-02): a card in the lobby
+
+The lobby links to `/choi/`. One card, "Nhiều trò nhỏ" / "Small games", is the
+first of the arcade games. It is the second entry of `page_card::CARDS`
+(`src/page_card.rs`), beside the property board game's
+([ADR 0015](0015-property-game-as-its-own-page.md)), and the lobby treats both
+the same way. It opens the page in the hub's language (`?lang=`). Its picture,
+the long rope of Quay Dây in the school yard, is drawn in code
+([ADR 0003](0003-everything-drawn-in-code.md)), so the lobby downloads none of
+the page's files. The card does not say how many games there are, and the lobby
+still does not read `client/games.js`.
+
+`noindex` stays on every page under `/choi/`.

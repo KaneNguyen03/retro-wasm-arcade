@@ -258,7 +258,11 @@ once in a run; the run still fails unless the server's log shows that it
 answered later than the page waits (10 s).
 `--table-only` runs it too. The local server runs with `TABLE_DUEL:on`.
 
-**A page game** (`page-card`: the property board game in `pages/`). The lobby
+**A page game** (`page-card`: the property board game in `pages/`). First the
+small games' card (`choi`) must come into view clear of the board game's, open
+`/choi/` with the hub in English and in Vietnamese (on the desktop the second
+time with the key 0), in the language the hub shows, and find a way back there; its stills are
+`-lobby` and, in Vietnamese, `lobby-vi-cards`. For the board game the lobby
 must have one card for it (`board`) and none for a mode. The card opens the
 mode chooser (`pages/board/`), which must show every property-board page
 folder in `pages/` (`pages/choi/`, the small games, is not one; `small-games.js`
