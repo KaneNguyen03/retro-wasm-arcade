@@ -26,7 +26,7 @@ body { background: #9acb6a }
 `;
 const SIDES = [[-1, 'left', '←'], [1, 'right', '→']];
 
-let picked = -1, wish = null;
+let picked = -1, wish = null, focused = null;
 
 const game = play({
   id: 'rai_thoc',
@@ -43,6 +43,9 @@ const game = play({
   },
   press(state, at) {
     if (!at.key) picked = -1;
+  },
+  drop() {
+    focused = field.contains(document.activeElement) ? document.activeElement : null;
   },
   tick(state) {
     const { kind, n, bird } = state.beat;
@@ -71,7 +74,10 @@ const game = play({
     const paused = game.started && !state.ended && ms == 0;
     const drawn = game.view?.draw(state, top, innerHeight - ARROWS, ms / 1000, time, whole, paused);
     field.hidden = !drawn || !game.started || !!state.ended || paused;
-    if (!field.hidden) lay(state, game.view.onPage);
+    if (field.hidden) return;
+    lay(state, game.view.onPage);
+    if (focused && document.activeElement == field.parentNode) focused.focus();
+    focused = null;
   },
 });
 
