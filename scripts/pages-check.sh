@@ -12,7 +12,17 @@ case "${1:-}" in
     : "${PAGE_GZIP_BUDGET_BYTES:?}"
     home_budget=15000
     covers_budget=800000
+    shared_budget=230000
+    own_budget=40000
     built=()
+    shared_gz=0
+    if compgen -G 'pages/choi/client/games/*/' >/dev/null; then
+      shared=(dist/choi/shared-*.js)
+      [[ ${#shared[@]} -eq 1 && -s "${shared[0]}" ]] || { echo "  x dist/choi holds not exactly one shared-<hash>.js after the build: ${shared[*]}"; exit 1; }
+      shared_gz="$(gzip -9 -c "${shared[0]}" | wc -c | tr -d ' ')"
+      echo "shared file of the small games: ${shared[0]} $(wc -c <"${shared[0]}" | tr -d ' ') bytes raw, $shared_gz compressed (gzip -9), ceiling $shared_budget"
+      [[ $shared_gz -le $shared_budget ]] || { echo "  x ${shared[0]} is $shared_gz bytes compressed, over the $shared_budget of the small games' shared file"; exit 1; }
+    fi
     for page in pages/*/; do
       name="$(basename "$page")"
       [[ "$name" == shared ]] || built+=("dist/$name/index.html")
@@ -27,6 +37,9 @@ case "${1:-}" in
       echo "page size: $page $(wc -c <"$page" | tr -d ' ') bytes raw, $gz compressed (gzip -9), ceiling $PAGE_GZIP_BUDGET_BYTES"
       [[ $gz -le $PAGE_GZIP_BUDGET_BYTES ]] || { echo "  x $page is over its ceiling (PAGE_GZIP_BUDGET_BYTES in scripts/check.sh)"; exit 1; }
       [[ "$page" != dist/choi/index.html || $gz -le $home_budget ]] || { echo "  x $page is $gz bytes compressed without its covers, over the $home_budget of the small games' home page"; exit 1; }
+      [[ "$page" == dist/choi/*/index.html ]] || continue
+      [[ $gz -le $own_budget ]] || { echo "  x $page is $gz bytes compressed, over the $own_budget of a small game's own part"; exit 1; }
+      [[ $((gz + shared_gz)) -le $PAGE_GZIP_BUDGET_BYTES ]] || { echo "  x $page and the shared file are $((gz + shared_gz)) bytes compressed together, over $PAGE_GZIP_BUDGET_BYTES"; exit 1; }
     done
     if [[ -d pages/choi/covers ]]; then
       covers=0

@@ -10,6 +10,7 @@ import { HUB } from '../client/hub.js';
 import { TEXT } from '../client/text.js';
 import { TILES, link, words } from '../client/tiles.js';
 import { buildSite, cards } from '../site.mjs';
+import { countable } from './words.js';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const covers = fileURLToPath(new URL('../covers/', import.meta.url));
@@ -26,8 +27,13 @@ test('the tiles are the listed small games first, then the hub games one person 
       const { name, how, marks } = words(tile, lang);
       assert.ok(name && how && how.length <= 60 && marks.length == 3 && marks.every(mark => mark && !mark.includes('{}')), `${tile.id} ${lang}`);
     }
-    assert.ok(tile.players >= 1 && tile.minutes >= 1);
+    assert.ok(countable(tile.players) && tile.minutes >= 1, tile.id);
   }
+});
+
+test('a tile says for how many people its game is: one number, or from one number to another', () => {
+  const said = players => ['vi', 'en'].map(lang => words({ ...TILES[0], players }, lang).marks[0]);
+  assert.deepStrictEqual([said(1), said(2), said([1, 2])], [['1 người', '1 player'], ['2 người', '2 players'], ['1–2 người', '1–2 players']]);
 });
 
 test('a hub tile opens its game by the id the hub knows, under the name and the line the hub shows', () => {

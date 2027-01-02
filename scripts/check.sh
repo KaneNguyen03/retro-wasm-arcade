@@ -169,6 +169,7 @@ step_lint() {
     node --test --test-reporter=dot tools/harness/lib/sockets.test.js || { fail "the browser check's socket hook (tools/harness/lib/sockets.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/pace.test.js || { fail "the browser check's frame and motion figures (tools/harness/lib/pace.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/parts.test.js || { fail "the parts of the small games' pictures (tools/harness/lib/parts.test.js, above)"; bad=1; }
+    node --test --test-reporter=dot tools/harness/lib/headers.test.js || { fail "the site's headers (cloudflare/_headers, tools/harness/lib/headers.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/drawing.test.js || { fail "the small games' switch for drawing (tools/harness/lib/drawing.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/webgl.test.js || { fail "the browser check's page figures (tools/harness/lib/webgl.test.js, above)"; bad=1; }
     node --test --test-reporter=dot pages/*/test/*.test.js || { fail "a page's own tests (pages/*/test/, above)"; bad=1; }

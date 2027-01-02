@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -8,13 +8,29 @@ import { GAMES } from '../client/games.js';
 import { TEXT } from '../client/text.js';
 import { WORDS } from '../client/words.js';
 import { buildSite } from '../site.mjs';
-import { sameWords } from './words.js';
+import { countable, sameWords } from './words.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const untested = (games, dir) => games.map(game => game.id).filter(id => !existsSync(join(dir, `${id}.rules.test.js`)));
-const bundler = dir => async ({ entryPoints: [file], bundle, format, nodePaths }) => {
-  assert.deepStrictEqual([bundle, format, nodePaths], [true, 'esm', [join(dir, 'node_modules')]]);
-  return { outputFiles: [{ text: readFileSync(file, 'utf8') }] };
+const USED = ['../shared/client/kit.js', 'client/play.js', 'node_modules/three/build/three.core.js'];
+const bundler = (dir, files = ['shared-AAAA1111.js'], alone = files) => async ({ entryPoints, bundle, format, nodePaths, outdir, metafile, splitting, ignoreAnnotations, plugins }) => {
+  assert.strictEqual(bundle, true);
+  if (!outdir) return { outputFiles: [{ text: readFileSync(entryPoints[0], 'utf8') }] };
+  assert.deepStrictEqual([format, nodePaths, ignoreAnnotations], ['esm', [join(dir, 'node_modules')], true]);
+  if (metafile) return { metafile: { inputs: Object.fromEntries([...entryPoints.map(file => file.slice(2)), ...USED.toReversed()].map(file => [file, {}])) } };
+  assert.ok(splitting);
+  let load = null;
+  plugins[0].setup({ onResolve() {}, onLoad: (_, run) => { load = run; } });
+  const lines = own => USED.map(file => `${file.includes('node_modules') ? 'import' : own} ${JSON.stringify(join(dir, file))};`).join('\n'), common = lines('import');
+  assert.strictEqual(load({ path: 'shared' }).contents, lines('export * from'));
+  const games = Object.keys(entryPoints).filter(name => !['shared', 'no-game/index'].includes(name));
+  if (!games.length) assert.strictEqual(load({ path: 'no-game' }).contents, common);
+  for (const name of games) assert.strictEqual(load({ path: dirname(name) }).contents, `${common}\nimport "./client/games/${dirname(name)}/main.js";`);
+  return { outputFiles: [
+    { path: join(outdir, 'shared.js'), text: '' },
+    ...(games.length ? files : alone).map(name => ({ path: join(outdir, name), text: `the shared part ${name}` })),
+    ...games.map(name => ({ path: join(outdir, `${name}.js`), text: readFileSync(join(dir, 'client/games', dirname(name), 'main.js'), 'utf8') })),
+  ] };
 };
 const DEMO = { id: 'demo', vi: 'Thử <máy>', en: 'Demo', listed: false };
 
@@ -41,8 +57,13 @@ test('every small game has an id, a name in both languages and a listed flag', (
     assert.ok(game.vi && game.en);
     assert.strictEqual(typeof game.listed, 'boolean');
     assert.deepStrictEqual(Object.keys(game).sort(), ['en', 'how', 'id', 'listed', 'minutes', 'players', 'vi']);
-    assert.ok(game.how.vi && game.how.en && Number.isInteger(game.players) && Number.isInteger(game.minutes));
+    assert.ok(game.how.vi && game.how.en && countable(game.players) && Number.isInteger(game.minutes));
   }
+});
+
+test('the players of a game are a whole number or a rising pair, and nothing else', () => {
+  for (const players of [1, 2, [1, 2]]) assert.ok(countable(players), JSON.stringify(players));
+  for (const players of [0, -1, 1.5, '1', null, undefined, [], [1], [2, 1], [1, 1], [0, 2], [1, 2, 3], [1, '2'], [1, 2.5]]) assert.ok(!countable(players), JSON.stringify(players));
 });
 
 test('every small game has its rules test, test/<id>.rules.test.js', fixture((dir) => {
@@ -69,14 +90,31 @@ test('the build writes the home page, the 404 page, one page per game and the li
   for (const page of pages) {
     assert.ok(page.includes('<meta name="robots" content="noindex">'));
     assert.ok(!/__[A-Z]+__/.test(page));
-    assert.strictEqual(page.split('</script>').length, 2);
   }
   const [home, lost, game] = pages;
+  assert.deepStrictEqual(pages.map(page => page.split('</script>').length - 1), [1, 1, 2]);
+  assert.ok(!home.includes('shared-') && !lost.includes('shared-'));
+  assert.ok(game.includes('<main><link rel="modulepreload" href="../shared-AAAA1111.js"><script>') && game.indexOf('unloaded') < game.indexOf('<script type="module">'));
+  assert.strictEqual(readFileSync(join(out, 'shared-AAAA1111.js'), 'utf8'), 'the shared part shared-AAAA1111.js');
   assert.ok(home.includes(`>${TEXT.vi.title}</h1>`) && home.includes('class="lobby" href="../"'));
   assert.ok(lost.includes(`<title>${TEXT.vi.lost}</title>`) && lost.includes(`<h1 data-t="lost">${TEXT.vi.lost}</h1>`));
   assert.deepStrictEqual(lost.match(/(?:href|url)[=(][^ >)]+/g), ['url(/fonts/BeVietnamPro-SemiBold.ttf', 'href="/choi/"', 'href="/"']);
   assert.ok(game.includes('<title>Thử &#60;máy></title>') && game.includes('document.body.append("demo <\\/script>");'));
   assert.strictEqual(readFileSync(join(out, 'licences.txt'), 'utf8'), 'three.js\n\nthe fixture licence\n');
+}));
+
+test('the games share exactly one file, and a new build takes the old one away', fixture(async (dir, out) => {
+  const shared = () => readdirSync(out).filter(name => name.startsWith('shared'));
+  await buildSite({ dir, out, games: [DEMO], build: bundler(dir) });
+  await buildSite({ dir, out, games: [DEMO], build: bundler(dir, ['shared-BBBB2222.js']) });
+  assert.deepStrictEqual(shared(), ['shared-BBBB2222.js']);
+  for (const files of [[], ['shared-AAAA1111.js', 'shared-BBBB2222.js']]) {
+    await assert.rejects(buildSite({ dir, out, games: [DEMO], build: bundler(dir, files) }), new RegExp(`share one file, the build made ${files.length}`));
+  }
+}));
+
+test('the build stops when a game alone changes the name of the shared file', fixture(async (dir, out) => {
+  await assert.rejects(buildSite({ dir, out, games: [DEMO], build: bundler(dir, ['shared-BBBB2222.js'], ['shared-AAAA1111.js']) }), /a game alone changes the shared file \(shared-AAAA1111\.js without the games, shared-BBBB2222\.js with them\).* from a package by itself .*import \* as x.* export the same name/);
 }));
 
 test('the build stops when an entry has no folder, or a folder has no entry', fixture(async (dir, out) => {
