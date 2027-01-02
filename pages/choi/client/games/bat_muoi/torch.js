@@ -1,0 +1,37 @@
+import { clamp } from '../../ease.js';
+import { HEIGHT, WIDTH } from './rules.js';
+
+const PACE = 16, RUSH = 36, SOON = 40;
+export const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+
+export function torch() {
+  const beam = { on: false, x: WIDTH / 2, y: HEIGHT / 2 }, down = new Set();
+  let long = 0;
+  return {
+    beam,
+    point: ({ x, y }) => Object.assign(beam, { on: true, x, y }),
+    off: () => { beam.on = false; },
+    key(code) {
+      if (code == 'Space') beam.on = !beam.on;
+      else {
+        down.add(code);
+        long = 0;
+        beam.on = true;
+      }
+    },
+    lift: code => down.delete(code),
+    letGo: () => down.clear(),
+    drop() {
+      beam.on = false;
+      down.clear();
+    },
+    next() {
+      const pace = ++long > SOON ? RUSH : PACE;
+      for (const code of down) {
+        beam.x = clamp(beam.x + pace * ARROWS[code][0], 0, WIDTH);
+        beam.y = clamp(beam.y + pace * ARROWS[code][1], 0, HEIGHT);
+      }
+      return beam;
+    },
+  };
+}

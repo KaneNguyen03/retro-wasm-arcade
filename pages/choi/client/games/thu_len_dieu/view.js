@@ -8,6 +8,7 @@ export const HAND = [-1.55, 1.15];
 export const KITE = [1.45, 6.6];
 export const MID = (HAND[0] + KITE[0]) / 2;
 export const PACE = .04;
+export const PASSERS = 3;
 const SAG = 3.3;
 
 export const CAMERA = { at: [0, 5, 13], to: [0, 4.4, 0] };

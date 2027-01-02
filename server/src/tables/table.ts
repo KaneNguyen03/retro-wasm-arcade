@@ -18,12 +18,12 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../index";
-import { AWAY_AFTER, BOARD_MISSED_ANYWHERE, BOARD_MISSED_MOST, BOARD_TIME_UP, BOT_NAMES, CLOCK, CLOSED_SWITCHED_OFF, GameId, IDLE_HANDS, isBoardMode, isGame, isRoom, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS } from "./config";
+import { AWAY_AFTER, BOARD_MISSED_ANYWHERE, BOARD_MISSED_MOST, BOARD_TIME_UP, BOT_NAMES, CLOCK, CLOSED_SWITCHED_OFF, DUELS, GameId, IDLE_HANDS, isBoardMode, isDuel, isGame, isRoom, LOBBY_REFRESH_MS, LOBBY_RETRY_MAX_MS, MAX_BOT_LEVEL, POKER_ROOMS, PRACTICE, POKER_STACK_CAP, REACTION_GAP_MS, REACTIONS, RoomId, ROOMS, SEATS, SHARE_BASE, shareLink, SOCKET_LIMITS } from "./config";
 import { isRevoked } from "../auth/api";
 import { alreadySettled, eligibility, hold, NoStake, refund, settle } from "../coins/api";
 import { CHAT_LIMITS, ChatLimiter, ChatLine, chatLength, cleanChat, FUN_LIMITS, maskChat, STICKERS, THROWABLES, unsupportedEmoji } from "./chat";
 import { dayOf, utcDayOf } from "../shared/time";
-import { CLOSE_DAILY_HANDS, CLOSE_GUEST_SHARE, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY } from "../gen/proto";
+import { CLOSE_DAILY_HANDS, CLOSE_GUEST_SHARE, CLOSE_NO_TABLE, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, CLOSE_TABLE_CLOSED, CLOSE_TABLES_FULL, CLOSE_TOO_LARGE, CLOSE_TOO_MANY, DUEL_LATE, DUEL_LEFT, DUEL_LONG } from "../gen/proto";
 import { AWAKE_HOLD, charge, dailyLimitOf, dealRows, owedRequests, quotaResetAt, requestsCap, reserve, shareKey, shareWindow, TABLE_LIMITS, tableBudgets, takeRequests, tally } from "../limits/api";
 import { TimedOut, timedDb, within } from "./deadline";
 import { bank, Credit, CREDIT_LASTS_MS, CREDITS_PER_BATCH } from "../runs/api";
@@ -41,6 +41,7 @@ const IO_TIMEOUT_MS = 5_000;
 const RETRY_AFTER_TIMEOUT_MS = 30_000;
 import { coreGeneration } from "../core";
 import { BoardHand, boardBuild, boardRules, isBoardStep } from "./rules_board";
+import { DuelHand, duelRules, isDuelMove } from "./rules_duel";
 import { Hand, isMask, isPokerMove, isRuleBits, PASS, PokerHand, PokerView, RULES, View } from "./rules";
 
 type SeatKind = "empty" | "human" | "bot";
@@ -98,6 +99,7 @@ export interface HandState {
   n: number;
   /** The deal's seed, a decimal u64. Never sent to anyone. */
   seed: string;
+  /** The seat that leads (Tiến lên: -1 for a first hand); in a game for two, the seat that begins. */
   starter: number;
   /** [seat, move] in order; a move is a card mask or -1 for a pass. */
   moves: [number, number][];
@@ -118,7 +120,7 @@ export interface HandState {
     finish: number[];
     instant: { seat: number; kind: string } | null;
     aborted: string | null;
-    /** The board game: the way it was won (`BoardView.how`, or BOARD_TIME_UP). */
+    /** The board game: the way it was won (`BoardView.how`, or BOARD_TIME_UP). A game for two: why it ended (`DuelView.how`, or a DUEL_ number). */
     how?: number;
     /** Tiến lên, once the hand is over: every seat's cards left (masks), shown face up to all. */
     hands?: number[];
@@ -154,7 +156,7 @@ export interface HandState {
   credited?: (number | null)[];
   button?: number;
   blind?: number;
-  /** The board game: the build of the rules it was dealt under (`boardBuild`). */
+  /** The board game: the build of the rules it was dealt under (`boardBuild`); a game for two: their version (`duelRules`). */
   build?: string;
 }
 
@@ -357,6 +359,10 @@ function players(s: TableState): number {
   return s.seats.filter((x) => x.kind !== "empty").length;
 }
 
+function bothHere(s: TableState): boolean {
+  return s.seats.every((x) => x.kind === "human" && x.offlineSince === null && !x.left);
+}
+
 function waitAfresh(s: TableState, before: number, now: number): void {
   if (s.phase === "waiting" && s.kind === "private" && before < 2 && players(s) >= 2) s.since = now;
 }
@@ -408,7 +414,7 @@ interface SocketMeta {
 
 export class CardTable extends DurableObject<Env> {
   state: TableState | null = null;
-  private game: Hand | PokerHand | BoardHand | null = null;
+  private game: Hand | PokerHand | BoardHand | DuelHand | null = null;
   /** Storage writes made (state saves and alarms): what a hand costs on the free plan. Memory only. */
   writes = 0;
   private gameKey = "";
@@ -776,8 +782,12 @@ export class CardTable extends DurableObject<Env> {
     return this.live() as BoardHand;
   }
 
+  private duel(): DuelHand {
+    return this.live() as DuelHand;
+  }
+
   /** The hand in play, of the table's game, rebuilt from its seed and moves when the module lost it. */
-  private live(): Hand | PokerHand | BoardHand {
+  private live(): Hand | PokerHand | BoardHand | DuelHand {
     const h = this.state!.hand!;
     const key = `${h.n}:${h.seed}:${h.moves.length}`;
     if (this.game && this.gameKey === key && this.game.generation === coreGeneration()) return this.game;
@@ -786,6 +796,7 @@ export class CardTable extends DurableObject<Env> {
     const seed = BigInt(h.seed);
     const g = game === "poker" ? new PokerHand(seed, h.stacks!, h.button!, h.blind!)
       : game === "board" ? new BoardHand(seed, h.seated ?? 0, this.state!.id)
+      : isDuel(game) ? new DuelHand(DUELS[game]!, h.starter, this.state!.id)
       : new Hand(seed, h.starter, h.seated ?? 15, h.rules ?? LEGACY_RULES);
     try {
       for (const [seat, move] of h.moves) {
@@ -897,8 +908,9 @@ export class CardTable extends DurableObject<Env> {
     const now = this.now();
     const keyDay = Number.isInteger(a?.ipDay) ? a.ipDay! : dayOf(now);
     if (!a || typeof a.account !== "string" || !isRoom(a.room) || (a.game !== undefined && !isGame(a.game))) return json({ error: "bad_request" }, 400);
-    if (this.boardOff() && (a.game === "board" || (this.state && gameOf(this.state) === "board"))) return json({ error: "unknown_room" }, 404);
+    if (this.off(a.game) || (this.state && this.off(gameOf(this.state)))) return json({ error: "unknown_room" }, 404);
     if (a.game === "board" && (a.kind !== "private" || (a.create && !isBoardMode(a.mode)))) return json({ error: "bad_game" }, 400);
+    if (a.game && isDuel(a.game) && a.kind !== "private") return json({ error: "bad_game" }, 400);
     if (this.stopped()) return json({ error: "tables_full" }, 429);
     const cost = REQUEST * (1 + (Number.isInteger(a.lobby) && a.lobby! > 0 ? a.lobby! : 0));
     let s = this.state;
@@ -934,7 +946,7 @@ export class CardTable extends DurableObject<Env> {
       // A private card room opens with bots in the other seats (the host can
       // remove them, or change their level, before START; friends who join
       // take a bot's seat). Public tables fill with bots at the deal.
-      if (a.kind === "private" && game !== "board") {
+      if (a.kind === "private" && game !== "board" && !isDuel(game)) {
         for (let i = 1; i < s.seats.length; i++) s.seats[i] = newBot(s, i, botLevel(s, i - 1));
       }
     } else if (a.create) {
@@ -952,7 +964,7 @@ export class CardTable extends DurableObject<Env> {
     let waiting = s.seats.findIndex((x) => x.next?.account === a.account);
     if (!freed && (seat >= 0 || waiting >= 0) && !(seat >= 0 && s.seats[seat].left)) {
       const held = Object.entries(s.tickets).find(([, v]) => v.account === a.account && v.keyHash === a.keyHash && v.ipKey === a.ipKey && v.exp - now >= CLOCK.ticket / 2);
-      if (held) return json({ ticket: held[0], seat, waiting, table: s.id, code: s.code, game: gameOf(s), ...this.boardCard(), reused: true });
+      if (held) return json({ ticket: held[0], seat, waiting, table: s.id, code: s.code, game: gameOf(s), ...this.rulesCard(), reused: true });
     }
     if (seat < 0 && waiting < 0) {
       if (a.resumeOnly) return json({ error: "not_seated" }, 404);
@@ -995,7 +1007,7 @@ export class CardTable extends DurableObject<Env> {
     s.touched = now;
     await this.commit();
     if (this.stopped()) return json({ error: "tables_full" }, 429);
-    return json({ ticket, seat, waiting, table: s.id, code: s.code, game: gameOf(s), ...this.boardCard() });
+    return json({ ticket, seat, waiting, table: s.id, code: s.code, game: gameOf(s), ...this.rulesCard() });
   }
 
   private async socket(req: Request, ticket: string): Promise<Response> {
@@ -1161,6 +1173,7 @@ export class CardTable extends DurableObject<Env> {
     } catch {
       return this.reply(ws, { t: "error", code: "bad_message" });
     }
+    if (isDuel(gameOf(s)) && s.phase === "playing" && now >= this.dueAt(this.turnNow())) await this.tick();
     const seatIndex = s.seats.findIndex((x) => x.kind === "human" && x.account === meta.account);
     if (typeof msg.t === "string" && msg.t.length <= 16) kind = msg.t;
     const exempt = ["ping", "play", "pass", "act"].includes(kind ?? "") || (kind === "leave" && !traffic.left);
@@ -1192,6 +1205,10 @@ export class CardTable extends DurableObject<Env> {
           if (now - s.hand.turnSince < CLOCK.boardStep) return this.reply(ws, { t: "refused", reason: "too_fast", for: kind });
           move = msg.step;
         }
+        else if (isDuel(game) && msg.t === "act" && isDuelMove(msg.move)) {
+          if (this.turnNow() === seatIndex && now - s.hand.turnSince < CLOCK.duelMove) return this.reply(ws, { t: "refused", reason: "too_fast", for: kind });
+          move = msg.move;
+        }
         else return refuse("bad_input");
         const r = this.move(seatIndex, move, false);
         if (r) {
@@ -1214,7 +1231,7 @@ export class CardTable extends DurableObject<Env> {
         }
         if (s.phase !== "waiting") return refuse("not_now");
         // The host's own setup is dealt: at least two at the table.
-        if (players(s) < 2) return refuse("too_few");
+        if (players(s) < 2 || (isDuel(gameOf(s)) && !bothHere(s))) return refuse("too_few");
         if (!action()) return;
         s.startRequested = true;
         return this.startNow();
@@ -1251,7 +1268,7 @@ export class CardTable extends DurableObject<Env> {
         return;
       }
       case "practice": {
-        if (gameOf(s) === "board") return refuse("bad_input");
+        if (gameOf(s) === "board" || isDuel(gameOf(s))) return refuse("bad_input");
         // The host of a private room picks practice amounts before a hand:
         // Tiến lên points per unit ({"points"}), Poker starting chips and
         // big blind ({"chips","blind"}). Only from PRACTICE's lists; never
@@ -1647,8 +1664,8 @@ export class CardTable extends DurableObject<Env> {
     this.recovered = true;
   }
 
-  private boardOff(): boolean {
-    return this.env.TABLE_BOARD !== "on";
+  private off(game: GameId | undefined): boolean {
+    return game !== undefined && ((game === "board" && this.env.TABLE_BOARD !== "on") || (isDuel(game) && this.env.TABLE_DUEL !== "on"));
   }
 
   private boardWritesMost(): number {
@@ -1658,20 +1675,21 @@ export class CardTable extends DurableObject<Env> {
 
   private async closeWhenOff(): Promise<void> {
     const s = this.state;
-    if (!s || gameOf(s) !== "board" || !this.boardOff() || s.phase === "closed" || !this.occupied()) return;
+    if (!s || !this.off(gameOf(s)) || s.phase === "closed" || !this.occupied()) return;
     await this.endAtStop(CLOSED_SWITCHED_OFF);
     await this.commit();
   }
 
-  private boardCard(): { mode?: string; rules?: number } {
+  private rulesCard(): { mode?: string; rules?: number } {
     const s = this.state!;
+    if (isDuel(gameOf(s))) return { rules: duelRules() };
     return gameOf(s) === "board" ? { mode: s.mode, rules: boardRules() } : {};
   }
 
   private async replayable(): Promise<void> {
     const s = this.state;
     if (s?.phase !== "playing" || !s.hand) return;
-    if (gameOf(s) === "board" && s.hand.build !== boardBuild()) {
+    if ((gameOf(s) === "board" && s.hand.build !== boardBuild()) || (isDuel(gameOf(s)) && s.hand.build !== String(duelRules()))) {
       await this.abort("rules_changed");
       return this.commit();
     }
@@ -1705,17 +1723,18 @@ export class CardTable extends DurableObject<Env> {
         const fill = s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill;
         const someoneHere = humans.some((x) => x.offlineSince === null);
         // A private room deals its host's setup, so it needs two at the table.
-        const enough = s.kind === "public" || players(s) >= 2;
+        const duel = isDuel(gameOf(s));
+        const enough = duel ? bothHere(s) : s.kind === "public" || players(s) >= 2;
         // A start asked for (or kept from results with everyone offline)
         // cannot be honoured with one at the table: drop it, so the host can
         // set up the room again (code review #1: a stuck room).
         if (!enough && s.startRequested) s.startRequested = false;
         // A room that cannot deal does not wait for ever (security review L2).
-        if (!enough && now - s.since > CLOCK.lonely && now >= (s.closeAt ?? 0)) {
+        if ((!enough || duel) && now - s.since > CLOCK.lonely && now >= (s.closeAt ?? 0)) {
           await this.close();
           break;
         }
-        if (someoneHere && enough && (s.startRequested || now - s.since >= fill)) {
+        if (someoneHere && enough && (s.startRequested || (!duel && now - s.since >= fill))) {
           await this.startHand();
           continue;
         }
@@ -1737,6 +1756,10 @@ export class CardTable extends DurableObject<Env> {
         }
         if (gameOf(s) === "board" && (now - h.startedAt > CLOCK.handMax || (h.writes ?? 0) >= this.boardWritesMost())) {
           await this.endBoard(true);
+          continue;
+        }
+        if (isDuel(gameOf(s)) && now - h.startedAt > CLOCK.handMax) {
+          await this.endDuel(-1, DUEL_LONG);
           continue;
         }
         if (now - h.startedAt > CLOCK.handMax) {
@@ -1770,6 +1793,12 @@ export class CardTable extends DurableObject<Env> {
             return;
           }
           break;
+        }
+        if (isDuel(gameOf(s))) {
+          if (s.seats.every((x) => x.offlineSince !== null)) await this.abort("abandoned");
+          else await this.endDuel(1 - turn, DUEL_LATE);
+          this.lastTickMoved = true;
+          continue;
         }
         const seat = s.seats[turn];
         if (this.autoPass()) {
@@ -1827,9 +1856,16 @@ export class CardTable extends DurableObject<Env> {
       }
       if (s.phase === "results") {
         const here = s.seats.filter((x) => x.kind === "human" && x.offlineSince === null && !x.left);
-        const allReady = here.length > 0 && here.every((x) => x.ready);
+        const duel = isDuel(gameOf(s));
+        const allReady = here.length > 0 && here.every((x) => x.ready) && (!duel || here.length === players(s));
         if (now - s.since < resultsTime(s) && !allReady) break;
         this.betweenHands(now);
+        if (duel && !(allReady && bothHere(s))) {
+          s.phase = "waiting";
+          s.since = now;
+          s.startRequested = false;
+          continue;
+        }
         if (s.seats.some((x) => x.kind === "human")) {
           if (s.kind === "private" && players(s) < 2) {
             // Alone at a private room (the others left): back to the
@@ -1865,6 +1901,7 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     const seat = s.seats[turn];
     const since = s.hand!.turnSince;
+    if (isDuel(gameOf(s))) return since + CLOCK.turn[gameOf(s)];
     if (seat.kind === "bot") return since + CLOCK.bot;
     if (this.autoPass() || (auto && this.autoMove(turn) !== null)) return since + CLOCK.auto;
     if (seat.left || seat.offlineSince !== null || seat.timeouts >= AWAY_AFTER) return since + CLOCK.away;
@@ -1872,12 +1909,14 @@ export class CardTable extends DurableObject<Env> {
   }
 
   private handOver(): boolean {
+    if (isDuel(gameOf(this.state!))) return this.duel().now().over;
     if (gameOf(this.state!) === "board") return this.board().now().over;
     return gameOf(this.state!) === "poker" ? this.poker().view(0).over : this.table().view().over;
   }
 
   /** The seat to move in the hand in play. */
   private turnNow(): number {
+    if (isDuel(gameOf(this.state!))) return this.duel().now().turn;
     if (gameOf(this.state!) === "board") return this.board().now().turn;
     return gameOf(this.state!) === "poker" ? this.poker().view(0).turn : this.table().view().turn;
   }
@@ -1887,7 +1926,7 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     const h = s.hand!;
     if (gameOf(s) !== "tien_len") {
-      const r = gameOf(s) === "poker" ? this.poker().apply(seat, move) : this.board().apply(seat, move);
+      const r = gameOf(s) === "poker" ? this.poker().apply(seat, move) : isDuel(gameOf(s)) ? this.duel().apply(seat, move) : this.board().apply(seat, move);
       if (!r.ok) return r.refusal;
       h.last = { seat, move, chop: false, round: -1, finished: 0, bot };
     } else {
@@ -2090,7 +2129,7 @@ export class CardTable extends DurableObject<Env> {
     s.hand = {
       n,
       seed: this.makeSeed().toString(),
-      starter: s.hands === 0 ? -1 : s.lastWinner,
+      starter: isDuel(gameOf(s)) ? (s.hand ? 1 - s.hand.starter : Number(this.makeSeed() & 1n)) : s.hands === 0 ? -1 : s.lastWinner,
       moves: [],
       startedAt: now,
       turnSince: now,
@@ -2113,6 +2152,7 @@ export class CardTable extends DurableObject<Env> {
       s.hand.build = boardBuild();
       s.seats.forEach(isHere);
     }
+    if (isDuel(gameOf(s))) s.hand.build = String(duelRules());
     s.phase = "playing";
     s.since = now;
     s.startRequested = false;
@@ -2155,9 +2195,21 @@ export class CardTable extends DurableObject<Env> {
     const s = this.state!;
     const h = s.hand!;
     const { winner, how, leader } = this.board().now();
-    const first = late ? leader : winner;
-    h.result = { n: h.n, plies: h.moves.length, units: s.seats.map(() => 0), coins: s.seats.map(() => null), finish: [first], instant: null, aborted: null, how: late ? BOARD_TIME_UP : how };
-    s.lastWinner = first;
+    await this.endUnpaid(h, late ? leader : winner, late ? BOARD_TIME_UP : how);
+  }
+
+  private async endDuel(winner: number, how: number): Promise<void> {
+    this.dropGame();
+    this.state!.seats.forEach((x, i) => {
+      if (winner < 0 || i === winner) x.acted = true;
+    });
+    await this.endUnpaid(this.state!.hand!, winner, how);
+  }
+
+  private async endUnpaid(h: HandState, winner: number, how: number): Promise<void> {
+    const s = this.state!;
+    h.result = { n: h.n, plies: h.moves.length, units: s.seats.map(() => 0), coins: s.seats.map(() => null), finish: [winner], instant: null, aborted: null, how };
+    s.lastWinner = winner;
     await this.chargeHand(h);
     this.showResults(h);
   }
@@ -2183,6 +2235,10 @@ export class CardTable extends DurableObject<Env> {
 
   private async endHand(): Promise<void> {
     if (gameOf(this.state!) === "board") return this.endBoard(false);
+    if (isDuel(gameOf(this.state!))) {
+      const { winner, how } = this.duel().now();
+      return this.endDuel(winner, how);
+    }
     const s = this.state!;
     const h = s.hand!;
     const game = gameOf(s);
@@ -2354,6 +2410,8 @@ export class CardTable extends DurableObject<Env> {
 
   private async leave(account: string): Promise<void> {
     const s = this.state!;
+    const mine = s.seats.findIndex((x) => x.kind === "human" && x.account === account);
+    if (isDuel(gameOf(s)) && s.phase === "playing" && mine >= 0) await this.endDuel(1 - mine, DUEL_LEFT);
     for (let i = 0; i < s.seats.length; i++) {
       const x = s.seats[i];
       if (x.next?.account === account) x.next = null;
@@ -2438,9 +2496,9 @@ export class CardTable extends DurableObject<Env> {
       else {
         // The fill time only matters while someone is here to play: with
         // everyone offline, only the seat holds (and then closing) are due.
-        if (humans.some((x) => x.offlineSince === null) && (s.kind === "public" || players(s) >= 2)) at(s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill));
+        if (humans.some((x) => x.offlineSince === null) && !isDuel(gameOf(s)) && (s.kind === "public" || players(s) >= 2)) at(s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill));
         for (const x of humans) if (x.offlineSince !== null) at(heldUntil(x) + 1);
-        if (s.kind === "private" && players(s) < 2) at(Math.max(s.since + CLOCK.lonely + 1, s.closeAt ?? 0));
+        if (s.kind === "private" && (players(s) < 2 || isDuel(gameOf(s)))) at(Math.max(s.since + CLOCK.lonely + 1, s.closeAt ?? 0));
         const refresh = this.refreshAt();
         if (refresh !== null) at(refresh);
       }
@@ -2582,7 +2640,7 @@ export class CardTable extends DurableObject<Env> {
     const budgets = tableBudgets(this.env);
     const rows = await this.db.batch<Record<string, number | string>>([
       ...bill.statements,
-      ...reserve(this.db, { day, utc, hold, keys, keyDays, requests, now, cost, mine, budgets, awakeMs: awake ? CLOCK.handMax : undefined, writes: gameOf(this.state!) === "board" ? TABLE_LIMITS.boardWritesHold : undefined, players: players.map((p) => ({ account: p.account, ip: p.guest ? p.ip : null, requests: requestsCap(budgets, p.guest) })) }),
+      ...reserve(this.db, { day, utc, hold, keys, keyDays, requests, now, cost, mine, budgets, awakeMs: awake ? CLOCK.handMax : undefined, writes: gameOf(this.state!) === "board" ? TABLE_LIMITS.boardWritesHold : isDuel(gameOf(this.state!)) ? TABLE_LIMITS.duelWritesHold : undefined, players: players.map((p) => ({ account: p.account, ip: p.guest ? p.ip : null, requests: requestsCap(budgets, p.guest) })) }),
     ]);
     const first = bill.statements.length;
     bill.done(rows.slice(0, first));
@@ -2829,7 +2887,7 @@ export class CardTable extends DurableObject<Env> {
       level: x.kind === "bot" ? x.level : -1,
     }));
     let startsIn: number | null = null;
-    if (s.phase === "waiting" && s.seats.some((x) => x.kind === "human")) {
+    if (s.phase === "waiting" && !isDuel(game) && s.seats.some((x) => x.kind === "human")) {
       startsIn = Math.max(0, s.since + (s.kind === "public" ? CLOCK.publicFill : CLOCK.privateFill) - now);
     } else if (s.phase === "results") startsIn = Math.max(0, s.since + resultsTime(s) - now);
     const header = {
@@ -2848,12 +2906,31 @@ export class CardTable extends DurableObject<Env> {
       seats,
     };
     const stake = { on: false, unit: 0, hold: 0, mine: 0, reason: null };
+    if (isDuel(game)) {
+      const turn = live && s.phase === "playing" ? this.turnNow() : -1;
+      return {
+        ...header,
+        ...this.rulesCard(),
+        hand: h && live ? {
+          n: h.n,
+          ply: h.moves.length,
+          first: h.starter,
+          turn,
+          turnLeft: turn < 0 ? 0 : Math.max(0, this.dueAt(turn) - now),
+          turnTotal: turn < 0 ? 0 : this.dueAt(turn) - h.turnSince,
+          gameLeft: Math.max(0, h.startedAt + CLOCK.handMax - now),
+          moves: h.moves.map(([, move]) => move).join(","),
+        } : null,
+        result: s.phase === "results" && h?.result ? { winner: h.result.finish[0] ?? -1, how: h.result.how ?? -1, aborted: h.result.aborted } : null,
+        stake,
+      };
+    }
     if (game === "board") {
       const b = live && h.build === boardBuild() ? this.board().now() : null;
       const playing = s.phase === "playing" && b && !b.over;
       return {
         ...header,
-        ...this.boardCard(),
+        ...this.rulesCard(),
         hand: h && b ? {
           n: h.n,
           ply: h.moves.length,

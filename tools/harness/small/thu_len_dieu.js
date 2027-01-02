@@ -41,13 +41,19 @@ const play = (g) => steer(g, async () => {
 });
 
 const free = (g) => steer(g, async () => {
-  const seen = await g.page.evaluate(() => ({
-    over: !document.querySelector("#card").hidden,
-    score: parseInt(document.querySelector("#top .chip").textContent, 10) || 0,
-    pull: Number(/[\d.]+(?=%)/.exec(document.querySelector("#top .mark").style.marginLeft)),
-  }));
+  const seen = await g.page.evaluate(() => {
+    const mark = document.querySelector("#top .mark"), middle = (node) => {
+      const { left, width } = node.getBoundingClientRect();
+      return left + width / 2;
+    };
+    return {
+      over: !document.querySelector("#card").hidden,
+      score: parseInt(document.querySelector("#top .chip").textContent, 10) || 0,
+      slack: middle(mark) < middle(mark.parentElement),
+    };
+  });
   if (seen.over) return null;
-  return seen.score > 0 || seen.pull < 50;
+  return seen.score > 0 || seen.slack;
 });
 
 async function lose(g) {

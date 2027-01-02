@@ -9,7 +9,8 @@
 //! `arcade_core` (`run_judge`), and the weekly points of a finished hand
 //! (`tl_points`, `arcade_core::hand_points`). The judge of a bomb arena
 //! round and its points are in `arena` (`ar_judge`, `ar_points`). The property
-//! board game of `street` is in `board` (`bg_*`).
+//! board game of `street` is in `board` (`bg_*`), the games for two of
+//! `boards` in `duel` (`du_*`).
 //!
 //! Numbers only cross the boundary: a set of cards is its 52-bit mask as an
 //! `f64` (exact: below 2^53), a seed is two `u32` halves, and the larger
@@ -25,10 +26,11 @@
 //! Refusal codes (negative returns): 1 hand over, 2 not your turn, 3 not in
 //! hand, 4 not a combination, 5 must include the lowest card, 6 does not
 //! beat, 7 cannot pass the lead, 8 no going out on 2s (a host option), 9
-//! no such table, 10 bad input, 11 no room for another board (`board`).
+//! no such table, 10 bad input, 11 no room for another game (`board`, `duel`).
 
 pub mod arena;
 pub mod board;
+pub mod duel;
 pub mod poker;
 mod slots;
 
@@ -40,7 +42,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 
 /// Bumped when the interface changes; `server/src/core.ts` checks it.
-pub const ABI_VERSION: u32 = 22;
+pub const ABI_VERSION: u32 = 23;
 
 const NO_TABLE: i32 = -9;
 const BAD_INPUT: i32 = -10;
