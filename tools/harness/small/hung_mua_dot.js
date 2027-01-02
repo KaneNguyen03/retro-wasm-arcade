@@ -15,6 +15,9 @@ const STORM = (s) => {
   s.cat = { at: 4, left: 240, off: 0 };
   s.gust = { at: 0, left: 20 };
 };
+const WARNED = (s) => {
+  s.gust = { at: s.roof.indexOf(true), left: 61 };
+};
 const DAWN = (s) => Object.assign(s, { tick: 4797, wet: 2500, score: 64 });
 const FLOODED = (s) => {
   for (const thing of s.floor) thing.away = 150;
@@ -75,7 +78,7 @@ async function play(g) {
     if (state.ended) break;
     const move = wanted(state, POTS);
     if (move) await drag(g, at[move[0]], at[move[1]]);
-    await g.wait(60);
+    await g.ticks(5);
   }
 }
 
@@ -152,6 +155,13 @@ async function checks(g, fail) {
   if ((await g.change((s) => s.held)) != -1 || (await g.change(laid))) fail("a pause while a tile is held did not put it back");
 }
 
+const pose = (g, set, ticks) => g.page.evaluate(`(async () => {
+  (${set})(window.choi.state);
+  const end = window.choi.state.tick + ${ticks};
+  while (window.choi.state.tick < end) await new Promise(requestAnimationFrame);
+  window.choi.frozen = true;
+})()`);
+
 async function pictures(first, open) {
   const opening = async () => {
     const at = await places(first);
@@ -175,9 +185,7 @@ async function pictures(first, open) {
   const storm = async () => {
     const page = await open(390, 844);
     await page.start();
-    await page.change(STORM);
-    await page.ticks(4);
-    await page.freeze(true);
+    await pose(page, STORM, 4);
     for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800], [820, 1180]]) {
       await page.size(width, height);
       await page.wait(1200);
@@ -188,11 +196,7 @@ async function pictures(first, open) {
   const framed = async (lang) => {
     const page = await open(360, 640, { lang });
     await page.start();
-    await page.change((s) => {
-      s.gust = { at: s.roof.indexOf(true), left: 61 };
-    });
-    await page.ticks(3);
-    await page.freeze(true);
+    await pose(page, WARNED, 3);
     await page.shot(`7-warned-${lang}`);
     await page.freeze(false);
     await page.page.click("#pause");
@@ -210,15 +214,13 @@ async function pictures(first, open) {
     await page.close();
   };
   const posed = async () => {
-    const pose = await open(800, 800);
-    await pose.start();
-    await pose.change(STORM);
-    await pose.ticks(4);
-    await pose.freeze(true);
-    await pose.wait(1500);
-    await pose.page.addStyleTag({ content: "main { visibility: hidden }" });
-    await pose.cover({ x: 0.04, y: 0.04, side: 0.92 });
-    await pose.close();
+    const page = await open(800, 800);
+    await page.start();
+    await pose(page, STORM, 4);
+    await page.wait(1500);
+    await page.page.addStyleTag({ content: "main { visibility: hidden }" });
+    await page.cover({ x: 0.04, y: 0.04, side: 0.92 });
+    await page.close();
   };
   const lane = async (...steps) => {
     for (const step of steps) await step();
