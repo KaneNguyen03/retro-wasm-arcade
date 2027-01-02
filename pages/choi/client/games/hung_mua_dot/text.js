@@ -2,6 +2,7 @@ export const TEXT = {
   en: {
     title: 'One Tile Short',
     how: 'Drag a tile over the hole. Let the rain fall into a pot that has room.',
+    keys: 'Keys: arrows choose, hold Space to lift.',
     score: 'points',
     wet: 'Wet',
     time: 'Dawn in',
@@ -18,6 +19,7 @@ export const TEXT = {
   vi: {
     title: 'Hứng Mưa Dột',
     how: 'Kéo ngói che lỗ dột. Để mưa rơi vào đồ hứng còn chỗ.',
+    keys: 'Phím: mũi tên để chọn, giữ Space để nhấc.',
     score: 'điểm',
     wet: 'Ướt',
     time: 'Sáng sau',

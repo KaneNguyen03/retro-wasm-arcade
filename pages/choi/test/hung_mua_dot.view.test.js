@@ -78,7 +78,7 @@ test('the rain grows louder through the night and stops at dawn', () => {
 
 test('a drag quicker than a tick still lifts its own tile and lays it where the finger let go', () => {
   const state = create(3), hand = hands(), hole = state.roof.indexOf(false), from = hole ? 0 : 1;
-  hand.press(from);
+  hand.press(from, '');
   for (let i = 0; i < COLS; i++) hand.move(i);
   hand.move(hole);
   hand.release();
@@ -90,7 +90,7 @@ test('a drag quicker than a tick still lifts its own tile and lays it where the 
 
 test('a pause puts the tile back, and the finger that went away moves nothing', () => {
   const state = create(3), hand = hands(), hole = state.roof.indexOf(false), from = hole ? 0 : 1, roof = [...state.roof];
-  hand.press(from);
+  hand.press(from, '');
   step(state, hand.next());
   assert.strictEqual(state.held, from);
   hand.move(hole);
@@ -104,4 +104,15 @@ test('the house stands lower only where an upright screen has room under it, and
   assert.ok(above(390 / 844) > above(360 / 640) && above(360 / 640) > above(844 / 390));
   assert.strictEqual(above(844 / 390), above(1280 / 800));
   assert.deepStrictEqual([daylight(0), daylight(NIGHT * .9), daylight(NIGHT)], [0, 0, 1]);
+});
+
+test('while a finger drags, the keys do not take the tile, and the other way round', () => {
+  for (const [first, second] of [['', 'Space'], ['Space', '']]) {
+    const hand = hands();
+    assert.deepStrictEqual([hand.busy(first), hand.busy(second)], [false, false]);
+    hand.press(1, first);
+    assert.deepStrictEqual([hand.busy(first), hand.busy(second)], [false, true]);
+    hand.release();
+    assert.strictEqual(hand.busy(second), false);
+  }
 });

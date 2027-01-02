@@ -1,6 +1,6 @@
 "use strict";
 
-const CAPS = { bowl: 1800, pot: 3000, bucket: 4800, basin: 7200 };
+const GAME = "../../../pages/choi/client/games/hung_mua_dot";
 const SOON = 400;
 const SHARE = 0.7;
 const ROUND_MS = 300000;
@@ -15,10 +15,13 @@ const STORM = (s) => {
   s.cat = { at: 4, left: 240, off: 0 };
   s.gust = { at: 0, left: 20 };
 };
+const WARNED = (s) => {
+  s.gust = { at: s.roof.indexOf(true), left: 61 };
+};
 const DAWN = (s) => Object.assign(s, { tick: 4797, wet: 2500, score: 64 });
 const FLOODED = (s) => {
   for (const thing of s.floor) thing.away = 150;
-  s.wet = 9990;
+  s.wet = 1e6;
 };
 
 const far = (s) => s.tick >= 3900 && s.score >= 45;
@@ -27,7 +30,7 @@ const score = 0;
 const still = (s) => [s.roof, s.held];
 
 async function places(g) {
-  const { columnX, fingerX } = await import("../../../pages/choi/client/games/hung_mua_dot/view.js");
+  const { columnX, fingerX } = await import(`${GAME}/view.js`);
   const { width, height } = g.page.viewportSize();
   return [0, 1, 2, 3, 4].map((i) => [((columnX(i) / fingerX(width, width, height) + 1) / 2) * width, height * SHARE]);
 }
@@ -43,20 +46,24 @@ async function drag(g, from, to) {
   await g.page.mouse.up();
 }
 
-async function twoFingers(g, from, to, other) {
+async function twoFingers(g, from, to, other, staying) {
   const touch = await g.page.context().newCDPSession(g.page);
-  const send = (type, ...points) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
-  await send("touchStart", from);
-  await send("touchStart", from, other);
-  await send("touchMove", to, [other[0] + 20, other[1]]);
-  await send("touchEnd");
+  const send = (type, points) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: Object.entries(points).map(([id, [x, y]]) => ({ x, y, id: Number(id) })) });
+  await send("touchStart", { 0: from });
+  await send("touchStart", { 0: from, 1: other });
+  await send("touchMove", { 0: to, 1: [other[0] + 20, other[1]] });
+  if (staying) {
+    await send("touchEnd", { 0: to });
+    await staying((place) => send("touchMove", { 1: place }));
+  }
+  await send("touchEnd", {});
   await touch.detach();
 }
 
-function wanted(s) {
+function wanted(s, pots) {
   const room = (i) => {
     const thing = s.floor[i];
-    return thing.kind == "mat" ? -2 : thing.away ? -1 : CAPS[thing.kind] - thing.water;
+    return thing.kind == "mat" ? -2 : thing.away ? -1 : pots[thing.kind].cap - thing.water;
   };
   const columns = [0, 1, 2, 3, 4];
   const [hole] = columns.filter((i) => !s.roof[i] && room(i) < SOON).sort((a, b) => room(a) - room(b));
@@ -68,12 +75,13 @@ function wanted(s) {
 
 async function play(g) {
   const at = await places(g);
+  const { POTS } = await import(`${GAME}/rules.js`);
   for (let turn = 0; turn < 6000; turn++) {
     const state = await g.page.evaluate(() => window.choi.state);
     if (state.ended) break;
-    const move = wanted(state);
+    const move = wanted(state, POTS);
     if (move) await drag(g, at[move[0]], at[move[1]]);
-    await g.wait(60);
+    await g.ticks(5);
   }
 }
 
@@ -105,6 +113,7 @@ async function checks(g, fail) {
   const ready = (s) => {
     s.roof = [false, true, true, true, true];
     s.cat = { at: -1, left: 0, off: 9999 };
+    s.tick = s.wet = 0;
   };
   const laid = (s) => s.roof[0] && !s.roof[3];
   const settled = async (what) => {
@@ -117,6 +126,21 @@ async function checks(g, fail) {
   await g.change(ready);
   await twoFingers(g, at[3], at[0], at[2]);
   await settled("a touch drag with a second finger down");
+  await g.change(ready);
+  await twoFingers(g, at[3], at[0], at[2], async (move) => {
+    await settled("the first finger, lifted while the second stays down,");
+    await move(at[4]);
+    await g.ticks(6);
+    if ((await g.change((s) => s.held)) != -1) fail("a second finger that stays down holds a tile");
+  });
+  await settled("the first of two fingers, after the second is lifted too,");
+  await g.change(ready);
+  await lift(g, at[3]);
+  await g.page.keyboard.press("ArrowRight");
+  await g.page.keyboard.press("Space");
+  await g.page.mouse.move(...at[0], { steps: 3 });
+  await g.page.mouse.up();
+  await settled("a drag with keys pressed during it");
   await g.change(ready);
   await g.page.keyboard.press("ArrowRight");
   await g.page.keyboard.down("Space");
@@ -132,6 +156,13 @@ async function checks(g, fail) {
   await g.ticks(6);
   if ((await g.change((s) => s.held)) != -1 || (await g.change(laid))) fail("a pause while a tile is held did not put it back");
 }
+
+const pose = (g, set, ticks) => g.page.evaluate(`(async () => {
+  (${set})(window.choi.state);
+  const end = window.choi.state.tick + ${ticks};
+  while (window.choi.state.tick < end) await new Promise(requestAnimationFrame);
+  window.choi.frozen = true;
+})()`);
 
 async function pictures(first, open) {
   const opening = async () => {
@@ -156,9 +187,7 @@ async function pictures(first, open) {
   const storm = async () => {
     const page = await open(390, 844);
     await page.start();
-    await page.change(STORM);
-    await page.ticks(4);
-    await page.freeze(true);
+    await pose(page, STORM, 4);
     for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800], [820, 1180]]) {
       await page.size(width, height);
       await page.wait(1200);
@@ -169,11 +198,7 @@ async function pictures(first, open) {
   const framed = async (lang) => {
     const page = await open(360, 640, { lang });
     await page.start();
-    await page.change((s) => {
-      s.gust = { at: s.roof.indexOf(true), left: 61 };
-    });
-    await page.ticks(3);
-    await page.freeze(true);
+    await pose(page, WARNED, 3);
     await page.shot(`7-warned-${lang}`);
     await page.freeze(false);
     await page.page.click("#pause");
@@ -191,15 +216,13 @@ async function pictures(first, open) {
     await page.close();
   };
   const posed = async () => {
-    const pose = await open(800, 800);
-    await pose.start();
-    await pose.change(STORM);
-    await pose.ticks(4);
-    await pose.freeze(true);
-    await pose.wait(1500);
-    await pose.page.addStyleTag({ content: "main { visibility: hidden }" });
-    await pose.cover({ x: 0.04, y: 0.04, side: 0.92 });
-    await pose.close();
+    const page = await open(800, 800);
+    await page.start();
+    await pose(page, STORM, 4);
+    await page.wait(1500);
+    await page.page.addStyleTag({ content: "main { visibility: hidden }" });
+    await page.cover({ x: 0.04, y: 0.04, side: 0.92 });
+    await page.close();
   };
   const lane = async (...steps) => {
     for (const step of steps) await step();
