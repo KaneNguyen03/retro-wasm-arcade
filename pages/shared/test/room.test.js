@@ -180,7 +180,7 @@ test('a player whose seat is gone is told whether the game goes on without them'
 test('the measuring panel stays asked for in the address of a room', () => {
   const state = { t: 'state', game: 'board', rules: 2, mode: 'pho_nghe', phase: 'waiting', code: 'ABCDEFGH', you: 0, waiting: -1, seats: [], result: null, last: null, hand: null };
   const address = search => opened(search, (_, heard) => heard(state)).urls;
-  assert.deepStrictEqual([address('?perf=1&room=ABCDEFGH'), address('?room=ABCDEFGH')], [['/?lang=en&perf=1'], ['/?lang=en']]);
+  assert.deepStrictEqual(['?perf=1&room=ABCDEFGH', '?perf=2', '?room=ABCDEFGH'].map(address), [['/?lang=en&perf=1'], ['/?lang=en'], ['/?lang=en']]);
 });
 
 test('with the rooms switched off the only way on is back to the modes', () => {

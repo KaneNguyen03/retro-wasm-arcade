@@ -54,6 +54,7 @@ const PAGE_FLIGHT = { game: "n=2&seed=1177", step: 9 };
 const PAGE_DUEL = { views: ["desktop", "phone-portrait"], games: ["n=2&seed=7", "n=2&seed=23", "n=2&seed=41"] };
 const PAGE_TURNS = { seed: 1450, room: 11, seconds: 45, card: 3500, walk: 2000, bought: 1200, scene: 400, thumb: 500, round: 10000, longest: 15000, left: 15, step: 14, games: { 7: "14,1850000,1250000", 23: "14,1000000,1110000" } };
 const PAGE_FIRST = { ready: 1000, slice: 200, slowdown: 4, fold: { width: 360, height: 640 }, views: { upright: { width: 390, height: 844 }, sideways: { width: 844, height: 390 }, desktop: { width: 1280, height: 800 } }, end: "n=2&seed=1177" };
+const PAGE_PANEL = [[740, 360, 0], [844, 390, 47], [844, 390, 0]];
 const PAGE_STILLS_BY = { card: 1, contest: 3, list: 5 };
 const XI_DACH_NATURAL = 4;
 const XI_DACH_FIVE = 100;
@@ -678,22 +679,41 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.setViewportSize(PAGE_FIRST.views.sideways);
           await tab.goto(`${baseUrl}${card}/?lang=en&go=1&${PAGE_STILLS_GAME}&perf=1`);
           const { found } = await tab.evaluate(clock.IDLE, { state: "roll", press: String(clock.PRESSED) });
-          await tab.evaluate(async () => {
-            window.undrawn = false;
-            dispatchEvent(new Event("resize"));
-            await window.simulate(3, 10);
-          });
+          const beside = async (what) => {
+            const bad = [];
+            for (const [width, height, inset] of PAGE_PANEL) {
+              await tab.setViewportSize({ width, height });
+              const seen = await tab.evaluate(clock.BESIDE, inset);
+              if (!seen.ok) bad.push(seen.told);
+              else note(`${card}, ?perf=1, ${what}: ${seen.told}`);
+            }
+            check(`${card}, ?perf=1, sideways: the panel does not touch ${what}, and it and Copy are inside the window`, bad.length === 0, bad.join("; "));
+          };
+          await tab.evaluate(() => { window.undrawn = false; });
+          await beside("the card with the dice");
           await fits(tab, `${card}, the measuring panel`);
           await shot(`${card}-perf`, `${card}, the measuring panel of ?perf=1`, tab);
-          const { idle, play, apart } = await tab.evaluate(clock.PANEL, { press: String(clock.PRESSED) });
+          const { idle, play, choice } = await tab.evaluate(clock.PANEL, { press: String(clock.PRESSED) });
           check(`${card}, ?perf=1: no frame is drawn while the dice wait for a tap`, found && idle.drawn === 0, idle.told);
           check(`${card}, ?perf=1: in play the panel counts triangles and frames`, play.triangles > 0 && play.drawn > 0, play.told);
-          check(`${card}, ?perf=1, sideways: the panel does not touch the card with the dice`, apart, "they overlap");
           note(`${card}, ?perf=1, in play: ${play.told}`);
-          await tab.goto(`${baseUrl}${card}/?lang=en`);
-          check(`${card}: without ?perf=1 there is no panel and its file is not asked for`, await tab.evaluate(() => !document.querySelector("#perf") && !performance.getEntriesByType("resource").some((e) => e.name.includes("perf.js"))), "the panel is there");
+          check(`${card}, ?perf=1: the game comes to a choice card`, choice, "none in 40 simulated seconds");
+          await tab.evaluate(() => { window.undrawn = false; });
+          await beside("a choice card");
+          await shot(`${card}-perf-choice`, `${card}, the measuring panel beside a choice card`, tab);
         } finally {
           await tab.close().catch(() => {});
+        }
+        const plain = await context.newPage();
+        watch(plain);
+        try {
+          const asked = [];
+          plain.on("request", (r) => asked.push(r.url()));
+          await plain.goto(`${baseUrl}${card}/?lang=en`);
+          await plain.waitForSelector(".leg img[src]", { timeout: 120000 });
+          check(`${card}: without ?perf=1 there is no panel and its file is not asked for`, asked.length > 0 && !asked.some((url) => url.includes("perf.js")) && (await plain.locator("#perf").count()) === 0, asked.join(", "));
+        } finally {
+          await plain.close().catch(() => {});
         }
       }
       if (viewport.name === PAGE_FULL && n === 0) {

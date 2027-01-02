@@ -225,16 +225,27 @@ const PANEL = async ({ press }) => {
   const told = () => [...document.querySelectorAll("#perf span")].map((e) => e.textContent).join(", ");
   const number = (what) => Number(new RegExp(`([\\d,]+) ${what}`).exec(told())?.[1].replaceAll(",", "") ?? NaN);
   const idle = { drawn: number("frames drawn"), told: told() };
-  const box = document.querySelector("#perf").getBoundingClientRect();
-  const card = document.querySelector("#card").getBoundingClientRect();
-  const apart = box.right <= card.left || box.left >= card.right || box.bottom <= card.top || box.top >= card.bottom;
-  window.undrawn = true;
-  go();
   const play = { triangles: 0, drawn: 0, told: "" };
-  await window.simulate(5, 30, () => {
+  window.undrawn = true;
+  const choice = await window.simulate(40, 30, () => {
     if (number("frames drawn") > play.drawn) Object.assign(play, { triangles: number("triangles"), drawn: number("frames drawn"), told: told() });
+    if (document.querySelector("#card:not([hidden]):not(.watch) .steps")) return true;
+    go();
   });
-  return { idle, play, apart };
+  return { idle, play, choice };
+};
+
+const BESIDE = async (inset) => {
+  for (const side of ["--sl", "--sr"]) document.body.style.setProperty(side, `${inset}px`);
+  dispatchEvent(new Event("resize"));
+  await window.simulate(3, 10);
+  const box = document.querySelector("#perf");
+  const [panel, copy, card] = [box, box.querySelector("button"), document.querySelector("#card")].map((e) => e.getBoundingClientRect());
+  const apart = panel.right <= card.left || panel.left >= card.right || panel.bottom <= card.top || panel.top >= card.bottom;
+  const inside = copy.width >= 44 && copy.top >= 0 && copy.bottom <= innerHeight && copy.left >= panel.left && copy.right <= panel.right && panel.bottom <= innerHeight;
+  const open = card.width > 0 && getComputedStyle(box).visibility === "visible";
+  const at = (r) => `${Math.round(r.left)},${Math.round(r.top)}-${Math.round(r.right)},${Math.round(r.bottom)}`;
+  return { ok: open && apart && inside, told: `${innerWidth}x${innerHeight}, inset ${inset}: panel ${at(panel)}, copy ${at(copy)}, card ${at(card)}` };
 };
 
 const SLOWER = async ({ key, press }) => {
@@ -288,4 +299,4 @@ const STARTED = () => {
   }, 10);
 };
 
-module.exports = { CLOCK, FINISHED, IDLE, PANEL, PRESSED, ROOM, SLOWER, STARTED, TURNS };
+module.exports = { BESIDE, CLOCK, FINISHED, IDLE, PANEL, PRESSED, ROOM, SLOWER, STARTED, TURNS };
