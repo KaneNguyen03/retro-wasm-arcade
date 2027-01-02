@@ -7,6 +7,11 @@ const TOSSED = (s) => {
   s.people[0].z = 350;
   s.wind = 0;
 };
+const HIGHEST = (s) => {
+  s.shuttle = { mode: "fly", side: 0, kind: "toss", x: -40, y: 375, z: 340, from: [-40, 90, 340], to: [-40, 340], top: 330, age: 90, span: 180, crossed: -1, wait: 0 };
+  s.people[0].x = -40;
+  s.people[0].z = 340;
+};
 const WALLED = (s) => { s.columns = [4, 4, 4, 4, 4]; };
 const UNEVEN = (s) => { s.columns = [3, 1, 2, 4, 2]; };
 const KICKED = (s) => {
@@ -36,8 +41,8 @@ const settled = async (g, piles) => {
   await g.ticks(SETTLED);
   await g.freeze(true);
 };
-const KICKS = 6;
-const far = (s) => s.good[0] >= KICKS;
+const KICKS = 6, SURE = 3;
+const far = (s) => s.good[0] >= SURE;
 const card = (s) => [s.points.join(" : "), 10 * s.points[0] + s.good[0], s.good[0]];
 const still = (s) => [s.people[0].x, s.people[0].z];
 const tapped = async (g) => {
@@ -45,25 +50,38 @@ const tapped = async (g) => {
   await g.up();
 };
 
+const SLOW = 12;
+const comesDown = ({ from, top, age, span }, ahead) => {
+  const t = Math.min(1, (age + ahead) / span);
+  return t > 0.5 && from[1] * (1 - t) + 4 * top * t * (1 - t) <= 110;
+};
+const SPOTS = [[-200, 1], [60, 2], [200, 3]];
+const lowSpot = (s, x) => SPOTS.map(([at, lane]) => [at, (s.columns[lane] > 2 ? 1000 : 0) + Math.abs(at - x)]).sort((a, b) => a[1] - b[1])[0][0];
+
 async function play(g) {
-  const { width, height } = g.page.viewportSize(), from = [width / 2, height * 0.7], gain = 1000 / Math.min(520, Math.max(320, width));
-  let down = false;
+  const { width, height } = g.page.viewportSize(), middle = [width / 2, height * 0.7], gain = 1000 / Math.min(520, Math.max(320, width));
+  let held = "", done = "", tick = -1, lag = Infinity;
   for (let turn = 0; turn < 6000; turn++) {
-    const s = await g.page.evaluate(() => window.choi.state), q = s.shuttle, me = s.people[0];
-    if (s.ended || (far(s) && !down)) break;
-    const mine = q.mode == "fly" && q.side == 0;
-    if (mine && !down) {
-      const side = s.people[1].x > 0 ? 30 : -30;
-      await g.down();
-      await g.page.mouse.move(from[0] + (q.to[0] + side - me.x) / gain, from[1] + (q.to[1] - me.z) / gain);
-      down = true;
-    } else if (down && (!mine || (2 * q.age > q.span && q.y <= 110))) {
+    const s = await g.page.evaluate(() => window.choi.state), q = s.shuttle, me = s.people[0], shuttle = `${s.kicks} ${s.points}`;
+    if (tick >= 0 && s.tick > tick) lag = Math.min(lag, s.tick - tick);
+    tick = s.tick;
+    if (s.ended || (s.good[0] >= KICKS && !held)) break;
+    const over = q.mode == "down", toss = over || q.kind == "toss", mine = over ? s.last.winner == 1 : q.side == 0;
+    if (held && (held != shuttle || !mine)) {
       await g.up();
-      down = false;
+      held = "";
+    } else if (held && q.mode == "fly" && (toss || comesDown(q, lag))) {
+      await g.up();
+      [held, done] = ["", shuttle];
+    } else if (!held && mine && done != shuttle && (toss || lag < SLOW)) {
+      const [x, z] = toss ? [lowSpot(s, me.x), me.z] : [q.to[0] + (s.people[1].x > 0 ? 30 : -30), q.to[1]];
+      await g.down();
+      if (x != me.x || z != me.z) await g.page.mouse.move(middle[0] + (x - me.x) / gain, middle[1] + (z - me.z) / gain);
+      held = shuttle;
     }
     await g.wait(25);
   }
-  await g.up();
+  if (held) await g.up();
   await g.until((s) => s.ended);
 }
 
@@ -95,6 +113,12 @@ async function pictures(first, open) {
     await first.ticks(4);
     await first.freeze(true);
     await first.shot("10-a-missed-kick");
+    await first.change(HIGHEST);
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+      await first.size(width, height);
+      await first.wait(300);
+      await first.shot("11-the-highest-toss");
+    }
   };
   const fifth = async () => {
     const g = await open(390, 844, { round: 5 });

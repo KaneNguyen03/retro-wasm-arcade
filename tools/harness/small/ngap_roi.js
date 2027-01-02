@@ -34,8 +34,16 @@ const BESIDE = (s) => {
   Object.assign(s, { speed: 600, wave: 45, swell: 140, stall: 650, soak: 0 });
 };
 const SPLASHED = (s) => {
-  Object.assign(s.things[s.next], { kind: "walker", at: s.pos - 3000, met: "splash" });
-  Object.assign(s, { speed: 600, stall: 0, soak: 0, next: s.next + 1 });
+  Object.assign(s.things[s.next], { kind: "walker", at: s.pos + 1 });
+  Object.assign(s, { speed: 600, stall: 0, soak: 0 });
+};
+const SPLASH_SEEN = (s) => {
+  const walker = s.things[s.next - 1];
+  if (walker?.met != "splash") return false;
+  window.choi.frozen = true;
+  Object.assign(s, { pos: 3 * 480000, speed: 600, stall: 0, soak: 0 });
+  walker.at = s.pos - 3000;
+  return true;
 };
 const DROWNING = (s) => {
   s.cells = s.cells.map(() => 285);
@@ -104,6 +112,8 @@ async function pictures(first, open) {
     await street.shot("6-in-the-wave");
     await street.change((s) => { s.wave = s.swell = 0; });
     await street.change(SPLASHED);
+    await street.freeze(false);
+    await street.until(SPLASH_SEEN);
     await street.shot("7-splashed-a-walker");
     await street.change((s) => Object.assign(s, { soak: 900 }));
     await street.wait(600);

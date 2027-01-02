@@ -35,6 +35,8 @@ export const leanAfter = (state, side) => {
 };
 export const rescues = state => (state.walk ? [] : [0, 1].filter(side => able(state, side) && Math.abs(leanAfter(state, side)) < Math.abs(lean(state))));
 
+const bears = state => [0, 1].some(side => able(state, side) && Math.abs(leanAfter(state, side)) <= LIMIT);
+
 const oneOf = (state, options) => options[draw(state, options.length)];
 
 function expected(state) {
@@ -91,6 +93,7 @@ function arrive(state) {
     state.cat = { side: guest.cat, stays: CAT_STAYS };
     state.events.push('cat');
   }
+  if (guest.count > 1 && !bears(state) && !rescues(state).length) guest.count = 1;
   state.wait = patience(level(state), guest.hurry);
   state.events.push('arrive');
 }

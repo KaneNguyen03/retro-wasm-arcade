@@ -19,7 +19,7 @@ const seen = ([x, y, z], aspect) => {
 
 test('the whole court, both children and a high shuttle are in the picture on every screen, below the top bar', () => {
   for (const [name, aspect] of Object.entries(SCREENS)) {
-    for (const point of [[-3.2, 0, 5.4], [3.2, 0, 5.4], [-3.2, 0, -5.4], [3.2, 1.7, -5.4], [0, 3.2, 0]]) {
+    for (const point of [[-3.2, 0, 5.4], [3.2, 0, 5.4], [-3.2, 0, -5.4], [3.2, 1.7, -5.4], [0, 3.2, 0], [0, 4, 3.4]]) {
       const [x, y] = seen(point, aspect);
       assert.ok(Math.abs(x) <= 1 && y > -.95 && y < .8, `${name}: ${point} is at ${x.toFixed(2)}, ${y.toFixed(2)}`);
     }

@@ -26,7 +26,7 @@ const leader = (lag, pace) => () => {
   };
 };
 
-const herder = every => () => {
+const herder = (every, off = 1) => () => {
   let beam = { x: 1500, y: 2500 };
   return state => {
     const gecko = home(state), led = state.bugs.some(one => one.mood == 'follow');
@@ -34,15 +34,15 @@ const herder = every => () => {
     beam = toward(beam, next ?? { x: gecko.x > 1500 ? 700 : 2300, y: gecko.y > 2300 ? 1500 : 3000 }, led ? 15 : 80);
     const off = gap(beam, gecko);
     if (off < 480) beam = { x: gecko.x + (beam.x - gecko.x) * 480 / (off || 1), y: gecko.y + (beam.y - gecko.y) * 480 / (off || 1) };
-    return { ...beam, on: state.tick % every != 0 };
+    return { ...beam, on: state.tick % every >= off };
   };
 };
 
-const lifter = player => () => {
+const lifter = (player, ticks = 1) => () => {
   const choose = player();
   return state => {
     const beam = choose(state);
-    return state.tick % 120 ? beam : { ...beam, on: false };
+    return state.tick % 120 >= ticks ? beam : { ...beam, on: false };
   };
 };
 
@@ -59,14 +59,20 @@ const chaser = () => state => {
   return one ? { on: true, x: one.mood == 'land' ? FACE.x + 400 : one.x, y: one.mood == 'land' ? FACE.y : Math.max(one.y, 750) } : OFF;
 };
 
-const hauler = soon => () => {
+const hauler = (soon, held = 1e9) => () => {
   const corner = { x: WIDTH, y: HEIGHT }, beside = { on: true, x: FACE.x + 276, y: FACE.y + 208 };
-  let beam = OFF;
+  let beam = OFF, long = 0, rest = 0;
   return state => {
+    if (rest-- > 0) return beam = { ...beam, on: false };
     const led = state.bugs.filter(one => one.mood == 'follow' && near(one, beam, 600));
     const [biter] = state.bugs.filter(one => !one.bored && (one.mood == 'land' ? one.left <= (soon ? LAND : 30) : one.mood == 'dive' && gap(one, FACE) < (soon ? 1500 : 500))).sort((a, b) => gap(a, FACE) - gap(b, FACE));
     if (biter && !led.some(one => gap(one, FACE) < 900)) return beam = gap(biter, FACE) < 345 ? beside : { on: true, x: biter.x, y: biter.y };
     if (!led.length) return beam = { ...beam, on: false };
+    if (++long > held) {
+      long = 0;
+      rest = GRACE;
+      return beam = { ...beam, on: false };
+    }
     beam = toward(beam, corner, Math.min(...led.map(one => KINDS[one.kind].speed)) - 1);
     return beam = { ...beam, on: gap(beam, corner) >= 30 };
   };
@@ -80,6 +86,8 @@ const PLAYERS = {
   ordinary: leader(20, 13),
   'ordinary, with a lift every 2 s': lifter(leader(20, 13)),
   'slow, with a lift every 2 s': lifter(leader(35, 9)),
+  'ordinary, lifts for 12 ticks': lifter(leader(20, 13), 12),
+  'slow, lifts for 12 ticks': lifter(leader(35, 9), 12),
 };
 
 function play(seed, name, round = 1, each = () => {}) {
@@ -94,7 +102,7 @@ function play(seed, name, round = 1, each = () => {}) {
 }
 
 const quiet = (round = 1) => Object.assign(create(1, round), { due: 1e9, mothDue: 1e9 });
-const bug = (at, more = {}) => ({ id: 0, kind: 'mosquito', x: at.x, y: at.y, tx: 1500, ty: 2500, mood: 'roam', thirst: 1e6, seen: 0, keen: KEEN, tired: 0, drawn: 0, bored: 0, left: 0, ...more });
+const bug = (at, more = {}) => ({ id: 0, kind: 'mosquito', x: at.x, y: at.y, tx: 1500, ty: 2500, mood: 'roam', thirst: 1e6, seen: 0, keen: KEEN, tired: 0, drawn: 0, lost: 0, bored: 0, left: 0, ...more });
 const go = (state, beam, ticks) => Array.from({ length: ticks }, () => step(state, beam).event).filter(Boolean);
 const beside = (state, off = 260) => ({ on: true, x: home(state).x - Math.sign(home(state).x - 1500) * off, y: home(state).y });
 
@@ -113,7 +121,7 @@ test('the numbers of the rules are the ones that were tuned', () => {
   const { TICKS, NIGHT, SLEEP, BITE, BEAM, LEASH, REACH, SHY, WARY, DAZZLE, RUN, CHAIN, MOST, NOTICE, LAND, GRACE, KEEN, WORN, WIDTH, HEIGHT } = rules;
   assert.deepStrictEqual({ TICKS, NIGHT, SLEEP, BITE, BEAM, LEASH, REACH, SHY, WARY, DAZZLE, RUN, CHAIN, MOST, NOTICE, LAND, GRACE, KEEN, WORN, WIDTH, HEIGHT }, {
     TICKS: 60, NIGHT: 4500, SLEEP: 9000, BITE: 3000, BEAM: 430, LEASH: 620, REACH: 310, SHY: 210, WARY: 24, DAZZLE: 340,
-    RUN: 45, CHAIN: 110, MOST: 5, NOTICE: 9, LAND: 80, GRACE: 6, KEEN: 480, WORN: 120, WIDTH: 3000, HEIGHT: 3900,
+    RUN: 45, CHAIN: 110, MOST: 5, NOTICE: 9, LAND: 80, GRACE: 15, KEEN: 480, WORN: 120, WIDTH: 3000, HEIGHT: 3900,
   });
   assert.deepStrictEqual(KINDS, { mosquito: { speed: 20, worth: 1, chew: 36 }, tiger: { speed: 28, worth: 3, chew: 36 }, moth: { speed: 13, worth: 0, chew: 210 } });
   assert.deepStrictEqual([FACE, NEWS, WIND], [{ x: 700, y: 330 }, { moth: 2, tiger: 3, fan: 4 }, { from: 1300, to: 2300, every: 540, blows: 200 }]);
@@ -125,17 +133,18 @@ test('two known rounds end exactly as they did when they were written down', () 
     return [score, caught, sleep, tick, rng, ended];
   };
   assert.deepStrictEqual(end(7, 1), [115, 36, 9000, 4500, 3064931960, 'dawn']);
-  assert.deepStrictEqual(end(11, 5), [71, 24, 840, 4500, 3064931964, 'dawn']);
+  assert.deepStrictEqual(end(11, 5), [84, 27, 880, 4500, 409706890, 'dawn']);
 });
 
-test('no known way of playing with light alone keeps Tí asleep till dawn while the gecko goes hungry', () => {
-  const guard = lit => () => state => ({ on: state.tick % 14 < lit, x: FACE.x + 420, y: FACE.y + 60 });
-  for (const [name, player] of Object.entries({ 'never off': herder(1e9), 'off for a tick every 4.5 s': herder(270), 'off for a tick every second': herder(60), 'off for a tick after each catch': herder(11), 'beside the face': guard(14), 'beside the face, blinking': guard(12), 'only just before a bite': rescuer, 'only at a diving or biting one': chaser, 'hauls each biter to the far corner': hauler(true), 'hauls it at the last moment': hauler(false) })) {
+test('with the gecko away all night, no known way of playing with light alone keeps Tí asleep till dawn', () => {
+  const guard = (lit, every = 14) => () => state => ({ on: state.tick % every < lit, x: FACE.x + 420, y: FACE.y + 60 });
+  for (const [name, player] of Object.entries({ 'never off': herder(1e9), 'off for a tick every 4.5 s': herder(270), 'off for a tick every second': herder(60), 'off for a tick after each catch': herder(11), 'beside the face': guard(14), 'beside the face, blinking': guard(12), 'only just before a bite': rescuer, 'only at a diving or biting one': chaser, 'hauls each biter to the far corner': hauler(true), 'hauls it at the last moment': hauler(false), 'hauls it and lets go for a moment every 20 ticks': hauler(false, 20), 'lit one tick, dark for the whole grace': herder(GRACE + 1, GRACE), 'lit to catch, dark for the whole grace': herder(NOTICE + GRACE, GRACE), 'lit to catch, dark one tick longer': herder(NOTICE + GRACE + 1, GRACE + 1), 'beside the face, dark one tick longer than the grace': guard(NOTICE + 1, NOTICE + GRACE + 2) })) {
     for (const round of [1, 5]) for (const seed of SEEDS.slice(0, 6)) {
       const state = create(seed, round), choose = player();
+      state.gecko.run = 1e9;
       let bites = 0;
       while (!state.ended) if (step(state, choose(state)).event == 'bite') bites += 1;
-      assert.ok(bites >= 1 && (state.ended == 'awake' || (state.caught > 0 && name.startsWith('hauls'))), `${name}, night ${round}, seed ${seed}: ${state.ended} after ${state.tick} ticks and ${bites} bites`);
+      assert.ok(bites >= 1 && state.ended == 'awake', `${name}, night ${round}, seed ${seed}: ${state.ended} after ${state.tick} ticks and ${bites} bites`);
     }
   }
 });
@@ -183,16 +192,15 @@ test('a flicker of the torch loses nobody, a longer gap does', () => {
   assert.strictEqual(state.bugs[0].mood, 'roam');
 });
 
-test('a biter is drawn off for nothing once, and each further time wears its patience', () => {
-  const state = quiet(), beside = { on: true, x: FACE.x + 380, y: FACE.y };
-  state.bugs = [bug(FACE, { mood: 'land', left: LAND, thirst: 0 })];
-  const [one] = state.bugs, left = [];
-  for (let i = 0; i < 3; i++) {
-    Object.assign(one, { mood: 'land', left: LAND, keen: KEEN });
-    go(state, beside, NOTICE);
-    left.push(one.keen);
-  }
-  assert.deepStrictEqual(left, [KEEN - 1, KEEN - WORN - 1, KEEN - WORN - 1]);
+test('a biter is drawn off for nothing once; later the time it was out of the light counts, up to a limit', () => {
+  const draw = (drawn, away) => {
+    const state = quiet();
+    state.tick = 1000;
+    state.bugs = [bug(FACE, { mood: 'land', left: LAND, drawn, lost: 1000 + NOTICE - 1 - away })];
+    const [one] = state.bugs, events = go(state, { on: true, x: FACE.x + 380, y: FACE.y }, NOTICE);
+    return [KEEN - 1 - one.keen, events];
+  };
+  assert.deepStrictEqual([draw(0, 900), draw(1, 40), draw(1, 900)], [[0, []], [40, ['worn']], [WORN, ['worn']]]);
 });
 
 test('careless play wakes the sleeper; careful play, even slow, often reaches dawn', t => {
@@ -204,9 +212,9 @@ test('careless play wakes the sleeper; careful play, even slow, often reaches da
     }
     for (const name of ['never shines', 'holds the light still', 'waves it about']) assert.ok(runs[name].every(s => s.ended == 'awake' && s.score < 12), name);
     assert.ok(runs['never shines'].every(s => s.score == 0 && s.sleep == 0));
-    for (const name of ['ordinary', 'ordinary, with a lift every 2 s']) assert.ok(runs[name].filter(s => s.ended == 'dawn').length >= 20, name);
+    for (const name of ['ordinary', 'ordinary, with a lift every 2 s', 'ordinary, lifts for 12 ticks']) assert.ok(runs[name].filter(s => s.ended == 'dawn').length >= 20, name);
     const dawns = name => runs[name].filter(s => s.ended == 'dawn').length;
-    for (const name of ['slow', 'slow, with a lift every 2 s']) assert.ok(dawns(name) >= 10 && runs[name].every(s => s.score > 5 && s.tick > 40 * TICKS), name);
+    for (const name of ['slow', 'slow, with a lift every 2 s', 'slow, lifts for 12 ticks']) assert.ok(dawns(name) >= 10 && runs[name].every(s => s.score > 5 && s.tick > 40 * TICKS), name);
   }
 });
 

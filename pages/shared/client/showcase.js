@@ -3,14 +3,15 @@ import { cyl, kit, lit } from './parts.js';
 import { bake } from './bake.js';
 import { motion } from './motion.js';
 import { LEVELS, watcher } from './quality.js';
+import { compiled } from './photo.js';
 
 export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { build, photo }) => {
   const quality = watcher(level, n => { seen = ''; graded(n); });
-  const re = new T.WebGLRenderer({ canvas, antialias: smooth && (devicePixelRatio || 1) < 2, alpha: true }), scene = new T.Scene(), stand = new T.Group(), cam = new T.PerspectiveCamera(20, 1, 1, 160), ready = new Map(), queue = [];
+  const re = new T.WebGLRenderer({ canvas, antialias: smooth && (devicePixelRatio || 1) < 2, alpha: true }), scene = new T.Scene(), stand = new T.Group(), cam = new T.PerspectiveCamera(20, 1, 1, 160), ready = new Map(), SPIN_MS = 6000, FROM = .25;
   re.setClearColor(0, 0);
   lit(scene, 5).castShadow = false;
   scene.add(stand);
-  let now = null, turn = .25, last = 0, gone = false, seen = '', held = false, from = 0, before = 0, drew = false;
+  let now = null, turn = FROM, gone = false, seen = '', held = false, from = 0, before = 0, drew = false, since = 0, posed = false, fit = false;
   const figure = id => {
     if (ready.has(id)) return ready.get(id);
     const g = build(id, 4), { size, tall } = g.userData.joints, q = new T.Group(), one = bake(g);
@@ -28,17 +29,9 @@ export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { bu
     quality.frame(time - before, drew && !document.hidden);
     before = time;
     drew = false;
-    let posed = false;
-    if (!w || document.hidden) { last = time; return; }
-    if (queue.length) {
-      const [what, size, done] = queue.shift();
-      done(photo(re, what, size, size));
-      seen = '';
-      posed = true;
-    }
-    if (!now) return;
-    if (!held && !motion.calm) turn += Math.min(60, time - last) * .00042;
-    last = time;
+    if (!w || document.hidden) return;
+    if (!fit) return;
+    if (!held && !motion.calm) turn = FROM + (Math.PI - FROM) * (1 - (1 - Math.max(0, Math.min(1, (time - since) / SPIN_MS))) ** 2);
     const key = `${w}x${h}/${turn.toFixed(3)}`;
     if (key == seen) return;
     seen = key;
@@ -54,6 +47,7 @@ export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { bu
     cam.updateProjectionMatrix();
     re.render(scene, cam);
     drew = !posed;
+    posed = false;
   };
   requestAnimationFrame(draw);
   canvas.onpointerdown = e => { if (!held) turn = stand.rotation.y; held = true; from = e.clientX; canvas.setPointerCapture(e.pointerId); };
@@ -74,11 +68,14 @@ export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { bu
     show(id) {
       if (now) stand.remove(now);
       stand.add(now = figure(id));
+      const shown = now;
+      fit = false;
+      compiled(re, scene, cam).then(() => { if (shown == now) { fit = true; since = performance.now(); } });
       held = false;
-      turn = .25;
+      turn = FROM;
       seen = '';
     },
-    photo(what, size, done) { queue.push([what, size, done]); },
+    photo: (what, w, h, done) => photo(re, what, w, h, done, () => { seen = ''; posed = true; }),
     end,
   };
 };

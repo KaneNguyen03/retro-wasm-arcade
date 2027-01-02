@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import { rival } from '../client/games/cau_bay/rival.js';
-import { GOAL, HIGH, LOW, MOST, REACH, SIDE, TICKS, aim, create, forecast, lane, peak, step } from '../client/games/cau_bay/rules.js';
+import { GOAL, HIGH, LOW, MOST, REACH, SIDE, TICKS, aim, create, forecast, lane, letGo, peak, step } from '../client/games/cau_bay/rules.js';
 import { TEXT } from '../client/games/cau_bay/text.js';
 import { sameWords } from './words.js';
 
@@ -40,7 +40,7 @@ const finish = state => {
   return state;
 };
 
-const PINNED = [5444, [4, 5], [2, 1, 3, 4, 2], 59];
+const PINNED = [3714, [2, 5], [1, 1, 4, 4, 2], 37];
 test('a full round from a fixed seed ends as recorded here, and replays to the same end from its inputs', () => {
   const first = bots(7, 5);
   const { tick, points, columns, kicks } = first.state;
@@ -110,17 +110,22 @@ test('scoring over a pile makes that pile one bag higher, up to the most', () =>
   }
 });
 
+const incoming = () => {
+  const state = create(3, 1);
+  Object.assign(state.shuttle, { mode: 'fly', side: 0, kind: 'kick', from: [0, 90, -340], to: [0, 340], top: 230, age: 0, span: 90, y: 90, z: -340 });
+  return state;
+};
+const tapAt = tick => {
+  const state = incoming();
+  for (let i = 0; state.shuttle.mode == 'fly' && !state.kicks; i++) step(state, [{ ...still(state), kick: i == tick }, IDLE]);
+  return state;
+};
+
 test('a kick let go a little early waits for the shuttle; one far too early misses', () => {
-  const run = before => {
-    const state = create(3, 1), at = still(state);
-    while (state.shuttle.mode != 'fly') step(state, [at, IDLE]);
-    while (state.shuttle.y > HIGH + before || state.shuttle.age * 2 < state.shuttle.span) step(state, [at, IDLE]);
-    step(state, [{ ...at, kick: true }, IDLE]);
-    for (let i = 0; i < 40 && !state.kicks; i++) step(state, [at, IDLE]);
-    return state.kicks;
-  };
-  assert.strictEqual(run(20), 1);
-  assert.strictEqual(run(120), 0);
+  const first = Array.from({ length: 90 }, (_, tick) => tick).find(tick => tapAt(tick).kicks);
+  assert.ok(first > 45 && tapAt(first).shuttle.from[1] > 120);
+  assert.deepStrictEqual([tapAt(first - 1).kicks, tapAt(first - 1).people[0].misses], [0, 1]);
+  assert.strictEqual(tapAt(5).kicks, 0);
 });
 
 test('a kick before the toss does nothing, so the tap that starts the round costs no rest', () => {
@@ -144,19 +149,50 @@ test('a player at the net waits until the shuttle has crossed to their side', ()
   }
 });
 
-test('a steady tapper under the toss always kicks it over, whatever the rhythm and its start', () => {
-  for (let period = 1; period <= 30; period++) for (let start = 0; start < period; start++) {
+test('a tap at any time during your toss waits for it', () => {
+  for (const age of [1, 20, 50, 83]) {
     const state = create(3, 1);
-    for (let tick = start; !state.last && !state.kicks; tick++) step(state, [{ ...still(state), kick: tick % period == 0 }, IDLE]);
+    while (state.shuttle.age < age - 1 || state.shuttle.mode != 'fly') step(state, [still(state), IDLE]);
+    step(state, [{ ...still(state), kick: true }, IDLE]);
+    while (!state.kicks && !state.last) step(state, [still(state), IDLE]);
+    assert.deepStrictEqual([state.kicks, state.people[0].misses], [1, 0], `a tap at ${age}`);
+  }
+});
+
+test('no steady rhythm misses every toss of a match: every period up to 240 ticks, from every start', () => {
+  for (let period = 1; period <= 240; period++) for (let start = 0; start < period; start++) {
+    const state = create(3, 1);
+    for (let tick = start; !state.ended && !state.kicks; tick++) step(state, [{ ...still(state), kick: tick % period == 0 }, IDLE]);
     assert.strictEqual(state.kicks, 1, `a tap every ${period} ticks from ${start}`);
     finish(state);
     assert.strictEqual(state.good[0], 1);
   }
 });
 
+test('a rhythm no slower than a toss meets every toss of a match', () => {
+  for (let period = 1; period <= 82; period++) for (let start = 0; start < period; start += 9) {
+    const state = create(period, 1), far = rival(period, 1);
+    for (let tick = start; !state.ended; tick++) {
+      step(state, [{ ...still(state), kick: tick % period == 0 }, far(state, 1)]);
+      assert.ok(!state.idle || state.last.winner == 0, `a tap every ${period} ticks from ${start}`);
+    }
+  }
+});
+
+test('an untouched toss makes the next one hang longer, and a kick ends that', () => {
+  const state = create(3, 1), spans = [];
+  while (spans.length < 3) {
+    step(state, [still(state), IDLE]);
+    if (state.event == 'toss') spans.push(state.shuttle.span);
+  }
+  assert.ok(spans[0] < spans[1] && spans[1] < spans[2]);
+  while (!state.kicks) step(state, [{ ...still(state), kick: true }, IDLE]);
+  finish(state);
+  assert.strictEqual(state.idle, 0);
+});
+
 test('a kick far too early costs a rest and counts as a miss, and a tap in that rest is kept', () => {
-  const state = create(3, 1), at = still(state);
-  while (state.shuttle.mode != 'fly') step(state, [at, IDLE]);
+  const state = incoming(), at = still(state);
   step(state, [{ ...at, kick: true }, IDLE]);
   while (!state.people[0].rest) step(state, [at, IDLE]);
   assert.deepStrictEqual([state.event, state.people[0].misses], ['miss', 1]);
@@ -164,6 +200,21 @@ test('a kick far too early costs a rest and counts as a miss, and a tap in that 
   while (state.people[0].rest) step(state, [at, IDLE]);
   step(state, [at, IDLE]);
   assert.ok(state.people[0].want > 0);
+});
+
+test('a tap kept when the rally ends, or when a pause lets go, comes to nothing', () => {
+  const over = incoming(), at = still(over);
+  over.people[0].x = 250;
+  while (over.shuttle.mode == 'fly') step(over, [{ x: 250, z: 340, kick: true }, IDLE]);
+  const { misses } = over.people[0];
+  while (over.shuttle.mode != 'fly') step(over, [{ x: 250, z: 340, kick: true }, IDLE]);
+  assert.strictEqual(over.people[0].misses, misses);
+  const paused = create(3, 1);
+  while (paused.shuttle.mode != 'fly') step(paused, [at, IDLE]);
+  step(paused, [{ ...at, kick: true }, IDLE]);
+  letGo(paused, 0);
+  while (!paused.last) step(paused, [still(paused), IDLE]);
+  assert.strictEqual(paused.kicks, 0);
 });
 
 test('the rally speeds up with every kick', () => {

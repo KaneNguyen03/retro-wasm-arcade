@@ -20,7 +20,7 @@ const DRAG = 8;
 const DRY = 100;
 export const CREST = 140;
 export const ROOM = 100;
-const TIDE = 670000000;
+const TIDE = 640000000;
 const SLOTS = [20, 36, 52, 68];
 
 const part = (a, b) => (a - a % b) / b;
@@ -49,7 +49,8 @@ const kindsIn = (state, street, order) => {
   if (street == 1) return [];
   if (street == 2) return [order[0], order[0]];
   if (street == 3) return mixed(state, [order[0], order[1], order[1]]);
-  return mixed(state, [...order, KINDS[draw(state, KINDS.length)]]);
+  const more = KINDS[draw(state, KINDS.length + 1)];
+  return mixed(state, more ? [...order, more] : order);
 };
 
 export function create(seed) {
