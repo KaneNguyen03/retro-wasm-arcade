@@ -6,6 +6,7 @@ const { chromium } = require("playwright");
 const { serve } = require("./lib/server");
 const { cover } = require("./lib/cover");
 const { ONE, readPart, share } = require("./lib/parts");
+const { DRAWING } = require("./lib/drawing");
 
 const [site, out] = process.argv.slice(2, 4).map((p) => path.resolve(p || ""));
 const [flag, which, ...more] = process.argv.slice(4);
@@ -13,26 +14,6 @@ const part = flag === undefined ? ONE : flag === "--part" && !more.length ? read
 const ARGS = (process.env.HARNESS_CHROMIUM_ARGS ?? "--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader").split(/\s+/).filter(Boolean);
 const WAIT_MS = 120000;
 const problems = [];
-
-const COUNT = () => {
-  const seen = (window.__seen = { calls: 0, triangles: 0, frames: 0, gaps: [], last: 0 });
-  const gl = WebGL2RenderingContext.prototype;
-  for (const [name, count, copies] of [["drawElements", 1], ["drawArrays", 2], ["drawElementsInstanced", 1, 4], ["drawArraysInstanced", 2, 3]]) {
-    const draw = gl[name];
-    gl[name] = function (...args) {
-      seen.calls += 1;
-      seen.triangles += (args[count] / 3) * (copies ? args[copies] : 1);
-      return draw.apply(this, args);
-    };
-  }
-  const tick = (now) => {
-    if (seen.last) seen.gaps.push(now - seen.last);
-    seen.last = now;
-    seen.frames += 1;
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-};
 
 const READ = async () => {
   const seen = window.__seen;
@@ -172,11 +153,12 @@ async function played(id, game, open, fail, say) {
   await run.page.click("#go");
   if (!(await paused(false))) fail(`${id}: in the scripted run, "go on" did not close the pause panel`);
   await onward('the pause button and "go on"');
+  await run.draw(false);
   await game.play(run);
   const end = await run.page.evaluate(() => window.choi.state);
   if (JSON.stringify(await run.change(game.still)) == from) fail(`${id}: still() of tools/harness/small/${id}.js gives ${from} at the start of the scripted run and at its end, so "go on" is held to nothing`);
   const shown = await run.card(), rows = game.card(end).map(String), best = scored ? Number(shown.pop()) : 0;
-  say(`${id}: the scripted run ended ${end.ended} with ${rows.join(", ")} on its card after ${end.tick} ticks`);
+  say(`${id}: the scripted run ended ${end.ended} with ${rows.join(", ")} on its card after ${end.tick} ticks, ${await run.page.evaluate(() => window.__seen.spared)} draw calls not carried out`);
   if (!end.ended || !game.far(end)) fail(`${id}: the scripted run, played on after a lost focus and a pause, ended ${end.ended || "never"} with ${rows.join(", ")}: it did not get as far as a played round`);
   if (String(shown) != String(rows)) fail(`${id}: the results card shows ${shown.join(", ")}, the run ended with ${rows.join(", ")}`);
   if (best != 0 || (await run.kept(id)) !== null) fail(`${id}: a run opened with seed was kept as a best score (${best}, ${await run.kept(id)})`);
@@ -184,8 +166,13 @@ async function played(id, game, open, fail, say) {
 
   const wide = await open(844, 390);
   await wide.start();
-  await game.checks?.(wide, (what) => fail(`${id}: ${what}`), open);
+  await game.checks?.(wide, (what) => fail(`${id}: ${what}`), async (...asked) => {
+    const other = await open(...asked);
+    await Promise.all([wide, other].map((g) => g.draw(false)));
+    return other;
+  });
   await wide.page.keyboard.down("Space");
+  await wide.draw(false);
   await game.lose(wide);
   const guarded = await wide.page.evaluate(async (limit) => {
     for (const began = performance.now(); document.querySelector("#card").hidden;) {
@@ -217,6 +204,7 @@ async function played(id, game, open, fail, say) {
   const blind = async () => {
     await plain.start();
     await plain.wait(300);
+    await plain.draw(false);
     await game.free(plain);
     const shown = await plain.card();
     await plain.up();
@@ -232,8 +220,9 @@ async function played(id, game, open, fail, say) {
     if (!(first > 0) || stored !== first || shownBest !== first) fail(`${id}: a run without seed scored ${first}, stored ${stored} and shows ${shownBest} as its best`);
     if (!(await plain.page.isVisible("#card .fresh"))) fail(`${id}: the first best score is not marked as new`);
     await plain.size(844, 390);
+    await plain.draw(true);
     await plain.wait(600);
-    await plain.page.screenshot({ path: path.join(out, `${id}-15-new-best-844x390.png`) });
+    await plain.look("15-new-best", { path: path.join(out, `${id}-15-new-best-844x390.png`) });
     const cut = await plain.page.evaluate(() => {
       const again = document.querySelector("#again").getBoundingClientRect(), mark = document.querySelector("#card .fresh").getBoundingClientRect();
       return again.bottom > innerHeight || again.right > innerWidth || mark.top < 0;
@@ -277,6 +266,7 @@ async function paired(id, open, fail, say) {
       if ((await g.page.$$("#pick button")).length != 2) return false;
       await g.page.click("#pick button:nth-child(2)");
       await g.ticks(3);
+      await g.draw(false);
       return true;
     };
     const now = () => g.page.evaluate(() => window.choi && { tick: window.choi.state.tick, ended: window.choi.state.ended, paused: window.choi.paused }).catch(() => null);
@@ -329,6 +319,7 @@ async function paired(id, open, fail, say) {
 
     if (width < height) {
       await g.freeze(true);
+      await g.draw(true);
       await fingers.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pause.x, y: pause.y }] });
       const grows = await g.page.$eval("#pause", (button) => {
         const [fill] = button.getAnimations();
@@ -339,9 +330,11 @@ async function paired(id, open, fail, say) {
       if (!grows) fail(`${where}, the pause button does not show that it is held`);
       await g.shot("16-pause-held-by-two");
       await fingers.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: pause.x, y: height / 2 }] });
-      await fingers.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await g.draw(false);
       await g.freeze(false);
-      if (!(await runsOn((await now()).tick))) fail(`${where}, a finger that slid off the pause button stopped the round`);
+      const slid = await runsOn((await now()).tick + 30);
+      await fingers.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      if (!slid || !(await runsOn((await now()).tick))) fail(`${where}, a finger that slid off the pause button stopped the round`);
     }
     say(`${where}, ${spots.length} taps on the bar and a hold on the pause button`);
     await g.close();
@@ -377,13 +370,14 @@ async function main() {
       fail(`${id}: no pictures file tools/harness/small/${id}.js`);
       continue;
     }
+    const opened = Date.now();
     const open = async (width, height, query = {}, seeded = true) => {
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 1000, deviceScaleFactor: 1, locale: "vi-VN" });
       const page = await context.newPage();
       let where = `${id} ${width}x${height}`;
       page.on("pageerror", (e) => fail(`${where}: page error: ${String(e).slice(0, 300)}`));
       page.on("console", (m) => m.type() == "error" && fail(`${where}: console error: ${m.text().slice(0, 300)}`));
-      await page.addInitScript(COUNT);
+      await page.addInitScript(DRAWING);
       const ready = () => page.waitForFunction((hooked) => (!hooked || window.choi) && document.querySelector("#pause") && window.__seen.frames > 4, seeded, { timeout: WAIT_MS });
       await page.goto(`${server.url}choi/${id}/?${new URLSearchParams(seeded ? { seed: 7, ...query } : query)}`, { timeout: WAIT_MS, waitUntil: "domcontentloaded" });
       await ready();
@@ -397,8 +391,13 @@ async function main() {
           await page.waitForFunction((t) => window.choi.state.tick >= t || window.choi.state.ended, to, { timeout: WAIT_MS, polling: 50 });
         },
         wait: (ms) => page.waitForTimeout(ms),
+        draw: (on) => page.evaluate((v) => window.__seen.draw(v), on),
+        async look(name, options) {
+          if (await page.evaluate(() => window.__seen.off)) fail(`${where}, ${name}: drawing was still switched off when the picture was taken`);
+          return page.screenshot(options);
+        },
         async cover(cut = { x: 0, y: 0, side: 1 }) {
-          const made = await cover(page, await page.screenshot(), cut, out, id);
+          const made = await cover(page, await g.look("the cover"), cut, out, id);
           say(`${id}: cover of ${made.bytes} bytes at quality ${made.quality}`);
         },
         async again() {
@@ -425,7 +424,7 @@ async function main() {
         up: () => page.mouse.up(),
         async shot(name) {
           const read = await page.evaluate(READ);
-          await page.screenshot({ path: path.join(out, `${id}-${name}-${width}x${height}.png`) });
+          await g.look(name, { path: path.join(out, `${id}-${name}-${width}x${height}.png`) });
           say(`${id}-${name}-${width}x${height}`, `${read.calls} draw calls, ${read.triangles} triangles, ${read.frameMs} ms a frame`, JSON.stringify(read.state));
           if (read.lost) fail(`${where}, ${name}: the lost-picture panel is up`);
           if (!read.calls || !read.triangles) fail(`${where}, ${name}: nothing was drawn`);
@@ -463,6 +462,7 @@ async function main() {
     } catch (e) {
       fail(`${id}: ${String(e.message || e).split("\n")[0].slice(0, 300)}`);
     }
+    say(`${id}: checked in ${Math.round((Date.now() - opened) / 1000)} s`);
   }
   if (home) await homePage(browser, server.url, out, fail, say).catch((e) => fail(`the home page: ${String(e.message || e).split("\n")[0].slice(0, 300)}`));
   await browser.close();
