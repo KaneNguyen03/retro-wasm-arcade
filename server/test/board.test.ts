@@ -1,5 +1,5 @@
 import { env, evictDurableObject } from "cloudflare:test";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BOARD_MODES, CLOSE_TABLES_FULL, TABLE_JOIN_PATH, TABLE_RESUME_PATH } from "../src/gen/proto";
 import { TABLE_LIMITS } from "../src/limits/budgets";
 import { utcDayOf } from "../src/shared/time";
@@ -69,6 +69,10 @@ async function play(players: Player[], plies = Infinity): Promise<void> {
   }
   mirror.free();
 }
+
+beforeEach(async () => {
+  await env.DB.batch([env.DB.prepare("DELETE FROM table_writes"), env.DB.prepare("DELETE FROM table_holds")]);
+});
 
 afterEach(() => {
   env.TABLE_BOARD = "on";
