@@ -4,14 +4,14 @@ const test = require("node:test");
 const assert = require("node:assert");
 const { ONE, readPart, share } = require("./parts");
 
-const PARTS = [1, 2, 3, 4, 5].map((part) => ({ part, parts: 5 }));
+const PARTS = [1, 2, 3, 4, 5, 6, 7, 8].map((part) => ({ part, parts: 8 }));
 const list = (n) => Array.from({ length: n }, (_, i) => ({ id: `game_${i}` }));
 
-test("every game is in exactly one of five parts, and no part has more than its share", () => {
+test("every game is in exactly one of eight parts, and no part has more than its share", () => {
   for (let n = 1; n <= 20; n++) {
     const dealt = PARTS.map((part) => share(list(n), part).games.map((g) => g.id));
     assert.deepStrictEqual(dealt.flat().sort(), list(n).map((g) => g.id).sort(), `${n} games`);
-    assert.ok(Math.max(...dealt.map((games) => games.length)) <= Math.ceil(n / 5), `${n} games`);
+    assert.ok(Math.max(...dealt.map((games) => games.length)) <= Math.ceil(n / 8), `${n} games`);
   }
 });
 
