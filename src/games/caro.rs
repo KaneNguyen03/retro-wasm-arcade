@@ -172,6 +172,7 @@ impl Lay {
 
     fn loupe(&self, p: Vec2, mv: i32) -> Rect {
         let (aimed, n) = (self.square(mv), LOUPE_SQUARES as f32);
+        let p = if self.at(p).is_some() { p } else { aimed.center() };
         let side = (self.cell() * 2.0).max(LOUPE) * n;
         let over = (p.y - FINGER).min(aimed.y - EDGE) - side;
         if over >= EDGE {
@@ -1336,8 +1337,10 @@ mod tests {
 
     #[test]
     fn a_tap_aims_at_the_square_it_is_in_and_the_loupe_is_never_under_the_finger() {
-        for (w, h) in PHONES.into_iter().chain([(844.0, 390.0), (568.0, 320.0)]) {
+        for (w, h) in PHONES.into_iter().chain([(844.0, 390.0), (568.0, 320.0), (667.0, 375.0)]) {
             let l = Lay::new(vec2(w, h), Insets::default());
+            let b = l.board;
+            let off = [vec2(l.main.center().x, b.center().y), l.main.center(), vec2(b.center().x, 0.0), vec2(b.center().x, h), vec2(0.0, 0.0), vec2(w, 0.0), vec2(0.0, h), vec2(w, h)];
             for i in 0..SQUARES as i32 {
                 let r = l.square(i);
                 for (x, y) in [(0.5, 0.5), (0.05, 0.05), (0.95, 0.05), (0.05, 0.95), (0.95, 0.95)] {
@@ -1349,6 +1352,11 @@ mod tests {
                     assert!(loupe.x >= 5.0 && loupe.right() <= w - 5.0 && loupe.y >= 5.0 && loupe.bottom() <= h - 5.0, "{w}x{h}: {loupe:?} at {p}");
                     let square = loupe.w / LOUPE_SQUARES as f32;
                     assert!(square >= MIN_TARGET - 0.01 && square >= 1.95 * l.cell(), "{w}x{h}: squares of {square} over {}", l.cell());
+                }
+                for p in off.into_iter().filter(|&p| l.at(p).is_none()) {
+                    let loupe = l.loupe(p, i);
+                    assert!(!loupe.overlaps(&r) && loupe.w >= LOUPE_SQUARES as f32 * MIN_TARGET - 0.01, "{w}x{h}: {loupe:?} for square {i} with the finger at {p}");
+                    assert!(loupe.x >= 5.0 && loupe.right() <= w - 5.0 && loupe.y >= 5.0 && loupe.bottom() <= h - 5.0, "{w}x{h}: {loupe:?} with the finger at {p}");
                 }
             }
             assert_eq!(l.at(l.main.center()), None);
