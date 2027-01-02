@@ -51,22 +51,25 @@ export function effects({ scene, bake }) {
   const pool = new Map();
   const stars = new Map();
   const shaking = { size: 0 };
-  let hold = 0, tempo = 1;
+  let hold = 0, tempo = 1, spare = 0;
 
-  const run = (d, f = () => {}) => new Promise(done => acts.push({ t: 0, d: motion.calm ? .01 : d * tempo, f, done }));
+  const run = (d, f = () => {}) => new Promise(done => acts.push({ t: spare, d: motion.calm ? .01 : d * tempo, f, done }));
   const to = (o, goal, d, e = both) => {
     const from = Object.fromEntries(Object.keys(goal).map(k => [k, o[k] || 0]));
     return run(d, u => { for (const k in goal) o[k] = mix(from[k], goal[k], e(u)); });
   };
   const tick = dt => {
     if (shaking.size > .002) shaking.size *= Math.exp(-dt * 9); else shaking.size = 0;
+    spare = 0;
     if (!acts.length) return shaking.size > 0;
-    if (hold > 0) { hold -= dt; return true; }
+    if (hold >= dt) { hold -= dt; return true; }
+    dt -= hold;
+    hold = 0;
     for (const a of acts.splice(0)) {
       a.t += dt;
       const u = Math.min(1, a.t / a.d);
       a.f(u);
-      if (u < 1) acts.push(a); else a.done();
+      if (u < 1) acts.push(a); else { spare = Math.max(spare, a.t - a.d); a.done(); }
     }
     return true;
   };
@@ -147,18 +150,18 @@ export function effects({ scene, bake }) {
     k.A(g, box(1.0, 1.7, 1.1, .10), 0xb9c4d0, [-2.45, 0, 0]);
     for (const y of [-.72, .72]) k.F(g, box(1.12, .26, 1.22, .06), 0xffc83c, [-2.45, y, 0]);
   });
-  const hammer = async (at, heights, hit, size = 1) => {
+  const hammer = async (at, heights, hit, size = 1, pace = 1) => {
     const m = borrow('mallet', mallet);
     m.scale.setScalar(size);
     m.rotation.z = -1.2;
     for (let i = 0; i < heights.length; i++) {
       const y = heights[i] + .85 * size;
-      await run(i ? .30 : .38, u => {
+      await run((i ? .30 : .38) * pace, u => {
         m.position.set(at.x + 2.45 * size, y, at.z + .1);
         m.rotation.z = u < .62 ? mix(i ? 0 : -.5, -1.25, out(u / .62)) : mix(-1.25, .04, fall((u - .62) / .38));
       });
       hit(i);
-      await run(.07);
+      await run(.07 * pace);
     }
     run(.2, u => { m.rotation.z = -1.4 * u; m.scale.setScalar(size * (1.001 - u)); if (u >= 1) give('mallet', m); });
   };
@@ -182,7 +185,7 @@ export function effects({ scene, bake }) {
   const fly = async (figure, path, cue, height = 7.5) => {
     const fx = figure.fx = { yaw: figure.yaw }, from = path[0], goal = path.at(-1), sums = [0];
     for (let i = 1; i < path.length; i++) sums.push(sums[i - 1] + path[i].distanceTo(path[i - 1]));
-    const far = sums.at(-1), d = Math.min(2.8, 1.1 + far * .045), air = lift(figure);
+    const far = sums.at(-1), d = Math.min(1.6, .7 + far * .025), air = lift(figure);
     const turned = i => {
       const by = Math.atan2(path[i + 1].x - path[i].x, path[i + 1].z - path[i].z) - fx.yaw;
       return fx.yaw + Math.atan2(Math.sin(by), Math.cos(by));
@@ -190,8 +193,8 @@ export function effects({ scene, bake }) {
     const around = turned(0);
     cue('ignite');
     dust(from, 8, .9);
-    run(.42, u => air.fill(back(u)));
-    await to(fx, { crouch: .36, lean: .20, armL: .35, armR: .35, yaw: around }, .42);
+    run(.25, u => air.fill(back(u)));
+    await to(fx, { crouch: .36, lean: .20, armL: .35, armR: .35, yaw: around }, .25);
     cue('fly', d);
     dust(from, 12, 1.4);
     ring(from, 0xffc83c, 2.6);
@@ -251,9 +254,9 @@ export function effects({ scene, bake }) {
     }
   };
 
-  const contest = async (a, guest, { door, axis, win, words, cue, scored }) => {
+  const contest = async (a, guest, { door, axis, win, words, cue, scored, pace = 1 }) => {
     const b = guest.double ??= guest.twin();
-    tempo = .74;
+    tempo = .74 * pace;
     const face = f => {
       f.g.position.copy(a.at).add(V(f.fx.x, f.fx.y || 0, f.fx.z || 0).applyAxisAngle(UP, axis));
       f.g.scale.setScalar(a.g.scale.x * (f.fx.size ?? 1));
