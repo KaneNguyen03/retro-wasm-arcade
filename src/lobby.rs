@@ -14,11 +14,12 @@ use crate::games::{self, ArcadeGame};
 use crate::i18n::{self, tr, Lang, S};
 use crate::kit;
 use crate::online;
+use crate::page_card::{self, PageCard};
 use crate::points::{self, Board, Ledger};
 use crate::sound::{self, Setting, Sfx};
 use crate::theme::{self, ty};
 use crate::ui::{self, ink, Icon, Insets, Scroll, Taps};
-use crate::{device, harness, page_card, table, table_ui, tables};
+use crate::{device, harness, table, table_ui, tables};
 use cards::{Card, Rank, Suit};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
@@ -351,9 +352,9 @@ pub struct Lobby {
 
 impl Lobby {
     pub fn new() -> Self {
-        // A different game each day; the first one in test runs.
+        // A different card each day; the first game in test runs.
         let day = (crate::device::local_now() / 86_400.0) as usize;
-        let featured = if harness::testing() { 0 } else { day };
+        let featured = if harness::testing() { 1 } else { day };
         Self {
             section: Section::Games,
             switch_age: 10.0,
@@ -500,8 +501,8 @@ impl Lobby {
             start = self.pick_sheet(cx, taps);
         }
         if self.sheet.is_none() && self.pick.is_none() && taps.enabled {
-            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
-            for (i, k) in keys.iter().enumerate().take(cx.games.len() + 1) {
+            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9, KeyCode::Key0];
+            for (i, k) in keys.iter().enumerate().take(cx.games.len() + page_card::CARDS.len()) {
                 if is_key_pressed(*k) {
                     start = open(cx.games, i);
                 }
@@ -520,8 +521,7 @@ impl Lobby {
         match self.section {
             Section::Games => {
                 let (f, _) = featured(area.w, area.h, card_hub(area.w, area.h, self.table.1.is_some(), duel_at(cx.games).is_some()).bottom);
-                let listed = cx.games.iter().filter(|g| !games::ROOM_GAMES.contains(&g.id())).count();
-                let cards = grid(listed, area.w, f.bottom() + heading_gap(area.h));
+                let cards = grid(arcade(cx.games).len() - 1, area.w, f.bottom() + heading_gap(area.h));
                 cards.last().map_or(f.bottom(), |c| c.bottom()) + 24.0
             }
             Section::Ranking => match cx.ledger.board() {
@@ -751,10 +751,9 @@ impl Lobby {
         // Featured.
         let (f, side) = featured(area.w, area.h, hub.bottom);
         let f = at(f);
-        let mut arcade: Vec<usize> = (0..cx.games.len()).filter(|i| !card(i)).collect();
-        arcade.insert(page_card::PLACE.min(arcade.len()), cx.games.len());
+        let arcade = arcade(cx.games);
         let fi = arcade[self.featured % arcade.len()];
-        let game = cx.games.get(fi).map(|g| g.as_ref());
+        let shown_card = card_at(cx.games, fi);
         let strip = side && f.h <= FEATURED_STRIP;
         let pad = if strip { 8.0 } else { 12.0 };
         let screen = if side {
@@ -781,19 +780,18 @@ impl Lobby {
         let play = Rect::new(play_x, play_y, play_w, play_h);
         let held_play = taps.held(play);
         kit::surface(f, 16.0, if taps.held(f) && !held_play { p.s2 } else { p.s1 }, p.line);
-        let page = &page_card::BOARD;
-        draw_card(game, cx.ui, screen, area, preview_t(fi));
+        draw_card(shown_card, cx.ui, screen, area, preview_t(fi));
         let chip = tr(S::Featured);
         let chip_r = kit::chip(screen.x + 8.0 + text_width(chip, ty::LABEL) + 24.0, screen.y + 22.0, chip, p.text_hi);
-        if is_new(game.map_or(page.added, |g| g.added()), today) {
+        if is_new(shown_card.map_or_else(|p| p.added, |g| g.added()), today) {
             kit::tag(chip_r.right() + 6.0, chip_r.center().y - 10.5, tr(S::New));
         }
         if !cx.touch {
             key_number(screen, fi + 1);
         }
-        ui::text_fit(game.map_or(tr(page.title), |g| g.title()), tx, title_y, title_size, room, p.text_hi);
-        ui::text_fit(game.map_or(Some(page.line), |g| i18n::game_line(g.id())).map_or("", tr), tx, line_y, line_size, room, p.text_mid);
-        if let (true, Some(game)) = (keys, game) {
+        ui::text_fit(shown_card.map_or_else(|p| tr(p.title), |g| g.title()), tx, title_y, title_size, room, p.text_hi);
+        ui::text_fit(shown_card.map_or_else(|p| Some(p.line), |g| i18n::game_line(g.id())).map_or("", tr), tx, line_y, line_size, room, p.text_mid);
+        if let (true, Ok(game)) = (keys, shown_card) {
             let [keys, more] = i18n::game_hint(game.id(), game.controls_hint());
             label(format_args!("{keys} · {more}"), |s| ui::text_fit(s, tx, line_y + 26.0, ty::LABEL, room, p.text_low));
         }
@@ -835,20 +833,20 @@ impl Lobby {
             }
             let held = taps.held(r);
             let hot = taps.over(r) && !cx.touch;
-            let game = cx.games.get(i).map(|g| g.as_ref());
+            let entry = card_at(cx.games, i);
             if hot {
                 hover = Some(i);
             }
             kit::surface(r, 16.0, if held { p.s2 } else { p.s1 }, if hot { p.text_low } else { p.line });
             let screen = Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.h - 72.0);
-            draw_card(game, cx.ui, screen, area, preview_t(i));
+            draw_card(entry, cx.ui, screen, area, preview_t(i));
             if held {
                 art::rect(screen.x, screen.y, screen.w, screen.h, alpha(p.bg, 0.3));
             }
             if !cx.touch {
                 key_number(screen, i + 1);
             }
-            ui::text_fit(game.map_or(tr(page.title), |g| g.title()), r.x + 12.0, screen.bottom() + 26.0, ty::BODY, r.w - 24.0, p.text_hi);
+            ui::text_fit(entry.map_or_else(|p| tr(p.title), |g| g.title()), r.x + 12.0, screen.bottom() + 26.0, ty::BODY, r.w - 24.0, p.text_hi);
             let row = screen.bottom() + 34.0;
             let best = cx.best.get(i).map_or(0, |b| b.best());
             let mut x = r.x + 12.0;
@@ -859,11 +857,11 @@ impl Lobby {
                     text_width(s, size) + 8.0
                 });
             }
-            if is_new(game.map_or(page.added, |g| g.added()), today) && x + 48.0 < r.right() {
+            if is_new(entry.map_or_else(|p| p.added, |g| g.added()), today) && x + 48.0 < r.right() {
                 kit::tag(x, row, tr(S::New));
             }
             if let Some(v) = shown(r) {
-                harness::target(game.map_or(page.id, |g| g.id()), v, cx.ui.scale);
+                harness::target(entry.map_or_else(|p| p.id, |g| g.id()), v, cx.ui.scale);
             }
             if taps.tapped(r) {
                 chosen = open(cx.games, i);
@@ -1376,19 +1374,33 @@ pub fn draw_preview(game: &dyn ArcadeGame, ui: &View, screen: Rect, area: Rect, 
     draw_scene(ui, screen, area, game.preview_height(), |w| game.preview(t, w));
 }
 
-fn draw_card(game: Option<&dyn ArcadeGame>, ui: &View, screen: Rect, area: Rect, t: f32) {
-    match game {
-        None => draw_scene(ui, screen, area, page_card::PREVIEW_HEIGHT, |w| page_card::preview(w, t)),
-        Some(game) => draw_preview(game, ui, screen, area, t),
+fn arcade(games: &[Box<dyn ArcadeGame>]) -> Vec<usize> {
+    let mut list: Vec<usize> = (0..games.len()).filter(|&i| !games::ROOM_GAMES.contains(&games[i].id())).collect();
+    for (k, page) in page_card::CARDS.iter().enumerate() {
+        list.insert(page.place.min(list.len()), games.len() + k);
+    }
+    list
+}
+
+fn card_at(games: &[Box<dyn ArcadeGame>], i: usize) -> Result<&dyn ArcadeGame, &'static PageCard> {
+    games.get(i).map(|g| g.as_ref()).ok_or_else(|| &page_card::CARDS[i - games.len()])
+}
+
+fn draw_card(card: Result<&dyn ArcadeGame, &PageCard>, ui: &View, screen: Rect, area: Rect, t: f32) {
+    match card {
+        Err(page) => draw_scene(ui, screen, area, page_card::PREVIEW_HEIGHT, |w| (page.preview)(w, t)),
+        Ok(game) => draw_preview(game, ui, screen, area, t),
     }
 }
 
 fn open(games: &[Box<dyn ArcadeGame>], i: usize) -> Option<usize> {
-    if i < games.len() {
-        return Some(i);
+    match card_at(games, i) {
+        Ok(_) => Some(i),
+        Err(page) => {
+            device::open_page(page.path);
+            None
+        }
     }
-    device::open_page(page_card::BOARD.path);
-    None
 }
 
 fn draw_scene(ui: &View, screen: Rect, area: Rect, units: f32, scene: impl FnOnce(f32)) {
@@ -1415,13 +1427,13 @@ fn scored(game: &dyn ArcadeGame) -> bool {
 }
 
 fn key_number(screen: Rect, n: usize) {
-    if n > 9 {
+    if n > 10 {
         return;
     }
     let p = theme::CHROME;
     let key = vec2(screen.right() - 15.0, screen.y + 15.0);
     art::disc(key, 11.0, alpha(p.bg, 0.8));
-    label(format_args!("{n}"), |s| text_center(s, key.x, key.y + 4.5, 13.0, p.text_mid));
+    label(format_args!("{}", n % 10), |s| text_center(s, key.x, key.y + 4.5, 13.0, p.text_mid));
 }
 
 /// A small card of explanatory lines.
@@ -1507,6 +1519,32 @@ mod tests {
         assert_eq!(cols(390.0), 2);
         assert_eq!(cols(768.0 - RAIL), 3);
         assert_eq!(cols(1100.0 - RAIL), 3);
+    }
+
+    #[test]
+    fn both_page_cards_are_in_the_lobby_and_neither_covers_the_other() {
+        let all = games::all();
+        let games = &all[..games::listed(&all)];
+        let order = arcade(games);
+        let ids: Vec<&str> = order.iter().map(|&i| card_at(games, i).map_or_else(|p| p.id, |g| g.id())).collect();
+        assert_eq!(ids, ["choi", "hook_miner", "link_tiles", "star_flock", "board", "bomb_factory", "solitaire", "xi_dach"]);
+        for (k, page) in page_card::CARDS.iter().enumerate() {
+            assert!(card_at(games, games.len() + k).is_err_and(|p| p.path == page.path));
+            assert_eq!(open(games, games.len() + k), None, "{} opens a page, not a game", page.id);
+        }
+        assert_eq!(open(games, 0), Some(0));
+        for (sw, sh) in SHAPES {
+            let (w, h) = view_size(sw, sh);
+            let content = shell(w, h, Insets::default()).content;
+            let (f, _) = featured(content.w, content.h, 0.0);
+            for day in 0..order.len() {
+                let rest: Vec<&str> = ids.iter().enumerate().filter(|&(i, _)| i != day).map(|(_, &id)| id).collect();
+                let cards = grid(rest.len(), content.w, f.bottom() + heading_gap(content.h));
+                let place = |id: &str| rest.iter().position(|&other| other == id).map_or(f, |i| cards[i]);
+                let (small, board) = (place("choi"), place("board"));
+                assert!(small.intersect(board).is_none(), "{sw}x{sh}, day {day}: {small:?} meets {board:?}");
+            }
+        }
     }
 
     #[test]

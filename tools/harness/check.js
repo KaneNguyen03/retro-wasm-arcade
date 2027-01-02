@@ -44,7 +44,8 @@ const STEP_MS = 33;
 const BOMB = "bomb_factory";
 const XI_DACH = "xi_dach";
 const PAGE_CHOOSER = "board";
-const PAGE_MODES = fs.readdirSync(path.join(REPO, "pages")).filter((name) => !["shared", PAGE_CHOOSER, "choi"].includes(name) && fs.existsSync(path.join(REPO, "pages", name, "build.mjs"))).sort();
+const PAGE_SMALL = "choi";
+const PAGE_MODES = fs.readdirSync(path.join(REPO, "pages")).filter((name) => !["shared", PAGE_CHOOSER, PAGE_SMALL].includes(name) && fs.existsSync(path.join(REPO, "pages", name, "build.mjs"))).sort();
 const PAGE_FULL = "phone-portrait";
 const PAGE_PACED = ["phone-portrait", "phone-landscape"];
 const PAGE_SAMPLE_MS = 12000;
@@ -508,6 +509,36 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const bad = await tab.evaluate(webgl.SMALL_TARGETS, MIN_TARGET);
       check(`${what}: every button is at least ${MIN_TARGET} px and inside the window's width`, bad.length === 0, bad.join(", "));
     };
+    const leave = async (id) => {
+      const at = await d.target(id).then((t) => ({ x: t.x + t.w / 2, y: t.y + t.h / 2 }));
+      if (d.touch) await d.touches([at], 2);
+      else {
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await d.frames(2);
+        await page.mouse.up();
+      }
+      await d.grant(2).catch((e) => {
+        if (!/context was destroyed|reading '(hold|frame)'/i.test(e.message)) throw e;
+      });
+      await page.waitForURL(`**/${id}/**`, { timeout: 60000 });
+    };
+    await d.open(baseUrl, query({}));
+    await d.frames(4);
+    check(`the ${PAGE_SMALL} card can be scrolled to`, await d.reveal(PAGE_SMALL), "never in view");
+    const cards = (await d.state()).targets;
+    check("the two page cards do not overlap", !cards[PAGE_CHOOSER] || !overlaps(cards[PAGE_SMALL], cards[PAGE_CHOOSER]), JSON.stringify([cards[PAGE_SMALL], cards[PAGE_CHOOSER]]));
+    await shot("lobby", "the lobby at the small games' card");
+    await leave(PAGE_SMALL);
+    await page.waitForSelector(".tile .name", { timeout: 60000 });
+    const small = await page.evaluate(() => ({
+      lang: new URL(location.href).searchParams.get("lang"),
+      shown: document.documentElement.lang,
+      home: document.querySelector("a.lobby").href,
+      tiles: document.querySelectorAll(".tile").length,
+    }));
+    check("the small games' card opens their page in the hub's language", (small.lang === "en" || small.lang === "vi") && small.shown === small.lang, `lang=${small.lang}, shown in ${small.shown}`);
+    check("the small games' page has its tiles and links back to the hub", small.tiles >= 6 && new URL(small.home).pathname === new URL(baseUrl).pathname, `${small.tiles} tiles, ${small.home}`);
     await d.open(baseUrl, query({}));
     await d.frames(4);
     check(`the ${PAGE_CHOOSER} card can be scrolled to`, await d.reveal(PAGE_CHOOSER), "never in view");
@@ -515,18 +546,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     for (const mode of PAGE_MODES) if (await d.reveal(mode)) own.push(mode);
     check("the lobby has one card for the property board game, none for a mode", own.length === 0, own.join(", "));
     check(`the ${PAGE_CHOOSER} card comes back into view`, await d.reveal(PAGE_CHOOSER), "never in view");
-    const at = await d.target(PAGE_CHOOSER).then((t) => ({ x: t.x + t.w / 2, y: t.y + t.h / 2 }));
-    if (d.touch) await d.touches([at], 2);
-    else {
-      await page.mouse.move(at.x, at.y);
-      await page.mouse.down();
-      await d.frames(2);
-      await page.mouse.up();
-    }
-    await d.grant(2).catch((e) => {
-      if (!/context was destroyed|reading '(hold|frame)'/i.test(e.message)) throw e;
-    });
-    await page.waitForURL(`**/${PAGE_CHOOSER}/**`, { timeout: 60000 });
+    await leave(PAGE_CHOOSER);
     await page.waitForSelector("#modes .mode canvas", { timeout: 60000 });
     await page.evaluate(() => document.fonts.ready.then(() => {}));
     const chooser = await page.evaluate(() => ({
@@ -1013,6 +1033,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
     await d.open(baseUrl, query({}));
     await d.frames(8);
     await shot("", "lobby in Vietnamese, after a reload");
+    check(`the ${PAGE_SMALL} card can be scrolled to`, await d.reveal(PAGE_SMALL), "never in view");
+    await shot("cards", "the small games' card in Vietnamese");
     await sectionShot("profile", check, shot, "profile in Vietnamese", "profile");
     await d.press("nickname", 2);
     await page.getByRole("dialog", { name: "Biệt danh" }).waitFor({ timeout: 60000 });
