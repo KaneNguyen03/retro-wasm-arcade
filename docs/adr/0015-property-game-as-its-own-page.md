@@ -115,6 +115,11 @@ loads the chosen set was not built: it would hold every set's figures in one
 file (an estimate of 315,000 of the 330,000 bytes with two sets, which leaves
 no room for a third) or need a second way to load code.
 
+A board page has one more file, `perf.js` (`pages/shared/client/perf.js`, about
+1 KB compressed): a panel for developers that measures frames on a real phone.
+The page loads it only when its address has `?perf=1`; it sends and keeps
+nothing, and its words are English only.
+
 `pages/shared/` is the property board's code, with one part other pages may
 use: its drawing kit (`client/kit.js`, the parts built on it in
 `client/parts.js`, the mesh merger `client/bake.js`, and the quality watcher

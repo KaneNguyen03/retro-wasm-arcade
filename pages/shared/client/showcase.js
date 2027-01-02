@@ -65,6 +65,8 @@ export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { bu
     back();
   });
   return {
+    renderer: re,
+    quality,
     show(id) {
       if (now) stand.remove(now);
       stand.add(now = figure(id));
