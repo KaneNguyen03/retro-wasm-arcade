@@ -60,4 +60,5 @@ which commit, how it was made, its sha256). They are screenshots of our own
 games, not pictures made by a model. The decision is in
 [ADR 0018](0018-small-games-in-one-package.md). `scripts/guardrails.sh` holds
 both folders to their own rules; `checkPages` covers only
-`pages/choi/covers/`, since Bomb Factory's pictures are outside `pages/`.
+`pages/choi/covers/` and the link previews in `pages/choi/previews/`, since Bomb
+Factory's pictures are outside `pages/`.

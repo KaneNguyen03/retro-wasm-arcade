@@ -624,10 +624,10 @@ try {
   const COVER = "pages/choi/covers/tron_ngu_trua.webp";
   const LIST = "pages/choi/covers/manifest.json";
   const listed = (name) => (t) => JSON.stringify({ covers: [...JSON.parse(t).covers, { file: name, sha256: "0" }] });
-  run("fail", "a picture in another folder of the small games", ({ write }) => write("pages/choi/client/cover.webp", "x"), false, "only pages/choi/covers/ holds pictures");
-  run("fail", "a picture in a board page", ({ write }) => write("pages/pho_nghe/covers/a.webp", "x"), false, "only pages/choi/covers/ holds pictures");
-  run("fail", "a picture under an ending the old list did not know", ({ write }) => write("pages/choi/client/cover.jfif", "x"), false, "only pages/choi/covers/ holds pictures");
-  run("fail", "a document in a board page", ({ write }) => write("pages/pho_nghe/client/notes.pdf", "x"), false, "only pages/choi/covers/ holds pictures");
+  run("fail", "a picture in another folder of the small games", ({ write }) => write("pages/choi/client/cover.webp", "x"), false, "only pages/choi/covers/ and pages/choi/previews/ hold pictures");
+  run("fail", "a picture in a board page", ({ write }) => write("pages/pho_nghe/covers/a.webp", "x"), false, "only pages/choi/covers/ and pages/choi/previews/ hold pictures");
+  run("fail", "a picture under an ending the old list did not know", ({ write }) => write("pages/choi/client/cover.jfif", "x"), false, "only pages/choi/covers/ and pages/choi/previews/ hold pictures");
+  run("fail", "a document in a board page", ({ write }) => write("pages/pho_nghe/client/notes.pdf", "x"), false, "only pages/choi/covers/ and pages/choi/previews/ hold pictures");
   run("fail", "a cover of another type", ({ write, edit }) => {
     write("pages/choi/covers/extra.png", "x");
     edit(LIST, listed("extra.png"));
@@ -648,6 +648,32 @@ try {
   run("fail", "a manifest of the covers that is no list", ({ write }) => write(LIST, '{ "covers": "all" }'), false, "its covers are no list");
   run("fail", "a manifest of the covers that holds null", ({ write }) => write(LIST, "null"), false, "its covers are no list");
   run("fail", "a manifest of the covers that is no JSON", ({ write }) => write(LIST, "{"), false, "it cannot be read as JSON");
+  const SHOWN = "pages/choi/previews/manifest.json";
+  const shown = (name, sha256 = "0") => (t) => JSON.stringify({ previews: [...JSON.parse(t).previews, { file: name, sha256 }] });
+  run("pass", "a link preview that the manifest names with its sha256", ({ write, edit }) => {
+    write("pages/choi/previews/extra.jpg", "x");
+    edit(SHOWN, shown("extra.jpg", "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"));
+  });
+  run("fail", "a link preview of a cover's type", ({ write, edit }) => {
+    write("pages/choi/previews/extra.webp", "x");
+    edit(SHOWN, shown("extra.webp"));
+  }, false, "a link preview is a .jpg file");
+  run("fail", "a cover of a link preview's type", ({ write, edit }) => {
+    write("pages/choi/covers/extra.jpg", "x");
+    edit(LIST, listed("extra.jpg"));
+  }, false, "a cover is a .webp file");
+  run("fail", "a link preview that the manifest does not name", ({ write }) => write("pages/choi/previews/extra.jpg", "x"), false, "its manifest.json does not name it");
+  run("fail", "a link preview over 120,000 bytes", ({ write, edit }) => {
+    write("pages/choi/previews/extra.jpg", "x".repeat(120001));
+    edit(SHOWN, shown("extra.jpg"));
+  }, false, "over the 120000 of a link preview");
+  run("fail", "a link preview whose bytes changed", ({ write }) => write("pages/choi/previews/choi.jpg", "changed"), false, "its bytes are not the ones its manifest.json records");
+  run("fail", "a link preview that the manifest names and is not there", ({ edit }) => edit(SHOWN, shown("gone.jpg")), false, "pages/choi/previews/manifest.json names gone.jpg, which is not there");
+  run("fail", "a dead link among the link previews", ({ root, edit }) => {
+    fs.symlinkSync("nowhere.jpg", path.join(root, "pages/choi/previews/extra.jpg"));
+    edit(SHOWN, shown("extra.jpg"));
+  }, false, "pages/choi/previews/extra.jpg: symlink");
+  run("fail", "a manifest of the link previews that is no list", ({ write }) => write(SHOWN, '{ "previews": "all" }'), false, "its previews are no list");
   run("fail", "pages/shared holds an HTML script", ({ write }) => write("pages/shared/more.html", "<script>go()</script>\n"), false, null, TAG);
   run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
   run("fail", "the server's rules module links the page's interface", ({ meta }) => addDep(meta, "core-wasm", "street-page"), false, null, "depends on workspace crate street-page");

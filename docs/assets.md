@@ -12,9 +12,13 @@ own text, not art):
 | Pictures (`.webp`) | `assets/images/bomb_factory/`, next to its `manifest.json` | Made for this project with the open model FLUX.1-schnell (Apache-2.0) on Cloudflare's Workers AI, from prompts that name no game or artist; the manifest holds each source image's prompt and hash. Allowed by the owner for Bomb Factory only ([ADR 0014](adr/0014-bomb-factory-pictures-as-files.md)). | Bomb Factory's beach look, below |
 
 A game that is a page of its own (`pages/`, [ADR 0015](adr/0015-property-game-as-its-own-page.md)) has no
-picture files either: Phố Nghề draws its portraits and card pictures when it runs. The one exception is the
-home page of the small games: its covers in `pages/choi/covers/` are 480 px WebP screenshots of our own games,
-made by the checks and named in the folder's `manifest.json` ([ADR 0018](adr/0018-small-games-in-one-package.md)).
+picture files either: Phố Nghề draws its portraits and card pictures when it runs. The two exceptions are in the
+package of the small games ([ADR 0018](adr/0018-small-games-in-one-package.md)), both made by the checks and named
+with their sha256 in their folder's `manifest.json`:
+
+- `pages/choi/covers/`: the covers of the home page, 480 px WebP screenshots of our own games, at most 40,000 bytes.
+- `pages/choi/previews/`: what a chat app shows for a link, JPEG, 1200 by 630, at most 120,000 bytes, composed from
+  those covers.
 
 Everything else stays code: no other images, no video, no sprites, no icons, no
 `data:` URIs in `src/`, `web/` or `pages/`. Pictures for the documentation live under
