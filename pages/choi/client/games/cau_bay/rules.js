@@ -13,13 +13,13 @@ export const HIGH = 150;
 export const SPEED = 7;
 export const HOME = 340;
 export const CATCH = 16;
-export const REST = 24;
+export const REST = 12;
 export const PAUSE = 70;
 export const CAT = 42;
 
 const WIDE = 2 * SIDE / LANES;
 const AIM = 270;
-const NEAR_NET = 60;
+export const NEAR_NET = 60;
 const TOSS = { top: 210, span: 84 };
 const HAND = 90;
 
@@ -66,10 +66,11 @@ export const shown = ({ mode, x, y, z, age, ...path }, part = 0) => {
   return [x + (next.x - x) * part, y + (next.y - y) * part, z + (next.z - z) * part];
 };
 
-const person = z => ({ x: 0, z, want: 0, rest: 0 });
+const person = z => ({ x: 0, z, tap: false, want: 0, rest: 0, misses: 0 });
 
 function toss(state, side) {
   const { x, z } = state.people[side];
+  for (const one of state.people) Object.assign(one, { tap: false, want: 0, rest: 0 });
   state.touches = 0;
   state.wind = state.round >= 3 ? 30 * (draw(state, 5) - 2) : 0;
   state.shuttle = { mode: 'held', side, kind: 'toss', x, y: HAND, z, from: [x, HAND, z], to: [x, z], top: TOSS.top, age: 0, span: TOSS.span, crossed: -1, wait: PAUSE };
@@ -108,7 +109,7 @@ function move(state, side, { x, z }) {
 
 export const reaches = (state, side) => {
   const { shuttle: s, people } = state, one = people[side];
-  return s.mode == 'fly' && s.side == side && s.y <= HIGH && 2 * s.age > s.span && Math.hypot(s.x - one.x, s.z - one.z) <= REACH;
+  return s.mode == 'fly' && s.side == side && (side ? s.z < 0 : s.z > 0) && s.y <= HIGH && 2 * s.age > s.span && Math.hypot(s.x - one.x, s.z - one.z) <= REACH;
 };
 
 function kick(state, side) {
@@ -161,8 +162,12 @@ export function step(state, inputs) {
   inputs.forEach((input, side) => {
     const one = state.people[side];
     move(state, side, input);
+    if (input.kick && s.mode == 'fly') one.tap = true;
     if (one.rest > 0) one.rest -= 1;
-    else if (input.kick && s.mode == 'fly') one.want = CATCH;
+    else if (one.tap && !one.want) {
+      one.tap = false;
+      one.want = CATCH;
+    }
   });
   if (s.mode == 'fly') fly(state);
   else if (--s.wait <= 0) {
@@ -180,10 +185,12 @@ export function step(state, inputs) {
     if (!one.want) return;
     if (reaches(state, side)) {
       kick(state, side);
+      one.tap = false;
       one.want = 0;
       one.rest = CATCH;
     } else if (--one.want == 0) {
       one.rest = REST;
+      one.misses += 1;
       if (!state.event) state.event = 'miss';
     }
   });
