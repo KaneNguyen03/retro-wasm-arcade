@@ -48,7 +48,7 @@ export function stage(canvas, calm, lost, best) {
     return { root, looks, sign, signs, shown, held };
   });
   const flying = [0, 1].map(() => shelf(scene, made));
-  let angle = 0, roll = 0, lift = 0, gone = [], rolled = 0;
+  let angle = 0, roll = 0, lift = 0, gone = [], fell = null, rolled = 0;
 
   function person(guest, [x, y, z], ahead, time) {
     const one = places[guest.id % PLACES], waits = ahead >= 0;
@@ -103,7 +103,7 @@ export function stage(canvas, calm, lost, best) {
       for (let i = 0; i < ROOM; i++) pan[i].show(i < state.baskets[s].length - hidden ? state.baskets[s][i] : '');
       cats[s].visible = state.cat.stays > 0 && state.cat.side == s;
     }
-    if (moved?.what == 'spill' && age <= 1) rolled = far;
+    if (moved != fell) [fell, rolled] = [moved, far];
     for (const [i, one] of flying.entries()) {
       one.show(fly && i < moved.count ? moved.good : '');
       if (!fly) continue;
