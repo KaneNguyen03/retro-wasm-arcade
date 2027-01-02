@@ -37,6 +37,12 @@ const READ = async () => {
   return read;
 };
 
+const DAY = 20820, DAY_MS = 86400000, NOON_MS = 5 * 3600000;
+const KEPT = "retro-wasm-arcade:choi.";
+const STAND = (now) => { Date.now = () => now; };
+const noon = (day) => day * DAY_MS + NOON_MS;
+const client = (file) => import(pathToFileURL(path.join(__dirname, "../../pages/choi/client", file)));
+
 const WIDE = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
 
 const SPARE_PX = 4;
@@ -53,6 +59,13 @@ const TIGHT = () => [...document.querySelectorAll("a")].map((a) => {
 });
 
 async function homePage(browser, base, out, fail, say) {
+  const { gameOfDay } = await client("daily.js"), { GAMES } = await client("games.js"), { TEXT } = await client("text.js");
+  const listed = GAMES.filter((game) => game.listed), due = listed.find((game) => game.id == gameOfDay(listed.map((one) => one.id), DAY));
+  const still = await browser.newContext({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false }), plain = await still.newPage();
+  await plain.goto(`${base}choi/`, { timeout: WAIT_MS, waitUntil: "load" });
+  if (!(await plain.$("#today-round")) || !(await plain.isVisible(".tile"))) fail("the home page without a script: no band in its HTML or no tile on show, so the check of the band says nothing");
+  if (await plain.isVisible("#today-round")) fail("the home page without a script shows the empty band of today");
+  await still.close();
   for (const lang of ["vi", "en"]) {
     for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]]) {
       const where = `the home page ${lang} ${width}x${height}`;
@@ -60,6 +73,8 @@ async function homePage(browser, base, out, fail, say) {
       const page = await context.newPage();
       page.on("pageerror", (e) => fail(`${where}: page error: ${String(e).slice(0, 300)}`));
       page.on("console", (m) => m.type() == "error" && fail(`${where}: console error: ${m.text().slice(0, 300)}`));
+      await page.addInitScript(STAND, noon(DAY));
+      if (width == 390) await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [`${KEPT}${due.id}.ngay`, JSON.stringify({ v: 1, day: DAY, best: 42 })]);
       await page.goto(`${base}choi/${lang == "en" ? "?lang=en" : ""}`, { timeout: WAIT_MS, waitUntil: "domcontentloaded" });
       await page.evaluate(async () => {
         for (let y = 0; y < document.body.scrollHeight; y += innerHeight / 2) {
@@ -77,6 +92,22 @@ async function homePage(browser, base, out, fail, say) {
         links: [...document.querySelectorAll("a")].map((a) => a.href),
       }));
       seen.wide = await page.evaluate(WIDE);
+      const band = await page.evaluate((names) => {
+        const one = document.querySelector("#today-round"), name = one.querySelector(".name"), line = one.querySelector(".line");
+        const shown = { name: name.textContent, line: line.textContent, href: one.getAttribute("href"), cover: one.querySelector("img").getAttribute("src") }, tall = one.getBoundingClientRect().height, heights = {};
+        for (const text of ["", ...names]) {
+          name.textContent = text;
+          line.textContent = text && shown.line;
+          const room = one.querySelector(".text");
+          heights[text] = room.scrollHeight > room.clientHeight || name.scrollWidth > name.clientWidth ? "cut off" : one.getBoundingClientRect().height;
+        }
+        name.textContent = shown.name;
+        line.textContent = shown.line;
+        return { shown, tall, moved: Object.entries(heights).filter(([, height]) => height != tall) };
+      }, listed.map((game) => game[lang]));
+      const wanted = { name: due[lang], line: width == 390 ? TEXT[lang].gotToday.replace("{}", 42) : TEXT[lang].forAll, href: `${due.id}/?ngay${lang == "en" ? "&lang=en" : ""}`, cover: `covers/${due.id}.webp` };
+      if (JSON.stringify(band.shown) != JSON.stringify(wanted)) fail(`${where}: the band of today shows ${JSON.stringify(band.shown)}, not ${JSON.stringify(wanted)}`);
+      if (band.moved.length) fail(`${where}: the band of today, ${band.tall} px high, changes its size or cuts a name: ${band.moved.map(([name, height]) => `"${name}" ${height}`).join(", ")}`);
       await page.evaluate(() => {
         document.body.appendChild(Object.assign(document.createElement("div"), { id: "proof" })).style.cssText = `width: ${document.documentElement.clientWidth + 500}px; height: 1px`;
       });
@@ -132,7 +163,7 @@ async function committedPreviews(browser, out, say) {
 }
 
 async function sharedFile(browser, server, ids, out, fail, say) {
-  const { WORDS } = await import(pathToFileURL(path.join(__dirname, "../../pages/choi/client/words.js")));
+  const { WORDS } = await client("words.js");
   const look = { viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, locale: "vi-VN" };
   const asked = () => server.requests.filter((r) => /^\/choi\/shared-[^/]+$/.test(r.path)).map((r) => `${r.path} ${r.status}`);
   const undrawn = async () => {
@@ -371,6 +402,113 @@ async function played(id, game, open, fail, say) {
   await plain.close();
 }
 
+const FULL_CARD = () => {
+  const rows = document.querySelector("#card-rows"), slip = document.querySelector("#card > div");
+  for (const mark of document.querySelectorAll("#card-marks, #card-marks p, #dare")) mark.hidden = false;
+  while (rows.children.length < 10) rows.prepend(...[...rows.children].slice(0, 2).map((one) => one.cloneNode(true)));
+  const inside = (one) => {
+    const { left, top, right, bottom } = one.getBoundingClientRect();
+    return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight && one.scrollWidth <= one.clientWidth;
+  };
+  const box = (one) => one.getBoundingClientRect(), [again, dare] = ["#again", "#dare"].map((name) => box(document.querySelector(name))), marks = [...document.querySelectorAll("#card-marks p")].map(box);
+  return {
+    out: [slip, ...slip.querySelectorAll("h2, p, dt, dd, button")].filter((one) => !inside(one)).map((one) => one.id || one.textContent),
+    rows: rows.children.length / 2,
+    low: Math.min(again.height, dare.height),
+    beside: again.top == dare.top && again.right <= dare.left,
+    below: again.bottom <= dare.top,
+    oneLine: marks.length == 2 && marks[0].top == marks[1].top,
+  };
+};
+
+async function daily(id, game, open, origin, out, fail, say) {
+  if (game.best === false) return;
+  const { WORDS } = await client("words.js"), { roundOfDay } = await client("daily.js");
+  const round = async (g, lang, news, name) => {
+    const before = await g.page.evaluate(() => ({ chips: [...document.querySelectorAll("#words p")].map((p) => p.textContent), pick: !!document.querySelector("#pick"), hook: "choi" in window }));
+    if (!before.chips.includes(news) || before.pick || before.hook) fail(`${id}: a set round shows ${JSON.stringify(before)} before its start, not "${news}"`);
+    await g.size(360, 640);
+    await g.wait(600);
+    await g.look(name, { path: path.join(out, `${id}-${name}-360x640.png`) });
+    await g.size(390, 844);
+    await g.start();
+    await g.wait(300);
+    await g.draw(false);
+    const ended = await game.free(g).then(() => true, (e) => say(`${id}: a set round in ${lang}: ${String(e.message || e).split("\n")[0]}`));
+    if (!ended) return null;
+    const values = await g.card();
+    await g.up();
+    const names = await g.page.$$eval("#card dt", (all) => all.map((one) => one.textContent));
+    return { score: Number(values[game.score]), extra: [names.at(-2), Number(values.at(-2))], best: [names.at(-1), Number(values.at(-1))] };
+  };
+  const pictures = async (g, name) => {
+    await g.wait(600);
+    await g.draw(true);
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+      await g.size(width, height);
+      await g.wait(600);
+      await g.look(name, { path: path.join(out, `${id}-${name}-${width}x${height}.png`) });
+    }
+    for (const [width, height] of [[360, 640], [844, 390]]) {
+      await g.size(width, height);
+      await g.wait(300);
+      const card = await g.page.evaluate(FULL_CARD), side = width > height;
+      await g.look(`${name}-full`, { path: path.join(out, `${id}-${name}-full-${width}x${height}.png`) });
+      if (card.out.length || card.rows != 5 || card.low < 44 || !(side ? card.beside && card.oneLine : card.below)) fail(`${id}: ${name}: the card with five rows and both badges at ${width}x${height}: ${JSON.stringify(card)}`);
+    }
+  };
+
+  let first = null, seen = null, day = DAY;
+  for (; day < DAY + 3; day++) {
+    first = await open(390, 844, { ngay: "" }, false, day);
+    seen = await round(first, "vi", WORDS.vi.ofDay, "17-today-start");
+    if (seen?.score > 0) break;
+    await first.close();
+  }
+  if (!(seen?.score > 0)) return fail(`${id}: the scripted round scored nothing in the rounds of three days`);
+  const { score } = seen, { seed, round: number } = roundOfDay(id, day), kept = [await first.kept(`${id}.ngay`), await first.kept(id)].map((one) => JSON.parse(one ?? "null"));
+  if (String(seen.extra) != String([WORDS.vi.today, score]) || String(seen.best) != String([WORDS.vi.best, score])) fail(`${id}: today's round of ${score} ends its card with ${seen.extra}, ${seen.best}`);
+  if (kept[0]?.v !== 1 || kept[0].day !== day || kept[0].best !== score || kept[1]?.best !== score) fail(`${id}: today's round of ${score} on day ${day} is kept as ${JSON.stringify(kept)}`);
+  await first.wait(600);
+  await first.page.click("#dare");
+  await first.page.waitForFunction((word) => document.querySelector("#dare").textContent == word, WORDS.vi.copied, { timeout: 10000 }).catch(() => fail(`${id}: the press on "${WORDS.vi.dare}" did not say "${WORDS.vi.copied}"`));
+  const link = await first.page.evaluate(() => navigator.clipboard.readText()), want = `${origin}choi/${id}/?thach=${seed}.${number}.${score}`;
+  if (link !== want) return fail(`${id}: the copied link is ${link}, not ${want}`);
+  await pictures(first, "17-today");
+  await first.close();
+
+  const second = await open(390, 844, { ...Object.fromEntries(new URL(link).searchParams), lang: "en" }, false, day);
+  const answer = await round(second, "en", WORDS.en.dared.replace("{score}", score), "18-challenge-start");
+  if (!answer) return fail(`${id}: the round of the copied link did not end`);
+  const won = await second.page.isVisible("#card-won");
+  say(`${id}: today's round of day ${day} scored ${score}, the round of its link ${answer.score}, ${won ? "with" : "without"} the badge`);
+  if (String(answer.extra) != String([WORDS.en.toBeat, score])) fail(`${id}: the card of the challenge shows ${answer.extra}, not the ${score} to beat`);
+  if (won != answer.score > score) fail(`${id}: a round of ${answer.score} against ${score} is ${won ? "" : "not "}marked as won`);
+  await pictures(second, "18-challenge");
+  const focused = () => second.page.evaluate(() => document.activeElement.id);
+  await second.page.focus("#again");
+  await second.page.click("#card-rows");
+  if ((await focused()) != "again" || !(await second.page.isVisible("#card"))) fail(`${id}: a press on the card beside its buttons took the focus to "${await focused()}" or closed the card`);
+  if (answer.score > 0) {
+    await second.page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("refused")); });
+    await second.page.click("#dare");
+    await second.shown("#dare-link").catch(() => fail(`${id}: no field with the link when the clipboard refuses`));
+    const marked = () => second.page.$eval("#dare-link", (one) => document.activeElement == one && one.selectionStart == 0 && one.selectionEnd == one.value.length);
+    if (!(await marked())) fail(`${id}: the link in the field is not selected when it appears`);
+    await second.page.click("#card-rows");
+    if (!(await marked())) fail(`${id}: a press on the card beside the field took the selection away`);
+    await second.page.click("#dare-link");
+    const field = await second.page.$eval("#dare-link", (one) => {
+      const look = getComputedStyle(one);
+      one.select();
+      return { high: one.getBoundingClientRect().height >= 44, size: parseFloat(look.fontSize) >= 16, selects: look.userSelect, chosen: one.selectionEnd - one.selectionStart == one.value.length, link: one.value };
+    });
+    if (!field.high || !field.size || field.selects != "text" || !field.chosen || !field.link.endsWith(`.${answer.score}&lang=en`) || !(await second.page.isVisible("#card"))) fail(`${id}: the field with the link: ${JSON.stringify(field)}, or a tap on it closed the card`);
+    await second.look("19-link-field", { path: path.join(out, `${id}-19-link-field-844x390.png`) });
+  }
+  await second.close();
+}
+
 async function paired(id, open, fail, say) {
   for (const [width, height] of [[390, 844], [844, 390]]) {
     const where = `${id}: in a round for two at ${width}x${height}`;
@@ -462,7 +600,7 @@ async function main() {
     process.exit(2);
   }
   fs.mkdirSync(out, { recursive: true });
-  const { GAMES } = await import(pathToFileURL(path.join(__dirname, "../../pages/choi/client/games.js")));
+  const { GAMES } = await client("games.js");
   if (!GAMES.length) {
     console.error("small games: pages/choi/client/games.js lists no game");
     process.exit(1);
@@ -486,13 +624,17 @@ async function main() {
       continue;
     }
     const opened = Date.now();
-    const open = async (width, height, query = {}, seeded = true) => {
+    const open = async (width, height, query = {}, seeded = true, day = 0) => {
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 1000, deviceScaleFactor: 1, locale: "vi-VN" });
       const page = await context.newPage();
       let where = `${id} ${width}x${height}`;
       page.on("pageerror", (e) => fail(`${where}: page error: ${String(e).slice(0, 300)}`));
       page.on("console", (m) => m.type() == "error" && fail(`${where}: console error: ${m.text().slice(0, 300)}`));
       await page.addInitScript(DRAWING);
+      if (day) {
+        await page.addInitScript(STAND, noon(day));
+        await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(server.url).origin });
+      }
       const ready = () => page.waitForFunction((hooked) => (!hooked || window.choi) && document.querySelector("#pause") && window.__seen.frames > 4, seeded, { timeout: WAIT_MS });
       await page.goto(`${server.url}choi/${id}/?${new URLSearchParams(seeded ? { seed: 7, ...query } : query)}`, { timeout: WAIT_MS, waitUntil: "domcontentloaded" });
       await ready();
@@ -575,6 +717,7 @@ async function main() {
       const game = require(file);
       await Promise.all([game.pictures(first, open).then(() => first.close()), played(id, game, open, fail, say)]);
       await paired(id, open, fail, say);
+      if (id == games[0].id) await daily(id, game, open, server.url, out, fail, say);
     } catch (e) {
       fail(`${id}: ${String(e.message || e).split("\n")[0].slice(0, 300)}`);
     }
