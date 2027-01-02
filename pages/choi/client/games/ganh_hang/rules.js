@@ -13,14 +13,14 @@ export const CAT = 2;
 export const WEIGHT = { herb: 1, mango: 2, pineapple: 3, melon: 4 };
 export const PRICE = { herb: 2, mango: 3, pineapple: 5, melon: 7 };
 export const GOODS = Object.keys(WEIGHT);
-export const NEW = { slope: 2, pineapple: 2, cat: 3, pair: 4, hurry: 5 };
+export const NEW = { slope: 2, pineapple: 2, cat: 3, pair: 4, hurry: 5, bulk: 7, heavy: 9 };
 
 const CAT_STAYS = 4;
 const STEP_UP = 25 * TICKS;
 const TOP_BONUS = 10;
 
 export const level = ({ round, tick }) => round + (tick - tick % STEP_UP) / STEP_UP;
-export const patience = (now, hurry) => Math.round(Math.max(300 - 30 * Math.min(now, 5) - 6 * Math.max(now - 5, 0), 90) * (hurry ? .6 : 1));
+export const patience = (now, hurry) => Math.round(Math.max(300 - 30 * Math.min(now, 5) - 6 * Math.max(now - 5, 0), 120) * (hurry ? .6 : 1));
 export const weigh = basket => basket.reduce((sum, good) => sum + WEIGHT[good], 0);
 export const load = (state, side) => weigh(state.baskets[side]) + (state.cat.stays && state.cat.side == side ? CAT : 0);
 export const lean = state => load(state, 1) - load(state, 0) + state.slope;
@@ -56,7 +56,7 @@ function invite(state) {
   const gives = state.invited > 1 && (all < 5 || (all < 11 && draw(state, 4) == 0));
   const sorts = GOODS.filter(good => (gives ? good != 'pineapple' || now >= NEW.pineapple : stock[good] > 0));
   const good = oneOf(state, sorts);
-  const pair = !gives && now >= NEW.pair && WEIGHT[good] <= 2 && stock[good] > 1 && draw(state, 3) == 0;
+  const pair = now >= (gives ? NEW.bulk : NEW.pair) && WEIGHT[good] <= (now >= NEW.heavy ? 3 : 2) && (gives || stock[good] > 1) && draw(state, 3) == 0;
   const hurry = !gives && now >= NEW.hurry && draw(state, 4) == 0;
   const tame = now >= NEW.cat && !state.queue.some(guest => guest.cat >= 0) && draw(state, now > NEW.hurry ? 3 : 5) == 0;
   state.queue.push({ id: state.invited, gives, good, count: pair ? 2 : 1, hurry, ground: ground(state, now), cat: tame ? draw(state, 2) : -1 });
@@ -85,6 +85,7 @@ function onward(state, event, side) {
 function arrive(state) {
   const [guest] = state.queue;
   state.slope = guest.ground;
+  if (state.tipping) state.tipping = 1;
   if (state.cat.stays && --state.cat.stays == 0) state.events.push('catOff');
   if (guest.cat >= 0 && !state.cat.stays) {
     state.cat = { side: guest.cat, stays: CAT_STAYS };
@@ -151,4 +152,10 @@ export function step(state, side = null) {
   tip(state);
   if (!state.timeLeft) state.ended ||= 'closed';
   return state;
+}
+
+export function turn(state, tap) {
+  const walking = state.walk > 0;
+  step(state, walking ? null : tap);
+  return walking && !state.events.includes('tipping') ? tap : null;
 }

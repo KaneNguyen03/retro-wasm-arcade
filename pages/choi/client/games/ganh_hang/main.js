@@ -1,5 +1,5 @@
 import { el, play, write } from '../../play.js';
-import { SPILLS, ROUND, TICKS, WEIGHT, able, bonus, create, lean, step } from './rules.js';
+import { SPILLS, ROUND, TICKS, WEIGHT, able, bonus, create, lean, turn } from './rules.js';
 import { stage } from './stage.js';
 import { TEXT } from './text.js';
 import { ahead, calmness, lesson, pace, scales, sideOf } from './view.js';
@@ -51,9 +51,7 @@ const game = play({
     tap = null;
   },
   tick(state) {
-    const side = state.walk ? null : tap;
-    if (!state.walk) tap = null;
-    step(state, side);
+    tap = turn(state, tap);
     for (const event of state.events) {
       sing(event, state.moved?.good, state.streak);
       if (['sell', 'level', 'unpaid'].includes(event)) done.sell += 1;
