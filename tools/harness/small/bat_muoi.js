@@ -10,6 +10,10 @@ const HUNT = (s) => {
   Object.assign(s.gecko, { at: 4, from: 4, run: 0, chew: 0, wary: 0, streak: 1, hot: 90 });
   s.bugs = [fly(0, "mosquito", 1080, 1960, "follow"), fly(1, "tiger", 1330, 1760, "follow"), fly(2, "mosquito", 2350, 3000, "roam"), fly(3, "moth", 900, 1700, "follow")];
 };
+const TIRING = (s) => {
+  const fly = (id, x, y, mood, keen, bored) => ({ id, kind: "mosquito", x, y, tx: 1500, ty: 2500, mood, thirst: 900, seen: 0, keen, tired: 0, bored, left: 0 });
+  s.bugs = [fly(0, 1000, 1900, "follow", 480, 0), fly(1, 1340, 1900, "follow", 20, 0), fly(2, 500, 3200, "roam", 480, 0), fly(3, 2500, 3200, "roam", 240, 100)];
+};
 const EATING = (s) => {
   const fly = (id, kind, x, y) => ({ id, kind, x, y, tx: 1500, ty: 2500, mood: "follow", thirst: 900, seen: 0, keen: 400, tired: 0, bored: 0, left: 0 });
   Object.assign(s, { score: 25, caught: 10 });
@@ -160,6 +164,7 @@ async function pictures(first, open) {
     await first.ticks(80);
     await first.shot("2-dark-with-a-ripple");
     await posed(first, HUNT, { x: 1180, y: 1900 }, "3-two-in-the-light", [[390, 844]]);
+    await posed(first, TIRING, { x: 1180, y: 1900 }, "3b-fresh-left-tired-right", [[390, 844]]);
     await posed(first, EATING, { x: 1300, y: 2150 }, "4-the-tongue", [[390, 844]]);
     await posed(first, BITING, { x: 2300, y: 2400 }, "5-about-to-bite", [[390, 844]]);
     await lose(first);
