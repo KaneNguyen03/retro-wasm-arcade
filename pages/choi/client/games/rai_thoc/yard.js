@@ -1,5 +1,5 @@
-import { T, mat } from '../../../../shared/client/kit.js';
-import { PI, ball, box, cap, cyl, dome, kit, rng, tor } from '../../../../shared/client/parts.js';
+import { C, T, mat } from '../../../../shared/client/kit.js';
+import { PI, box, cyl, dome, kit, rng, tor } from '../../../../shared/client/parts.js';
 import { child } from '../../child.js';
 import { follow } from '../../ease.js';
 import { settle } from '../../settle.js';
@@ -10,6 +10,7 @@ import { LAYOUT, PLOT, bird, centre, chick, foe, grains } from './view.js';
 const GRASS = 0x9acb6a, TUFT = 0x6fae5a, BUND = 0xb98a55, SOIL = [0x7a5334, 0x6a5560], LIP = [0xf2b632, 0x6fb3b8];
 const STRAW = 0xe9c46a, STRAW_DARK = 0xcf9f45, POLE = 0x8a5a3a, WEAVE = 0xc9a066, RIM = 0x9a6a3e, RICE = 0xffd35c;
 const TEAL = [0x3f8fa0, 0xf6efe0, 0x3f8fa0, 0xf6efe0, 0x3f8fa0];
+const TUFT_SHAPE = () => C('rt-tuft', () => new T.SphereGeometry(.1, 7, 5));
 export const MOST = 64;
 
 function field(k, still) {
@@ -39,7 +40,7 @@ function stack(k, still, [x, z], size) {
 }
 
 function fence(k, still, z) {
-  for (let x = -6.5; x <= 6.5; x += .65) k.F(still, cap(.05, .62), POLE, [x, .3, z]);
+  for (let x = -6.5; x <= 6.5; x += .65) k.F(still, cyl(.05, .05, .7, 7), POLE, [x, .3, z]);
   for (const y of [.25, .5]) k.F(still, cyl(.03, .03, 13.4, 8), POLE, [0, y, z + .05], { r: [0, 0, PI / 2] });
 }
 
@@ -49,12 +50,12 @@ function tufts(k, still) {
     const x = (next() - .5) * 13, z = (next() - .5) * 11;
     if (Math.abs(x) < 3.1 && Math.abs(z) < 2.1) continue;
     if (Object.values(LAYOUT).flatMap(({ barns, foe: at }) => [...barns, at]).some(([bx, , bz]) => Math.hypot(x - bx, z - bz) < 1)) continue;
-    k.N(still, ball(.1, 8), TUFT, [x, -.03, z], { s: [1, .7 + next() * .7, 1] });
+    k.N(still, TUFT_SHAPE(), TUFT, [x, -.03, z], { s: [1, .7 + next() * .7, 1] });
   }
 }
 
 function rice(parent) {
-  const shape = cap(.068, .1), ink = new T.InstancedMesh(shape, new T.MeshBasicMaterial({ color: 0x3a2413, side: T.BackSide }), MOST), gold = new T.InstancedMesh(shape, mat(RICE), MOST);
+  const shape = C('rt-grain', () => new T.CapsuleGeometry(.068, .1, 2, 8)), ink = new T.InstancedMesh(shape, new T.MeshBasicMaterial({ color: 0x3a2413, side: T.BackSide }), MOST), gold = new T.InstancedMesh(shape, mat(RICE), MOST);
   const still = new T.Matrix4(), place = new T.Vector3(), size = new T.Vector3(), turn = new T.Quaternion(), lie = new T.Euler();
   for (const mesh of [ink, gold]) {
     mesh.frustumCulled = false;
@@ -89,7 +90,7 @@ export function yard(parent) {
   const birds = [fowl(g, HEN), fowl(g, ROOSTER)], small = nestling(g), straw = scarecrow(g), lay = rice(g);
   const kid = child(g, { stripes: TEAL, shorts: 0x6b4430 }), held = foe({ turn: 0 });
   return {
-    apply(state, { barns, foe: at, turn }, time, calm, seconds) {
+    apply(state, { barns, foe: at, turn }, time, calm, seconds, paused) {
       const want = foe(state);
       for (const key in held) held[key] = follow(held[key], want[key], seconds, calm);
       kid.root.position.set(...at);
@@ -105,7 +106,7 @@ export function yard(parent) {
       straw.root.visible = state.scare >= 0;
       if (state.scare >= 0) straw.put(centre(state.scare));
       straw.apply(time, calm);
-      lay(grains(state, barns));
+      lay(paused ? [] : grains(state, barns));
     },
   };
 }

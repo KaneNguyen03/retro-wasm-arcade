@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { PLOTS, SIDE, choose, create, level, near, plan, step } from '../client/games/rai_thoc/rules.js';
 import { TEXT } from '../client/games/rai_thoc/text.js';
-import { PLOT, beside, bird, camera, centre, chick, finalScore, foe, foresee, grains, lesson, news, project, verdict } from '../client/games/rai_thoc/view.js';
+import { PLOT, beside, bird, camera, centre, chick, finalScore, foe, foresee, grains, lesson, news, plotLabel, project, verdict, wayLabel } from '../client/games/rai_thoc/view.js';
 import { EVENTS, play } from '../client/games/rai_thoc/voices.js';
 
 const sum = list => list.reduce((a, b) => a + b, 0);
@@ -86,14 +86,22 @@ test('the barn can shrink during a round, so only the end of a round gives a sco
       most = Math.max(most, state.score);
     });
     assert.strictEqual(finalScore(end), end.barn[0]);
+    assert.strictEqual(finalScore({ ...end, ended: 'late' }), 0);
   }
   assert.ok(shrank);
+});
+
+test('the plots and the arrows say in words where the birds and the scarecrow are and where the birds will stop', () => {
+  const state = Object.assign(create(1, 5), { turn: 0, plots: [1, 0, 2, 2, 2, 2, 2, 0, 2, 2], birds: [{ at: 7, way: 1 }, { at: 1, way: -1 }], scare: 3, steps: 2 });
+  assert.deepStrictEqual([0, 1, 3, 7].map(plot => plotLabel(TEXT.vi, state, plot)), ['Ruộng 1, 1 hạt', 'Ruộng 2, 0 hạt, gà trống đứng đây, 2 bước', 'Ruộng 4, 2 hạt, bù nhìn', 'Ruộng 8, 0 hạt, gà mái đứng đây, 2 bước, gà con']);
+  assert.strictEqual(wayLabel(TEXT.vi, state, { from: 0, way: 1 }, TEXT.vi.right), 'Rải sang phải, gà mái dừng ở ruộng 10, gà trống no, đứng yên');
+  assert.strictEqual(wayLabel(TEXT.en, state, { from: 0, way: 1 }, TEXT.en.right), 'Sow to the right, the hen stops at plot 10, the rooster is fed and stays');
 });
 
 test('the card says why the round was lost, in both languages, for one person and for two', () => {
   const end = values => Object.assign(create(1), { ended: 'dusk', barn: [12, 17], winner: 1, eaten: 9, ...values });
   const { vi, en } = TEXT;
-  assert.deepStrictEqual(verdict(vi, end()), { title: 'Bạn thua: máy hơn 5 hạt.', lines: [['Máy', 17], ['Bạn', 12], ['Gà đã ăn', 9]] });
+  assert.deepStrictEqual(verdict(vi, end()), { title: 'Bạn thua: máy hơn 5 hạt.', lines: [['Máy', 17], ['Thóc bạn gặt', 12], ['Gà đã ăn', 9]] });
   assert.strictEqual(verdict(en, end({ barn: [20, 17], winner: 0 })).title, 'You won by 3.');
   assert.strictEqual(verdict(vi, end({ ended: 'late' })).title, vi.late);
   assert.strictEqual(verdict(vi, end({ two: true })).title, 'Hàng trên thắng, hơn 5 hạt.');

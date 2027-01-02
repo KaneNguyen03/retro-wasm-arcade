@@ -249,6 +249,13 @@ pub const ROOM_CODE_LENGTH: usize = 8;
 /// page's folder. A room has one; it changes no rule.
 pub const BOARD_MODES: [&str; 2] = ["pho_nghe", "dac_nhiem"];
 
+/// Why a table ended a game for two, when its rules did not (`boards::Reason`, 0 to 2): the time of the player to move ran out.
+pub const DUEL_LATE: u32 = 16;
+/// The other player left, which gives the game up.
+pub const DUEL_LEFT: u32 = 17;
+/// The longest time a game may take was over: a draw.
+pub const DUEL_LONG: u32 = 18;
+
 /// A run's finish with its ticket in the body, `{"ticket", "score", "won", "seconds"}` (docs/backend.md, "API").
 pub const RUN_FINISH_PATH: &str = "/v1/runs/finish";
 /// A private room by its code in the body, `{"code", "game"?}` (docs/online-tables.md, "HTTP").

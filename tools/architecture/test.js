@@ -37,7 +37,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 function run(want, what, mutate, client = false, only = null, must = null) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
-  for (const rel of ["server/src", "server/package.json", "services", "web", "pages", ...(client ? ["src"] : []), "crates/arena/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src", "crates/street/src"]) copy(rel, root);
+  for (const rel of ["server/src", "server/package.json", "services", "web", "pages", ...(client ? ["src"] : []), "crates/arena/src", "crates/boards/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src", "crates/street/src"]) copy(rel, root);
   const meta = structuredClone(realMeta);
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -651,6 +651,8 @@ try {
   run("fail", "pages/shared holds an HTML script", ({ write }) => write("pages/shared/more.html", "<script>go()</script>\n"), false, null, TAG);
   run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
   run("fail", "the server's rules module links the page's interface", ({ meta }) => addDep(meta, "core-wasm", "street-page"), false, null, "depends on workspace crate street-page");
+  run("fail", "the two-person board games' rules depend on another crate", ({ meta }) => addDep(meta, "boards", "rng"));
+  run("fail", "the two-person board games' rules export a function", ({ write }) => write("crates/boards/src/extra.rs", "pub extern \"C\" fn place() {}\n"), false, null, "in a pure crate");
   run("fail", "the property game's rules export a function", ({ write }) => write("crates/street/src/extra.rs", "pub extern \"C\" fn roll() {}\n"), false, null, "in a pure crate");
 
   run("pass", "a web plugin imports a sibling", ({ write }) => {
