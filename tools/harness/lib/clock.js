@@ -256,6 +256,13 @@ const SLOWER = async ({ key, press }) => {
     await window.simulate(1 / 60, 60);
     await window.breathe();
   }
+  const opened = window.tally.linked;
+  const faces = () => [...document.querySelectorAll("#seats .seat img")].every((i) => i.src);
+  for (let n = 0; n < 4000 && !faces(); n++) {
+    await window.simulate(1 / 60, 60);
+    await window.breathe();
+  }
+  const portraits = faces() ? window.tally.linked - opened : "no faces";
   const steps = [];
   for (let n = 0, was = level(), linked = window.tally.linked; n < 900 && was !== "2"; n++) {
     go();
@@ -267,7 +274,7 @@ const SLOWER = async ({ key, press }) => {
     }
     linked = window.tally.linked;
   }
-  return steps;
+  return { portraits, steps };
 };
 
 const FINISHED = async () => {
@@ -283,14 +290,66 @@ const FINISHED = async () => {
   return over;
 };
 
+const HELD_IDLE = () => {
+  const held = (window.heldIdle = { on: false, waiting: [], portraits: 0, figure: 0 });
+  const idle = window.requestIdleCallback.bind(window);
+  window.requestIdleCallback = (f, opts) => (held.on ? held.waiting.push(f) : idle(f, opts));
+  const gl = WebGL2RenderingContext.prototype;
+  let part = false;
+  for (const [name, on] of [["enable", true], ["disable", false]]) {
+    const own = gl[name];
+    gl[name] = function (what) {
+      if (what === this.SCISSOR_TEST) part = on;
+      return own.call(this, what);
+    };
+  }
+  const draw = gl.drawElements;
+  gl.drawElements = function (...args) {
+    if (part) Object.assign(held, { portraits: held.portraits + 1, figure: 0 });
+    else held.figure += 1;
+    return draw.apply(this, args);
+  };
+};
+
+const REPAINTED = async () => {
+  const held = window.heldIdle;
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+  Object.assign(held, { on: true, portraits: 0 });
+  document.querySelector('#legs .leg[aria-pressed="false"]').click();
+  let steps = 0;
+  while (steps < 100 && !held.portraits) {
+    for (let n = 0; n < 100 && held.waiting.length < 2; n++) await pause(50);
+    (steps ? held.waiting.pop() : held.waiting.shift())?.({ didTimeout: false, timeRemaining: () => 50 });
+    steps += 1;
+    await pause(50);
+  }
+  for (let n = 0; n < 60 && !held.figure; n++) await pause(50);
+  const seen = { steps, portraits: held.portraits, figure: held.figure };
+  held.on = false;
+  for (const f of held.waiting.splice(0)) window.requestIdleCallback(f);
+  return seen;
+};
+
 const STARTED = () => {
-  const first = (window.first = { ready: 0, slices: [] });
+  const first = (window.first = { ready: 0, slices: [], did: [] });
+  let did = new Set();
+  for (const [proto, name, what] of [[HTMLCanvasElement.prototype, "getContext", "renderer"], [WebGL2RenderingContext.prototype, "linkProgram", "shaders"], [WebGL2RenderingContext.prototype, "drawElements", "drawing"]]) {
+    const own = proto[name];
+    proto[name] = function (...args) {
+      if (args[0] !== "2d") did.add(what);
+      return own.apply(this, args);
+    };
+  }
   const idle = window.requestIdleCallback.bind(window);
   window.requestIdleCallback = (f, opts) =>
     idle((deadline) => {
       const from = performance.now();
+      did = new Set();
       f(deadline);
-      queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => first.slices.push(performance.now() - from))));
+      queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => {
+        first.slices.push(performance.now() - from);
+        first.did.push([...did].join("+"));
+      })));
     }, opts);
   const look = setInterval(() => {
     if (!document.querySelector("#go")?.textContent) return;
@@ -299,4 +358,4 @@ const STARTED = () => {
   }, 10);
 };
 
-module.exports = { BESIDE, CLOCK, FINISHED, IDLE, PANEL, PRESSED, ROOM, SLOWER, STARTED, TURNS };
+module.exports = { BESIDE, CLOCK, FINISHED, HELD_IDLE, IDLE, PANEL, PRESSED, REPAINTED, ROOM, SLOWER, STARTED, TURNS };
