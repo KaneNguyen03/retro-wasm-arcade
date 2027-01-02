@@ -1,5 +1,6 @@
 import assert from 'node:assert';
 import test from 'node:test';
+import { rival } from '../client/games/cau_bay/rival.js';
 import { DEEP, SIDE, create, step } from '../client/games/cau_bay/rules.js';
 import { steer } from '../client/games/cau_bay/steer.js';
 import { TEXT } from '../client/games/cau_bay/text.js';
@@ -29,7 +30,7 @@ test('a tap does not move the player, and a drag moves them within their half', 
   assert.deepStrictEqual(drag([40, 300], 0, 0, 390), [40, 300]);
   assert.ok(drag([0, 300], 30, 0, 390)[0] > 60);
   assert.deepStrictEqual(drag([0, 300], 9999, 9999, 390), [SIDE, DEEP]);
-  assert.deepStrictEqual(drag([0, 300], -9999, -9999, 390), [-SIDE, 0]);
+  assert.deepStrictEqual(drag([0, 300], -9999, -9999, 390), [-SIDE, 60]);
 });
 
 test('the kick swings one leg forward and comes to rest', () => {
@@ -63,16 +64,32 @@ test('the wind is shown by its direction and strength', () => {
   assert.deepStrictEqual([-60, -30, 0, 30, 60].map(w => wind({ wind: w })), ['←←', '←', '', '→', '→→']);
 });
 
-test('every event of a full round has a sound, and the end has its own', () => {
-  const state = create(4, 4), made = new Set();
-  while (!state.ended) {
-    step(state, IDLE);
-    for (const [name] of heard(state)) {
-      assert.ok(SOUNDS.includes(name), name);
-      made.add(name);
+test('every event of the rules has a sound, and every sound is used', () => {
+  const made = new Set();
+  for (let seed = 1; seed <= 30; seed++) {
+    const state = create(seed, 4), near = rival(seed + 50, 3), far = rival(seed, 3);
+    while (!state.ended) {
+      const input = near(state, 0);
+      step(state, [{ ...input, kick: input.kick || state.shuttle.age == 5 }, far(state, 1)]);
+      for (const [name] of heard(state)) made.add(name);
     }
   }
-  assert.ok(made.has('toss') && made.has('ground') && (made.has('lost') || made.has('won')));
+  assert.deepStrictEqual([...made].sort(), [...SOUNDS].sort());
+});
+
+test('a missed kick looks different from a kick', () => {
+  const kick = pose({ since: 5 }), miss = pose({ since: 5, missed: true });
+  assert.ok(kick.lean < 0 && miss.lean > .2 && miss.head > .2);
+});
+
+test('a player with keys reads about keys, and nobody else does', () => {
+  const hand = steer();
+  assert.strictEqual(hand.keyed, false);
+  hand.press({ key: 'ArrowLeft' });
+  assert.strictEqual(hand.keyed, true);
+  hand.press({ x: 1, y: 1 }, { x: 0, z: 300 });
+  assert.strictEqual(hand.keyed, false);
+  for (const lang of ['en', 'vi']) for (const key of ['how', 'run', 'letGo']) assert.ok(TEXT[lang][`${key}Keys`] && TEXT[lang][`${key}Keys`] != TEXT[lang][key]);
 });
 
 test('letting go of a finger or of Space kicks once; an arrow key only runs, and a pause lets go without a kick', () => {

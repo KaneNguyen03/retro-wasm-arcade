@@ -54,7 +54,7 @@ const game = play({
   hud(state) {
     const { t } = game, key = hint(state, hand.holding), blows = wind(state);
     write(breeze, game.started && !state.ended && blows ? `${t.wind} ${blows}` : '');
-    return { count: `${t.you} ${state.points.join(' : ')} ${t.them}`, hint: key && !game.noted ? t[key] : '' };
+    return { count: `${t.you} ${state.points.join(' : ')} ${t.them}`, hint: key && !game.noted ? (hand.keyed && t[`${key}Keys`]) || t[key] : '' };
   },
   draw(state, { running, part, ms, time, whole }) {
     game.view?.draw(state, { part, ticks: running ? ms * TICKS / 1000 : 0, time, seconds: ms / 1000, whole });
