@@ -6,6 +6,8 @@ const far = (s) => s.turns >= 6 && s.ended != "late";
 const card = (s) => [s.barn[1], s.barn[0], s.eaten];
 const still = (s) => [s.plots, s.barn, s.turns];
 
+const REAL_TURNS = 3, TURN_STEPS = 200, ROUND_STEPS = 1000, TRIES = 5;
+
 const look = (g) => g.page.evaluate(() => ({
   over: !document.querySelector("#card").hidden,
   mine: Number(document.querySelector(".meter span").textContent.match(/\d+$/)[0]),
@@ -24,28 +26,83 @@ function best(plots) {
   return moves.sort((a, b) => b.won - a.won)[0];
 }
 
-async function sow(g, { from, way }) {
-  await g.page.click(`#field .plot:nth-child(${from + 1})`);
-  await g.page.click(way > 0 ? "#field .right" : "#field .left");
-  await g.page.waitForFunction(() => document.querySelector("#field").hidden || !document.querySelector("#field .plot[aria-disabled=false]"), null, { timeout: 20000 });
-}
+const CLOCK = async () => {
+  if (window.__steps) return;
+  const draw = requestAnimationFrame.bind(window), now = performance.now.bind(performance), gl = WebGL2RenderingContext.prototype;
+  let ahead = 0, waiting = [], booked = false;
+  const flush = () => {
+    const due = waiting;
+    waiting = [];
+    for (const one of due) one(now() + ahead);
+  };
+  window.requestAnimationFrame = (one) => {
+    waiting.push(one);
+    if (!booked) draw(() => {
+      booked = false;
+      flush();
+    });
+    booked = true;
+    return 0;
+  };
+  performance.now = () => now() + ahead;
+  window.__steps = (most, each) => {
+    const names = ["clear", "drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"], kept = names.map((name) => gl[name]);
+    for (const name of names) gl[name] = () => {};
+    try {
+      for (let step = 0; step < most; step++) {
+        if (each()) return step;
+        ahead += 100;
+        flush();
+      }
+    } finally {
+      names.forEach((name, i) => { gl[name] = kept[i]; });
+    }
+    throw new Error(`rai_thoc: nothing came of ${most} steps`);
+  };
+  await new Promise((done) => draw(() => draw(done)));
+};
 
-async function rounds(g, enough) {
-  const until = Date.now() + 240000;
-  while (Date.now() < until) {
+const WAIT_TURN = (most) => window.__steps(most, () => !document.querySelector("#card").hidden || (!document.querySelector("#field").hidden && document.querySelector("#field .plot[aria-disabled=false]")));
+
+const FINISH = ([most, choose, PLOTS]) => {
+  const best = new Function("PLOTS", `return ${choose}`)(PLOTS);
+  let arrow = null;
+  return window.__steps(most, () => {
+    if (!document.querySelector("#card").hidden) return true;
+    if (arrow) {
+      document.querySelector(arrow).click();
+      arrow = null;
+      return false;
+    }
+    if (document.querySelector("#field").hidden) return false;
+    const plots = [...document.querySelectorAll("#field .plot")], move = best(plots.map((plot) => ({ n: Number(plot.textContent), free: plot.getAttribute("aria-disabled") == "false" })));
+    if (!move) return false;
+    plots[move.from].click();
+    arrow = move.way > 0 ? "#field .right" : "#field .left";
+    return false;
+  });
+};
+
+async function play(g) {
+  await g.page.evaluate(CLOCK);
+  for (let turn = 0; turn < REAL_TURNS; turn++) {
+    await g.page.evaluate(WAIT_TURN, TURN_STEPS);
     const now = await look(g), move = best(now.plots);
-    if (now.over || (move && enough(now))) return;
-    if (move) await sow(g, move);
-    await g.wait(120);
+    if (now.over || !move) break;
+    await g.page.click(`#field .plot:nth-child(${move.from + 1})`);
+    await g.page.click(move.way > 0 ? "#field .right" : "#field .left");
+    await g.page.waitForFunction(() => document.querySelector("#field").hidden || !document.querySelector("#field .plot[aria-disabled=false]"), null, { timeout: 20000, polling: 50 });
   }
-  throw new Error("rai_thoc: the round did not end in 240 seconds");
+  return g.page.evaluate(FINISH, [ROUND_STEPS, best.toString(), PLOTS]);
 }
-
-const play = (g) => rounds(g, () => false);
 
 async function free(g) {
-  let turns = 0;
-  await rounds(g, ({ mine }) => turns++ >= 3 && mine > 0);
+  for (let round = 1; round <= TRIES; round++) {
+    await play(g);
+    if ((await look(g)).mine > 0) return;
+    await g.page.click("#again");
+  }
+  throw new Error(`rai_thoc: no grain in the barn after ${TRIES} rounds`);
 }
 
 const BUSY = (s) => {
@@ -53,14 +110,16 @@ const BUSY = (s) => {
   s.birds[0].at = 6;
   if (s.birds[1]) s.birds[1].at = 1;
   if (s.scare >= 0) s.scare = 8;
-  s.barn = [9, 7];
+  s.barn = [5, 4];
   s.steps = 2;
 };
 const LAST_TURN = (s) => {
   s.beats = [];
   s.turns = 23;
   s.turn = 0;
+  s.plots = [2, 0, 1, 0, 1, 1, 0, 1, 0, 1];
   s.barn = [15, 9];
+  s.eaten = 14;
   s.beat = { kind: "rest", at: 0 };
   s.left = s.span = 2;
 };
@@ -73,13 +132,12 @@ async function pictures(first, open) {
     await first.wait(300);
     await first.shot("3-two-ways-and-the-hen");
     await first.freeze(false);
-    await first.page.click("#field .right");
+    await first.page.click("#field .left");
     await first.until((s) => (s.beat.kind == "drop" && s.hand <= 3) || !["think", "lift", "drop"].includes(s.beat.kind));
     await first.freeze(true);
     await first.shot("4-sowing");
     await first.freeze(false);
-    await first.until((s) => s.beat.kind == "walk" || s.turn == 1);
-    await first.freeze(true);
+    await first.until((s) => s.beat.kind == "walk" && s.left < s.span * 0.7 && (window.choi.frozen = true));
     await first.shot("5-the-hen-walks");
     await first.freeze(false);
     await first.until((s) => s.turn == 1 || s.turns > 1);
@@ -150,6 +208,13 @@ async function pairKeepsNothing(open, fail) {
 }
 
 async function checks(g, fail, open) {
+  await g.page.click("#pause");
+  await g.shown("#panel");
+  await g.wait(300);
+  if (await g.page.isVisible("#field .plot")) fail("the counts stay on the page while the round is paused");
+  await g.shot("10-paused-no-grain");
+  await g.page.click("#go");
+  await g.shown("#field .plot");
   await g.freeze(true);
   await pairKeepsNothing(open, fail);
   await g.freeze(false);
