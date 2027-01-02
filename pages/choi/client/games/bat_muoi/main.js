@@ -60,6 +60,6 @@ const game = play({
     else light.off();
   },
   drop: () => light.letGo(),
-  renew: () => light.drop(),
+  renew: () => light.renew(),
 });
 const sleep = game.meter(game.t.sleep), dawn = game.meter(game.t.time);

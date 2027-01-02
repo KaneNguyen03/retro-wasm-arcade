@@ -147,6 +147,12 @@ async function checks(g, fail) {
   await g.ticks(3);
   const kept = await g.change((s) => s.beam);
   if (JSON.stringify(kept) != JSON.stringify(after)) fail(`a pause changed the torch from ${JSON.stringify(after)} to ${JSON.stringify(kept)}`);
+  await lose(g);
+  await g.shown("#card");
+  await g.page.click("#again");
+  await g.ticks(3);
+  const again = JSON.stringify(await g.change((s) => s.beam));
+  if (again != '{"on":false,"x":1500,"y":1950}') fail(`"play again" began with the torch at ${again}`);
 }
 
 async function pictures(first, open) {
@@ -204,14 +210,17 @@ async function pictures(first, open) {
     await light.on({ x: 1080, y: 330 });
     await page.page.evaluate((bugs) => { window.choi.state.bugs = bugs; }, PULLED);
     await page.freeze(false);
-    await page.page.waitForFunction(() => document.querySelector("#words p[role]").textContent);
+    await page.page.waitForFunction(() => document.querySelector("#words p[role]").textContent, null, { timeout: 20000 });
     await page.shot(`10b-pulled-off-again-${lang}`);
     await light.off();
-    await page.change((s) => { s.bugs = []; });
+    await page.freeze(true);
+    await page.change((s) => Object.assign(s, { tick: 60, bugs: [] }));
+    await page.page.waitForFunction(() => !document.querySelector("#words p[role]").textContent, null, { timeout: 20000 });
     await page.page.click("#pause");
     await page.shown("#panel");
     await page.shot(`11-paused-${lang}`);
     await page.page.click("#go");
+    await page.freeze(false);
     await page.change(DAWN);
     await page.until((s) => s.ended == "dawn");
     await page.shown("#card");
