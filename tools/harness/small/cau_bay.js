@@ -58,6 +58,14 @@ const NEXT = async (seen) => {
   for (const end = performance.now() + 20000; now() == seen && performance.now() < end;) await new Promise(requestAnimationFrame);
   return { key: now(), s: window.choi.state };
 };
+const COMES_TO = async (age) => {
+  const end = performance.now() + 10000, flies = ({ mode, side }) => mode == "fly" && side == 0;
+  while (flies(window.choi.state.shuttle) && window.choi.state.shuttle.age < age) {
+    if (performance.now() > end) return window.choi.state.shuttle.age;
+    await new Promise(requestAnimationFrame);
+  }
+  return null;
+};
 const SPEED = 7, NEAR = 60, LOW = 100;
 const comesDown = ({ from, top, span }) => {
   const high = (age) => (from[1] * (span - age)) / span + (4 * top * age * (span - age)) / (span * span);
@@ -74,22 +82,22 @@ async function play(g) {
   const tick = () => g.page.evaluate(() => window.choi.state.tick);
   const lag = -(await tick()) + (await tick());
   let seen = "", held = false, placed = "", at = [0, 340];
+  const go = (to) => mouse.move(...spot((at = to)));
   const press = async (me) => {
     if (held) return;
-    at = [me.x, me.z];
+    if (at[0] != me.x || at[1] != me.z) await go([me.x, me.z]);
     await mouse.down();
     held = true;
   };
-  const go = (to) => mouse.move(...spot((at = to)));
   await go(await g.change(still));
   for (let turn = 0; turn < 600; turn++) {
     const { key, s } = await g.page.evaluate(NEXT, seen), q = s.shuttle, me = s.people[0];
+    if (key == seen) throw new Error(`the scripted round stood still for 20 s at "${key}"`);
     seen = key;
     if (s.ended || (s.good[0] >= KICKS && far(s) && !held)) break;
     if (q.mode != "fly") {
       if ((q.mode == "down" ? s.last.winner : 1 - q.side) != 1 || placed == `${s.points}`) continue;
       placed = `${s.points}`;
-      if (!held) await go([me.x, me.z]);
       await press(me);
       await go([lowSpot(s, me.x), 340]);
     } else if (q.side == 1) await press(me);
@@ -100,9 +108,10 @@ async function play(g) {
     } else {
       await press(me);
       const to = [q.to[0] + (s.people[1].x > 0 ? 30 : -30), q.to[1]], walk = Math.max(0, Math.hypot(to[0] - me.x, to[1] - me.z) - NEAR) / SPEED;
-      const moved = go(to);
-      await g.wait(Math.max(0, Math.max(comesDown(q), q.age + lag + walk) - q.age - lag) * 1000 / 60);
-      await Promise.all([moved, g.up()]);
+      const age = Math.max(comesDown(q), q.age + lag + walk) - lag;
+      const [stuck] = await Promise.all([g.page.evaluate(COMES_TO, age), go(to)]);
+      if (stuck !== null) throw new Error(`the rival's shot stood at age ${stuck} for 10 s and never came to ${age}`);
+      await g.up();
       held = false;
     }
   }
