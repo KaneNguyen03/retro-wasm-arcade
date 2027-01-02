@@ -120,6 +120,7 @@ const HOLD = () => {
 
 const ROOM = () => {
   const e = [...document.querySelectorAll("#card, #contest")].find((x) => !x.hidden);
+  for (const a of e?.getAnimations() ?? []) a.finish();
   const r = e?.getBoundingClientRect() ?? { top: 0, bottom: 0 };
   return { board: `${Math.round(r.top)}-${Math.round(r.bottom)}`, below: Math.round(innerHeight - r.bottom), sides: `${innerWidth}x${innerHeight}` };
 };

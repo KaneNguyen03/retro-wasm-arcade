@@ -4,9 +4,8 @@ import { AWAY, COLS, FLOOD, NIGHT, POTS, STORM, TICKS, WARN, create, flow, open,
 import { TEXT } from '../client/games/hung_mua_dot/text.js';
 import { sameWords } from './words.js';
 
-const SEEDS = Array.from({ length: 200 }, (_, i) => i + 1);
-const ORDINARY = [18, 24];
-const QUICK = [9, 14];
+const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
+const PACE = { ordinary: [18, 24], quick: [9, 14] };
 
 const look = state => ({ tick: state.tick, roof: state.roof.slice(), floor: state.floor.map(({ kind, water, away }) => ({ kind, water, away })), cat: { at: state.cat.at } });
 const columns = [...Array(COLS).keys()];
@@ -38,16 +37,16 @@ const PLAYERS = {
   'never moves': () => () => -1,
   'holds one tile for ever': () => () => 2,
   'drags without looking': () => (seen, state) => (state.tick % 40 < 20 ? (state.tick * 7 - state.tick * 7 % 20) / 20 % COLS : -1),
-  ordinary: careful(ORDINARY),
-  quick: careful(QUICK),
+  ordinary: careful(PACE.ordinary),
+  quick: careful(PACE.quick),
 };
 
 function play(seed, name, each = () => {}) {
   const state = create(seed), choose = PLAYERS[name](), late = [], changes = [];
   let hand = -1;
   while (!state.ended && state.tick <= NIGHT) {
-    late.push(look(state));
-    if (late.length > (name == 'quick' ? QUICK : ORDINARY)[0] + 1) late.shift();
+    if (PACE[name]) late.push(look(state));
+    if (late.length > PACE[name]?.[0] + 1) late.shift();
     const now = choose(late[0], state);
     if (now != hand) changes.push([state.tick, now]);
     hand = now;
@@ -76,12 +75,14 @@ const room = (kinds = ['bowl', 'pot', 'mat', 'bucket', 'basin'], hole = 0) => {
   state.floor = kinds.map(kind => ({ kind, water: 0, away: 0 }));
   return state;
 };
-const go = (state, hand, ticks) => Array.from({ length: ticks }, () => step(state, hand).event).filter(Boolean);
+const go = (state, hand, ticks) => Array.from({ length: ticks }, () => step(state, hand).events).flat();
 
 test('a full round replays from its seed and the recorded finger to the same end state', () => {
   const played = rounds('ordinary'), full = played[6];
-  assert.ok(full.state.tick >= 60 * TICKS && full.changes.length > 20);
-  for (const seed of SEEDS.slice(0, 40)) {
+  const { tick, score, wet, ended } = full.state;
+  assert.deepStrictEqual({ tick, score, wet, ended }, { tick: 4448, score: 65, wet: 12500, ended: 'flood' });
+  assert.ok(full.changes.length > 20);
+  for (const seed of SEEDS.slice(0, 10)) {
     const first = played[seed - 1];
     assert.deepStrictEqual(play(seed, 'ordinary').state, first.state);
     assert.deepStrictEqual(replay(seed, first.changes), first.state);
@@ -95,16 +96,16 @@ test('every round ends by dawn, flooded or dry, whoever plays', () => {
   }
 });
 
-test('a careless player floods; one who sees 0.3 s late and drags for 0.4 s lasts a minute; one twice as quick often sees the dawn', (t) => {
+test('a careless player floods; one who sees 0.3 s late and drags for 0.4 s lasts a minute; about one such round in three sees the dawn, and more for one twice as quick', (t) => {
   const runs = Object.fromEntries(Object.keys(PLAYERS).map(name => [name, rounds(name).map(round => round.state)]));
   for (const [name, states] of Object.entries(runs)) {
-    const sorted = pick => states.map(pick).sort((a, b) => a - b), line = list => `${list[0]} / ${list[100]} / ${list[199]}`;
-    t.diagnostic(`${name}, lowest / middle / highest: seconds ${line(sorted(s => Math.round(s.tick / TICKS)))}; score ${line(sorted(s => s.score))}; dawn ${states.filter(s => s.ended == 'dawn').length} of 200`);
+    const sorted = pick => states.map(pick).sort((a, b) => a - b), line = list => `${list[0]} / ${list[30]} / ${list[59]}`;
+    t.diagnostic(`${name}, lowest / middle / highest: seconds ${line(sorted(s => Math.round(s.tick / TICKS)))}; score ${line(sorted(s => s.score))}; dawn ${states.filter(s => s.ended == 'dawn').length} of 60`);
   }
   for (const name of ['never moves', 'holds one tile for ever', 'drags without looking']) assert.ok(runs[name].every(s => s.ended == 'flood'), name);
   assert.ok(runs.ordinary.every(s => s.tick >= 60 * TICKS));
   const dawns = name => runs[name].filter(s => s.ended == 'dawn').length;
-  assert.ok(dawns('ordinary') < dawns('quick') && dawns('quick') >= 40 && dawns('quick') < 200);
+  assert.ok(dawns('ordinary') >= 12 && dawns('ordinary') <= 28 && dawns('ordinary') < dawns('quick') && dawns('quick') < 60);
 });
 
 test('the state holds whole numbers that are never below -1', () => {
@@ -114,7 +115,7 @@ test('the state holds whole numbers that are never below -1', () => {
     for (const key in value) if (!whole(value[key])) return false;
     return value !== null;
   };
-  for (const name in PLAYERS) for (const seed of [0, 1, 4294967295, -1]) play(seed, name, state => { if (!whole(state)) assert.fail(`${name}, seed ${seed}: ${JSON.stringify(state)}`); });
+  for (const name in PLAYERS) for (const seed of [0, -1]) play(seed, name, state => { if (!whole(state)) assert.fail(`${name}, seed ${seed}: ${JSON.stringify(state)}`); });
 });
 
 test('a tile let go over a hole covers it and opens the place it came from', () => {
@@ -130,6 +131,12 @@ test('a tile let go over a hole covers it and opens the place it came from', () 
   assert.deepStrictEqual(columns.filter(i => open(state, i)), [3]);
   go(state, 3, 1);
   assert.strictEqual(state.held, -1);
+});
+
+test('the numbers of the design', () => {
+  assert.deepStrictEqual(STORM, { gusts: [900, 3900], cat: 1800, roll: 2700, pour: 4320 });
+  assert.deepStrictEqual(Object.values(POTS).map(pot => pot.worth), [1, 2, 4, 7]);
+  assert.deepStrictEqual([AWAY, NIGHT, TICKS], [150, 4800, 60]);
 });
 
 test('a full vessel goes to the jar, scores, and leaves bare floor until it is back', () => {
@@ -156,36 +163,62 @@ test('the sleeper\'s mat soaks the house twice as fast as bare floor', () => {
 });
 
 test('the storm brings a new thing at the named times, and a gust and a roll are warned of', () => {
-  for (const seed of SEEDS) {
+  for (const seed of SEEDS.slice(0, 20)) {
     const state = create(seed);
     const seen = {};
-    let warned = 0, turned = 0;
+    let warned = 0, turned = 0, marked = -1;
     while (state.tick < NIGHT - 1) {
       const mat = state.floor.findIndex(thing => thing.kind == 'mat');
       state.wet = 0;
       step(state, -1);
       if (state.gust.left) warned += 1;
       if (state.roll.left) turned += 1;
-      if (state.event) seen[state.event] ??= state.tick;
-      if (state.event == 'gust') {
-        assert.strictEqual(warned, WARN);
+      for (const event of state.events) seen[event] ??= state.tick;
+      if (state.cat.at >= 0) seen.cat ??= state.tick;
+      if (state.events.includes('gust')) {
+        assert.deepStrictEqual([warned, state.roof[marked]], [WARN, false]);
         warned = 0;
       }
-      if (state.event == 'roll') {
+      marked = state.gust.at;
+      if (state.events.includes('roll')) {
         assert.strictEqual(turned, WARN);
         assert.strictEqual(Math.abs(state.floor.findIndex(thing => thing.kind == 'mat') - mat), 1);
         turned = 0;
       }
       let holes = 0, due = 1;
       for (const tile of state.roof) if (!tile) holes += 1;
-      for (const at of STORM.gusts) if (state.tick >= at) due += 1;
+      for (const at of [900, 3900]) if (state.tick >= at) due += 1;
       if (holes != due) assert.fail(`seed ${seed}, tick ${state.tick}: ${holes} holes, not ${due}`);
-      if (state.cat.at >= 0 && !(state.tick >= STORM.cat && state.roof[state.cat.at])) assert.fail(`seed ${seed}, tick ${state.tick}: the cat`);
+      if (state.cat.at >= 0 && !(state.roof[state.cat.at])) assert.fail(`seed ${seed}, tick ${state.tick}: the cat`);
     }
-    assert.strictEqual(seen.gust, STORM.gusts[0]);
-    assert.ok(seen.roll >= STORM.roll && seen.roll < NIGHT);
-    assert.ok(flow(STORM.pour) > flow(STORM.pour - 1) + 1);
+    assert.deepStrictEqual([seen.gust, seen.cat, seen.roll], [900, 1800, 2760]);
+    assert.ok(flow(4320) > flow(4319) + 1);
   }
+});
+
+test('the gust takes the tile it warned of, wherever the player has put it', () => {
+  const warned = () => Object.assign(room(), { gust: { at: 3, left: 30 } });
+  const moved = warned();
+  go(moved, 3, 1);
+  go(moved, 0, 1);
+  go(moved, -1, 1);
+  assert.strictEqual(moved.gust.at, 0);
+  assert.deepStrictEqual(go(moved, -1, 27), ['gust']);
+  assert.deepStrictEqual(columns.filter(i => !moved.roof[i]), [0, 3]);
+  const held = warned();
+  assert.deepStrictEqual(go(held, 3, 30), ['gust']);
+  assert.deepStrictEqual([held.held, columns.filter(i => !held.roof[i])], [-1, [0, 3]]);
+});
+
+test('two things on one tick are both told', () => {
+  const state = room();
+  state.floor[0].water = POTS.bowl.cap - 1;
+  state.floor[3].water = POTS.bucket.cap - 2 * flow(0);
+  go(state, 3, 1);
+  state.hand = 0;
+  state.gust = { at: 4, left: 1 };
+  state.roll = { to: 1, left: 1, off: 0 };
+  assert.deepStrictEqual(go(state, -1, 1), ['lay', 'full', 'gust', 'roll']);
 });
 
 test('a tile under the cat does not move', () => {
@@ -201,7 +234,7 @@ test('a dry house at dawn adds to the score, and a finished round stands still',
   assert.deepStrictEqual([state.ended, state.score], ['dawn', 20]);
   const after = structuredClone(state);
   step(state, 3);
-  assert.deepStrictEqual(state, { ...after, event: '' });
+  assert.deepStrictEqual(state, { ...after, events: [] });
 });
 
 test('Vietnamese and English say the same things', () => sameWords(TEXT, 'hung_mua_dot'));

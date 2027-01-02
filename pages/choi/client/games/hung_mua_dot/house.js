@@ -116,9 +116,9 @@ export function house(parent) {
       pointer.position.set(columnX(Math.max(cursor, 0)), EAVE + 1.55, ROOF_Z + .3);
 
       tiles.forEach(({ g: tile, slab }, i) => {
-        const held = state.held == i, rattle = state.gust.at == i && !calm ? .07 * shake(state.gust.left) * Math.sin(time * 48) : 0;
+        const held = state.held == i, warned = state.gust.at == i, rattle = warned && !calm ? .07 * shake(state.gust.left) * Math.sin(time * 48) : 0;
         tile.visible = state.roof[i];
-        tile.position.set(held ? finger : columnX(i), EAVE + (held ? .5 : 0) + Math.abs(rattle), ROOF_Z + (held ? .25 : 0));
+        tile.position.set(held ? finger : columnX(i), EAVE + (held ? .5 : 0) + (warned && calm ? .18 : Math.abs(rattle)), ROOF_Z + (held ? .25 : 0));
         slab.rotation.z = rattle;
       });
 
