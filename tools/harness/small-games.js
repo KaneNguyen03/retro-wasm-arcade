@@ -85,7 +85,7 @@ async function homePage(browser, base, out, fail, say) {
       if (noticed < 500) fail(`${where}: the check would not notice a page that scrolls sideways (a bar 500 px too wide measured ${noticed})`);
       for (const { link, spare } of await page.evaluate(TIGHT)) if (!(spare >= SPARE_PX && spare < 1000)) fail(`${where}: the text of "${link}" has ${spare} px to spare in its box, under ${SPARE_PX}`);
       const narrow = async (style) => {
-        const tag = await page.addStyleTag({ content: `.more a.lobby { width: 160px; ${style} }` });
+        const tag = await page.addStyleTag({ content: `.tiles .more a.lobby { width: 160px; ${style} }` });
         const { spare } = (await page.evaluate(TIGHT)).find((a) => a.lobby);
         await tag.evaluate((node) => node.remove());
         return spare;
