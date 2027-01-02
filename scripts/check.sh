@@ -12,6 +12,7 @@
 #            sounds only in assets/ with a licence, no secret-looking strings)
 #            and their self-test, the architecture check (tools/architecture:
 #            forbidden dependencies between layers) and its self-test,
+#            which leaves no folder behind (tools/architecture/cleanup.test.js),
 #            the online check's own-play rule (tools/harness/lib/table.test.js),
 #            the page's account rules (tools/harness/lib/net.test.js),
 #            the page's Bomb Factory rooms (tools/harness/lib/arena-page.test.js),
@@ -163,6 +164,7 @@ step_lint() {
     scripts/pages-check.sh syntax || { fail "a page script: JavaScript syntax (above)"; bad=1; }
     node tools/architecture/check.js || { fail "architecture check (above)"; bad=1; }
     node tools/architecture/test.js || { fail "architecture self-test (above)"; bad=1; }
+    node --test --test-reporter=dot tools/architecture/cleanup.test.js || { fail "the architecture self-test leaves its folder behind (tools/architecture/cleanup.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/table.test.js || { fail "the online check's own-play rule (tools/harness/lib/table.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/net.test.js || { fail "the page's account rules (tools/harness/lib/net.test.js, above)"; bad=1; }
     node --test --test-reporter=dot tools/harness/lib/arena-page.test.js || { fail "the page's Bomb Factory rooms (tools/harness/lib/arena-page.test.js, above)"; bad=1; }
