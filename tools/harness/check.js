@@ -670,6 +670,32 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.close().catch(() => {});
         }
       }
+      if (viewport.name === PAGE_FULL) {
+        const tab = await context.newPage();
+        watch(tab);
+        try {
+          await tab.addInitScript(clock.CLOCK);
+          await tab.setViewportSize(PAGE_FIRST.views.sideways);
+          await tab.goto(`${baseUrl}${card}/?lang=en&go=1&${PAGE_STILLS_GAME}&perf=1`);
+          const { found } = await tab.evaluate(clock.IDLE, { state: "roll", press: String(clock.PRESSED) });
+          await tab.evaluate(async () => {
+            window.undrawn = false;
+            dispatchEvent(new Event("resize"));
+            await window.simulate(3, 10);
+          });
+          await fits(tab, `${card}, the measuring panel`);
+          await shot(`${card}-perf`, `${card}, the measuring panel of ?perf=1`, tab);
+          const { idle, play, apart } = await tab.evaluate(clock.PANEL, { press: String(clock.PRESSED) });
+          check(`${card}, ?perf=1: no frame is drawn while the dice wait for a tap`, found && idle.drawn === 0, idle.told);
+          check(`${card}, ?perf=1: in play the panel counts triangles and frames`, play.triangles > 0 && play.drawn > 0, play.told);
+          check(`${card}, ?perf=1, sideways: the panel does not touch the card with the dice`, apart, "they overlap");
+          note(`${card}, ?perf=1, in play: ${play.told}`);
+          await tab.goto(`${baseUrl}${card}/?lang=en`);
+          check(`${card}: without ?perf=1 there is no panel and its file is not asked for`, await tab.evaluate(() => !document.querySelector("#perf") && !performance.getEntriesByType("resource").some((e) => e.name.includes("perf.js"))), "the panel is there");
+        } finally {
+          await tab.close().catch(() => {});
+        }
+      }
       if (viewport.name === PAGE_FULL && n === 0) {
         const first = PAGE_FIRST;
         const aside = async (work) => {

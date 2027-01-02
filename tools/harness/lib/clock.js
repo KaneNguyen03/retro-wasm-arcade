@@ -220,6 +220,23 @@ const IDLE = async ({ state, press }) => {
   return { found: found && there(), drawn: window.tally.drawn - before.drawn, wiped: window.tally.wiped - before.wiped };
 };
 
+const PANEL = async ({ press }) => {
+  const go = new Function(`return (${press})()`);
+  const told = () => [...document.querySelectorAll("#perf span")].map((e) => e.textContent).join(", ");
+  const number = (what) => Number(new RegExp(`([\\d,]+) ${what}`).exec(told())?.[1].replaceAll(",", "") ?? NaN);
+  const idle = { drawn: number("frames drawn"), told: told() };
+  const box = document.querySelector("#perf").getBoundingClientRect();
+  const card = document.querySelector("#card").getBoundingClientRect();
+  const apart = box.right <= card.left || box.left >= card.right || box.bottom <= card.top || box.top >= card.bottom;
+  window.undrawn = true;
+  go();
+  const play = { triangles: 0, drawn: 0, told: "" };
+  await window.simulate(5, 30, () => {
+    if (number("frames drawn") > play.drawn) Object.assign(play, { triangles: number("triangles"), drawn: number("frames drawn"), told: told() });
+  });
+  return { idle, play, apart };
+};
+
 const SLOWER = async ({ key, press }) => {
   const go = new Function(`return (${press})()`);
   const level = () => localStorage.getItem(key) ?? "0";
@@ -271,4 +288,4 @@ const STARTED = () => {
   }, 10);
 };
 
-module.exports = { CLOCK, FINISHED, IDLE, PRESSED, ROOM, SLOWER, STARTED, TURNS };
+module.exports = { CLOCK, FINISHED, IDLE, PANEL, PRESSED, ROOM, SLOWER, STARTED, TURNS };

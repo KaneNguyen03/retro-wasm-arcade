@@ -297,6 +297,15 @@ to the lowest quality without linking a shader. The stills `-first-chooser`,
 sideways and at desktop size. The friends button is unhidden for them: this site
 has no server.
 
+**The measuring panel** (in `page-card`, upright phone, every mode). `?perf=1`
+opens a panel with the frame rate, the worst frame, the triangles and draw calls
+of the last frame (shadows included), the frames drawn in the last second, the
+pixel ratio, the canvas size, the quality level and the GPU's name. On the
+simulated clock it must tell 0 frames drawn while the dice wait and more than 0
+triangles in play, must not touch the dice card with the phone on its side
+(still `-perf`), and must not be loaded without `?perf=1`. The check's notes
+hold its line in play.
+
 **Turn length** (in `page-card`, upright phone, the first mode; `PAGE_TURNS`).
 `lib/clock.js` gives the page a clock of its own (timers, frames,
 `performance.now`), so a game runs at exactly 60 or 12 frames a second however

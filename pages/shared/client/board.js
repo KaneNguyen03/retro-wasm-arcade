@@ -682,7 +682,7 @@ export async function start({ canvas, map, team, colors, w, h, level = 0, smooth
 
   const look = (i, zoom = CLOSE) => { st.look = i; st.focus = i < 0 ? 0 : zoom; dirty = true; };
   const api = {
-    st, cfg, men, team, size, tick, names, info, look, cue: () => {}, graded: () => {}, passed: () => {}, lost: () => {}, back: () => {},
+    renderer, quality, st, cfg, men, team, size, tick, names, info, look, cue: () => {}, graded: () => {}, passed: () => {}, lost: () => {}, back: () => {},
     draw() { dirty = true; tick(0); },
     world: i => { const [name, , color] = WORLD[cityOf(i).id]; return { name: lang == 'vi' ? cityOf(i).name : name, color }; },
     snap(turn, zoom = 0) {

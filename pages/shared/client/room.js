@@ -16,8 +16,8 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
   let state = null, heardAt = 0, view = '', drawn = '', launched = 0, prompted = 0, asking = false, quiet = false, sending = false, timer = 0;
   const vi = () => lang() == 'vi' ? 1 : 0;
   const query = (more = {}) => {
-    const kept = new URLSearchParams(location.search), api = kept.get('api');
-    return '?' + new URLSearchParams({ lang: lang(), ...(api ? { api } : {}), ...more });
+    const kept = new URLSearchParams(location.search), api = kept.get('api'), perf = kept.get('perf');
+    return '?' + new URLSearchParams({ lang: lang(), ...(api ? { api } : {}), ...(perf ? { perf } : {}), ...more });
   };
   const chooser = () => '../board/' + query();
 
