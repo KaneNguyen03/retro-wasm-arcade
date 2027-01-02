@@ -1,5 +1,23 @@
 export const GAMES = [
   {
+    id: 'ganh_hang',
+    vi: 'Lấy Bên Nào?',
+    en: 'Which Basket?',
+    listed: true,
+    players: 1,
+    minutes: 1,
+    how: { vi: 'Khách mua, chọn thúng nào mà lấy cho khỏi lệch', en: 'Sell from the left or right basket and keep the pole level' },
+  },
+  {
+    id: 'bat_muoi',
+    vi: 'Thạch Sùng Ơi',
+    en: 'Psst, Gecko!',
+    listed: true,
+    players: 1,
+    minutes: 1,
+    how: { vi: 'Soi đèn pin dụ muỗi đến cho thạch sùng ăn, đừng làm Tí thức', en: 'Lead mosquitoes by torchlight to the gecko while Tí sleeps' },
+  },
+  {
     id: 'keo_co',
     vi: 'Giật Dây',
     en: 'Jolt the Rope',
