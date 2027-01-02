@@ -289,7 +289,8 @@ After a change of the rules or the bots, choose new seeds for both.
 `PAGE_FIRST`). With the processor slowed 4 times, the two start buttons must be
 there and the page must answer within a second of its script starting, and no
 piece of work on the portraits (they run in idle callbacks, which the check
-times) may take more than 200 ms. At 360x640 the two buttons are equal, side by
+times) may take more than 200 ms. The start figure's renderer, shapes, merging and
+shaders are a piece each. A note lists every piece in order. At 360x640 the two buttons are equal, side by
 side and in view. On the simulated clock, 3 idle seconds on the start page, at
 the dice and over lit squares must draw nothing, and a slow device must step down
 to the lowest quality without linking a shader. The stills `-first-chooser`,

@@ -3,7 +3,7 @@ import { cyl, kit, lit } from './parts.js';
 import { bake } from './bake.js';
 import { motion } from './motion.js';
 import { LEVELS, watcher } from './quality.js';
-import { compiled } from './photo.js';
+import { compiled, idle } from './photo.js';
 
 export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { build, photo }) => {
   const quality = watcher(level, n => { seen = ''; graded(n); });
@@ -11,10 +11,15 @@ export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { bu
   re.setClearColor(0, 0);
   lit(scene, 5).castShadow = false;
   scene.add(stand);
-  let now = null, turn = FROM, gone = false, seen = '', held = false, from = 0, before = 0, drew = false, since = 0, posed = false, fit = false;
-  const figure = id => {
+  let now = null, turn = FROM, gone = false, seen = '', held = false, from = 0, before = 0, drew = false, since = 0, posed = false, fit = false, order = 0;
+  const figure = async (id, wanted) => {
     if (ready.has(id)) return ready.get(id);
-    const g = build(id, 4), { size, tall } = g.userData.joints, q = new T.Group(), one = bake(g);
+    await idle();
+    if (!wanted()) return null;
+    const g = build(id, 4);
+    await idle();
+    if (!wanted()) return null;
+    const { size, tall } = g.userData.joints, q = new T.Group(), one = bake(g);
     one.scale.setScalar(size);
     q.add(one);
     kit(3).A(q, cyl(1.5, 1.6, .22, 40), 0xe6cf9f, [0, -.12, 0]);
@@ -65,15 +70,20 @@ export const showcase = (canvas, { level, smooth }, { lost, back, graded }, { bu
     back();
   });
   return {
-    show(id) {
-      if (now) stand.remove(now);
-      stand.add(now = figure(id));
-      const shown = now;
+    async show(id) {
+      const mine = ++order, wanted = () => !gone && mine == order;
       fit = false;
-      compiled(re, scene, cam).then(() => { if (shown == now) { fit = true; since = performance.now(); } });
+      const next = await figure(id, wanted);
+      if (!next || !wanted()) return;
+      if (now) stand.remove(now);
+      stand.add(now = next);
       held = false;
       turn = FROM;
       seen = '';
+      await idle();
+      if (!wanted()) return;
+      await compiled(re, scene, cam);
+      if (wanted()) { fit = true; since = performance.now(); }
     },
     photo: (what, w, h, done) => photo(re, what, w, h, done, () => { seen = ''; posed = true; }),
     end,

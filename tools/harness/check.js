@@ -691,6 +691,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           const { ready, slices } = await tab.evaluate(() => window.first);
           check(`${card}, a processor slowed ${first.slowdown} times: the start buttons are there and the page answers within ${first.ready} ms of its script starting`, ready > 0 && ready <= first.ready, `${ready.toFixed(0)} ms`);
           check(`${card}, a processor slowed ${first.slowdown} times: no piece of work on the portraits blocks for more than ${first.slice} ms`, slices.length > 0 && Math.max(...slices) <= first.slice, `${slices.length} pieces, longest ${Math.max(...slices).toFixed(0)} ms`);
+          note(`${card}, a processor slowed ${first.slowdown} times: pieces of work on the portraits and the start figure, in order: ${slices.map((ms) => ms.toFixed(0)).join(", ")} ms`);
           const boxes = await tab.evaluate(() => {
             document.querySelector("#friends").hidden = false;
             return ["#go", "#friends"].map((q) => document.querySelector(q).getBoundingClientRect()).map((r) => ({ x: r.left, y: r.top, w: Math.round(r.width), h: Math.round(r.height), foot: r.bottom }));
