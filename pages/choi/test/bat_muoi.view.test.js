@@ -6,7 +6,7 @@ import { ARROWS, torch } from '../client/games/bat_muoi/torch.js';
 import { FAN, beats, bites, closeness, crawl, daylight, fov, idle, onPage, pointed, ripple, tongue, weary } from '../client/games/bat_muoi/view.js';
 
 const SCREENS = [[390, 844], [360, 640], [844, 390], [1280, 800], [820, 1180]];
-const bug = (x, y, more) => ({ id: 1, kind: 'mosquito', mood: 'roam', x, y, left: 0, keen: KEEN, tired: 0, drawn: 0, bored: 0, seen: 0, ...more });
+const bug = (x, y, more) => ({ id: 1, kind: 'mosquito', mood: 'roam', x, y, left: 0, keen: KEEN, tired: 0, drawn: 0, lost: 0, bored: 0, seen: 0, ...more });
 
 test('a finger points at what is drawn under it on every screen', () => {
   for (const [width, height] of SCREENS) for (const point of [FACE, ...SPOTS, { x: 0, y: 0 }, { x: WIDTH, y: HEIGHT }]) {
@@ -153,7 +153,10 @@ test('a mosquito that tires of the light shows it and sounds it, and recovers', 
   while (one.bored) step(state, { on: false, ...at });
   assert.deepStrictEqual(cue(), fresh);
   assert.strictEqual(ripple(one, null).broken, false);
-  for (const mood of ['dive', 'land']) assert.ok(!ripple({ ...one, mood, bored: 9 }, null).broken && ripple({ ...one, mood, bored: 9 }, null).tired == 0);
+  for (const mood of ['dive', 'land']) {
+    const { tired, broken } = ripple({ ...one, mood, bored: 9 }, null);
+    assert.deepStrictEqual([tired, broken, ripple({ ...one, mood }, null).broken], [0, true, false], 'a biter stays red, and dashes say that it ignores the light');
+  }
   assert.strictEqual(ripple({ ...one, bored: 9 }, null).shown, ripple(one, null).shown, 'a tired one is as easy to find');
 });
 
