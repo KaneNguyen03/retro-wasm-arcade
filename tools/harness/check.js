@@ -688,10 +688,10 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await cdp.send("Emulation.setCPUThrottlingRate", { rate: first.slowdown });
           await tab.goto(`${baseUrl}${card}/?lang=vi`);
           await tab.waitForFunction(() => [...document.querySelectorAll(".leg img")].length > 3 && [...document.querySelectorAll(".leg img")].every((i) => i.src), null, { timeout: 180000 });
-          const { ready, slices } = await tab.evaluate(() => window.first);
+          const { ready, slices, did } = await tab.evaluate(() => window.first);
           check(`${card}, a processor slowed ${first.slowdown} times: the start buttons are there and the page answers within ${first.ready} ms of its script starting`, ready > 0 && ready <= first.ready, `${ready.toFixed(0)} ms`);
           check(`${card}, a processor slowed ${first.slowdown} times: no piece of work on the portraits blocks for more than ${first.slice} ms`, slices.length > 0 && Math.max(...slices) <= first.slice, `${slices.length} pieces, longest ${Math.max(...slices).toFixed(0)} ms`);
-          note(`${card}, a processor slowed ${first.slowdown} times: pieces of work on the portraits and the start figure, in order: ${slices.map((ms) => ms.toFixed(0)).join(", ")} ms`);
+          note(`${card}, a processor slowed ${first.slowdown} times: pieces of work on the portraits and the start figure, in order: ${slices.map((ms, i) => `${ms.toFixed(0)} ${did[i]}`.trim()).join(", ")} ms`);
           const boxes = await tab.evaluate(() => {
             document.querySelector("#friends").hidden = false;
             return ["#go", "#friends"].map((q) => document.querySelector(q).getBoundingClientRect()).map((r) => ({ x: r.left, y: r.top, w: Math.round(r.width), h: Math.round(r.height), foot: r.bottom }));
@@ -735,7 +735,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
           await tab.goto(`${baseUrl}${card}/?lang=en`);
           await tab.evaluate((key) => localStorage.removeItem(key), "retro-wasm-arcade:pho_nghe.quality");
           await tab.goto(`${baseUrl}${card}/?lang=en&go=1&${PAGE_STILLS_GAME}`);
-          const steps = await tab.evaluate(clock.SLOWER, { key: "retro-wasm-arcade:pho_nghe.quality", press: String(clock.PRESSED) });
+          const { portraits, steps } = await tab.evaluate(clock.SLOWER, { key: "retro-wasm-arcade:pho_nghe.quality", press: String(clock.PRESSED) });
+          check(`${card}: once the board is open, the portraits build no shader`, portraits === 0, `${portraits}`);
           check(`${card}: a slow device steps down to the lowest quality without building a shader again`, steps.length > 0 && steps.at(-1).includes("to 2") && steps.every((s) => s.endsWith(": 0")), steps.join(", "));
           await tab.evaluate((key) => localStorage.removeItem(key), "retro-wasm-arcade:pho_nghe.quality");
         });

@@ -1,5 +1,5 @@
 import { T, RES, hullGeo, pace } from './kit.js';
-import { lit } from './parts.js';
+import { box, kit, lit } from './parts.js';
 
 export const idle = () => new Promise(go => window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : setTimeout(go, 30));
 
@@ -33,6 +33,18 @@ export const compiled = async (renderer, scene, camera) => {
   }
 };
 
+const studio = () => {
+  const room = new T.Scene();
+  lit(room, 5).castShadow = false;
+  return room;
+};
+export const warmed = renderer => {
+  const room = studio(), { A, N } = kit(1);
+  A(room, box(1, 1, 1), 0xffffff);
+  N(room, box(1, 1, 1), 0xffffff, [0, 0, 0], { e: 1 });
+  return compiled(renderer, room, new T.PerspectiveCamera());
+};
+
 const WAIT_MS = 5000;
 const lost = renderer => renderer.getContext().isContextLost();
 const free = async job => {
@@ -51,9 +63,7 @@ export const createPhoto = ({ build, model }) => {
     if (lost(renderer)) return null;
     const person = typeof what == 'string', figure = await inPieces(() => person ? build(what, 3.4) : model(what), () => free(job));
     if (!figure) return null;
-    const room = new T.Scene(), light = lit(room, 5);
-    light.castShadow = false;
-    const { size = 1 } = figure.userData.joints ?? {}, at = person ? 3.0 * size : 0, lens = new T.PerspectiveCamera(person ? 9.2 : 11, w / h, 1, 40);
+    const room = studio(), { size = 1 } = figure.userData.joints ?? {}, at = person ? 3.0 * size : 0, lens = new T.PerspectiveCamera(person ? 9.2 : 11, w / h, 1, 40);
     figure.scale.setScalar(size);
     figure.rotation.y = person ? .16 : -.35;
     room.add(figure);
