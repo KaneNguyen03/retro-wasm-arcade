@@ -260,7 +260,8 @@ answered later than the page waits (10 s).
 
 **A page game** (`page-card`: the property board game in `pages/`). First the
 small games' card (`choi`) must come into view clear of the board game's, open
-`/choi/` in the hub's language and find a way back there; its stills are
+`/choi/` with the hub in English and in Vietnamese (on the desktop the second
+time with the key 0), in the language the hub shows, and find a way back there; its stills are
 `-lobby` and, in Vietnamese, `lobby-vi-cards`. For the board game the lobby
 must have one card for it (`board`) and none for a mode. The card opens the
 mode chooser (`pages/board/`), which must show every property-board page

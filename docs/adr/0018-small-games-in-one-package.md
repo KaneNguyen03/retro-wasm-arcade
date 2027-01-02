@@ -433,7 +433,7 @@ link does not stand in a field after the clipboard refused, or when the band on
 
 ## Amendment (2027-01-02): a card in the lobby
 
-The lobby links to `/choi/`. One card, "Trò chơi nhỏ" / "Small games", is the
+The lobby links to `/choi/`. One card, "Nhiều trò nhỏ" / "Small games", is the
 first of the arcade games. It is the second entry of `page_card::CARDS`
 (`src/page_card.rs`), beside the property board game's
 ([ADR 0015](0015-property-game-as-its-own-page.md)), and the lobby treats both

@@ -100,9 +100,12 @@ Consequences worth knowing:
 
 - The wasm is always built with the release profile, also under `trunk serve`.
   A debug macroquad build is too slow for 60 FPS.
-- `web/gl.js` is miniquad's loader, copied unchanged from the `miniquad`
-  0.4.11 crate (`js/gl.js`, MIT/Apache-2.0). It must match the miniquad
-  version in `Cargo.lock`; copy it again after upgrading macroquad.
+- `web/gl.js` is miniquad's loader, copied from the `miniquad` 0.4.11 crate
+  (`js/gl.js`, MIT/Apache-2.0) with two changes: a `touchcancel` that cannot
+  be cancelled is left alone, and a digit with Ctrl or Cmd held (the browser's
+  zoom and tab keys) is not passed to the wasm
+  (`tools/harness/lib/gl.test.js`). It must match the miniquad version in
+  `Cargo.lock`; after upgrading macroquad copy it again and make both changes.
 - `web/arcade_storage.js` is a miniquad plugin that gives the wasm two
   functions for integer values in localStorage. Native builds keep scores in
   memory only.

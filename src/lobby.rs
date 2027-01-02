@@ -502,8 +502,8 @@ impl Lobby {
         }
         if self.sheet.is_none() && self.pick.is_none() && taps.enabled {
             let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9, KeyCode::Key0];
-            for (i, k) in keys.iter().enumerate().take(cx.games.len() + page_card::CARDS.len()) {
-                if is_key_pressed(*k) {
+            for (i, k) in numbered(cx.games).zip(keys) {
+                if is_key_pressed(k) {
                     start = open(cx.games, i);
                 }
             }
@@ -787,7 +787,7 @@ impl Lobby {
             kit::tag(chip_r.right() + 6.0, chip_r.center().y - 10.5, tr(S::New));
         }
         if !cx.touch {
-            key_number(screen, fi + 1);
+            key_number(screen, cx.games, fi);
         }
         ui::text_fit(shown_card.map_or_else(|p| tr(p.title), |g| g.title()), tx, title_y, title_size, room, p.text_hi);
         ui::text_fit(shown_card.map_or_else(|p| Some(p.line), |g| i18n::game_line(g.id())).map_or("", tr), tx, line_y, line_size, room, p.text_mid);
@@ -844,7 +844,7 @@ impl Lobby {
                 art::rect(screen.x, screen.y, screen.w, screen.h, alpha(p.bg, 0.3));
             }
             if !cx.touch {
-                key_number(screen, i + 1);
+                key_number(screen, cx.games, i);
             }
             ui::text_fit(entry.map_or_else(|p| tr(p.title), |g| g.title()), r.x + 12.0, screen.bottom() + 26.0, ty::BODY, r.w - 24.0, p.text_hi);
             let row = screen.bottom() + 34.0;
@@ -1426,14 +1426,17 @@ fn scored(game: &dyn ArcadeGame) -> bool {
     proto::GAME_IDS.contains(&game.id())
 }
 
-fn key_number(screen: Rect, n: usize) {
-    if n > 10 {
-        return;
-    }
+fn numbered(games: &[Box<dyn ArcadeGame>]) -> impl Iterator<Item = usize> + '_ {
+    let duel = duel_at(games);
+    (0..games.len() + page_card::CARDS.len()).filter(move |&i| Some(i) != duel)
+}
+
+fn key_number(screen: Rect, games: &[Box<dyn ArcadeGame>], i: usize) {
+    let Some(n) = numbered(games).take(10).position(|k| k == i) else { return };
     let p = theme::CHROME;
     let key = vec2(screen.right() - 15.0, screen.y + 15.0);
     art::disc(key, 11.0, alpha(p.bg, 0.8));
-    label(format_args!("{}", n % 10), |s| text_center(s, key.x, key.y + 4.5, 13.0, p.text_mid));
+    label(format_args!("{}", (n + 1) % 10), |s| text_center(s, key.x, key.y + 4.5, 13.0, p.text_mid));
 }
 
 /// A small card of explanatory lines.
@@ -1504,7 +1507,7 @@ mod tests {
             let content = shell(w, h, Insets::default()).content;
             let (f, _) = featured(content.w, content.h, 0.0);
             assert!(f.x >= 0.0 && f.right() <= content.w + 0.01);
-            let cards = grid(6, content.w, f.bottom() + 56.0);
+            let cards = grid(arcade(&games::all()).len() - 1, content.w, f.bottom() + 56.0);
             for (i, a) in cards.iter().enumerate() {
                 assert!(a.x >= 0.0 && a.right() <= content.w + 0.01, "{sw}x{sh}: card {i} leaves the sides");
                 assert!(a.y >= f.bottom(), "{sw}x{sh}: card {i} runs into the featured card");
@@ -1544,6 +1547,17 @@ mod tests {
                 let (small, board) = (place("choi"), place("board"));
                 assert!(small.intersect(board).is_none(), "{sw}x{sh}, day {day}: {small:?} meets {board:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_number_keys_stay_the_same_where_the_server_lists_caro() {
+        let all = games::all();
+        let listed = games::listed(&all);
+        assert_eq!((listed, duel_at(&all)), (all.len() - 1, Some(all.len() - 1)));
+        for games in [&all[..listed], &all[..]] {
+            let ids: Vec<&str> = numbered(games).map(|i| card_at(games, i).map_or_else(|p| p.id, |g| g.id())).collect();
+            assert_eq!(ids, ["hook_miner", "link_tiles", "star_flock", "tien_len", "poker", "bomb_factory", "solitaire", "xi_dach", "board", "choi"]);
         }
     }
 

@@ -342,7 +342,7 @@ mod tests {
             assert_eq!(card.path, format!("{}/", card.id));
         }
         assert_ne!(CARDS[0].path, CARDS[1].path);
-        assert!(crate::games::listed(&all()) + CARDS.len() <= 10, "the lobby has ten number keys and the cards take the ones after the games'");
+        assert!(crate::games::listed(&all()) + CARDS.len() <= 10, "the lobby has ten number keys and the page cards take the ones after the games'");
     }
 
     #[test]

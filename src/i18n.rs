@@ -144,8 +144,8 @@ strings! {
     LinePoker => "Texas Hold'em with practice chips", "Texas Hold'em, chơi bằng chip tập";
     TitleBoard => "Board game", "Cờ mua đất";
     LineBoard => "Buy land, build houses · several modes", "Mua đất, dựng nhà · nhiều chế độ chơi";
-    TitleSmall => "Small games", "Trò chơi nhỏ";
-    LineSmall => "Short games of a minute or two, tap to play", "Trò ngắn một hai phút, chạm là chơi";
+    TitleSmall => "Small games", "Nhiều trò nhỏ";
+    LineSmall => "Short games, tap to play", "Trò ngắn, chạm là chơi";
     LineBombFactory => "Outlast your rivals on the beach", "Trụ lại sau cùng trên bãi biển";
     LineSolitaire => "Build four suits from ace to king", "Xếp bốn chất từ át đến K";
     LineXiDach => "Twenty-one against the dealer, practice chips", "Xì dách với nhà cái, chơi bằng chip tập";

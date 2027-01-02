@@ -509,9 +509,17 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
       const bad = await tab.evaluate(webgl.SMALL_TARGETS, MIN_TARGET);
       check(`${what}: every button is at least ${MIN_TARGET} px and inside the window's width`, bad.length === 0, bad.join(", "));
     };
-    const leave = async (id) => {
-      const at = await d.target(id).then((t) => ({ x: t.x + t.w / 2, y: t.y + t.h / 2 }));
-      if (d.touch) await d.touches([at], 2);
+    const hub = async (lang) => {
+      await page.evaluate((v) => window.localStorage.setItem("retro-wasm-arcade:ui.lang", v), lang === "vi" ? "2" : "1");
+      await d.open(baseUrl, query({}));
+      await d.frames(4);
+      const shown = await page.evaluate(() => document.documentElement.lang);
+      check(`the hub shows ${lang}`, shown === lang, shown);
+    };
+    const leave = async (id, key) => {
+      const at = key ? null : await d.target(id).then((t) => ({ x: t.x + t.w / 2, y: t.y + t.h / 2 }));
+      if (key) await page.keyboard.down(key);
+      else if (d.touch) await d.touches([at], 2);
       else {
         await page.mouse.move(at.x, at.y);
         await page.mouse.down();
@@ -522,31 +530,38 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         if (!/context was destroyed|reading '(hold|frame)'/i.test(e.message)) throw e;
       });
       await page.waitForURL(`**/${id}/**`, { timeout: 60000 });
+      if (key) await page.keyboard.up(key);
     };
-    await d.open(baseUrl, query({}));
-    await d.frames(4);
+    await hub("en");
     check(`the ${PAGE_SMALL} card can be scrolled to`, await d.reveal(PAGE_SMALL), "never in view");
     const cards = (await d.state()).targets;
     check("the two page cards do not overlap", !cards[PAGE_CHOOSER] || !overlaps(cards[PAGE_SMALL], cards[PAGE_CHOOSER]), JSON.stringify([cards[PAGE_SMALL], cards[PAGE_CHOOSER]]));
     await shot("lobby", "the lobby at the small games' card");
-    await leave(PAGE_SMALL);
-    await page.waitForSelector(".tile .name", { timeout: 60000 });
-    const small = await page.evaluate(() => ({
-      lang: new URL(location.href).searchParams.get("lang"),
-      shown: document.documentElement.lang,
-      home: document.querySelector("a.lobby").href,
-      tiles: document.querySelectorAll(".tile").length,
-    }));
-    check("the small games' card opens their page in the hub's language", (small.lang === "en" || small.lang === "vi") && small.shown === small.lang, `lang=${small.lang}, shown in ${small.shown}`);
-    check("the small games' page has its tiles and links back to the hub", small.tiles >= 6 && new URL(small.home).pathname === new URL(baseUrl).pathname, `${small.tiles} tiles, ${small.home}`);
-    await d.open(baseUrl, query({}));
-    await d.frames(4);
+    for (const lang of ["en", "vi"]) {
+      const key = lang === "vi" && viewport.name === "desktop" ? "Digit0" : null;
+      if (lang === "vi") {
+        await hub(lang);
+        if (!key) check(`the ${PAGE_SMALL} card can be scrolled to, hub in ${lang}`, await d.reveal(PAGE_SMALL), "never in view");
+      }
+      await leave(PAGE_SMALL, key);
+      await page.waitForSelector(".tile .name", { timeout: 60000 });
+      const small = await page.evaluate(() => ({
+        lang: new URL(location.href).searchParams.get("lang"),
+        shown: document.documentElement.lang,
+        home: document.querySelector("a.lobby").href,
+        tiles: document.querySelectorAll(".tile").length,
+      }));
+      check(`${key ? "the key 0" : "the small games' card"} opens their page in the hub's language, ${lang}`, small.lang === lang && small.shown === lang, `lang=${small.lang}, shown in ${small.shown}`);
+      check(`the small games' page has its tiles and links back to the hub, ${lang}`, small.tiles >= 6 && new URL(small.home).pathname === new URL(baseUrl).pathname, `${small.tiles} tiles, ${small.home}`);
+    }
+    await hub("en");
     check(`the ${PAGE_CHOOSER} card can be scrolled to`, await d.reveal(PAGE_CHOOSER), "never in view");
     const own = [];
     for (const mode of PAGE_MODES) if (await d.reveal(mode)) own.push(mode);
     check("the lobby has one card for the property board game, none for a mode", own.length === 0, own.join(", "));
     check(`the ${PAGE_CHOOSER} card comes back into view`, await d.reveal(PAGE_CHOOSER), "never in view");
     await leave(PAGE_CHOOSER);
+    await page.evaluate(() => window.localStorage.removeItem("retro-wasm-arcade:ui.lang"));
     await page.waitForSelector("#modes .mode canvas", { timeout: 60000 });
     await page.evaluate(() => document.fonts.ready.then(() => {}));
     const chooser = await page.evaluate(() => ({
@@ -561,7 +576,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         return { id: a.id, href: a.href, name: a.querySelector("b").textContent, line: a.querySelector("span").textContent, colours: colours.size };
       }),
     }));
-    check("the card opens the chooser in the hub's language", (chooser.lang === "en" || chooser.lang === "vi") && chooser.shown === chooser.lang, `lang=${chooser.lang}, shown in ${chooser.shown}`);
+    check("the card opens the chooser in the hub's language", chooser.lang === "en" && chooser.shown === "en", `lang=${chooser.lang}, shown in ${chooser.shown}`);
     check("the chooser links back to the hub", new URL(chooser.home).pathname === new URL(baseUrl).pathname, chooser.home);
     check("the chooser shows every mode in pages/", chooser.modes.map((m) => m.id).sort().join() === PAGE_MODES.join() && PAGE_MODES.length >= 2, `${chooser.modes.map((m) => m.id).join()} for ${PAGE_MODES.join()}`);
     const bare = chooser.modes.filter((m) => !m.name || !m.line || m.colours < 6).map((m) => `${m.id}: ${JSON.stringify(m.name)}, ${JSON.stringify(m.line)}, ${m.colours} colours`);

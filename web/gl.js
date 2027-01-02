@@ -1213,6 +1213,9 @@ var importObject = {
             };
             canvas.onkeydown = function (event) {
                 var sapp_key_code = into_sapp_keycode(event.code);
+                if ((event.ctrlKey || event.metaKey) && sapp_key_code >= 48 && sapp_key_code <= 57) {
+                    return;
+                }
                 switch (sapp_key_code) {
                     //  space, arrows - prevent scrolling of the page
                     case 32: case 262: case 263: case 264: case 265:
