@@ -45,6 +45,7 @@ TABLE_STAKES = "off"
 # the kill switch: nothing more is banked, and queued points are dropped.
 TABLE_POINTS = "on"
 TABLE_BOARD = "off"
+TABLE_DUEL = "off"
 
 # Online card tables (docs/online-tables.md): a Durable Object per table and
 # one for the quick-join lobby. SQLite-backed: the only kind the Workers Free
@@ -107,6 +108,7 @@ GOOGLE_CLIENT_ID = ""
 TABLE_STAKES = "off"
 TABLE_POINTS = "on"
 TABLE_BOARD = "on"
+TABLE_DUEL = "on"
 SHARE_BASE = "https://poc.neon-arcade-f2w.pages.dev/?room="
 
 [env.poc.triggers]

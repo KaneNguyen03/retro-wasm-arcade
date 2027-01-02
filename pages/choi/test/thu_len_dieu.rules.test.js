@@ -2,6 +2,7 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { AHEAD, DUSK, FULL, LONG, STAY, STRANDS, WORN, create, step } from '../client/games/thu_len_dieu/rules.js';
 import { TEXT } from '../client/games/thu_len_dieu/text.js';
+import { PASSERS } from '../client/games/thu_len_dieu/view.js';
 import { sameWords } from './words.js';
 
 const SEEDS = Array.from({ length: 200 }, (_, i) => i + 1);
@@ -46,17 +47,19 @@ function replay(seed, changes) {
 let runs = null;
 const scriptedRuns = () => (runs ??= SEEDS.map((seed) => {
   const first = {}, known = new Set(), sights = [];
+  let crowd = 0;
   const { state } = play(seed, scripted, (now) => {
     for (const p of now.passers) {
       first[p.kind] ??= now.tick;
       if (!known.has(p)) sights.push(p.at);
       known.add(p);
     }
+    for (const kind of ['buffalo', 'swallows']) crowd = Math.max(crowd, now.passers.filter(p => p.kind == kind).length);
     if (now.events.includes('gust')) first.gust ??= now.tick;
     const ahead = now.passers.filter(p => p.at > 0);
     if (ahead.length > 1 && ahead[1].at - ahead[0].at <= 170) first.pair ??= now.tick;
   });
-  return { seed, state, first, sights };
+  return { seed, state, first, sights, crowd };
 }));
 
 const calmField = (pull = 5000) => Object.assign(create(1), { pull, next: 1e6, gust: 1e6 });
@@ -64,9 +67,8 @@ const go = (state, holds) => [...holds].flatMap(hold => step(state, hold == 'h')
 
 test('a full round from seed 7 replays from its recorded presses to the same end', () => {
   const first = play(7, scripted);
-  assert.strictEqual(first.state.ended, 'dusk');
-  assert.strictEqual(first.state.tick, 80 * 60);
-  assert.ok(first.state.score > 0);
+  const { ended, tick, score, frays, rng } = first.state;
+  assert.deepStrictEqual({ ended, tick, score, frays, rng }, { ended: 'dusk', tick: 4800, score: 1330, frays: 0, rng: 2455825190 });
   assert.deepStrictEqual(replay(7, first.changes), first.state);
   assert.notDeepStrictEqual(replay(8, first.changes), first.state);
 });
@@ -192,6 +194,10 @@ test('a round brings buffalo, then swallows, then gusts, then pairs, each after 
 test('everything that crosses is seen at least two seconds before it arrives', () => {
   assert.ok(AHEAD >= 120);
   for (const { seed, sights } of scriptedRuns()) assert.ok(sights.length > 10 && Math.min(...sights) >= AHEAD, `seed ${seed}: ${sights}`);
+});
+
+test('the picture has a figure for every buffalo and every flock on the field at once', () => {
+  assert.strictEqual(Math.max(...scriptedRuns().map(run => run.crowd)), PASSERS);
 });
 
 test('a player who sees the field a quarter of a second late reaches dusk on each of 200 seeds, and one who ignores what crosses does not', (t) => {

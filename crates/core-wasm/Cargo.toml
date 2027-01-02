@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 arcade-core = { path = "../core" }
+boards = { path = "../boards" }
 cards = { path = "../cards" }
 proto = { path = "../proto" }
 street = { path = "../street" }

@@ -130,9 +130,16 @@ export function verdict(t, state) {
   const title = ended == 'late'
     ? two ? fill(t.lateTwo, { who: t.rows[1 - winner] }) : t.late
     : winner < 0 ? t.even : two ? fill(t.wonTwo, { who: t.rows[winner], by }) : fill(winner ? t.lost : t.won, { by });
-  return { title, lines: [[two ? t.rows[1] : t.bot, theirs], [two ? t.rows[0] : t.you, mine], [t.hen, eaten]] };
+  return { title, lines: [[two ? t.rows[1] : t.bot, theirs], [two ? t.rows[0] : t.yours, mine], [t.hen, eaten]] };
 }
-export const finalScore = state => (state.ended ? state.score : 0);
+export const plotLabel = (t, state, plot) => [
+  `${t.plot} ${plot + 1}`,
+  `${state.plots[plot]} ${t.grains}`,
+  ...state.birds.flatMap(({ at }, i) => (at == plot ? [t.here[i], `${state.steps} ${t.steps}`, ...(i == 0 && state.chick ? [t.chick] : [])] : [])),
+  ...(state.scare == plot ? [t.scare] : []),
+].join(', ');
+export const wayLabel = (t, state, move, name) => [name, ...foresee(state, move).map(({ at, fed }, i) => (fed ? t.stays[i] : fill(t.stops[i], { at: at + 1 })))].join(', ');
+export const finalScore = state => (state.ended && state.ended != 'late' ? state.score : 0);
 export const news = (t, round) => t.news[Math.min(round, t.news.length) - 1];
 const NEWS = 300;
 export const lesson = (t, state, picked) => (state.tick < NEWS && picked < 0 ? news(t, state.round) : state.turn == 1 && !state.two ? t.learn[state.turns % t.learn.length] : picked >= 0 ? t.way : t.pick);
