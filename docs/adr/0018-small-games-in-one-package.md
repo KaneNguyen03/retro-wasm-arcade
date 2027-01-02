@@ -1,7 +1,8 @@
 # 0018. Small games live in one package at `/choi/`
 
 - Status: Accepted; amended 2027-01-01 (the home page and its covers, one shared
-  file, and the bar in a round for two, below) and 2027-01-02 (set rounds)
+  file, and the bar in a round for two, below) and 2027-01-02 (link previews,
+  set rounds)
 - Date: 2026-12-31
 - Source: the owner's approval of the small-games plan on 2026-12-31; the pull request that adds `pages/choi/`
 
@@ -101,8 +102,12 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
 - A new small game adds: its folder `client/games/<id>/`, its entry at the top
   of `games.js`, its rules test `test/<id>.rules.test.js` (which also compares
   its words in both languages through `test/words.js`; a test fails when the
-  call is missing), its file `tools/harness/small/<id>.js` and its cover with
-  the entry in `covers/manifest.json`. Nothing else needs an edit: no new
+  call is missing), its file `tools/harness/small/<id>.js`, its cover with
+  the entry in `covers/manifest.json` and its link preview with the entry in
+  `previews/manifest.json`. That takes two pushes: the first with
+  `listed: false`, whose `pictures` job makes the cover and the preview; the
+  second commits both with their entries and `listed: true` (the amendment on
+  link previews). Nothing else needs an edit: no new
   package, no change in `src/`, `crates/` or `server/`, in the shell, in
   another game or in the check.
 - The browser check plays any game. A game's file in `tools/harness/small/`
@@ -318,6 +323,57 @@ One person, and every game without `pair`, pauses with one tap as before. Not
 done: the button in the middle of a long edge (in Rải Thóc it would lie on the
 board) and a results card turned to the far player in the shell (Giật Dây
 turns its own words).
+
+## Amendment (2027-01-02): link previews
+
+Players send links by Zalo and Messenger, which showed a bare address. Every
+game's page and `/choi/` now carry Open Graph tags and `twitter:card` in the
+HTML as sent, written by `site.mjs` from `games.js` (the Vietnamese name and
+`how`); `404.html` has none. The tags are Vietnamese also for a link with
+`lang=en`, because the page is one static file. Width and height of the
+picture are given: without them the first person who sends an address sees no
+picture, and a link that carries a round is a new address each time.
+
+**No page under `/choi/` names its own address**: no `og:url`, no
+`rel=canonical`. A static page could only name it without the query, and
+Facebook, Safari and Chrome would pass that one on and lose the round.
+
+**The pictures are the second exception for picture files in `pages/`.** A
+link preview is a JPEG of 1200 by 630, at most 120,000 bytes, in
+`pages/choi/previews/` and nowhere else, `<id>.jpg` for a listed game and
+`choi.jpg` for the home page, named in the folder's `manifest.json` with the
+same fields as a cover. `preview()` in `tools/harness/lib/cover.js` composes
+it from covers in the check's Chromium: the paper and the checkered strip of
+`/choi/`, one cover in the middle square, or for `choi.jpg` eight in two rows
+of four, of which a square cut keeps the four in the middle.
+It has no text. The rules for covers did not change.
+
+- The part of the `pictures` job that plays a game makes its cover and, from
+  that very file, its preview, also for a draft: `covers/<id>.webp` and
+  `previews/<id>.jpg` in one artifact. Commit the two together. A cover made
+  again is seldom the same byte for byte, so a pair from two runs does not fit:
+  the preview's entry records the sha256 of its cover (`cover`), and a test
+  fails when `covers/<id>.webp` is another. A draft's page shows the picture of
+  `/choi/`; a listed game without its preview fails a test that names the file.
+- The last part also composes every preview from the committed covers, in
+  `committed/previews/` of its artifact: what the committed pictures come to
+  after a change to `preview()`.
+- `choi.jpg` shows the eight ids that its manifest entry lists (`covers`),
+  whatever the order of `games.js`, and is not held against their covers. A new
+  game leaves it alone. For a fresh one, change the list, push, and commit
+  `committed/previews/choi.jpg` of that run. Removing a listed game that is in
+  the list needs the same: another id in its place and the new `choi.jpg`.
+- The tag names the picture by its public address, one constant in `site.mjs`,
+  with `?v=` and the first 8 characters of its sha256, because Facebook keeps
+  a picture by its address. A trial deployment names the live picture too.
+- The guards are those of the covers: `scripts/guardrails.sh` (folder, real
+  file, plain lower-case name, type, size, a name in the manifest) and
+  `checkPages` (the sha256). `scripts/pages-check.sh` holds every built page to
+  its tags, to `noindex`, to having no address of its own, and to a picture
+  that is in the build at the right size (`pages/choi/previews.mjs`).
+- What Zalo and Facebook show cannot be checked here; it is looked at by hand
+  after a deploy. The score is not in the preview: that would need a server
+  call for each link.
 
 ## Amendment (2027-01-02): set rounds, the round of the day and a challenge
 

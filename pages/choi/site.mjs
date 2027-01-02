@@ -1,13 +1,29 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TEXT } from './client/text.js';
+import { LINK, TEXT } from './client/text.js';
 import { TILES, link, words } from './client/tiles.js';
 
+const HOST = 'https://arcade.tropicalphim.com';
 const own = name => readFile(new URL(name, import.meta.url), 'utf8');
 const safe = text => String(text).replace(/[&<"]/g, c => `&#${c.charCodeAt(0)};`);
 const line = (tag, key, attrs = '') => `<${tag}${attrs} data-t="${key}">${safe(TEXT.vi[key])}</${tag}>`;
+
+const tags = (title, how, { image, alt }) => Object.entries({
+  'og:title': title,
+  'og:description': how,
+  'og:type': 'website',
+  'og:site_name': 'Neon Arcade',
+  'og:locale': 'vi_VN',
+  'og:image': image,
+  'og:image:type': 'image/jpeg',
+  'og:image:width': 1200,
+  'og:image:height': 630,
+  'og:image:alt': alt,
+  'twitter:card': 'summary_large_image',
+}).map(([key, value]) => `\n<meta ${key.startsWith('og:') ? 'property' : 'name'}="${key}" content="${safe(value)}">`).join('');
 
 const CSS = `
 body { background: #f6ead2; color: #07060c }
@@ -115,14 +131,22 @@ export async function buildSite({ dir, out, games, build }) {
   for (const id of folders) if (!ids.includes(id)) throw new Error(`pages/choi: client/games/${id}/ has no entry in client/games.js`);
 
   const template = await own('page.template.html');
-  const write = async (file, title, body, script) => {
+  const write = async (file, title, body, script, tagged = '') => {
     await mkdir(dirname(join(out, file)), { recursive: true });
-    await writeFile(join(out, file), template.replace('__TITLE__', () => safe(title)).replace('__BODY__', () => body).replace('__JS__', () => script.replaceAll('</script', '<\\/script')));
+    await writeFile(join(out, file), template.replace('__TITLE__', () => safe(title)).replace('__TAGS__', () => tagged).replace('__BODY__', () => body).replace('__JS__', () => script.replaceAll('</script', '<\\/script')));
   };
   const bundle = async (name, format, target) => (await build({ entryPoints: [fileURLToPath(new URL(`client/${name}`, import.meta.url))], bundle: true, format, target, minify: true, write: false })).outputFiles[0].text;
+  const picture = new URL('previews/', import.meta.url);
+  const preview = async (id, alt) => {
+    const bytes = await readFile(new URL(`${id}.jpg`, picture));
+    await mkdir(join(out, 'previews'), { recursive: true });
+    await writeFile(join(out, 'previews', `${id}.jpg`), bytes);
+    return { image: `${HOST}/choi/previews/${id}.jpg?v=${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}`, alt };
+  };
+  const common = await preview('choi', LINK.alt);
   const script = await bundle('home.js', 'esm', 'es2022');
   const tiles = `<style>${CSS}</style>` + line('h1', 'title') + band + `<ul class="tiles" role="list">${cards(TILES)}<li class="more">${line('a', 'lobby', ' class="lobby" href="../"')}</li></ul>`;
-  await write('index.html', TEXT.vi.title, tiles, script);
+  await write('index.html', TEXT.vi.title, tiles, script, tags(TEXT.vi.title, LINK.how, common));
   await write('404.html', TEXT.vi.lost, line('h1', 'lost') + line('a', 'back', ' href="/choi/"') + line('a', 'hub', ' href="/"'), script);
   await mkdir(join(out, 'covers'), { recursive: true });
   for (const { id } of TILES) await copyFile(new URL(`covers/${id}.webp`, import.meta.url), join(out, 'covers', `${id}.webp`));
@@ -131,7 +155,10 @@ export async function buildSite({ dir, out, games, build }) {
     const { name, text, own } = await bundleGames({ dir, out, ids, build });
     await writeFile(join(out, name), text);
     const head = `<link rel="modulepreload" href="../${name}"><script>${await bundle('guard.js', 'iife', 'es2017')}</script>`;
-    for (const game of games) await write(`${game.id}/index.html`, game.vi, head, own(game.id));
+    for (const game of games) {
+      const shown = game.listed && existsSync(new URL(`${game.id}.jpg`, picture)) ? await preview(game.id, LINK.cover.replace('{}', () => game.vi)) : common;
+      await write(`${game.id}/index.html`, game.vi, head, own(game.id), tags(game.vi, game.how.vi, shown));
+    }
   }
   await writeFile(join(out, 'licences.txt'), `three.js\n\n${await readFile(join(dir, 'node_modules/three/LICENSE'), 'utf8')}`);
 }

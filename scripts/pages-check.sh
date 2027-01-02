@@ -51,6 +51,21 @@ case "${1:-}" in
       echo "covers of the small games: $covers bytes, ceiling $covers_budget"
       [[ $covers -le $covers_budget ]] || { echo "  x the covers in pages/choi/covers are $covers bytes together, over $covers_budget"; exit 1; }
     fi
+    if [[ -d pages/choi/previews ]]; then
+      games=()
+      for page in pages/choi/client/games/*/; do
+        [[ -d "$page" ]] && games+=("$(basename "$page")")
+      done
+      node --input-type=module -e '
+        import { pathToFileURL } from "node:url";
+        const [lib, out, ...ids] = process.argv.slice(1);
+        const { wrongLinks } = await import(pathToFileURL(lib));
+        const wrong = wrongLinks(out, ids);
+        for (const what of wrong) console.log(`  x ${out}/${what}`);
+        if (wrong.length) process.exit(1);
+        console.log(`link previews of the small games: ${ids.length + 1} pages with their tags and picture`);
+      ' "$(cd "$(dirname "$0")/.." && pwd)/pages/choi/previews.mjs" dist/choi ${games[@]+"${games[@]}"}
+    fi
     ;;
   *)
     echo "usage: scripts/pages-check.sh syntax|sizes (from the root of the tree; sizes reads PAGE_GZIP_BUDGET_BYTES)" >&2

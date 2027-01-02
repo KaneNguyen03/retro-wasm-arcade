@@ -1,3 +1,9 @@
+export const LINK = {
+  how: 'Mỗi trò một hai phút, chạm là chơi, không cần đăng nhập',
+  alt: 'Hình bìa của các trò chơi nhỏ',
+  cover: 'Hình bìa trò {}',
+};
+
 export const TEXT = {
   en: {
     title: 'Small games',
