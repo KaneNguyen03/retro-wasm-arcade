@@ -20,6 +20,7 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
   const rec = { viewport: "desktop+phone", screen: "online-caro", checks: [], shots: [], issues: [], notes: [], frames: 0, seconds: 0, frameMs: null };
   const started = Date.now();
   const players = [];
+  const calls = [];
   const check = (name, ok, detail = "") => rec.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
   const probe = async (p) => {
     try {
@@ -35,11 +36,39 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
     }
     throw new Error(`${p.view.name}: waited in vain for ${what}: ${JSON.stringify(await probe(p))}`);
   };
+  const seated = async (p, what, test) => {
+    for (let tries = 0; ; tries++) {
+      const end = Date.now() + WAIT;
+      let error = "";
+      while (!error && Date.now() < end) {
+        const v = await probe(p);
+        if (v && test(v)) return v;
+        error = await p.page.evaluate(() => (window.arcadeTables.status() === 5 ? window.arcadeTables.error() : ""));
+        await p.d.frames(1);
+      }
+      if (error !== "unreachable" || tries > 0) throw new Error(`${p.view.name}: waited in vain for ${what}: ${error || "no answer"}`);
+      rec.notes.push(`${p.view.name}: no answer came while it waited for ${what}, so it tried once more, as a player would; the calls before: ${calls.slice(-8).join("; ")}`);
+      await still(p, "unreachable");
+      if ((await p.d.state()).targets.sit) await p.d.press("sit", 1);
+      else {
+        await p.d.press("back", 1);
+        await until(p, "the entry screen", (v) => v.screen === "entry");
+        await p.d.press("create", 1);
+      }
+    }
+  };
   const open = async (view, lang) => {
     const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, deviceScaleFactor: view.dpr, hasTouch: view.touch, isMobile: view.touch });
     const page = await context.newPage();
     const p = { context, page, view, d: new Driver(page, await context.newCDPSession(page), view), refused: [], acts: [], says: SAYS[lang] };
     players.push(p);
+    const said = (r, how) => {
+      if (!r.url().startsWith(api.url)) return;
+      calls.push(`${((Date.now() - started) / 1000).toFixed(1)} s, ${view.name}: ${r.method()} ${new URL(r.url()).pathname} ${how}`);
+    };
+    page.on("request", (r) => said(r, "sent"));
+    page.on("response", (r) => said(r.request(), `HTTP ${r.status()}`));
+    page.on("requestfailed", (r) => said(r, r.failure() ? r.failure().errorText : "failed"));
     page.on("pageerror", (e) => rec.issues.push({ kind: "page error", text: `${view.name}: ${e}` }));
     page.on("dialog", (d) => rec.issues.push({ kind: "native dialog", text: `${view.name}: ${d.message()}` }) && d.dismiss());
     page.on("websocket", (ws) => {
@@ -110,7 +139,7 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
     await still(a, "entry");
     await a.d.press("create");
     await named(a, "Lan");
-    const room = await until(a, "a room", (v) => v.screen === "waiting" && v.code.length === 8);
+    const room = await seated(a, "a room", (v) => v.screen === "waiting" && v.code.length === 8);
     check("one button opens the room, which says that it waits for the friend", room.words.startsWith(a.says.wait), room.words);
     await still(a, "waiting");
     const link = new URL(await a.page.evaluate(() => window.arcadeTables.link()));
@@ -118,6 +147,7 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
 
     await b.d.open(site.url, { ...query, room: room.code.toLowerCase(), g: "caro" });
     await named(b, "Bảo");
+    await seated(b, "its seat", (v) => v.screen === "playing" || v.screen === "waiting");
     const [va, vb] = [await until(a, "the game", (v) => v.screen === "playing"), await until(b, "the game", (v) => v.screen === "playing")];
     check("the friend's link is enough: the game begins by itself, and each page says whose turn it is, a link's page in Vietnamese", va.myTurn !== vb.myTurn && a.says.turn.test(va.words) && b.says.turn.test(vb.words), `${va.words} / ${vb.words}`);
     check("a mouse plays at once, a finger on small squares aims first", !va.aims && vb.aims);
@@ -205,12 +235,13 @@ module.exports = async function runCaro(browser, site, api, opts, Driver) {
     check("after the friend left the room waits again under its code", alone.code === room.code && alone.words.startsWith(a.says.wait), alone.words);
     await everywhere(b, "entry");
     await b.d.press("create", 1);
-    await until(b, "a room of its own", (v) => v.screen === "waiting" && v.code.length === 8);
+    await seated(b, "a room of its own", (v) => v.screen === "waiting" && v.code.length === 8);
     await everywhere(b, "waiting");
 
     check("the table refused no message of either page", players.every((p) => p.refused.length === 0), players.map((p) => p.refused.join("+") || "none").join(", "));
   } catch (e) {
     rec.issues.push({ kind: "harness", text: String(e.stack || e) });
+    rec.notes.push(`the last calls: ${calls.slice(-20).join("; ")}`, `the server's last lines: ${api.log.join("").trim().split("\n").slice(-25).join(" | ")}`);
     for (const p of players) await still(p, "failed").catch(() => {});
   } finally {
     for (const p of players) await p.context.close().catch(() => {});
