@@ -1,6 +1,6 @@
 import { el, play, write } from '../../play.js';
 import { rival } from './rival.js';
-import { TICKS, create, score, step } from './rules.js';
+import { TICKS, create, letGo, score, step } from './rules.js';
 import { stage } from './stage.js';
 import { KEYS, steer } from './steer.js';
 import { TEXT } from './text.js';
@@ -33,7 +33,10 @@ const game = play({
   press: (state, at) => hand.press(at, state.people[0]),
   move: (state, at) => hand.move(at, innerWidth),
   release: (state, at) => hand.release(at),
-  drop: () => hand.drop(),
+  drop(state) {
+    hand.drop();
+    letGo(state, 0);
+  },
   renew(state) {
     if (state.ended == 'near') wins += 1;
     hand.drop();

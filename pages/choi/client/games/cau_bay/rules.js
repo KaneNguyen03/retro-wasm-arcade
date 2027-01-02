@@ -20,7 +20,7 @@ export const CAT = 42;
 const WIDE = 2 * SIDE / LANES;
 const AIM = 270;
 export const NEAR_NET = 60;
-const TOSS = { top: 210, span: 84 };
+const TOSS = { top: 210, span: 84, higher: 30, longer: 24 };
 const HAND = 90;
 
 const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
@@ -73,13 +73,13 @@ function toss(state, side) {
   for (const one of state.people) Object.assign(one, { tap: false, want: 0, rest: 0 });
   state.touches = 0;
   state.wind = state.round >= 3 ? 30 * (draw(state, 5) - 2) : 0;
-  state.shuttle = { mode: 'held', side, kind: 'toss', x, y: HAND, z, from: [x, HAND, z], to: [x, z], top: TOSS.top, age: 0, span: TOSS.span, crossed: -1, wait: PAUSE };
+  state.shuttle = { mode: 'held', side, kind: 'toss', x, y: HAND, z, from: [x, HAND, z], to: [x, z], top: TOSS.top + TOSS.higher * state.idle, age: 0, span: TOSS.span + TOSS.longer * state.idle, crossed: -1, wait: PAUSE };
 }
 
 export function create(seed, round = 1) {
   const state = {
     seed: seed >>> 0, rng: seed >>> 0, round, tick: 0, event: '', ended: '',
-    points: [0, 0], kicks: 0, good: [0, 0], touches: 0, longest: 0, wind: 0,
+    points: [0, 0], kicks: 0, good: [0, 0], touches: 0, idle: 0, longest: 0, wind: 0,
     brisk: round >= 5 ? Math.min(8 + 2 * (round - 5), 18) : 0,
     columns: Array(LANES).fill(2),
     cat: { on: round >= 4, x: -SIDE + 20, way: 1 },
@@ -119,10 +119,16 @@ function kick(state, side) {
   state.event = 'kick';
 }
 
+export function letGo(state, side) {
+  Object.assign(state.people[side], { tap: false, want: 0 });
+}
+
 function rallyOver(state, winner, why, fell) {
   const s = state.shuttle;
   s.mode = 'down';
   s.wait = PAUSE;
+  state.idle = state.touches ? 0 : state.idle + 1;
+  state.people.forEach((_, side) => letGo(state, side));
   state.points[winner] += 1;
   state.longest = Math.max(state.longest, state.touches);
   state.last = { winner, why, lane: fell };
@@ -188,7 +194,7 @@ export function step(state, inputs) {
       one.tap = false;
       one.want = 0;
       one.rest = CATCH;
-    } else if (--one.want == 0) {
+    } else if ((s.kind != 'toss' || s.side != side) && --one.want == 0) {
       one.rest = REST;
       one.misses += 1;
       if (!state.event) state.event = 'miss';
