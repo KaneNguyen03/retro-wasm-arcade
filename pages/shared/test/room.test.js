@@ -88,6 +88,30 @@ test('a name typed on the page is not asked for again; with none the sheet asks,
   }
 });
 
+test('on an invite link a name kept by the page is only offered: nothing is saved or sent before the sheet takes it', async () => {
+  const nickname = 'retro-wasm-arcade:profile.nickname';
+  const { window, list, calls } = await open(LOCAL, `?api=${LOCAL}&room=ABCDEFGH`, { 'retro-wasm-arcade:net.account': JSON.stringify({ id: 'a', key: 'k' }) }, [200, '{}']);
+  let press, offered;
+  window.arcadeSheet = { ask: (title, value, opts) => { offered = value; return new Promise(go => { press = async () => { await opts.check(value); go(value); }; }); } };
+  window.arcadeTables.listen(() => {}, 'Lan', true);
+  window.arcadeTables.join(3, 'board:ABCDEFGH');
+  await new Promise(go => setTimeout(go, 20));
+  assert.deepStrictEqual([offered, list.has(nickname), calls.length], ['Lan', false, 0]);
+  await press();
+  await new Promise(go => setTimeout(go, 20));
+  assert.deepStrictEqual([list.get(nickname), calls.length > 0], ['Lan', true]);
+});
+
+test('the room asks for the name on an invite link, and not when the player opens a room', () => {
+  const asked = [];
+  const heard = act => opened('', act, { linked: act ? null : 'ABCDEFGH', listened: (...a) => asked.push(a.at(2) ?? false) });
+  heard();
+  assert.ok(asked.includes(true));
+  asked.length = 0;
+  heard(() => {});
+  assert.ok(asked.length && !asked.includes(true));
+});
+
 test('the client goes into a page whole, and cannot end its own script tag', async () => {
   const html = await withHub('<script>__NET__</script>', text => `${text}//</script>`);
   assert.strictEqual(html.match(/<\/script/g).length, 1);
@@ -116,12 +140,12 @@ test('a return the server refuses for good forgets the seat; one it may take lat
   }
 });
 
-const opened = (search, act, { allowed = true, linked = null } = {}) => {
+const opened = (search, act, { allowed = true, linked = null, listened = () => {} } = {}) => {
   const calls = [], made = [], parts = new Map();
   const element = (tag, name, text) => { const e = { tag, text, dataset: {}, append() {}, replaceChildren() {}, setAttribute() {}, querySelector: () => ({ focus() {} }), focus() {} }; made.push(e); return e; };
   const note = name => (...a) => { calls.push([name, ...a]); };
   let heard;
-  const net = { listen: f => { heard = f; }, linked: () => linked, stored: () => ({ table: 'r-ABCDEFGH', mode: 'pho_nghe' }), join: note('join'), leave: note('leave'), send: note('send'), status: () => 3, prompt: () => 0 };
+  const net = { listen: (...a) => { heard = a[0]; listened(...a); }, linked: () => linked, stored: () => ({ table: 'r-ABCDEFGH', mode: 'pho_nghe' }), join: note('join'), leave: note('leave'), send: note('send'), status: () => 3, prompt: () => 0 };
   const fakes = { window: { arcadeTables: net, arcadeNet: { board: allowed } }, document: { body: element(), activeElement: null }, location: { pathname: '/', search: '' }, history: { replaceState() {} }, addEventListener() {}, setInterval: () => 0 };
   const was = Object.keys(fakes).map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
   for (const k in fakes) Object.defineProperty(globalThis, k, { value: fakes[k], configurable: true, writable: true });

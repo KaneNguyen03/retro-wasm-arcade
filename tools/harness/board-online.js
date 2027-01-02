@@ -118,9 +118,19 @@ module.exports = async function runBoard(browser, site, api, opts) {
       p.asked = [];
       p.page.on("request", (r) => { if (r.url().startsWith(api.url) && r.method() === "POST") p.asked.push(new URL(r.url()).pathname); });
     });
-    await b.page.waitForSelector("#arcade-sheet input", { timeout: WAIT });
-    const before = await b.page.evaluate(() => [localStorage.getItem("retro-wasm-arcade:profile.nickname"), document.querySelector("#arcade-sheet input").value]);
-    check("a name in an invite link is not taken: the sheet asks, and nothing is saved or sent before OK", before[0] === null && before[1] !== "Planted" && b.asked.length === 0, `${before.join(" / ")}; ${b.asked.join(", ") || "no request"}`);
+    const offered = async () => {
+      await b.page.waitForSelector("#arcade-sheet input", { timeout: WAIT });
+      return b.page.evaluate(() => [localStorage.getItem("retro-wasm-arcade:profile.nickname"), document.querySelector("#arcade-sheet input").value]);
+    };
+    const planted = await offered();
+    check("a name in an invite link is not taken: the sheet asks, and nothing is saved or sent before OK", planted[0] === null && planted[1] !== "Planted" && b.asked.length === 0, `${planted.join(" / ")}; ${b.asked.join(", ") || "no request"}`);
+    await b.page.evaluate((mode) => localStorage.setItem(`retro-wasm-arcade:${mode}.name`, "Typed"), MODE);
+    const plain = new URL(b.page.url());
+    plain.searchParams.delete("name");
+    plain.searchParams.set("room", code);
+    await b.page.goto(plain.href);
+    const kept = await offered();
+    check("on an invite link a name typed here before is only offered: nothing is saved as nickname or sent before OK", kept[0] === null && kept[1] === "Typed" && b.asked.length === 0, `${kept.join(" / ")}; ${b.asked.join(", ") || "no request"}`);
     await named(b, "Bảo");
     await shows(b, "wait");
     await a.page.waitForSelector('#room [data-k="start"]:not(:disabled)', { timeout: WAIT });

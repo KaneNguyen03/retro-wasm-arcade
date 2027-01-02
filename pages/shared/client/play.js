@@ -94,15 +94,15 @@ const nap = ms => new Promise(go => {
   naps.add(end);
 });
 const calmly = (at = performance.now()) => {
-  if (rushing && thumb) rushedAt = performance.now();
+  if (rushing) rushedAt = performance.now();
   rushing = null;
   sceneAt = at;
 };
 const early = () => performance.now() - rushedAt < THUMB_MS;
 const dimmed = c => {
-  if (!early()) return;
+  if (!thumb || !early()) return;
   c.classList.add('early');
-  setTimeout(() => c.classList.remove('early'), THUMB_MS);
+  setTimeout(() => c.classList.remove('early'), rushedAt + THUMB_MS - performance.now());
 };
 const rush = async tapped => {
   if (rushing || !board) return;
@@ -468,7 +468,7 @@ const ask = spec => new Promise((done, stop) => {
 });
 $('#card').onkeydown = e => {
   const v = asking?.keys?.(e);
-  if (v && !early()) asking.done(v);
+  if (v && !e.repeat && !early()) asking.done(v);
 };
 const askPick = (s, seat, back) => {
   const foe = seat == s.turn ? s.duel : s.turn;
@@ -1439,8 +1439,9 @@ const closeMenu = () => {
 addEventListener('keydown', e => { if (e.key == 'Escape' && !$('#menu').hidden) closeMenu(); });
 const typed = e => {
   const field = e.target, text = field.value.normalize('NFC'), at = field.selectionStart;
-  nick = tidy(text);
-  ours = true;
+  const now = tidy(text);
+  if (now != nick) ours = true;
+  nick = now;
   keep('name', nick);
   if (e.isComposing || cut(text) == field.value) return;
   field.value = cut(text);

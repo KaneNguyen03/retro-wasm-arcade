@@ -87,7 +87,7 @@ export const friends = ({ $, el, mode, t, cue, lang, nick, version, front, inter
     off();
     quiet = unseen;
     if (!quiet) busy(kind == 2 ? 'opening' : 'joining');
-    net.listen(heard, nick());
+    net.listen(heard, nick(), kind == 3);
     net.join(kind, arg);
     on();
   };

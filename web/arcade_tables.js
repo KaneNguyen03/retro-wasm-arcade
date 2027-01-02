@@ -70,6 +70,12 @@
   var SEAT_MS = 30 * 60000;
   var CODE = "[" + ARCADE_PROTO.ROOM_CODE_ALPHABET + "]{" + ARCADE_PROTO.ROOM_CODE_LENGTH + "}";
   var CODE_RE = new RegExp("^" + CODE + "$");
+  var OTHER;
+  try {
+    OTHER = new RegExp("[^\\p{L}\\p{N}]", "gu");
+  } catch (e) {
+    OTHER = /[^0-9A-Za-z]/g;
+  }
   var FINAL = [
     ARCADE_PROTO.CLOSE_REPLACED,
     ARCADE_PROTO.CLOSE_TABLE_CLOSED,
@@ -114,6 +120,7 @@
   var sitAgain = false;
   var listener = null;
   var called = "";
+  var unsure = false;
 
   function prefix(id) {
     if (listener) {
@@ -331,7 +338,7 @@
       }],
       check: check,
     };
-    return Promise.resolve(called ? check(called) : " ").then(function (why) {
+    return Promise.resolve(called && !unsure ? check(called) : " ").then(function (why) {
       return !why || window.arcadeSheet.ask(t("Your name at the tables", "Tên của bạn ở bàn chơi"), called || suggestion(vi), opts).then(function (name) {
         return name !== null;
       });
@@ -635,7 +642,7 @@
     var opts = listener && {
       body: say(lang, "A code has " + length + " letters and digits. A link works too.", "Mã có " + length + " chữ và số. Dán cả liên kết cũng được."),
       check: function (raw) {
-        var n = Array.from(raw.normalize("NFC").replace(/[^\p{L}\p{N}]/gu, "")).length;
+        var n = Array.from(raw.normalize("NFC").replace(OTHER, "")).length;
         typed = raw;
         return codeIn(raw) ? "" : n === length ? say(lang, "A code has only A to Z and 2 to 9, without I, L and O.", "Mã chỉ có A đến Z và 2 đến 9, không có I, L, O.") : say(lang, "A code has " + length + " characters, this has " + n + ".", "Mã có " + length + " ký tự, ở đây có " + n + ".");
       },
@@ -738,9 +745,10 @@
 
   // What the browser check reads.
   window.arcadeTables = {
-    listen: function (heard, name) {
+    listen: function (heard, name, ask) {
       listener = heard;
       called = name || "";
+      unsure = Boolean(ask);
     },
     linked: function () {
       var code = startRoom;

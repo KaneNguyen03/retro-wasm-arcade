@@ -3,16 +3,23 @@ import { lit } from './parts.js';
 
 export const idle = () => new Promise(go => window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : setTimeout(go, 30));
 
-export const compiled = async (renderer, scene, camera) => renderer.extensions.has('KHR_parallel_shader_compile') ? Promise.race([
-  renderer.compileAsync(scene, camera),
-  new Promise(go => { renderer.domElement.addEventListener('webglcontextlost', go, { once: true }); setTimeout(go, 4000); }),
-]) : renderer.compile(scene, camera);
+export const compiled = async (renderer, scene, camera) => {
+  if (!renderer.extensions.has('KHR_parallel_shader_compile')) return renderer.compile(scene, camera);
+  let go;
+  const given = new Promise(end => { go = end; }), timer = setTimeout(go, 4000);
+  renderer.domElement.addEventListener('webglcontextlost', go);
+  try { await Promise.race([renderer.compileAsync(scene, camera), given]); } finally {
+    clearTimeout(timer);
+    renderer.domElement.removeEventListener('webglcontextlost', go);
+  }
+};
 
 const WAIT_MS = 5000;
 const lost = renderer => renderer.getContext().isContextLost();
-const free = async ({ renderer, moving }) => {
-  const from = performance.now();
-  do await idle(); while (!lost(renderer) && (document.hidden || moving?.() && performance.now() - from < WAIT_MS));
+const free = async job => {
+  const { renderer, moving } = job;
+  job.until ??= performance.now() + WAIT_MS;
+  do await idle(); while (!lost(renderer) && (document.hidden || moving?.() && performance.now() < job.until));
   return !lost(renderer);
 };
 
