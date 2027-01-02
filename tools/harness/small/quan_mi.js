@@ -1,7 +1,8 @@
 "use strict";
 
-const TRAYS = ["noodle", "onion", "egg", "chilli", "beef", "sprout"];
-const PUT = 12, BIN = 45;
+const { BIN, PUT, TRAYS } = require("../../../pages/choi/client/games/quan_mi/rules.js");
+const { CAMERA, TARGETS, fov } = require("../../../pages/choi/client/games/quan_mi/view.js");
+
 const EYES = { x: 0.35, top: 2.46, bottom: 1.95, z: -1.5 };
 
 const STARE = (s) => {
@@ -32,7 +33,6 @@ const still = (s) => [s.guest, s.score, ...Object.values(s.bowl)];
 const state = (g) => g.page.evaluate(() => window.choi.state);
 
 async function onPage(g, [x, y, z]) {
-  const { CAMERA, fov } = await import("../../../pages/choi/client/games/quan_mi/view.js");
   const { width, height } = g.page.viewportSize(), [, eyeY, eyeZ] = CAMERA.at, [, toY, toZ] = CAMERA.to;
   const long = Math.hypot(toY - eyeY, toZ - eyeZ), ahead = [(toY - eyeY) / long, (toZ - eyeZ) / long];
   const dy = y - eyeY, dz = z - eyeZ, depth = dy * ahead[0] + dz * ahead[1], up = dz * ahead[0] - dy * ahead[1];
@@ -41,7 +41,6 @@ async function onPage(g, [x, y, z]) {
 }
 
 async function tap(g, name) {
-  const { TARGETS } = await import("../../../pages/choi/client/games/quan_mi/view.js");
   await g.page.mouse.click(...(await onPage(g, TARGETS[name])));
 }
 
@@ -135,7 +134,6 @@ async function checks(g, fail) {
 
   const fingers = await g.page.context().newCDPSession(g.page), held = [];
   const touch = (type) => fingers.send("Input.dispatchTouchEvent", { type, touchPoints: held });
-  const { TARGETS } = await import("../../../pages/choi/client/games/quan_mi/view.js");
   for (const [id, tray] of ["onion", "egg", "chilli"].entries()) {
     const [x, y] = await onPage(g, TARGETS[tray]);
     held.push({ x, y, id });
@@ -193,6 +191,8 @@ async function pictures(first, open) {
       await one.ticks(4);
       await one.freeze(true);
       await one.shot(`8-${name}-staring`);
+      await one.change((s) => { s.look = "beef"; });
+      await one.shot(`8-${name}-staring-at-the-beef`);
       if (name == "child") {
         for (const [width, height] of [[360, 640], [390, 664], [844, 390], [1280, 800]]) {
           await one.size(width, height);
