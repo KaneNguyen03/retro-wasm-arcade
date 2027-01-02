@@ -68,8 +68,7 @@ async function play(g) {
 }
 
 async function free(g) {
-  const score = () => g.page.textContent("#top .chip");
-  for (let tap = 0; tap < 1500 && / 0 : 0 /.test(await score()); tap++) {
+  for (let tap = 0; tap < 1500 && !(await g.page.isVisible("#card")); tap++) {
     await tapped(g);
     await g.wait(100);
   }
@@ -91,6 +90,11 @@ async function pictures(first, open) {
     await first.ticks(8);
     await first.freeze(true);
     await first.shot("4-a-bag-falls");
+    await first.change((s) => { s.people[0].misses += 1; });
+    await first.freeze(false);
+    await first.ticks(4);
+    await first.freeze(true);
+    await first.shot("10-a-missed-kick");
   };
   const fifth = async () => {
     const g = await open(390, 844, { round: 5 });
