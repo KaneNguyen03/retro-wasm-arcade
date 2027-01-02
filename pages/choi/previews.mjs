@@ -44,7 +44,7 @@ function wrongPage(out, page) {
   if (/\bcanonical\b/i.test(html)) wrong.push('has canonical, which would drop the round from a link');
   const [address = ''] = values('og:image'), [, file, mark] = ADDRESS.exec(address) ?? [];
   if (!address) return wrong;
-  if (!file) return [...wrong, `names the picture "${address}", not https://<host>/choi/previews/<id>.jpg?v=<8 characters>`];
+  if (!file) return [...wrong, `names the picture "${address}", which is no absolute address of choi/previews/<id>.jpg?v=<8 characters>`];
   const at = join(out, 'previews', file);
   if (!existsSync(at)) return [...wrong, `names previews/${file}, which is not in the build`];
   const bytes = readFileSync(at), bad = wrongPicture(bytes);

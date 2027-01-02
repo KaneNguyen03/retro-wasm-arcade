@@ -95,11 +95,11 @@ test('every page says its own name, line and picture, and a draft shows the pict
 
 test('a page that names its own address is refused, with og:url or with canonical', site(({ out, ids, read, write }) => {
   const page = `${GAMES[0].id}/index.html`, good = read(page);
-  for (const [tag, what] of [['<meta property="og:url" content="https://example.com/">', 'og:url'], ['<link rel="canonical" href="https://example.com/">', 'canonical']]) {
+  for (const [tag, what] of [['<meta property="og:url" content="https://localhost/">', 'og:url'], ['<link rel="canonical" href="https://localhost/">', 'canonical']]) {
     write(page, good.replace('</head>', `${tag}</head>`));
     assert.deepStrictEqual(wrongLinks(out, ids), [`${page} has ${what}, which would drop the round from a link`]);
   }
   write(page, good);
-  write('404.html', read('404.html').replace('</head>', '<link rel="canonical" href="https://example.com/"></head>'));
+  write('404.html', read('404.html').replace('</head>', '<link rel="canonical" href="https://localhost/"></head>'));
   assert.deepStrictEqual(wrongLinks(out, ids), ['404.html has canonical']);
 }));
