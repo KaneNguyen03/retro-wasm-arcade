@@ -72,7 +72,10 @@ export function guarded<T>(f: () => T): T {
   try {
     return f();
   } catch (e) {
-    if (e instanceof WebAssembly.RuntimeError) lose();
+    if (e instanceof WebAssembly.RuntimeError) {
+      console.warn("rules module thrown away", e.message);
+      lose();
+    }
     throw e;
   }
 }

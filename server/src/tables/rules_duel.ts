@@ -57,7 +57,6 @@ export class DuelHand {
       h = begin(game, first);
     } catch (e) {
       if (!(e instanceof WebAssembly.RuntimeError)) throw e;
-      console.warn("rules module thrown away at a game for two", e.message);
       h = begin(game, first);
     }
     if (h < 0) throw new Error("no such game, or no such seat to begin it");
@@ -66,11 +65,6 @@ export class DuelHand {
     if (heldIn !== this.generation) held.clear();
     heldIn = this.generation;
     held.set(table, this);
-  }
-
-  /** How many games tables hold in the module there is now. */
-  static get held(): number {
-    return held.size;
   }
 
   private live<T>(f: (h: number) => T): T {
