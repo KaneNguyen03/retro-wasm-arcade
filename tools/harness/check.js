@@ -566,7 +566,7 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
         const tab = await context.newPage();
         watch(tab);
         try {
-          await tab.goto(`${baseUrl}${card}/?lang=en&go=1&auto=1&speed=4&motion=less&team=sea.lai,sea.sung,rescue.day,rescue.y`);
+          await tab.goto(`${baseUrl}${card}/?lang=en&go=1&auto=1&speed=4&motion=less&name=&team=sea.lai,sea.sung,rescue.day,rescue.y`);
           await tab.waitForSelector("#seats .no", { state: "attached", timeout: 300000 });
           const names = await tab.$$eval("#seats .nm", (list) => list.map((e) => e.textContent).join(", "));
           check(`${card}: the four figures no other open builds take their seats`, ["Sóng", "Cồn", "Vọ", "Sen"].every((n) => names.includes(n)), names);
@@ -696,6 +696,8 @@ async function runViewport(browser, baseUrl, viewport, index, opts) {
             return ["#go", "#friends"].map((q) => document.querySelector(q).getBoundingClientRect()).map((r) => ({ x: r.left, y: r.top, w: Math.round(r.width), h: Math.round(r.height), foot: r.bottom }));
           });
           const [bots, friends] = boxes;
+          const under = await tab.evaluate(() => Math.round(innerHeight - document.querySelector("#play").getBoundingClientRect().bottom));
+          check(`${card}, ${first.fold.width}x${first.fold.height}: nothing of the page shows under the start buttons`, under <= 0, `${under} px`);
           check(`${card}, ${first.fold.width}x${first.fold.height}: the two start buttons are equal, side by side and in view`, bots.w === friends.w && bots.h === friends.h && bots.y === friends.y && friends.x > bots.x && friends.foot <= first.fold.height, JSON.stringify(boxes));
         });
         await aside(async (tab) => {

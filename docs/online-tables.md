@@ -1,7 +1,8 @@
 # Online tables
 
 The table service runs two card games, Tiến lên and Poker, and the
-[property board game's private rooms](#board-game-private-rooms). Lantern
+[property board game's private rooms](#board-game-private-rooms), and private
+rooms of [games for two](#games-for-two), cờ caro first. Lantern
 Quays' private rooms ran on it until the game was removed:
 [what is left of them](#rooms-of-a-game-that-was-removed).
 
@@ -409,6 +410,66 @@ one (`arcadeNet.board`): switching production on takes that line as well as
   with a hold of the same kind.
 - It moves no coins and banks no points. The table's own meter still writes its
   D1 rows (hands, holds, requests), as for every table.
+
+## Games for two
+
+Games two people play by turns ([ADR 0019](adr/0019-two-person-board-games.md)),
+cờ caro first, in private rooms on the same routes, tickets, socket and limits.
+`DUELS` in `server/src/tables/config.ts` lists them, each by its number in
+`crates/boards`. They are behind `TABLE_DUEL`, "off" in `server/wrangler.toml`
+for production and "on" for the PoC, which does what `TABLE_BOARD` does: while
+it is off the routes answer `bad_game`, a table 404 `unknown_room`, and a room
+still open ends its game with no winner and closes its sockets (4006,
+`switched off`) at its next event. No client plays them yet.
+
+- **Open:** `POST /v1/tables/rooms` with `{"game":"caro","room":"beginner"}`.
+  `seats` is refused: a room has two. There is no public table, no bot and no
+  seat to wait for: a third person gets `table_full`. The answer to a create,
+  join or resume, and every `state`, has `rules`, the version of the rules; a
+  client of another version must not play.
+- **Start:** only the host's START, and only while both are connected
+  (`too_few`). No timer deals a game. A room in which nobody starts one for 30
+  minutes closes, whoever sits there.
+- **A move:** `{"t":"act","move":112,"ply":4}`, Poker's message. `move` is the
+  rules' number (caro: `row * 15 + column`), -1 gives up, on one's own turn.
+  The seat is the socket's. Refusals: `not_playing`, `stale` (another `ply`),
+  `not_your_turn`, `bad_input`. They change nothing.
+  A move less than 300 ms after the last one, or the deal, is `too_fast`
+  (`CLOCK.duelMove`), which is not counted as a refusal: send it again.
+- **`state.hand`:** `n`, `ply`, `first` (the seat that began), `turn`,
+  `turnLeft`, `turnTotal` and `gameLeft` in milliseconds, and `moves`, every
+  move so far in one text ("112,0,113"), from which a client plays the game
+  again with the same crate. Nothing is hidden in these games.
+- **`state.result`:** `winner` (a seat, or -1), `how` and `aborted`. `how` 0 to
+  2 are the rules' (`boards::Reason`: a row, a full board, given up); the
+  table's own are `DUEL_LATE` 16, `DUEL_LEFT` 17 and `DUEL_LONG` 18
+  (`crates/proto`).
+- **Time:** 30 seconds a move (`CLOCK.turn`), the same for a player who is
+  offline, and coming back does not set it back. Past it the player to move has
+  lost; the table looks before it reads any message, so a late move is not
+  taken even when the alarm is late. After 20 minutes the game is a draw. A
+  player who is losing can therefore stall a long game into a draw: a time bank
+  for each player is the answer, and is not built.
+- **Leaving** gives the game up at once, on either's turn, and frees the seat.
+- **No winner:** when the turn runs out with both offline (`abandoned`), when
+  the table itself was away for more than two minutes past a turn, at a daily
+  stop or a switch-off (`tables_full`), and when the rules have another version
+  than the game was dealt under (`rules_changed`).
+- **The next game** is dealt when both pressed PLAY AGAIN and are connected.
+  After a minute without that the room waits for its host's START. The other
+  seat begins it; who begins the first is drawn.
+- **It awards nothing:** no points, coins, stakes or session scoreboard,
+  whatever `TABLE_POINTS` and `TABLE_STAKES` say, and no score run: its id is
+  not in `GAME_IDS`.
+- **Cost,** as the table counts it, for 50 moves at 6 seconds between two guests
+  at two addresses: about 63 requests, 64 storage writes and 19 D1 rows, and 8,
+  7 and 9 for opening and joining the room. A full board of 225 moves: 270, 272
+  and 44, charged as 4 of the day's hands (`server/test/caro.test.ts` prints them). The
+  joins' rate-limit rows come on top. A deal needs room for 300 writes
+  (`duelWritesHold`).
+- **Awake time** is not metered, as at the card tables. The table runs no timer
+  between moves, only its alarm, so it may hibernate there. What Cloudflare
+  bills has to be read on the PoC before production is switched on.
 
 ## Poker tables
 
@@ -2012,6 +2073,11 @@ between people who talk; the caps above bound what collusion can move.
   a bill sent twice, a game that crosses 00:00 UTC, a share spent just before
   it, everyone at the start past the share, a clock that moves back) are in the
   history at 384eb4e (`quays-awake.test.ts`, `quays-share.test.ts`).
+- `server/test/caro.test.ts`: the games for two: the switch, two seats and no
+  third person, hostile moves (wrong seat, turn, count or number, after the
+  end, floods, broken and oversize messages), another account's ticket, the
+  clock, leaving, both gone, an eviction, the next game, no row in any ledger,
+  and what a game costs.
 - `server/test/retired-game.test.ts`: a room stored for a removed game, in
   play and waiting: it closes at the next event, its hold released, no
   points or coins moved, the code free again.

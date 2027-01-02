@@ -243,11 +243,13 @@ const SLOWER = async ({ key, press }) => {
 };
 
 const FINISHED = async () => {
-  window.undrawn = true;
-  for (let n = 0; n < 4000 && !document.querySelector("#seats .seat"); n++) {
+  const faces = () => [...document.querySelectorAll("#seats .seat img")];
+  for (let n = 0, more = 150; n < 4000 && more > 0; n++) {
     await window.simulate(1 / 60, 60);
     await window.breathe();
+    if (faces().length && faces().every((i) => i.src)) more--;
   }
+  window.undrawn = true;
   const over = await window.simulate(600, 12, () => !document.querySelector("#end").hidden);
   window.undrawn = false;
   return over;

@@ -640,7 +640,7 @@
         return codeIn(raw) ? "" : n === length ? say(lang, "A code has only A to Z and 2 to 9, without I, L and O.", "Mã chỉ có A đến Z và 2 đến 9, không có I, L, O.") : say(lang, "A code has " + length + " characters, this has " + n + ".", "Mã có " + length + " ký tự, ở đây có " + n + ".");
       },
     };
-    var asked = window.arcadeSheet.ask(say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), listener || flags & 8 ? typed : "", opts);
+    var asked = window.arcadeSheet.ask(listener ? say(lang, "Room code", "Mã phòng") : say(lang, "Room code (8 letters and digits)", "Mã phòng (8 chữ và số)"), listener || flags & 8 ? typed : "", opts);
     prompted |= 3;
     asked.then(function (raw) {
       var closed = ((prompted >> 2) + 1) * 4;

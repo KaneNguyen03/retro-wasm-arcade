@@ -3,10 +3,10 @@ import { lit } from './parts.js';
 
 export const idle = () => new Promise(go => window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : setTimeout(go, 30));
 
-export const compiled = (renderer, scene, camera) => Promise.race([
+export const compiled = async (renderer, scene, camera) => renderer.extensions.has('KHR_parallel_shader_compile') ? Promise.race([
   renderer.compileAsync(scene, camera),
   new Promise(go => { renderer.domElement.addEventListener('webglcontextlost', go, { once: true }); setTimeout(go, 4000); }),
-]);
+]) : renderer.compile(scene, camera);
 
 const WAIT_MS = 5000;
 const lost = renderer => renderer.getContext().isContextLost();

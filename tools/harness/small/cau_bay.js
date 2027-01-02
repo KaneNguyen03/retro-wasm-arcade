@@ -1,0 +1,220 @@
+"use strict";
+
+const TOSSED = (s) => {
+  const age = 72, span = 84, x = -60, z = 330;
+  s.shuttle = { mode: "fly", side: 0, kind: "toss", x, y: Math.trunc((90 * (span - age)) / span + (4 * 210 * age * (span - age)) / (span * span)), z, from: [x, 90, z], to: [x, z], top: 210, age, span, crossed: -1, wait: 0 };
+  s.people[0].x = -105;
+  s.people[0].z = 350;
+  s.wind = 0;
+};
+const WALLED = (s) => { s.columns = [4, 4, 4, 4, 4]; };
+const UNEVEN = (s) => { s.columns = [3, 1, 2, 4, 2]; };
+const KICKED = (s) => {
+  s.shuttle = { mode: "fly", side: 1, kind: "kick", x: -80, y: 90, z: 330, from: [-80, 90, 330], to: [170, -400], top: 260, age: 16, span: 70, crossed: -1, wait: 0 };
+  s.people[0].x = -105;
+  s.people[0].z = 350;
+  if (s.cat.on) s.cat.x = -40;
+  s.kicks += 1;
+};
+const INTO_THE_BAGS = (s) => {
+  s.cat.on = false;
+  s.columns = [2, 2, 4, 2, 2];
+  s.shuttle = { mode: "fly", side: 1, kind: "kick", x: 0, y: 90, z: 60, from: [0, 90, 330], to: [0, -400], top: 30, age: 22, span: 60, crossed: -1, wait: 0 };
+};
+const LAST_RALLY = (s) => { s.points = [3, 4]; };
+const WON = (s) => {
+  s.points = [4, 2];
+  s.good = [17, 15];
+  s.shuttle = { mode: "fly", side: 1, kind: "kick", x: 200, y: 20, z: -380, from: [0, 90, 330], to: [200, -400], top: 250, age: 66, span: 70, crossed: 3, wait: 0 };
+  s.people[1].x = -200;
+};
+
+const SETTLED = 20;
+const settled = async (g, piles) => {
+  await g.freeze(false);
+  await g.change(piles);
+  await g.ticks(SETTLED);
+  await g.freeze(true);
+};
+const KICKS = 6;
+const far = (s) => s.good[0] >= KICKS;
+const card = (s) => [s.points.join(" : "), 10 * s.points[0] + s.good[0], s.good[0]];
+const still = (s) => [s.people[0].x, s.people[0].z];
+const tapped = async (g) => {
+  await g.down();
+  await g.up();
+};
+
+async function play(g) {
+  const { width, height } = g.page.viewportSize(), from = [width / 2, height * 0.7], gain = 1000 / Math.min(520, Math.max(320, width));
+  let down = false;
+  for (let turn = 0; turn < 6000; turn++) {
+    const s = await g.page.evaluate(() => window.choi.state), q = s.shuttle, me = s.people[0];
+    if (s.ended || (far(s) && !down)) break;
+    const mine = q.mode == "fly" && q.side == 0;
+    if (mine && !down) {
+      const side = s.people[1].x > 0 ? 30 : -30;
+      await g.down();
+      await g.page.mouse.move(from[0] + (q.to[0] + side - me.x) / gain, from[1] + (q.to[1] - me.z) / gain);
+      down = true;
+    } else if (down && (!mine || (2 * q.age > q.span && q.y <= 110))) {
+      await g.up();
+      down = false;
+    }
+    await g.wait(25);
+  }
+  await g.up();
+  await g.until((s) => s.ended);
+}
+
+async function free(g) {
+  const score = () => g.page.textContent("#top .chip");
+  for (let tap = 0; tap < 1500 && / 0 : 0 /.test(await score()); tap++) {
+    await tapped(g);
+    await g.wait(100);
+  }
+}
+
+async function pictures(first, open) {
+  const upright = async () => {
+    await first.freeze(true);
+    await first.change(TOSSED);
+    await first.wait(300);
+    await first.shot("2-a-kick-that-clears");
+    await settled(first, WALLED);
+    await first.change(TOSSED);
+    await first.wait(300);
+    await first.shot("3-a-kick-into-the-bags");
+    await first.change(INTO_THE_BAGS);
+    await first.freeze(false);
+    await first.until((s) => s.last?.why == "bag");
+    await first.ticks(8);
+    await first.freeze(true);
+    await first.shot("4-a-bag-falls");
+  };
+  const fifth = async () => {
+    const g = await open(390, 844, { round: 5 });
+    await g.start();
+    await settled(g, UNEVEN);
+    await g.change(KICKED);
+    await g.freeze(false);
+    await g.ticks(4);
+    await g.freeze(true);
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]]) {
+      await g.size(width, height);
+      await g.wait(600);
+      await g.shot("5-round-5");
+    }
+    await g.change(TOSSED);
+    await g.change((s) => { s.wind = 60; });
+    await g.size(844, 390);
+    await g.wait(400);
+    await g.shot("6-wind-and-aim");
+    await g.close();
+  };
+  const framed = async (lang) => {
+    const g = await open(390, 844, { lang, round: 3 });
+    await g.start();
+    await g.ticks(6);
+    await g.shot(`7-start-${lang}`);
+    await g.page.click("#pause");
+    await g.shown("#panel");
+    await g.shot(`8-paused-${lang}`);
+    await g.page.click("#go");
+    await g.change(lang == "vi" ? WON : LAST_RALLY);
+    await g.until((s) => s.ended);
+    await g.shown("#card");
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+      await g.size(width, height);
+      await g.wait(300);
+      await g.shot(`9-${lang == "vi" ? "won" : "lost"}-${lang}`);
+    }
+    await g.close();
+  };
+  const posed = async () => {
+    const g = await open(900, 900, { round: 5 });
+    await g.start();
+    await settled(g, UNEVEN);
+    await g.change(KICKED);
+    await g.freeze(false);
+    await g.ticks(4);
+    await g.freeze(true);
+    await g.wait(300);
+    await g.page.addStyleTag({ content: "main { visibility: hidden }" });
+    await g.cover({ x: 0.22, y: 0.14, side: 0.56 });
+    await g.close();
+  };
+  const lane = async (...steps) => {
+    for (const step of steps) await step();
+  };
+  await Promise.all([lane(upright, () => framed("vi")), lane(fifth, () => framed("en"), posed)]);
+}
+
+async function fingers(open, fail) {
+  const g = await open(844, 390), cdp = await g.page.context().newCDPSession(g.page);
+  const touch = (type, ...points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });
+  const place = () => g.change((s) => s.people[0].x);
+  await touch("touchStart", [1, 200, 300]);
+  await touch("touchMove", [1, 240, 300]);
+  await g.ticks(20);
+  const dragged = await place();
+  if (dragged != 77) fail(`the touch that starts the round, dragged 40 px to the right, took the child to ${dragged}, not to 77`);
+  await touch("touchStart", [1, 240, 300], [2, 600, 300]);
+  await touch("touchMove", [1, 240, 300], [2, 500, 300]);
+  await g.ticks(20);
+  const second = await place();
+  if (second != dragged) fail(`a second finger took the child from ${dragged} to ${second}`);
+  await touch("touchMove", [1, 220, 300], [2, 500, 300]);
+  await g.ticks(20);
+  const back = await place();
+  if (back != 38) fail(`with a second finger down, the first finger's drag 20 px to the left took the child from ${second} to ${back}, not to 38`);
+  await touch("touchEnd");
+  await g.close();
+}
+
+async function keys(g, fail) {
+  const at = () => g.change((s) => [s.people[0].x, s.people[0].z, s.kicks]);
+  const [x, z] = await at();
+  await g.page.keyboard.down("ArrowRight");
+  await g.page.keyboard.down("ArrowDown");
+  await g.ticks(10);
+  await g.page.keyboard.up("ArrowDown");
+  await g.page.keyboard.up("ArrowRight");
+  const [right, back, kicks] = await at();
+  if (!(right > x && back > z)) fail(`the right and down arrows together took the child from ${x}, ${z} to ${right}, ${back}`);
+  await g.freeze(true);
+  await g.page.keyboard.down("ArrowLeft");
+  await g.change(TOSSED);
+  await g.change((s) => {
+    s.people[0].x = 20;
+    s.people[0].want = s.people[0].rest = 0;
+    s.shuttle.age = 62;
+  });
+  await g.page.keyboard.down("Space");
+  await g.page.keyboard.up("Space");
+  await g.freeze(false);
+  await g.until((s) => s.shuttle.side == 1 || s.shuttle.mode == "down");
+  const [ran, , kicked] = await at();
+  await g.page.keyboard.up("ArrowLeft");
+  if (!(ran < 20) || kicked != kicks + 1) fail(`Space under a held left arrow: the child went from 20 to ${ran} and kicked ${kicked - kicks} times`);
+}
+
+async function checks(g, fail, open) {
+  const place = () => g.change((s) => s.people[0].x);
+  const before = await place();
+  await g.down();
+  await g.page.mouse.move(844 / 2 + 40, 390 * 0.7);
+  await g.ticks(20);
+  const dragged = await place();
+  await g.up();
+  if (dragged != before + 77) fail(`a drag of 40 px to the right took the child from ${before} to ${dragged}, not by 77`);
+  await keys(g, fail);
+  await fingers(open, fail);
+}
+
+async function lose(g) {
+  await g.change(LAST_RALLY);
+  await g.until((s) => s.ended);
+}
+
+module.exports = { pictures, play, far, card, score: 1, still, free, lose, checks };

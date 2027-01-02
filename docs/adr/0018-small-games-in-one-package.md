@@ -128,7 +128,8 @@ the tree; there is no top-level one, so the lobby keeps its behaviour
   lost picture, a page that scrolls, a game that does not start at the first
   tap, a frame in which nothing was drawn, a canvas with no size on the page,
   a flash that is not clear at the time of a picture, or an empty list of
-  games. It also plays: one seeded run by a scripted player through real presses
+  games. Its five parts share the games out by their place in `games.js`; a part
+  without a game passes and says so. It also plays: one seeded run by a scripted player through real presses
   up to the results card, a pause by the button, by a hidden tab and by a lost
   focus, a best score that is stored, shown after a reload and not stored for
   a run opened with `seed`, and a sound switch that is remembered. It is red
@@ -187,7 +188,7 @@ image tool and no hand is needed: `tools/harness/lib/cover.js` cuts a square
 from a screenshot and lets the check's Chromium encode it; the hub games'
 come from the pictures of the browser check (`harness-out/covers/` of a run),
 a small game's from a cover pose in its pictures file (`covers/` in the
-artifact `small-games-pictures`). No cover shows a name, a logo or a picture
+artifact `small-games-pictures-<part>`). No cover shows a name, a logo or a picture
 from elsewhere.
 
 `scripts/guardrails.sh` lets a picture into `pages/` only as such a cover
@@ -195,8 +196,11 @@ from elsewhere.
 size, a name in the manifest). `checkPages` turns the rule round for all of
 `pages/`: outside `node_modules` a file is `.js`, `.mjs`, `.json` or `.html`,
 or a `.webp` in `pages/choi/covers/` with the sha256 its manifest records, and
-anything else is refused, whatever its ending; it also refuses a manifest
-entry whose file is missing. Each
+anything else is refused, whatever its ending; it also refuses a text file
+with a NUL byte in it (a picture under another ending), a link, a manifest
+that is no list and a manifest entry whose file is missing. What is under a
+`node_modules` folder no check reads, so `scripts/guardrails.sh` refuses any
+such path in git. Each
 limit has a failing self-test case. A test in `pages/choi/test/` holds the
 manifest to the tiles, one cover a tile and nothing else in the folder.
 

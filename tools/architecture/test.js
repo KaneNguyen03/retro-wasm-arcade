@@ -37,7 +37,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "architecture-test-"));
 function run(want, what, mutate, client = false, only = null, must = null) {
   cases += 1;
   const root = path.join(tmp, `case${cases}`);
-  for (const rel of ["server/src", "server/package.json", "services", "web", "pages", ...(client ? ["src"] : []), "crates/arena/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src", "crates/street/src"]) copy(rel, root);
+  for (const rel of ["server/src", "server/package.json", "services", "web", "pages", ...(client ? ["src"] : []), "crates/arena/src", "crates/boards/src", "crates/cards/src", "crates/core/src", "crates/proto/src", "crates/rng/src", "crates/street/src"]) copy(rel, root);
   const meta = structuredClone(realMeta);
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -639,9 +639,20 @@ try {
   }, false, "over the 40000 of a cover");
   run("fail", "a cover whose bytes changed", ({ write }) => write(COVER, "changed"), false, "its bytes are not the ones its manifest.json records");
   run("fail", "a cover that the manifest names and is not there", ({ edit }) => edit(LIST, listed("gone.webp")), false, "which is not there");
+  run("fail", "picture bytes under the ending of a text file", ({ root }) => fs.writeFileSync(path.join(root, "pages/choi/client/pic.json"), Buffer.from("RIFF\0\0\0\0WEBP")), false, "pages/choi/client/pic.json: a NUL byte");
+  run("fail", "a linked folder in a page", ({ root }) => fs.symlinkSync("../covers", path.join(root, "pages/choi/client/more")), false, "pages/choi/client/more: symlink");
+  run("fail", "a dead link among the covers", ({ root, edit }) => {
+    fs.symlinkSync("nowhere.webp", path.join(root, "pages/choi/covers/extra.webp"));
+    edit(LIST, listed("extra.webp"));
+  }, false, "pages/choi/covers/extra.webp: symlink");
+  run("fail", "a manifest of the covers that is no list", ({ write }) => write(LIST, '{ "covers": "all" }'), false, "its covers are no list");
+  run("fail", "a manifest of the covers that holds null", ({ write }) => write(LIST, "null"), false, "its covers are no list");
+  run("fail", "a manifest of the covers that is no JSON", ({ write }) => write(LIST, "{"), false, "it cannot be read as JSON");
   run("fail", "pages/shared holds an HTML script", ({ write }) => write("pages/shared/more.html", "<script>go()</script>\n"), false, null, TAG);
   run("fail", "the property game's rules depend on another crate", ({ meta }) => addDep(meta, "street", "proto"));
   run("fail", "the server's rules module links the page's interface", ({ meta }) => addDep(meta, "core-wasm", "street-page"), false, null, "depends on workspace crate street-page");
+  run("fail", "the two-person board games' rules depend on another crate", ({ meta }) => addDep(meta, "boards", "rng"));
+  run("fail", "the two-person board games' rules export a function", ({ write }) => write("crates/boards/src/extra.rs", "pub extern \"C\" fn place() {}\n"), false, null, "in a pure crate");
   run("fail", "the property game's rules export a function", ({ write }) => write("crates/street/src/extra.rs", "pub extern \"C\" fn roll() {}\n"), false, null, "in a pure crate");
 
   run("pass", "a web plugin imports a sibling", ({ write }) => {

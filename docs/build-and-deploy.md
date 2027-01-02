@@ -216,15 +216,19 @@ Workers request quota does not apply.
 ### Pull request check on GitHub Actions
 
 `.github/workflows/check.yml` runs two jobs, and a pull request needs both
-green. `pictures` builds only the small games (no Rust) and runs
+green, every part of `pictures` included. `pictures` builds only the small games (no Rust) and runs
 `tools/harness/small-games.js`: it opens every game of
 `pages/choi/client/games.js` in headless Chromium, takes the pictures its
-file in `tools/harness/small/` asks for (artifact `small-games-pictures`,
-kept 7 days), and fails on a page or console error, a lost picture, a page
+file in `tools/harness/small/` asks for (artifacts `small-games-pictures-1`
+to `-5`, kept 7 days), and fails on a page or console error, a lost picture, a page
 that scrolls, a game that does not start at the first tap or a frame in which
 nothing was drawn. It also plays each game: a scripted run to the results
 card, pause, the best score and the sound switch
-([ADR 0018](adr/0018-small-games-in-one-package.md) lists every reason it fails). `check` runs the full `scripts/check.sh` (lint,
+([ADR 0018](adr/0018-small-games-in-one-package.md) lists every reason it fails). It runs as five parts side by side, `pictures
+(1)` to `pictures (5)`, each with a limit of 25 minutes: `--part 2/5` plays
+the games of that part only, dealt out by their place in `games.js`
+(`tools/harness/lib/parts.js`), and the last part also checks the home page.
+Without `--part` the script plays everything. `check` runs the full `scripts/check.sh` (lint,
 security, test, server, build, browser, online; no step skipped). Both run on every
 pull request to `main`: when it is opened, reopened, marked ready for review
 and on each push to it. It can also be started by hand on any branch
@@ -427,7 +431,7 @@ Cargo.toml
 Trunk.toml
 Jenkinsfile              CI: lint, security, test, server tests, build, browser and online checks, deploy main, verify live, deploy the server (off until enabled)
 .github/workflows/check.yml  the pull request check: scripts/check.sh on GitHub Actions, no secrets, no deploy
-tools/harness/small-games.js  pictures of every small game in headless Chromium; the pull request check's second job, artifact small-games-pictures
+tools/harness/small-games.js  pictures of every small game in headless Chromium; the pull request check's second job, in five parts, artifacts small-games-pictures-1 to -5
 .github/workflows/fuzz-nightly.yml  the nightly fuzz (docs/fuzz.md): read-only, no secrets, no deploy
 scripts/check.sh         the one check: lint, security, tests, server tests, build, browser and online checks
 scripts/deploy-api.sh    deploy the arcade server (D1 migrations, then the Worker); needs D1_DATABASE_ID
@@ -479,6 +483,7 @@ pages/shared/            board, rules wrapper, bots, scenery and page template o
 pages/choi/              the small games at /choi/: one package, its list in client/games.js (docs/adr/0018)
 crates/street/           its rules and bots, for the page and the server
 crates/street-page/      their interface for the pages, built to wasm
+crates/boards/           the rules of the two-person board games, cờ caro first (docs/adr/0019)
 src/page_card.rs         the lobby's card for a game that is a page of its own
 src/harness.rs           Rust side of the test hooks
 src/games/mod.rs         trait ArcadeGame and all(), the one list of the hub's games
