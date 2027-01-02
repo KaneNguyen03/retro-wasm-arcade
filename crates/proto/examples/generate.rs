@@ -96,6 +96,9 @@ fn server_constants() -> Vec<(&'static str, String)> {
         number(ARENA_PERSON_TAKES),
         number(ARENA_TICK_CODES),
         number(ARENA_LOG_MAX),
+        number(DUEL_LATE),
+        number(DUEL_LEFT),
+        number(DUEL_LONG),
     ]
     .into()
 }

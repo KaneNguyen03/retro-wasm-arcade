@@ -220,10 +220,10 @@ reviews:
     - path: "crates/core-wasm/**"
       instructions: |
         The thin C-like WebAssembly boundary the server loads (server/src/core.ts, the one loader; the card
-        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/coins/settle.ts). It may depend on the cards, street, proto and
+        exports are wrapped in server/src/tables/rules.ts, the stake payouts in server/src/coins/settle.ts). It may depend on the cards, street, boards, proto and
         arcade-core (crates/core) crates only. It translates numbers and JSON in and out; it holds no game rule or server
         decision of its own.
-        Flag: rule logic here (it belongs in crates/cards or crates/street, a server decision in crates/core); a change to an exported function or refusal code
+        Flag: rule logic here (it belongs in crates/cards, crates/street or crates/boards, a server decision in crates/core); a change to an exported function or refusal code
         without the matching change in server/src/core.ts (Exports, ABI) and server/src/tables/rules.ts, or without re-running
         `cargo run -p core-wasm --example parity` (the fixtures are filtered from this review; say so if the
         PR description does not mention it); unsafe without a stated invariant; output that could expose a

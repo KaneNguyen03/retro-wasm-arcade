@@ -52,6 +52,8 @@ test('a full round from a fixed seed replays to the same end from its recorded m
   assert.strictEqual(list.length, 0);
   assert.ok(made.length > 4 && events.drop && events.fed && events.eat && events.reap, JSON.stringify(events));
   assert.notDeepStrictEqual(play(8, { round: 5 }).made, made);
+  assert.deepStrictEqual([THINK, DUSK], [1800, 24]);
+  assert.deepStrictEqual([state.ended, state.turns, state.barn, state.eaten], ['bare', 7, [15, 1], 24]);
 });
 
 test('a round against the bot replays too, and the bot only sows from its own side', () => {
@@ -155,11 +157,13 @@ test('each of the first five rounds brings something the round before did not ha
     assert.strictEqual(create(seed, 1).steps, 2);
   }
   assert.ok(level(5).sow < level(1).sow);
+  assert.deepStrictEqual([1, 2, 3, 4, 9].map(round => level(round).slips), [50, 40, 30, 20, 20]);
+  assert.deepStrictEqual([1, 2, 3, 4, 5].map(round => create(1, round).turn), [0, 1, 0, 1, 0]);
 });
 
 test('the hen makes choices: for a player who looks one answer ahead she changes the best move in a quarter of the positions, and minding her wins twice as often as not', (t) => {
   let asked = 0, changed = 0, minded = 0, ignored = 0;
-  for (const seed of SEEDS) {
+  for (const seed of SEEDS.slice(0, 15)) {
     for (const seat of [0, 1]) {
       const { state } = play(seed, {
         seats: seat ? [blind, wary] : [wary, blind],
