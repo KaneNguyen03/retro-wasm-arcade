@@ -36,7 +36,7 @@ const YANKED = (s) => {
   s.sides[1] = { act: "yank", since: 12, deaf: 16 };
   s.waves = [];
 };
-const WAITING = (s) => !s.ended && !s.rest && !s.sides[0].deaf && s.waves.some((w) => !w.chick && w.way > 0 && (4200 - w.at) / w.pace < 13);
+const WAITING = (s) => !s.ended && !s.rest && !s.sides[0].deaf && s.waves.some((w) => !w.chick && w.way > 0 && (4200 - w.at) / w.pace < 10);
 
 async function play(g) {
   const until = Date.now() + 400000;
